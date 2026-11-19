@@ -227,3 +227,19 @@ Under "Finance Settings → Integration", choose the connector and fill in the p
 | SAP S/4HANA | SOAP JournalEntryBulkCreateRequest (communication user) | Service URL, user, company code currency, document type, customer / supplier reconciliation accounts | SAP_PASSWORD |
 
 External codes of accounts, departments, projects, partners and employees are maintained under master data mapping and the account's external code. The connectors follow each vendor's published API; field mapping differs between implementations, so **push a few vouchers to the vendor's test ledger before going live**.
+
+## General ledger (built in)
+
+The system has its own general ledger: besides auto-generated business vouchers, day-to-day bookkeeping, ledgers, period close and statements all happen here. The Kingdee / Yonyou / SAP connectors and the report package are kept only as optional outbound channels.
+
+**Opening balances** (Finance → Opening Balances): balances before the ledger's start period, entered in each account's normal direction (negative for the opposite side), with dimension lines for partners, employees, etc. They must balance and are saved as an "opening" voucher in the month before the start period. P&L accounts have no opening balance. Locked once the start period is closed.
+
+**Manual vouchers** (Vouchers → New voucher): accruals, depreciation, taxes, adjustments. One of debit / credit per line; foreign lines take the original amount and the daily rate unless a rate is given; required dimensions must be filled. Saved as pending; **the preparer cannot approve their own voucher**. Pending manual vouchers can be edited or deleted; approved ones are corrected by reversal. No postings in closed periods or before the start period.
+
+**Ledgers**: account summary (any period range, with parent roll-ups), detail ledger (opening → each entry with running balance → month total / year to date) and dimension balances (an account by partner / project / department / employee / contract, for reconciliations and project detail). Company ledgers can include sub-ledgers.
+
+**Period close** (Finance → Period Close): month by month ① approve vouchers ② FX revaluation (if any foreign balances) ③ generate the P&L closing voucher and have another accountant approve it ④ close. P&L closing moves income and expense balances to current-year profit (keeping project and department); December also moves the year's profit to retained earnings. Only the latest closed period can be reopened.
+
+**Financial statements**: balance sheet (closing / start of year) and income statement (period / year to date) in the standard Chinese GAAP format. Unclosed P&L is included in retained earnings, so the balance sheet balances at any time; accounts with balances but no statement line are flagged. Export to Excel.
+
+**Report package (reserved)**: "Download report package" produces a standard JSON (trial balance + balance sheet + income statement + checks). If reporting to a parent or group is ever needed, set the report push URL under Finance Settings → Integration and use "Push report package" (HMAC-signed with the voucher webhook secret).

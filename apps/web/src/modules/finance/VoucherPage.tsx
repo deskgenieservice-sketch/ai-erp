@@ -1,5 +1,5 @@
 // 凭证管理:按帐套/期间/状态查询凭证,详情抽屉内可改科目与辅助核算,支持审核、推送、作废、重新生成、红冲
-import { CheckOutlined, DownloadOutlined, SearchOutlined, SendOutlined, SyncOutlined } from '@ant-design/icons';
+import { CheckOutlined, DownloadOutlined, PlusOutlined, SearchOutlined, SendOutlined, SyncOutlined } from '@ant-design/icons';
 import {
   App, Button, Card, DatePicker, Descriptions, Drawer, Input, Modal, Popconfirm, Select, Space, Table, Tabs, Tag, Tooltip, Typography,
 } from 'antd';
@@ -13,13 +13,15 @@ import { useAuth } from '../../auth/AuthProvider';
 import { money, Named, pickName } from '../../utils/format';
 import { refLabel, useMasterdata } from '../../utils/masterdata';
 import { useApi } from '../../utils/useApi';
+import { BookRow as GlBook } from './glShared';
+import { ManualVoucherDrawer } from './ManualVoucherDrawer';
 
 type Status = 'pending' | 'approved' | 'pushed' | 'failed' | 'void';
 interface BookRow extends Named { id: string; code: string; type: 'company' | 'project' }
 interface VoucherRow {
   id: string; voucherNo: string; voucherDate: string; period: string; word: string; summary: string; sourceType: string; sourceId: string;
   sourceNo: string; status: Status; totalDebit: string; totalCredit: string; attachments: number; externalId: string | null;
-  pushError: string | null; pushedAt: string | null; book: Named & { code: string };
+  pushError: string | null; pushedAt: string | null; book: Named & { code: string }; createdById: string | null;
   /** 冲销本凭证的红字凭证 / 本凭证冲销的原凭证 */
   reversal: { id: string; voucherNo: string; status: Status } | null;
   reversalOf: { id: string; voucherNo: string } | null;
@@ -40,13 +42,13 @@ type LinePatch = Partial<Pick<LineRow, 'accountCode' | 'deptId' | 'projectId' | 
 const STATUSES: Status[] = ['pending', 'approved', 'pushed', 'failed', 'void'];
 const STATUS_COLOR: Record<Status, string | undefined> = { pending: undefined, approved: 'blue', pushed: 'green', failed: 'red', void: undefined };
 // ponytail: 单据类型写死为已接入凭证的类型;新增类型需同步这里,升级路径是由后端 /finance/settings 的 docTypes 下发(需 finance:settings 权限)
-const SOURCE_TYPES = ['expense_claim', 'travel_claim', 'loan_bill', 'goods_receipt', 'delivery_note', 'receipt', 'payment', 'owner_measurement', 'sub_settlement', 'material_issue', 'material_return', 'payment_request', 'deposit_payment', 'fx_revaluation'];
+const SOURCE_TYPES = ['expense_claim', 'travel_claim', 'loan_bill', 'goods_receipt', 'delivery_note', 'receipt', 'payment', 'owner_measurement', 'sub_settlement', 'material_issue', 'material_return', 'payment_request', 'deposit_payment', 'fx_revaluation', 'manual', 'opening', 'pl_closing'];
 const RED = '#ff4d4f';
 
 export default function VoucherPage() {
   const { t } = useTranslation();
   const { message, modal } = App.useApp();
-  const { can } = useAuth();
+  const { can, me } = useAuth();
   const navigate = useNavigate();
   const md = useMasterdata();
   const canManage = can('finance:voucher:manage');
@@ -60,6 +62,8 @@ export default function VoucherPage() {
   const [markOpen, setMarkOpen] = useState(false);
   const [markIds, setMarkIds] = useState<Record<string, string>>({});
   const [reverseOpen, setReverseOpen] = useState(false);
+  // 手工凭证:新增(id = null)/ 修改(id)
+  const [manual, setManual] = useState<{ open: boolean; id: string | null }>({ open: false, id: null });
   const [reverseForm, setReverseForm] = useState({ reason: '', date: dayjs().format('YYYY-MM-DD') });
 
   const books = useApi(() => api<BookRow[]>('/finance/books'), []);
@@ -167,6 +171,16 @@ export default function VoucherPage() {
     } catch (e) { fail(e); } finally { setBusy(false); }
   };
 
+  const removeManual = async () => {
+    if (!dv) return;
+    try {
+      await api(`/finance/vouchers/manual/${dv.id}`, { method: 'DELETE' });
+      message.success(t('vch.done'));
+      setDetailId(null);
+      await list.reload();
+    } catch (e) { fail(e); }
+  };
+
   const pushOne = async () => {
     if (!dv) return;
     setBusy(true);
@@ -223,7 +237,8 @@ export default function VoucherPage() {
   ];
 
   // ---- 详情分录 ----
-  const editable = canManage && dv?.status === 'pending';
+  // 手工凭证在录入抽屉里修改,这里只读
+  const editable = canManage && dv?.status === 'pending' && dv?.sourceType !== 'manual';
   const val = <K extends keyof LinePatch>(l: LineRow, k: K) => (k in (edits[l.id] ?? {}) ? edits[l.id][k] : l[k]) as LineRow[K];
   const setEdit = (l: LineRow, p: LinePatch) => setEdits((s) => ({ ...s, [l.id]: { ...s[l.id], ...p } }));
   /** 当前分录生效的科目(含本地改动后的科目要求) */
@@ -348,6 +363,7 @@ export default function VoucherPage() {
             <Button icon={<CheckOutlined />} loading={busy} onClick={() => needSelection() && batch('/finance/vouchers/approve-batch', selected.map((v) => v.id), selected)}>{t('vch.approveBatch')}</Button>
             <Button icon={<SendOutlined />} loading={busy} onClick={() => needSelection() && batch('/finance/vouchers/push', selected.map((v) => v.id), selected)}>{t('vch.pushBatch')}</Button>
             <Button onClick={() => needSelection() && setMarkOpen(true)}>{t('vch.markPushed')}</Button>
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => setManual({ open: true, id: null })}>{t('gl.newVoucher')}</Button>
           </>
         )}
         <Button icon={<DownloadOutlined />} onClick={exportExcel}>{t('vch.exportExcel')}</Button>
@@ -383,6 +399,12 @@ export default function VoucherPage() {
         />
       </Modal>
 
+      <ManualVoucherDrawer
+        open={manual.open} voucherId={manual.id} books={books.data as unknown as GlBook[] | undefined} defaultBookId={query.bookId || (books.data?.find((b) => (b as unknown as GlBook).isDefault) ?? books.data?.[0])?.id}
+        onClose={() => setManual({ open: false, id: null })}
+        onSaved={async () => { setManual({ open: false, id: null }); await refresh(); }}
+      />
+
       <Modal
         open={reverseOpen} title={`${t('vch.reverse')} ${dv?.voucherNo ?? ''}`} destroyOnHidden confirmLoading={busy}
         okButtonProps={{ danger: true }} onCancel={() => setReverseOpen(false)} onOk={reverse}
@@ -408,7 +430,13 @@ export default function VoucherPage() {
         title={`${t('vch.detail')} ${dv?.voucherNo ?? ''}`} loading={detail.loading && !dv}
         footer={dv && canManage && (
           <Space wrap>
-            {st === 'pending' && <Button type="primary" disabled={!dirty} loading={busy} onClick={saveLines}>{t('vch.saveLines')}</Button>}
+            {st === 'pending' && dv.sourceType === 'manual' && dv.createdById === me?.id && (
+              <>
+                <Button type="primary" onClick={() => setManual({ open: true, id: dv.id })}>{t('gl.editVoucher')}</Button>
+                <Popconfirm title={t('common.confirmDelete')} okButtonProps={{ danger: true }} onConfirm={removeManual}><Button danger>{t('common.delete')}</Button></Popconfirm>
+              </>
+            )}
+            {st === 'pending' && dv.sourceType !== 'manual' && <Button type="primary" disabled={!dirty} loading={busy} onClick={saveLines}>{t('vch.saveLines')}</Button>}
             {st === 'pending' && <Button disabled={dirty} loading={busy} onClick={() => act('approve')}>{t('vch.approve')}</Button>}
             {(st === 'approved' || st === 'failed') && <Button loading={busy} onClick={() => act('unapprove')}>{t('vch.unapprove')}</Button>}
             {(st === 'approved' || st === 'failed') && <Button type="primary" loading={busy} onClick={pushOne}>{t('vch.push')}</Button>}

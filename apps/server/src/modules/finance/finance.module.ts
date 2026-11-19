@@ -15,6 +15,9 @@ import { FINANCE_DEFS } from './finance.defs';
 import { CONNECTOR_SECRETS } from './connectors';
 import { revaluationRows } from './fx-revaluation';
 import { DEFAULT_ACCOUNT_KEYS, FinanceSettings } from './posting';
+import { GlController } from './gl.controller';
+import { GlService } from './gl.service';
+import { StatementsService } from './statements.service';
 import { VoucherService } from './voucher.service';
 
 const period = z.string().regex(/^\d{4}-\d{2}$/);
@@ -28,6 +31,7 @@ const settingsSchema = z.object({
   connector: z.enum(['manual', 'webhook', 'kingdee', 'yonyou', 'sap']),
   webhookUrl: z.union([z.url(), z.literal('')]),
   connectorConfig: z.record(z.string().max(40), z.string().trim().max(500)).default({}),
+  reportWebhookUrl: z.union([z.url(), z.literal('')]).default(''),
   voucherWord: z.string().trim().min(1).max(4),
 });
 
@@ -362,7 +366,7 @@ class FinanceController {
   }
 }
 
-@Module({ controllers: [FinanceController], providers: [VoucherService], exports: [VoucherService] })
+@Module({ controllers: [FinanceController, GlController], providers: [VoucherService, GlService, StatementsService], exports: [VoucherService] })
 export class FinanceModule implements OnModuleInit {
   private readonly logger = new Logger('Finance');
 

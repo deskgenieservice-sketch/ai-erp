@@ -1206,6 +1206,7 @@ model Voucher {
   totalDebit   Decimal       @default(0) @db.Decimal(18, 2)
   totalCredit  Decimal       @default(0) @db.Decimal(18, 2)
   attachments  Int           @default(0)
+  createdById  String? // 制单人(手工凭证 / 期初 / 结转);按业务单据自动生成的为空
   reviewerId   String?
   reviewedAt   DateTime?
   pushedAt     DateTime?

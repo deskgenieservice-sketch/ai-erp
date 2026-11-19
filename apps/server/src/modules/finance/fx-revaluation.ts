@@ -77,7 +77,7 @@ export async function fxRevaluationRule(ctx: PostingContext, docId: string): Pro
     groups.set(r.projectId ?? '', lines);
   }
   return {
-    date: periodEnd(period), summary: `期末调汇 ${period}`, sourceNo: `调汇 ${period}`, attachments: 0,
+    date: periodEnd(period), summary: `期末调汇 ${period}`, sourceNo: `调汇 ${period}`, attachments: 0, bookId,
     groups: [...groups].map(([projectId, lines]) => ({ projectId: projectId || null, lines })),
   };
 }

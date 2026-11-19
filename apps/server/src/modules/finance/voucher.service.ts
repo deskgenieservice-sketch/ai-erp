@@ -77,7 +77,7 @@ export class VoucherService {
   }
 
   /** 项目有独立帐套 → 项目帐套;否则默认公司帐套 */
-  private async bookFor(projectId: string | null) {
+  async bookFor(projectId: string | null) {
     if (projectId) {
       const own = await this.prisma.accountBook.findFirst({ where: { projectId, isActive: true } });
       if (own) return own;
@@ -86,7 +86,7 @@ export class VoucherService {
   }
 
   /** 已关账期间顺延到下一个开放期间 */
-  private periodFor(date: Date, closedPeriod: string | null): { date: Date; period: string; shifted: boolean } {
+  periodFor(date: Date, closedPeriod: string | null): { date: Date; period: string; shifted: boolean } {
     const period = date.toISOString().slice(0, 7);
     if (!closedPeriod || period > closedPeriod) return { date, period, shifted: false };
     const [y, m] = closedPeriod.split('-').map(Number);
@@ -110,7 +110,7 @@ export class VoucherService {
   }
 
   /** 下一个凭证号与会计期间(已关账期间顺延) */
-  private async numberFor(tx: Prisma.TransactionClient, book: { code: string; closedPeriod: string | null }, date: Date, word: string) {
+  async numberFor(tx: Prisma.TransactionClient, book: { code: string; closedPeriod: string | null }, date: Date, word: string) {
     const p = this.periodFor(date, book.closedPeriod);
     const voucherNo = await generateCode(tx, `voucher:${book.code}:${p.period}`, p.date, {
       key: `voucher:${book.code}:${p.period}`, nameZh: '凭证号', nameEn: 'Voucher No.', prefix: `${word}-${book.code}-${p.period.replace('-', '')}-`, datePart: 'none', seqWidth: 4,
@@ -135,8 +135,9 @@ export class VoucherService {
       if (!draft) return;
       // 按帐套合并分组
       const byBook = new Map<string, { book: Awaited<ReturnType<VoucherService['bookFor']>>; lines: DraftLine[] }>();
+      const fixedBook = draft.bookId ? await tx.accountBook.findUnique({ where: { id: draft.bookId } }) : null;
       for (const g of draft.groups) {
-        const book = await this.bookFor(g.projectId);
+        const book = fixedBook ?? (await this.bookFor(g.projectId));
         const entry = byBook.get(book.id) ?? { book, lines: [] };
         entry.lines.push(...g.lines.filter((l) => !l.debit.isZero() || !l.credit.isZero()));
         byBook.set(book.id, entry);
@@ -176,14 +177,14 @@ export class VoucherService {
 
   // ---------------- 审核 / 修改 / 作废 ----------------
 
-  private async load(id: string): Promise<VoucherWithLines> {
+  async load(id: string): Promise<VoucherWithLines> {
     const v = await this.prisma.voucher.findUnique({ where: { id }, include: { lines: { orderBy: { seq: 'asc' } }, book: { include: { parent: true } }, reversal: true } });
     if (!v) throw new BizException('common.notFound', 404);
     return v;
   }
 
   /** 审核校验:借贷平衡、科目为在用末级、辅助核算齐全 */
-  async check(v: VoucherWithLines) {
+  async check(v: { lines: Pick<VoucherWithLines['lines'][number], 'seq' | 'accountCode' | 'debit' | 'credit' | 'deptId' | 'projectId' | 'partnerId' | 'employeeId' | 'contractCode'>[] }) {
     const dr = v.lines.reduce((s, l) => s.add(l.debit), ZERO);
     const cr = v.lines.reduce((s, l) => s.add(l.credit), ZERO);
     if (!dr.equals(cr)) throw new BizException('finance.unbalanced', 400, { debit: dr.toString(), credit: cr.toString() });
@@ -202,6 +203,8 @@ export class VoucherService {
   async approve(id: string, user: AuthUser | null) {
     const v = await this.load(id);
     if (v.status !== 'pending') throw new BizException('finance.voucherState');
+    // 不相容职务分离:手工凭证的制单人不能审核自己的凭证
+    if (v.createdById && user && v.createdById === user.id) throw new BizException('finance.selfApprove');
     await this.check(v);
     await this.prisma.voucher.update({ where: { id }, data: { status: 'approved', reviewerId: user?.id ?? null, reviewedAt: new Date() } });
     await this.audit.log(user?.id ?? null, 'finance.voucher.approve', `voucher:${id}`, { voucherNo: v.voucherNo });
@@ -245,7 +248,8 @@ export class VoucherService {
    */
   async regenerate(id: string, user: AuthUser) {
     const v = await this.load(id);
-    if (v.reversalOfId) throw new BizException('finance.voucherState');
+    // 手工凭证 / 期初没有来源单据,不能「重新生成」(否则删掉后生成不回来)
+    if (v.reversalOfId || !POSTING_RULES[v.sourceType]) throw new BizException('finance.voucherState');
     if (v.reversal) {
       if (v.reversal.status === 'pending') throw new BizException('finance.reversalPending', 400, { no: v.reversal.voucherNo });
     } else {

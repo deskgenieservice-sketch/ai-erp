@@ -1,0 +1,135 @@
+// 总账接口:手工凭证、期初余额、账簿、期末结账、财务报表、报送包
+import { Body, Controller, Delete, Get, Param, Post, Put, Query, Res, StreamableFile } from '@nestjs/common';
+import type { Response } from 'express';
+import { z } from 'zod';
+import { AuthUser, CurrentUser, RequirePerm } from '../../common/auth';
+import { ZodPipe } from '../../common/http';
+import { GlService, manualSchema, openingSchema } from './gl.service';
+import { StatementsService } from './statements.service';
+
+const period = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
+const flag = z.enum(['1', '0']).default('0').transform((v) => v === '1');
+const rangeQuery = z.object({ bookId: z.string().min(1).max(40), from: period, to: period, includeChildren: flag });
+const auxDim = z.enum(['deptId', 'projectId', 'partnerId', 'employeeId', 'contractCode']);
+const bookPeriod = z.object({ bookId: z.string().min(1).max(40), period, includeChildren: flag.optional() });
+
+@Controller('finance')
+export class GlController {
+  constructor(private readonly gl: GlService, private readonly statements: StatementsService) {}
+
+  // ---- 手工凭证 ----
+  @Post('vouchers/manual')
+  @RequirePerm('finance:voucher:manage')
+  createManual(@CurrentUser() u: AuthUser, @Body(new ZodPipe(manualSchema)) dto: z.infer<typeof manualSchema>) {
+    return this.gl.createManual(u, dto);
+  }
+
+  @Put('vouchers/manual/:id')
+  @RequirePerm('finance:voucher:manage')
+  updateManual(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body(new ZodPipe(manualSchema)) dto: z.infer<typeof manualSchema>) {
+    return this.gl.updateManual(u, id, dto);
+  }
+
+  @Delete('vouchers/manual/:id')
+  @RequirePerm('finance:voucher:manage')
+  deleteManual(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    return this.gl.deleteManual(u, id);
+  }
+
+  // ---- 期初余额 ----
+  @Get('opening/:bookId')
+  @RequirePerm('finance:voucher:view')
+  opening(@Param('bookId') bookId: string) {
+    return this.gl.opening(bookId);
+  }
+
+  @Put('opening/:bookId')
+  @RequirePerm('finance:voucher:manage')
+  saveOpening(@CurrentUser() u: AuthUser, @Param('bookId') bookId: string, @Body(new ZodPipe(openingSchema)) dto: z.infer<typeof openingSchema>) {
+    return this.gl.saveOpening(u, bookId, dto);
+  }
+
+  // ---- 账簿 ----
+  @Get('ledger/summary')
+  @RequirePerm('finance:voucher:view')
+  summary(@Query(new ZodPipe(rangeQuery.extend({ projectId: z.string().max(40).optional() }))) q: z.infer<typeof rangeQuery> & { projectId?: string }) {
+    return this.gl.summary(q);
+  }
+
+  @Get('ledger/detail')
+  @RequirePerm('finance:voucher:view')
+  detail(@Query(new ZodPipe(rangeQuery.extend({
+    accountCode: z.string().min(1).max(40), deptId: z.string().max(40).optional(), projectId: z.string().max(40).optional(),
+    partnerId: z.string().max(40).optional(), employeeId: z.string().max(40).optional(), contractCode: z.string().max(40).optional(),
+  }))) q: Parameters<GlService['detail']>[0]) {
+    return this.gl.detail(q);
+  }
+
+  @Get('ledger/aux')
+  @RequirePerm('finance:voucher:view')
+  aux(@Query(new ZodPipe(rangeQuery.extend({ accountCode: z.string().min(1).max(40), dim: auxDim }))) q: Parameters<GlService['auxBalance']>[0]) {
+    return this.gl.auxBalance(q);
+  }
+
+  // ---- 期末 ----
+  @Get('close/status')
+  @RequirePerm('finance:voucher:view')
+  closeStatus(@Query(new ZodPipe(bookPeriod)) q: z.infer<typeof bookPeriod>) {
+    return this.gl.closeStatus(q.bookId, q.period);
+  }
+
+  @Post('close/pl')
+  @RequirePerm('finance:voucher:manage')
+  closePl(@CurrentUser() u: AuthUser, @Body(new ZodPipe(bookPeriod)) dto: z.infer<typeof bookPeriod>) {
+    return this.gl.closePl(u, dto.bookId, dto.period);
+  }
+
+  @Post('close')
+  @RequirePerm('finance:voucher:manage')
+  close(@CurrentUser() u: AuthUser, @Body(new ZodPipe(bookPeriod)) dto: z.infer<typeof bookPeriod>) {
+    return this.gl.close(u, dto.bookId, dto.period);
+  }
+
+  @Post('close/reopen')
+  @RequirePerm('finance:voucher:manage')
+  reopen(@CurrentUser() u: AuthUser, @Body(new ZodPipe(z.object({ bookId: z.string().min(1).max(40) }))) dto: { bookId: string }) {
+    return this.gl.reopen(u, dto.bookId);
+  }
+
+  // ---- 报表 ----
+  @Get('statements/balance-sheet')
+  @RequirePerm('finance:voucher:view')
+  balanceSheet(@Query(new ZodPipe(bookPeriod)) q: z.infer<typeof bookPeriod>) {
+    return this.statements.balanceSheet(q.bookId, q.period, !!q.includeChildren);
+  }
+
+  @Get('statements/income')
+  @RequirePerm('finance:voucher:view')
+  income(@Query(new ZodPipe(bookPeriod)) q: z.infer<typeof bookPeriod>) {
+    return this.statements.incomeStatement(q.bookId, q.period, !!q.includeChildren);
+  }
+
+  @Get('statements/export')
+  @RequirePerm('finance:voucher:view')
+  async exportStatements(@Query(new ZodPipe(bookPeriod)) q: z.infer<typeof bookPeriod>, @Res({ passthrough: true }) res: Response) {
+    const buf = await this.statements.exportExcel(q.bookId, q.period, !!q.includeChildren);
+    res.set({
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(`财务报表-${q.period}.xlsx`)}`,
+    });
+    return new StreamableFile(buf);
+  }
+
+  /** 报送包(标准 JSON):预留给将来向上级 / 集团报送,也可供外部系统拉取 */
+  @Get('report-package')
+  @RequirePerm('finance:voucher:view')
+  reportPackage(@Query(new ZodPipe(bookPeriod)) q: z.infer<typeof bookPeriod>) {
+    return this.statements.reportPackage(q.bookId, q.period, !!q.includeChildren);
+  }
+
+  @Post('report-package/push')
+  @RequirePerm('finance:settings')
+  pushReportPackage(@Body(new ZodPipe(bookPeriod)) dto: z.infer<typeof bookPeriod>) {
+    return this.statements.pushReportPackage(dto.bookId, dto.period, !!dto.includeChildren);
+  }
+}

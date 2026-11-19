@@ -14,7 +14,7 @@ import { useApi } from '../../utils/useApi';
 type Connector = 'manual' | 'webhook' | 'kingdee' | 'yonyou' | 'sap';
 interface Settings {
   accounts: Record<string, string>; projectExpenseToContractCost: boolean; enabledDocTypes: string[];
-  autoApprove: boolean; autoPush: boolean; connector: Connector; webhookUrl: string; voucherWord: string; connectorConfig: Record<string, string>;
+  autoApprove: boolean; autoPush: boolean; connector: Connector; webhookUrl: string; voucherWord: string; connectorConfig: Record<string, string>; reportWebhookUrl?: string;
 }
 interface SettingsResult {
   settings: Settings; accountKeys: (Named & { key: string; defaultCode: string })[]; docTypes: (Named & { code: string })[];
@@ -222,6 +222,9 @@ export default function FinanceSettingsPage() {
             </Space>
           </Form.Item>
         )}
+        <Form.Item label={t('gl.reportWebhookUrl')}>
+          <Input value={settings.reportWebhookUrl ?? ''} placeholder="https://" onChange={(e) => patch({ reportWebhookUrl: e.target.value })} />
+        </Form.Item>
         <Form.Item label={t('fin.autoApprove')}>
           <Switch checked={settings.autoApprove} onChange={(v) => patch(v ? { autoApprove: v } : { autoApprove: false, autoPush: false })} />
         </Form.Item>

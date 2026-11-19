@@ -9,6 +9,7 @@
 import { Prisma } from '@prisma/client';
 import { BizException } from '../../common/http';
 import { fxRevaluationRule } from './fx-revaluation';
+import { plClosingRule } from './pl-closing';
 
 export type Db = Prisma.TransactionClient;
 
@@ -22,6 +23,8 @@ export const DEFAULT_ACCOUNT_KEYS: Record<string, { code: string; nameZh: string
   prepayment: { code: '1123', nameZh: '预付账款', nameEn: 'Prepayments' },
   taxPayable: { code: '2221', nameZh: '应交税费', nameEn: 'Taxes payable' },
   fxGainLoss: { code: '6603.01', nameZh: '财务费用-汇兑损益', nameEn: 'Exchange gains and losses' },
+  currentProfit: { code: '4103', nameZh: '本年利润', nameEn: 'Current year profit' },
+  retainedEarnings: { code: '4104.01', nameZh: '利润分配-未分配利润', nameEn: 'Retained earnings' },
   inventory: { code: '1405', nameZh: '库存商品', nameEn: 'Inventory' },
   ap: { code: '2202.01', nameZh: '应付账款-货款及分包款', nameEn: 'AP - trade & subcontract' },
   retentionPayable: { code: '2202.02', nameZh: '应付账款-质保金', nameEn: 'AP - retention' },
@@ -49,6 +52,8 @@ export interface FinanceSettings {
   webhookUrl: string;
   /** 金蝶 / 用友 / SAP 连接参数(非敏感;密码密钥走环境变量,见 connectors.ts) */
   connectorConfig: Record<string, string>;
+  /** 报表报送地址(预留:向上级 / 集团推送科目余额表与报表) */
+  reportWebhookUrl: string;
   voucherWord: string;
 }
 
@@ -61,6 +66,7 @@ export const DEFAULT_FINANCE_SETTINGS: FinanceSettings = {
   connector: 'manual',
   webhookUrl: '',
   connectorConfig: {},
+  reportWebhookUrl: '',
   voucherWord: '记',
 };
 
@@ -90,6 +96,8 @@ export interface DraftVoucher {
   sourceNo: string;
   attachments: number;
   groups: DraftGroup[];
+  /** 指定记入的帐套(期末调汇、结转损益等按帐套发起的凭证);不填时按分录项目决定帐套 */
+  bookId?: string;
 }
 
 const D = (v: unknown) => new Prisma.Decimal(String(v ?? 0));
@@ -138,11 +146,13 @@ async function ctOf(db: Db, model: 'salesContract' | 'purchaseOrder' | 'mainCont
 // ---------------- 规则 ----------------
 
 /** 手工发起的凭证(不受「生成凭证的单据类型」开关控制) */
-export const MANUAL_RULES = new Set(['fx_revaluation']);
+export const MANUAL_RULES = new Set(['fx_revaluation', 'pl_closing']);
 
 export const POSTING_RULES: Record<string, PostingRule> = {
   /** 期末调汇:按期末汇率重估外币货币性科目,差额记汇兑损益(见 fx-revaluation.ts) */
   fx_revaluation: fxRevaluationRule,
+  /** 结转损益:损益类科目余额转本年利润(12 月再转未分配利润),见 pl-closing.ts */
+  pl_closing: plClosingRule,
 
   /** 通用报销:借 费用(按费用科目映射 / 工程项目进合同履约成本)  贷 其他应付款-员工报销;按项目拆分组 */
   expense_claim: async (ctx, id) => {

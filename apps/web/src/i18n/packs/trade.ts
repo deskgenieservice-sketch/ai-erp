@@ -2,7 +2,7 @@
 const pack = {
   'zh-CN': {
     doctype: {
-      fx_revaluation: '期末调汇', quotation: '销售报价单', sales_contract: '销售合同', purchase_requisition: '采购申请', purchase_inquiry: '采购询价单', purchase_order: '采购订单', goods_receipt: '入库单', delivery_note: '发货单', receipt: '收款单', payment: '付款单',
+      fx_revaluation: '期末调汇', manual: '手工凭证', opening: '期初余额', pl_closing: '结转损益', quotation: '销售报价单', sales_contract: '销售合同', purchase_requisition: '采购申请', purchase_inquiry: '采购询价单', purchase_order: '采购订单', goods_receipt: '入库单', delivery_note: '发货单', receipt: '收款单', payment: '付款单',
       expense_claim: '通用报销单',
       travel_claim: '差旅费报销单', loan_bill: '借款单', payment_request: '业务支付申请', deposit_payment: '保证金付款单',
       seal_request: '用印申请', supplies_request: '办公用品申领', asset_request: '固定资产管理', leave_request: '请假审批', overseas_trip: '因公出国(境)审批',
@@ -27,7 +27,7 @@ const pack = {
   },
   'en-US': {
     doctype: {
-      fx_revaluation: 'FX Revaluation', quotation: 'Sales Quotation', sales_contract: 'Sales Contract', purchase_requisition: 'Purchase Requisition', purchase_inquiry: 'Purchase RFQ', purchase_order: 'Purchase Order', goods_receipt: 'Goods Receipt', delivery_note: 'Delivery Note', receipt: 'Receipt', payment: 'Payment',
+      fx_revaluation: 'FX Revaluation', manual: 'Manual Voucher', opening: 'Opening Balances', pl_closing: 'P&L Closing', quotation: 'Sales Quotation', sales_contract: 'Sales Contract', purchase_requisition: 'Purchase Requisition', purchase_inquiry: 'Purchase RFQ', purchase_order: 'Purchase Order', goods_receipt: 'Goods Receipt', delivery_note: 'Delivery Note', receipt: 'Receipt', payment: 'Payment',
       expense_claim: 'Expense Claim',
       travel_claim: 'Travel Expense Claim', loan_bill: 'Loan Request', payment_request: 'Payment Request', deposit_payment: 'Deposit Payment',
       seal_request: 'Seal Usage Request', supplies_request: 'Office Supplies Request', asset_request: 'Fixed Asset Request', leave_request: 'Leave Request', overseas_trip: 'Overseas Business Trip',
