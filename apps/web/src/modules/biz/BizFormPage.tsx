@@ -96,7 +96,12 @@ export default function BizFormPage() {
   }, [ready, doc, form]);
 
   const fp = meta?.fieldPerms ?? {};
-  const allFields = useMemo(() => (meta ? [...builtinFields(t, meta.amountFromHeader), ...meta.fields] : []), [meta, t]);
+  // 无金额明细的单据(进度计划等)不显示币种与金额;值仍保留在表单里随保存提交
+  const AMOUNT_KEYS = ['currency', 'rate', 'totalAmount', 'baseAmount'];
+  const allFields = useMemo(
+    () => (meta ? [...builtinFields(t, meta.amountFromHeader).filter((f) => !meta.plainLines || !AMOUNT_KEYS.includes(f.key)), ...meta.fields] : []),
+    [meta, t], // eslint-disable-line react-hooks/exhaustive-deps
+  );
   const currency = Form.useWatch('currency', form);
   const headerAmount = Form.useWatch('totalAmount', form);
   const docDate = Form.useWatch('docDate', form);
@@ -106,7 +111,7 @@ export default function BizFormPage() {
 
   // —— 金额计算(与服务端规则一致,服务端会重算)——
   const lineAmount = (l: DocLine) => round2(Number(l.qty ?? 0) * Number(l.price ?? 0));
-  const total = meta?.amountFromHeader ? Number(headerAmount ?? 0) : round2(lines.reduce((s, l) => s + lineAmount(l), 0));
+  const total = meta?.amountFromHeader ? Number(headerAmount ?? 0) : round2(lines.filter((l) => !meta?.totalFlag || l[meta.totalFlag]).reduce((s, l) => s + lineAmount(l), 0));
 
   // —— 明细操作 ——
   const patchLine = (key: string, patch: Record<string, unknown>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));

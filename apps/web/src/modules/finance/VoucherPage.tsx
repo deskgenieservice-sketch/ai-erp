@@ -39,8 +39,8 @@ type LinePatch = Partial<Pick<LineRow, 'accountCode' | 'deptId' | 'projectId' | 
 
 const STATUSES: Status[] = ['pending', 'approved', 'pushed', 'failed', 'void'];
 const STATUS_COLOR: Record<Status, string | undefined> = { pending: undefined, approved: 'blue', pushed: 'green', failed: 'red', void: undefined };
-// ponytail: 单据类型写死为已接入凭证的 9 类;新增类型需同步这里,升级路径是由后端 /finance/settings 的 docTypes 下发(需 finance:settings 权限)
-const SOURCE_TYPES = ['expense_claim', 'travel_claim', 'loan_bill', 'goods_receipt', 'delivery_note', 'receipt', 'payment', 'owner_measurement', 'sub_settlement'];
+// ponytail: 单据类型写死为已接入凭证的 10 类;新增类型需同步这里,升级路径是由后端 /finance/settings 的 docTypes 下发(需 finance:settings 权限)
+const SOURCE_TYPES = ['expense_claim', 'travel_claim', 'loan_bill', 'goods_receipt', 'delivery_note', 'receipt', 'payment', 'owner_measurement', 'sub_settlement', 'material_issue'];
 const RED = '#ff4d4f';
 
 export default function VoucherPage() {

@@ -52,6 +52,16 @@ Approval: Department Head. Once approved, click "Generate" → "Convert to Sales
 
 "Shipped" on each line is updated when delivery notes are approved. The contract header shows shipping and collection progress bars.
 
+## Purchase RFQ (quote comparison)
+
+Compare quotes from several suppliers before buying. Generate it from a sales contract ("Generate → Create Purchase RFQ") or create it directly.
+
+1. Each line is one supplier's quote for one item: item, quantity, supplier, quoted price, lead days; add one line per supplier for the same item;
+2. Switch on "Awarded" for the winning line; **each item must have exactly one awarded supplier**;
+3. If the awarded price is not the lowest, a reason (lead time, quality, …) is required in the line remark;
+4. The document amount counts awarded lines only; approval: Department Head → Finance;
+5. Once approved, "Generate → Create PO for Awarded Supplier" creates one purchase order per awarded supplier, one supplier at a time, with the awarded items and prices.
+
 ## Purchase Order
 
 Generate it from a sales contract (purchase-to-order) or create it directly. Select a supplier and enter unit prices. "Received" on lines and "Paid" on the header are updated by approved goods receipts and payments.

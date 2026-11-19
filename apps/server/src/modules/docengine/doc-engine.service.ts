@@ -134,6 +134,7 @@ export class DocEngineService {
     return {
       code: def.code, nameZh: def.nameZh, nameEn: def.nameEn, prefix: def.prefix,
       sections: def.sections, fields: def.fields, lineColumns: def.lineColumns ?? [], amountFromHeader: !!def.amountFromHeader,
+      plainLines: !!def.plainLines, totalFlag: def.totalFlag ?? null,
       pushTo: (def.pushTo ?? []).filter((p) => hasPerm(user, `${this.def(p.target).perm}:create`)).map((p) => ({ target: p.target, labelZh: p.labelZh, labelEn: p.labelEn })),
       canCreate: hasPerm(user, `${def.perm}:create`),
       fieldPerms: fp.forResource(def.code),
@@ -143,7 +144,7 @@ export class DocEngineService {
   async list(def: DocDef, user: AuthUser, q: z.infer<typeof listQuery>) {
     this.assertPerm(user, def, 'view');
     const scopeWhere = q.scope === 'all'
-      ? this.dataScope.where(await this.dataScope.resolve(user, def.code), user, { ownerFields: ['createdById', 'ownerId'], deptField: 'deptId' })
+      ? this.dataScope.where(await this.dataScope.resolve(user, def.code), user, { ownerFields: ['createdById', 'ownerId'], deptField: 'deptId', projectField: this.projectField(def) })
       : { OR: [{ createdById: user.id }, { ownerId: user.id }] };
     const textFields = ['docNo', 'remark', ...def.fields.filter((f) => f.type === 'text').map((f) => f.key)];
     const where = {
@@ -228,11 +229,19 @@ export class DocEngineService {
     return out;
   }
 
+  /** 单据的项目字段(用于「参与项目」数据范围);没有项目字段的单据不按项目共享 */
+  private projectField(def: DocDef) {
+    return def.fields.some((f) => f.key === 'projectId') ? 'projectId' : undefined;
+  }
+
   async canViewByScope(def: DocDef, user: AuthUser, id: string) {
-    const row = await this.delegate(def).findUnique({ where: { id }, select: { createdById: true, ownerId: true, deptId: true } });
+    const pf = this.projectField(def);
+    const row = await this.delegate(def).findUnique({ where: { id }, select: { createdById: true, ownerId: true, deptId: true, ...(pf ? { [pf]: true } : {}) } });
     if (!row) return false;
     const scope = await this.dataScope.resolve(user, def.code);
-    return this.dataScope.canSee(scope, user, { ownerIds: [row.createdById as string, row.ownerId as string], deptId: row.deptId as string });
+    return this.dataScope.canSee(scope, user, {
+      ownerIds: [row.createdById as string, row.ownerId as string], deptId: row.deptId as string, projectId: pf ? (row[pf] as string | null) : null,
+    });
   }
 
   // ---------------- 写入 ----------------
@@ -274,10 +283,11 @@ export class DocEngineService {
         for (const f of Object.keys(restricted)) if (f in r || prev) r[f] = prev ? prev[f] : r[f];
         const parsed = def.lineSchema!.parse(r) as Record<string, unknown>;
         const l = def.computeLine ? { ...parsed, ...def.computeLine(parsed) } : parsed;
+        if (def.plainLines) return { ...l, seq: i + 1 };
         const qty = D(l.qty).toDecimalPlaces(3);
         const price = D(l.price).toDecimalPlaces(4);
         const amount = qty.mul(price).toDecimalPlaces(2);
-        total = total.add(amount);
+        if (!def.totalFlag || l[def.totalFlag]) total = total.add(amount);
         return { ...l, seq: i + 1, qty, price, amount };
       });
     } else if (def.amountFromHeader) {

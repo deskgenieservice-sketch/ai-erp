@@ -20,6 +20,8 @@ import { createConnector, VoucherPayload } from './connectors';
 import { DEFAULT_FINANCE_SETTINGS, DraftLine, FinanceSettings, POSTING_RULES, PostingContext } from './posting';
 
 const ZERO = new Prisma.Decimal(0);
+/** knownDocTypes 出现之前已有的凭证规则 */
+const LEGACY_DOC_TYPES = ['expense_claim', 'travel_claim', 'loan_bill', 'goods_receipt', 'delivery_note', 'receipt', 'payment', 'owner_measurement', 'sub_settlement'];
 const num = (v: Prisma.Decimal | null | undefined) => Number(v ?? 0);
 
 type VoucherWithLines = Prisma.VoucherGetPayload<{ include: { lines: true; book: { include: { parent: true } }; reversal: true } }>;
@@ -35,10 +37,17 @@ export class VoucherService {
   async settings(): Promise<FinanceSettings> {
     const row = await this.prisma.setting.findUnique({ where: { key: 'finance' } });
     const saved = (row?.value ?? {}) as Partial<FinanceSettings>;
-    return { ...DEFAULT_FINANCE_SETTINGS, ...saved, accounts: { ...DEFAULT_FINANCE_SETTINGS.accounts, ...(saved.accounts ?? {}) } };
+    const merged = { ...DEFAULT_FINANCE_SETTINGS, ...saved, accounts: { ...DEFAULT_FINANCE_SETTINGS.accounts, ...(saved.accounts ?? {}) } };
+    // 保存设置之后新增的凭证规则默认启用(早期保存的设置没有 knownDocTypes,视为当时只有最初 9 类)
+    if (saved.enabledDocTypes) {
+      const known = new Set(saved.knownDocTypes ?? LEGACY_DOC_TYPES);
+      merged.enabledDocTypes = [...saved.enabledDocTypes, ...DEFAULT_FINANCE_SETTINGS.enabledDocTypes.filter((t) => !known.has(t) && !saved.enabledDocTypes!.includes(t))];
+    }
+    return merged;
   }
 
-  async saveSettings(s: FinanceSettings, userId: string) {
+  async saveSettings(input: FinanceSettings, userId: string) {
+    const s = { ...input, knownDocTypes: Object.keys(POSTING_RULES) };
     await this.prisma.setting.upsert({
       where: { key: 'finance' },
       create: { key: 'finance', value: s as unknown as Prisma.InputJsonValue, updatedBy: userId },
@@ -286,6 +295,7 @@ export class VoucherService {
       payment: () => this.prisma.fundBill.findMany({ where: { status: 'approved', docType: 'payment' }, select: { id: true } }),
       owner_measurement: () => this.prisma.ownerMeasurement.findMany({ where: { status: 'approved' }, select: { id: true } }),
       sub_settlement: () => this.prisma.subSettlement.findMany({ where: { status: 'approved' }, select: { id: true } }),
+      material_issue: () => this.prisma.materialIssue.findMany({ where: { status: 'approved' }, select: { id: true } }),
     };
     let created = 0;
     const errors: { docType: string; docId: string; message: string }[] = [];

@@ -2,15 +2,17 @@
 const pack = {
   'zh-CN': {
     doctype: {
-      quotation: '销售报价单', sales_contract: '销售合同', purchase_order: '采购订单', goods_receipt: '入库单', delivery_note: '发货单', receipt: '收款单', payment: '付款单',
+      quotation: '销售报价单', sales_contract: '销售合同', purchase_inquiry: '采购询价单', purchase_order: '采购订单', goods_receipt: '入库单', delivery_note: '发货单', receipt: '收款单', payment: '付款单',
       expense_claim: '通用报销单',
       travel_claim: '差旅费报销单', loan_bill: '借款单',
-      project_setup: '项目立项', bid: '投标报价', main_contract: '主合同', variation_order: '变更签证单', owner_measurement: '业主计量单', sub_contract: '分包合同', sub_variation: '分包变更签证', sub_settlement: '对下结算单',
+      project_setup: '项目立项', bid: '投标报价', main_contract: '主合同', variation_order: '变更签证单', owner_measurement: '业主计量单', sub_contract: '分包合同', sub_variation: '分包变更签证', sub_settlement: '对下结算单', material_issue: '工程领料单', schedule_plan: '进度计划', progress_report: '进度填报',
     },
     eng: {
       title: '项目看板', contract: '合同额', measured: '产值(已计量)', progress: '产值进度', received: '业主已收', subSettled: '对下结算',
-      subPaid: '分包已付', purchase: '采购', expense: '报销费用', cost: '成本合计', targetCost: '目标成本', margin: '毛利', marginRate: '毛利率',
-      trend: '月度产值与成本', costOver: '成本已超目标', caliber: '口径:收入 = 业主计量产值;成本 = 对下结算 + 采购订单 + 报销费用;金额为本位币(人民币)',
+      subPaid: '分包已付', purchase: '采购已下单(参考)', material: '材料(领料)', expense: '报销费用', schedule: '进度(计划 / 实际)', behind: '滞后', noPlan: '未编计划', cost: '成本合计', targetCost: '目标成本', margin: '毛利', marginRate: '毛利率',
+      trend: '月度产值与成本', costOver: '成本已超目标', caliber: '口径:收入 = 业主计量产值;成本 = 对下结算 + 工程领料 + 报销费用(采购入库先进库存,领用到项目才计成本);金额为本位币(人民币)',
+      members: '项目成员', addMember: '添加成员', memberUser: '人员', memberRole: '项目角色', memberPick: '请选择人员', role: { manager: '项目经理', member: '成员' },
+      membersHint: '项目成员可查看本项目的全部工程单据(角色数据范围为「参与项目」时生效)。项目经理或有「项目成员管理」权限的人可以维护;立项人与项目经理自动加入。',
       pickProject: '选择项目(PJ)', relationCount: '共 {{n}} 张单据', relationHint: '树形结构:项目 → 合同(CT)→ 由合同下推的后续单据(计量、结算、发货、收付款等);点击任一单据打开。',
       totalContract: '在建合同总额', totalMeasured: '累计产值', totalMargin: '累计毛利', projects: '工程项目',
     },
@@ -23,15 +25,17 @@ const pack = {
   },
   'en-US': {
     doctype: {
-      quotation: 'Sales Quotation', sales_contract: 'Sales Contract', purchase_order: 'Purchase Order', goods_receipt: 'Goods Receipt', delivery_note: 'Delivery Note', receipt: 'Receipt', payment: 'Payment',
+      quotation: 'Sales Quotation', sales_contract: 'Sales Contract', purchase_inquiry: 'Purchase RFQ', purchase_order: 'Purchase Order', goods_receipt: 'Goods Receipt', delivery_note: 'Delivery Note', receipt: 'Receipt', payment: 'Payment',
       expense_claim: 'Expense Claim',
       travel_claim: 'Travel Expense Claim', loan_bill: 'Loan Request',
-      project_setup: 'Project Initiation', bid: 'Bid', main_contract: 'Main Contract', variation_order: 'Variation Order', owner_measurement: 'Owner Measurement', sub_contract: 'Subcontract', sub_variation: 'Subcontract Variation', sub_settlement: 'Subcontract Settlement',
+      project_setup: 'Project Initiation', bid: 'Bid', main_contract: 'Main Contract', variation_order: 'Variation Order', owner_measurement: 'Owner Measurement', sub_contract: 'Subcontract', sub_variation: 'Subcontract Variation', sub_settlement: 'Subcontract Settlement', material_issue: 'Material Issue', schedule_plan: 'Schedule Plan', progress_report: 'Progress Report',
     },
     eng: {
       title: 'Project Dashboard', contract: 'Contract', measured: 'Measured value', progress: 'Progress', received: 'Collected', subSettled: 'Subcontract settled',
-      subPaid: 'Subcontract paid', purchase: 'Purchasing', expense: 'Expenses', cost: 'Total cost', targetCost: 'Target cost', margin: 'Margin', marginRate: 'Margin %',
-      trend: 'Monthly value vs. cost', costOver: 'Cost exceeds target', caliber: 'Revenue = certified measurement value; Cost = subcontract settlements + purchase orders + expense claims; amounts in base currency (CNY)',
+      subPaid: 'Subcontract paid', purchase: 'POs placed (ref.)', material: 'Materials issued', expense: 'Expenses', schedule: 'Schedule (plan / actual)', behind: 'Behind', noPlan: 'No plan', cost: 'Total cost', targetCost: 'Target cost', margin: 'Margin', marginRate: 'Margin %',
+      trend: 'Monthly value vs. cost', costOver: 'Cost exceeds target', caliber: 'Revenue = certified measurement value; Cost = subcontract settlements + materials issued + expense claims (purchases go to inventory and become cost when issued); amounts in base currency (CNY)',
+      members: 'Project Members', addMember: 'Add member', memberUser: 'User', memberRole: 'Project role', memberPick: 'Please select a user', role: { manager: 'Project manager', member: 'Member' },
+      membersHint: 'Members can see all engineering documents of this project (for roles whose data scope is "My projects"). The project manager or users with the member-management permission can edit; the initiator and project manager are added automatically.',
       pickProject: 'Select a project (PJ)', relationCount: '{{n}} documents', relationHint: 'Tree: project → contracts (CT) → follow-up documents generated from them (measurements, settlements, deliveries, receipts/payments); click any document to open it.',
       totalContract: 'Contracts in progress', totalMeasured: 'Total measured', totalMargin: 'Total margin', projects: 'Projects',
     },

@@ -26,6 +26,7 @@ Data permission determines whose data you can see. The available scopes are:
 - Entire company: data of the whole company.
 - All: data of all companies.
 - Specified departments: only the departments assigned to you.
+- My projects: all documents of projects where you are a member or the project manager (used for engineering documents; members are maintained under "Project Overview → Project Members").
 
 ## Rules for Multiple Roles
 

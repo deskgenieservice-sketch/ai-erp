@@ -11,7 +11,7 @@ import type { Request } from 'express';
 import { BizException } from './http';
 import { PrismaService } from './prisma';
 
-export type DataScope = 'self' | 'dept' | 'deptTree' | 'company' | 'all' | 'custom';
+export type DataScope = 'self' | 'dept' | 'deptTree' | 'company' | 'all' | 'custom' | 'project';
 
 export interface RoleScope {
   dataScope: DataScope;

@@ -11,7 +11,7 @@ import { Named, pickName } from '../../utils/format';
 import { buildOrgTree, OrgRow } from '../../utils/org';
 import { useApi } from '../../utils/useApi';
 
-type Scope = 'self' | 'dept' | 'deptTree' | 'company' | 'all' | 'custom';
+type Scope = 'self' | 'dept' | 'deptTree' | 'company' | 'all' | 'custom' | 'project';
 
 interface RoleRow extends Named {
   id: string; code: string; description: string | null; permissions: string[]; dataScope: Scope;

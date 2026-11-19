@@ -10,6 +10,7 @@ import { DocStatusTag } from '../../components/StatusTag';
 import { money, Named, pickName } from '../../utils/format';
 import { useMasterdata } from '../../utils/masterdata';
 import { useApi } from '../../utils/useApi';
+import { ProjectMembersButton } from './ProjectMembers';
 
 interface RelNode {
   docType: string; id: string; docNo: string; contractCode: string | null; title: string; status: string; amount: string; currency: string;
@@ -67,6 +68,7 @@ export default function ProjectRelationsPage() {
             <Tag color="geekblue" style={{ fontSize: 14, padding: '2px 10px' }}>{data.project.code}</Tag>
             <Typography.Text strong>{pickName(data.project)}</Typography.Text>
             <Typography.Text type="secondary">{t('eng.relationCount', { n: countNodes(data.tree) + data.expenseClaims.length })}</Typography.Text>
+            <ProjectMembersButton projectId={data.project.id} />
           </Space>
           <Typography.Paragraph type="secondary" style={{ fontSize: 12 }}>{t('eng.relationHint')}</Typography.Paragraph>
           {treeData.length ? <Tree treeData={treeData} defaultExpandAll blockNode selectable={false} key={projectId} /> : <Empty />}

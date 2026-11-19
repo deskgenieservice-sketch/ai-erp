@@ -91,6 +91,10 @@ export interface DocDef {
   amountFromHeader?: boolean;
   /** 明细派生计算:返回要覆盖的字段(须含 qty 与 price,金额 = qty × price),如差旅行合计 = 各项费用之和 */
   computeLine?: (line: Record<string, unknown>) => Record<string, unknown>;
+  /** 明细没有数量/单价/金额(如进度计划的任务),单据金额为 0 */
+  plainLines?: boolean;
+  /** 只有该布尔列为真的明细计入单据金额(如询价单只计中标行) */
+  totalFlag?: string;
   /** 保存时剔除数量为 0 的明细(计量/结算下推会带出全部清单行,只保留本期有量的) */
   dropZeroQty?: boolean;
   /** 表头派生字段计算(如按合同质保金比例算扣款与净额、按明细成本算毛利),保存时在服务端执行;lines 为已校验并算好金额的明细 */

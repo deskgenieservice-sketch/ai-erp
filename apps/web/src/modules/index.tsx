@@ -129,6 +129,7 @@ const expense: FrontModule = {
 const TRADE_DOCS = [
   { code: 'quotation', perm: 'trade:qt' },
   { code: 'sales_contract', perm: 'trade:sc' },
+  { code: 'purchase_inquiry', perm: 'trade:rq' },
   { code: 'purchase_order', perm: 'trade:po' },
   { code: 'goods_receipt', perm: 'trade:gr' },
   { code: 'delivery_note', perm: 'trade:dn' },
@@ -163,6 +164,9 @@ const ENG_DOCS = [
   { code: 'sub_contract', perm: 'eng:sub' },
   { code: 'sub_variation', perm: 'eng:svo' },
   { code: 'sub_settlement', perm: 'eng:ss' },
+  { code: 'material_issue', perm: 'eng:mi' },
+  { code: 'schedule_plan', perm: 'eng:sp' },
+  { code: 'progress_report', perm: 'eng:pr' },
 ];
 
 const engineering: FrontModule = {

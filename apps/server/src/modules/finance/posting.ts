@@ -23,6 +23,7 @@ export const DEFAULT_ACCOUNT_KEYS: Record<string, { code: string; nameZh: string
   employeePayable: { code: '2241.01', nameZh: '其他应付款-员工报销', nameEn: 'Employee reimbursements payable' },
   contractCost: { code: '5401.01', nameZh: '合同履约成本-分包成本', nameEn: 'Contract cost - subcontract' },
   contractCostOther: { code: '5401.02', nameZh: '合同履约成本-其他直接费', nameEn: 'Contract cost - other direct' },
+  contractCostMaterial: { code: '5401.03', nameZh: '合同履约成本-材料费', nameEn: 'Contract cost - materials' },
   revenueTrade: { code: '6001.01', nameZh: '主营业务收入-贸易', nameEn: 'Revenue - trading' },
   revenueEng: { code: '6001.02', nameZh: '主营业务收入-工程', nameEn: 'Revenue - construction' },
   costOfSales: { code: '6401', nameZh: '主营业务成本', nameEn: 'Cost of sales' },
@@ -35,6 +36,8 @@ export interface FinanceSettings {
   projectExpenseToContractCost: boolean;
   /** 生成凭证的单据类型(收入确认时点等会计政策由财务决定) */
   enabledDocTypes: string[];
+  /** 保存设置时系统已有的凭证规则;之后新增的规则默认启用,财务关掉的保持关闭 */
+  knownDocTypes?: string[];
   autoApprove: boolean;
   autoPush: boolean;
   connector: 'manual' | 'webhook' | 'kingdee' | 'yonyou' | 'sap';
@@ -45,7 +48,7 @@ export interface FinanceSettings {
 export const DEFAULT_FINANCE_SETTINGS: FinanceSettings = {
   accounts: Object.fromEntries(Object.entries(DEFAULT_ACCOUNT_KEYS).map(([k, v]) => [k, v.code])),
   projectExpenseToContractCost: true,
-  enabledDocTypes: ['expense_claim', 'travel_claim', 'loan_bill', 'goods_receipt', 'delivery_note', 'receipt', 'payment', 'owner_measurement', 'sub_settlement'],
+  enabledDocTypes: ['expense_claim', 'travel_claim', 'loan_bill', 'goods_receipt', 'delivery_note', 'receipt', 'payment', 'owner_measurement', 'sub_settlement', 'material_issue'],
   autoApprove: false,
   autoPush: false,
   connector: 'manual',
@@ -205,6 +208,19 @@ export const POSTING_RULES: Record<string, PostingRule> = {
       lines.push(ctx.dr('结转销售成本', ctx.account('costOfSales'), cost, baseCur, aux), ctx.cr('结转销售成本', ctx.account('inventory'), cost, baseCur, aux));
     }
     return { date: n.docDate, summary: `销售发货 ${n.blNo ?? n.docNo}`, sourceNo: n.docNo, attachments: 0, groups: [{ projectId: aux.projectId, lines }] };
+  },
+
+  /** 工程领料:借 合同履约成本-材料费(项目)  贷 库存商品(出库成本按移动加权平均,本位币) */
+  material_issue: async (ctx, id) => {
+    const m = await ctx.db.materialIssue.findUnique({ where: { id } });
+    if (!m || m.totalAmount.lte(0)) return null;
+    const cur = { currency: m.currency, rate: m.rate };
+    const aux = { projectId: m.projectId };
+    const lines = [
+      ctx.dr(`工程领料 ${m.usage}`, ctx.account('contractCostMaterial'), m.totalAmount, cur, aux),
+      ctx.cr(`工程领料 ${m.usage}`, ctx.account('inventory'), m.totalAmount, cur, aux),
+    ];
+    return { date: m.docDate, summary: `工程领料 ${m.usage}`, sourceNo: m.docNo, attachments: 0, groups: [{ projectId: m.projectId, lines }] };
   },
 
   /** 收款:借 银行存款  贷 应收账款(按来源归到项目与合同) */

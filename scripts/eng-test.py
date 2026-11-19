@@ -6,7 +6,10 @@
 覆盖:立项 → 生成项目档案;投标 → 下推主合同(BOQ);业主计量(只保留有量行、质保金、超量拦截)
       → 收款(按净额);分包合同 → 对下结算 → 付款;部门负责人自己发起时逐级上溯审批;项目看板汇总;
       变更签证(核减不低于已计量、改价须新增项、币种一致、回写清单与合同额、计量按新清单量控制);
-      分包变更签证(核减不低于已结算、回写分包清单与合同额、结算按新清单量控制、与主合同变更分开列示)。
+      分包变更签证(核减不低于已结算、回写分包清单与合同额、结算按新清单量控制、与主合同变更分开列示);
+      项目成员数据权限(非成员看不到、加入后可见、只有项目经理/管理权限可维护);
+      工程领料(库存校验、库管发料确认、移动加权平均出库成本、领料凭证、看板材料成本);
+      进度计划与填报(权重合计 100、计划/实际 %、累计不倒退、新计划继承完成情况)。
 """
 import json
 import sys
@@ -86,7 +89,7 @@ def submit(doc_type, doc_id, user):
     return call("POST", f"/biz/{doc_type}/{doc_id}/submit", T[user], {})
 
 
-T = {u: login(u) for u in ["zhangsan", "lisi", "wangwu", "qianqi", "zhoushi"]}
+T = {u: login(u) for u in ["zhangsan", "lisi", "wangwu", "qianqi", "zhoushi", "chenba", "zhengshiyi", "zhaoliu"]}
 APPROVERS = ["lisi", "wangwu", "qianqi", "zhoushi"]
 partners = {p["code"]: p["id"] for p in ok(call("GET", "/masterdata/partners", T["zhangsan"]))}
 print("① 项目立项")
@@ -248,6 +251,99 @@ _, ss2 = push_save("sub_contract", sb_id, "sub_settlement", "zhangsan", lambda d
 status, res = submit("sub_settlement", ss2, "zhangsan")
 check("结算按变更后分包清单量控制(土方剩 6000)", status == 400 and "6000" in str(res.get("message")), res.get("message"))
 ok(call("DELETE", f"/biz/sub_settlement/{ss2}", T["zhangsan"]))
+
+print("⑨ 项目成员数据权限")
+check("非项目成员(陈八,阿布贾项目部)看不到本项目主合同", call("GET", f"/biz/main_contract/{mc_id}", T["chenba"])[0] == 403)
+check("非成员的列表里也没有", all(x["id"] != mc_id for x in ok(call("GET", "/biz/main_contract?scope=all&pageSize=200", T["chenba"]))["items"]))
+users = {u["username"]: u["id"] for u in ok(call("GET", "/masterdata/users", T["zhangsan"]))}
+mem = ok(call("GET", f"/eng/projects/{project_id}/members", T["zhangsan"]))
+check("立项人自动成为项目成员,普通成员不能维护名单", any(m["userId"] == users["zhangsan"] for m in mem["members"]) and not mem["canManage"], mem)
+status, _ = call("PUT", f"/eng/projects/{project_id}/members", T["zhangsan"], {"members": []})
+check("普通成员修改成员名单被拒绝", status == 403)
+ok(call("PUT", f"/eng/projects/{project_id}/members", T["lisi"], {"members": [{"userId": users["zhangsan"], "role": "member"}, {"userId": users["chenba"], "role": "member"}]}))
+check("加入项目后陈八可以打开主合同、分包合同", call("GET", f"/biz/main_contract/{mc_id}", T["chenba"])[0] == 200 and call("GET", f"/biz/sub_contract/{sb_id}", T["chenba"])[0] == 200)
+check("加入项目后列表可见", any(x["id"] == mc_id for x in ok(call("GET", "/biz/main_contract?scope=all&pageSize=200", T["chenba"]))["items"]))
+ok(call("PUT", f"/eng/projects/{project_id}/members", T["lisi"], {"members": [{"userId": users["zhangsan"], "role": "member"}]}))
+check("移出项目后又看不到", call("GET", f"/biz/main_contract/{mc_id}", T["chenba"])[0] == 403)
+
+print("⑩ 工程领料")
+md_items = {i["code"]: i["id"] for i in ok(call("GET", "/masterdata/items", T["zhangsan"]))}
+whs = {w["code"]: w["id"] for w in ok(call("GET", "/masterdata/warehouses", T["zhangsan"]))}
+CEMENT, WH = md_items["M-CEM-001"], whs["WH-LOS"]
+# 先由库管员做一张入库,保证有库存
+gr = ok(call("GET", "/biz/goods_receipt/defaults", T["zhengshiyi"]))
+gr.update({"currency": "CNY", "warehouseId": WH, "lines": [{"itemId": CEMENT, "qty": 500, "price": 52}]})
+gr_id = ok(call("POST", "/biz/goods_receipt", T["zhengshiyi"], gr))["id"]
+ok(call("POST", f"/biz/goods_receipt/{gr_id}/submit", T["zhengshiyi"], {}))
+run_approvals("goods_receipt", gr_id, ["zhaoliu"])
+stock = lambda: ok(call("GET", f"/trade/stock?itemId={CEMENT}&warehouseId={WH}", T["wangwu"]))[0]
+before = stock()
+mi_id = create("material_issue", "zhangsan", {"projectId": project_id, "warehouseId": WH, "usage": "1# 楼基础垫层", "lines": [{"itemId": CEMENT, "qty": 1e7}]})
+status, res = submit("material_issue", mi_id, "zhangsan")
+check("领用量超过库存被拒绝", status == 400 and "库存" in str(res.get("message")), res.get("message"))
+d = get("material_issue", mi_id)
+d["lines"] = [{"itemId": CEMENT, "qty": 120}]
+ok(call("PUT", f"/biz/material_issue/{mi_id}", T["zhangsan"], d))
+ok(submit("material_issue", mi_id, "zhangsan"))
+who = run_approvals("material_issue", mi_id, ["lisi", "zhengshiyi", "wangwu"])
+check("领料经部门负责人 → 库管员发料确认", who == ["lisi", "zhengshiyi"], who)
+mi = get("material_issue", mi_id)
+after = stock()
+expect = round(float(before["amount"]) * 120 / float(before["qty"]), 2)
+check("出库成本按移动加权平均", abs(float(mi["totalAmount"]) - expect) < 0.02 and float(mi["lines"][0]["price"]) > 0, (mi["totalAmount"], expect))
+check("库存数量减少 120", abs(float(before["qty"]) - float(after["qty"]) - 120) < 1e-6, (before["qty"], after["qty"]))
+km = ok(call("GET", f"/biz/material_issue/{mi_id}", T["zhengshiyi"]))
+check("库管员看得到领料单但看不到成本", km.get("totalAmount") is None and km["lines"][0].get("price") is None, km.get("totalAmount"))
+vs = ok(call("GET", f"/finance/vouchers?keyword={mi['docNo']}&pageSize=10", T["wangwu"]))["items"]
+vd = ok(call("GET", f"/finance/vouchers/{vs[0]['id']}", T["wangwu"])) if vs else {"lines": []}
+check("生成领料凭证:借 合同履约成本-材料费 / 贷 库存商品", any(l["accountCode"] == "5401.03" and l["debit"] == mi["totalAmount"] for l in vd["lines"]) and any(l["accountCode"] == "1405" and l["credit"] == mi["totalAmount"] for l in vd["lines"]), [(l["accountCode"], l["debit"], l["credit"]) for l in vd["lines"]])
+p = next(r for r in ok(call("GET", "/eng/projects", T["zhoushi"])) if r["id"] == project_id)
+check("项目看板材料成本 = 领料成本,计入成本合计", abs(p["material"] - float(mi["totalAmount"])) < 0.01 and abs(p["cost"] - (p["subSettled"] + p["material"] + p["expense"])) < 0.01, (p["material"], p["cost"]))
+mi2 = create("material_issue", "zhangsan", {"projectId": project_id, "warehouseId": WH, "usage": "币种测试", "currency": "USD", "lines": [{"itemId": CEMENT, "qty": 1}]})
+status, res = submit("material_issue", mi2, "zhangsan")
+check("领料单只能用本位币", status == 400, res.get("message"))
+ok(call("DELETE", f"/biz/material_issue/{mi2}", T["zhangsan"]))
+
+print("⑪ 进度计划与填报")
+TASKS = [
+    {"wbsCode": "1", "name": "基础工程", "planStart": "2026-09-01", "planEnd": "2026-10-31", "weight": 30},
+    {"wbsCode": "2", "name": "主体结构", "planStart": "2026-11-01", "planEnd": "2027-02-28", "weight": 50},
+    {"wbsCode": "3", "name": "装饰装修", "planStart": "2027-03-01", "planEnd": "2027-05-31", "weight": 30},
+]
+sp_id = create("schedule_plan", "zhangsan", {"projectId": project_id, "version": "实施计划 v1", "lines": TASKS})
+status, res = submit("schedule_plan", sp_id, "zhangsan")
+check("任务权重合计不是 100 被拒绝", status == 400 and "100" in str(res.get("message")), res.get("message"))
+d = get("schedule_plan", sp_id)
+d["lines"] = [*TASKS[:2], dict(TASKS[2], weight=20)]
+ok(call("PUT", f"/biz/schedule_plan/{sp_id}", T["zhangsan"], d))
+ok(submit("schedule_plan", sp_id, "zhangsan"))
+run_approvals("schedule_plan", sp_id, APPROVERS)
+sp = get("schedule_plan", sp_id)
+check("计划审批后成为当前计划,起止日期由任务汇总", sp["isActive"] and sp["planStart"] == "2026-09-01" and sp["planEnd"] == "2027-05-31", (sp["isActive"], sp["planStart"], sp["planEnd"]))
+_, pr_id = push_save("schedule_plan", sp_id, "progress_report", "zhangsan",
+                     lambda d: {"docDate": "2026-11-30", "summary": "主体结构按计划推进", "lines": [dict(l, pct=q) for l, q in zip(d["lines"], [100, 20, 0])]})
+pr = get("progress_report", pr_id)
+check("实际完成 = 30×100% + 50×20% = 40%", float(pr["actualPct"]) == 40, pr["actualPct"])
+check("计划完成(截至 11-30)= 30 + 50×29/120 ≈ 42.08%", abs(float(pr["planPct"]) - 42.08) < 0.02, pr["planPct"])
+ok(submit("progress_report", pr_id, "zhangsan"))
+run_approvals("progress_report", pr_id, APPROVERS)
+sp = get("schedule_plan", sp_id)
+t1 = sp["lines"][0]
+check("填报审批后回写任务完成 % 与实际起止", float(t1["actualPct"]) == 100 and t1["actualEnd"] == "2026-11-30" and float(sp["actualPct"]) == 40, (t1["actualPct"], t1["actualEnd"], sp["actualPct"]))
+_, pr2 = push_save("schedule_plan", sp_id, "progress_report", "zhangsan", lambda d: {"lines": [dict(l, pct=q) for l, q in zip(d["lines"], [100, 10, 0])]})
+status, res = submit("progress_report", pr2, "zhangsan")
+check("累计完成低于已确认值被拒绝", status == 400 and "20" in str(res.get("message")), res.get("message"))
+ok(call("DELETE", f"/biz/progress_report/{pr2}", T["zhangsan"]))
+p = next(r for r in ok(call("GET", "/eng/projects", T["zhoushi"])) if r["id"] == project_id)
+check("项目看板显示进度(计划 / 实际)", p["schedule"] and p["schedule"]["actual"] == 40 and p["schedule"]["planned"] > 0, p["schedule"])
+sp2_id = create("schedule_plan", "zhangsan", {"projectId": project_id, "version": "调整计划 v2", "lines": [
+    dict(TASKS[0]), dict(TASKS[1], planEnd="2027-03-31"), dict(TASKS[2], planStart="2027-04-01", planEnd="2027-06-30", weight=20)]})
+ok(submit("schedule_plan", sp2_id, "zhangsan"))
+run_approvals("schedule_plan", sp2_id, APPROVERS)
+sp2, sp1 = get("schedule_plan", sp2_id), get("schedule_plan", sp_id)
+check("新计划生效、旧计划失效,完成情况按任务带入新计划", sp2["isActive"] and not sp1["isActive"] and float(sp2["actualPct"]) == 40, (sp2["isActive"], sp1["isActive"], sp2["actualPct"]))
+status, _ = call("POST", f"/biz/schedule_plan/{sp_id}/push/progress_report", T["zhangsan"])
+check("失效的旧计划不能再填报", status == 400)
 
 print(f"\n结果:{passed} 通过,{failed} 失败")
 sys.exit(1 if failed else 0)

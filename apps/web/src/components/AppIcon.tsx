@@ -3,7 +3,7 @@
 import {
   AccountBookOutlined, ApartmentOutlined, AppstoreOutlined, AuditOutlined, BgColorsOutlined, BuildOutlined,
   CalculatorOutlined, CarOutlined, CheckSquareOutlined, DatabaseOutlined, DiffOutlined, DollarOutlined, EyeOutlined, FileDoneOutlined, FileProtectOutlined,
-  FileSearchOutlined, FileTextOutlined, FlagOutlined, FundOutlined, GlobalOutlined, InboxOutlined,
+  FileSearchOutlined, FileTextOutlined, FlagOutlined, FundOutlined, GlobalOutlined, InboxOutlined, LineChartOutlined,
   NotificationOutlined, PartitionOutlined, PayCircleOutlined, PrinterOutlined, ProjectOutlined, QuestionCircleOutlined,
   ReadOutlined, ReconciliationOutlined, RobotOutlined, SafetyCertificateOutlined, ScanOutlined, ScheduleOutlined, SendOutlined,
   ShopOutlined, ShoppingCartOutlined, TeamOutlined, TransactionOutlined, TrophyOutlined, UserOutlined, WalletOutlined,
@@ -13,7 +13,7 @@ import type { ComponentType, CSSProperties } from 'react';
 const ICONS: Record<string, ComponentType<{ style?: CSSProperties }>> = {
   AccountBookOutlined, ApartmentOutlined, AppstoreOutlined, AuditOutlined, BgColorsOutlined, BuildOutlined,
   CalculatorOutlined, CarOutlined, CheckSquareOutlined, DatabaseOutlined, DiffOutlined, DollarOutlined, EyeOutlined, FileDoneOutlined, FileProtectOutlined,
-  FileSearchOutlined, FileTextOutlined, FlagOutlined, FundOutlined, GlobalOutlined, InboxOutlined,
+  FileSearchOutlined, FileTextOutlined, FlagOutlined, FundOutlined, GlobalOutlined, InboxOutlined, LineChartOutlined,
   NotificationOutlined, PartitionOutlined, PayCircleOutlined, PrinterOutlined, ProjectOutlined, QuestionCircleOutlined,
   ReadOutlined, ReconciliationOutlined, RobotOutlined, SafetyCertificateOutlined, ScanOutlined, ScheduleOutlined, SendOutlined,
   ShopOutlined, ShoppingCartOutlined, TeamOutlined, TransactionOutlined, TrophyOutlined, UserOutlined, WalletOutlined,

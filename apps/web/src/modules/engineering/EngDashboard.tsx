@@ -11,7 +11,8 @@ import { useApi } from '../../utils/useApi';
 
 interface ProjectRow extends Named {
   id: string; code: string; country: string | null;
-  contract: number; measured: number; received: number; subSettled: number; subPaid: number; purchase: number; expense: number; cost: number;
+  contract: number; measured: number; received: number; subSettled: number; subPaid: number; purchase: number; material: number; expense: number; cost: number;
+  schedule: { planId: string; planned: number; actual: number; planEnd: string | null } | null;
   targetCost: number | null; margin: number; marginRate: number | null; progress: number | null;
 }
 
@@ -34,7 +35,7 @@ export default function EngDashboard() {
     { title: t('eng.progress'), width: 130, render: (_, p) => (p.progress === null ? '—' : <Progress percent={Math.round(p.progress * 100)} size="small" />) },
     { title: t('eng.received'), dataIndex: 'received', width: 120, align: 'right', render: (v) => money(v) },
     { title: t('eng.subSettled'), dataIndex: 'subSettled', width: 120, align: 'right', render: (v) => money(v) },
-    { title: t('eng.purchase'), dataIndex: 'purchase', width: 110, align: 'right', render: (v) => money(v) },
+    { title: t('eng.material'), dataIndex: 'material', width: 110, align: 'right', render: (v) => money(v) },
     { title: t('eng.expense'), dataIndex: 'expense', width: 110, align: 'right', render: (v) => money(v) },
     {
       title: t('eng.cost'), width: 140, align: 'right', render: (_, p) => (
@@ -44,6 +45,16 @@ export default function EngDashboard() {
     { title: t('eng.targetCost'), dataIndex: 'targetCost', width: 120, align: 'right', render: (v) => (v === null ? '—' : money(v)) },
     { title: t('eng.margin'), dataIndex: 'margin', width: 120, align: 'right', render: (v: number) => <span style={{ color: v < 0 ? '#f5222d' : undefined }}>{money(v)}</span> },
     { title: t('eng.marginRate'), dataIndex: 'marginRate', width: 90, align: 'right', render: (v: number | null) => <span style={{ color: v !== null && v < 0 ? '#f5222d' : undefined }}>{pct(v)}</span> },
+    {
+      // 实际落后计划超过 5 个百分点标红
+      title: t('eng.schedule'), width: 170, render: (_, p) => (!p.schedule ? <span className="text-gray-400">{t('eng.noPlan')}</span> : (
+        <span>
+          {p.schedule.planned.toFixed(1)}% / {p.schedule.actual.toFixed(1)}%
+          {p.schedule.planned - p.schedule.actual > 5 && <Tag color="red" className="ml-1">{t('eng.behind')}</Tag>}
+        </span>
+      )),
+    },
+    { title: t('eng.purchase'), dataIndex: 'purchase', width: 130, align: 'right', render: (v) => <span className="text-gray-500">{money(v)}</span> },
   ];
 
   const trendOption: ChartOption = {
@@ -67,7 +78,7 @@ export default function EngDashboard() {
       type: 'pie', radius: ['45%', '70%'], center: ['50%', '45%'], label: { show: false }, itemStyle: { borderColor: '#fff', borderWidth: 2 },
       data: [
         { name: t('eng.subSettled'), value: Math.round(current.subSettled) },
-        { name: t('eng.purchase'), value: Math.round(current.purchase) },
+        { name: t('eng.material'), value: Math.round(current.material) },
         { name: t('eng.expense'), value: Math.round(current.expense) },
       ],
     }],
@@ -82,7 +93,7 @@ export default function EngDashboard() {
       </Row>
       <Card size="small" title={t('eng.title')} className="mb-3" extra={<Typography.Text type="secondary" style={{ fontSize: 12 }}>{t('eng.caliber')}</Typography.Text>}>
         <Table<ProjectRow>
-          rowKey="id" size="middle" loading={loading} dataSource={data ?? []} columns={columns} pagination={false} scroll={{ x: 1600 }}
+          rowKey="id" size="middle" loading={loading} dataSource={data ?? []} columns={columns} pagination={false} scroll={{ x: 1900 }}
           onRow={(p) => ({ onClick: () => setSelected(p.id), style: { cursor: 'pointer', background: p.id === current?.id ? 'var(--erp-section-bg)' : undefined } })}
         />
       </Card>

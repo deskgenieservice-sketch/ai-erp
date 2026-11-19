@@ -1,19 +1,78 @@
-// 工程项目模块:注册单据定义、权限点、工作台应用;提供项目看板(收入 / 产值 / 成本 / 毛利)
-import { Controller, Get, Module, OnModuleInit, Param } from '@nestjs/common';
+// 工程项目模块:注册单据定义、权限点、工作台应用;提供项目看板(收入 / 产值 / 成本 / 毛利 / 进度)与项目成员维护
+import { Body, Controller, Get, Module, OnModuleInit, Param, Put } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { AuthUser, CurrentUser, hasPerm, RequirePerm } from '../../common/auth';
 import { BizException } from '../../common/http';
 import { PrismaService } from '../../common/prisma';
+import { z } from 'zod';
+import { ZodPipe } from '../../common/http';
+import { AuditService } from '../../core/core.module';
 import { DocAccessService } from '../../core/doc-access';
 import { Registry } from '../../core/registry';
 import { DocEngineService } from '../docengine/doc-engine.service';
-import { ENG_DEFS } from './eng.defs';
+import { ENG_DEFS, plannedPct } from './eng.defs';
+
+const membersSchema = z.object({
+  members: z.array(z.object({ userId: z.string().min(1).max(40), role: z.enum(['manager', 'member']).default('member') })).max(500),
+});
 
 const num = (v: Prisma.Decimal | null | undefined) => Number(v ?? 0);
 
 @Controller('eng')
 class EngController {
-  constructor(private readonly prisma: PrismaService, private readonly engine: DocEngineService, private readonly access: DocAccessService) {}
+  constructor(
+    private readonly prisma: PrismaService, private readonly engine: DocEngineService, private readonly access: DocAccessService,
+    private readonly audit: AuditService,
+  ) {}
+
+  // ---------------- 项目成员 ----------------
+
+  /** 可维护成员:有「项目成员管理」权限,或本项目的项目经理 */
+  private async canManageMembers(u: AuthUser, projectId: string) {
+    if (hasPerm(u, 'eng:member:manage')) return true;
+    const [p, m] = await Promise.all([
+      this.prisma.project.findUnique({ where: { id: projectId }, select: { managerId: true } }),
+      this.prisma.projectMember.findUnique({ where: { projectId_userId: { projectId, userId: u.id } } }),
+    ]);
+    return p?.managerId === u.id || m?.role === 'manager';
+  }
+
+  @Get('projects/:id/members')
+  async members(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    const project = await this.prisma.project.findUnique({ where: { id } });
+    if (!project) throw new BizException('common.notFound', 404);
+    const rows = await this.prisma.projectMember.findMany({
+      where: { projectId: id }, orderBy: [{ role: 'asc' }, { createdAt: 'asc' }],
+      include: { user: { select: { id: true, username: true, nameZh: true, nameEn: true, position: true } } },
+    });
+    const isMember = rows.some((r) => r.userId === u.id) || project.managerId === u.id;
+    if (!isMember && !['eng:dashboard:view', 'eng:member:manage', 'masterdata:view'].some((p) => hasPerm(u, p))) throw new BizException('common.forbidden', 403);
+    return {
+      canManage: await this.canManageMembers(u, id),
+      members: rows.map((r) => ({ userId: r.userId, role: r.role, user: r.user, createdAt: r.createdAt })),
+    };
+  }
+
+  /** 整体替换成员名单(留痕);项目经理(档案上的 managerId)始终保留 */
+  @Put('projects/:id/members')
+  async saveMembers(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body(new ZodPipe(membersSchema)) dto: z.infer<typeof membersSchema>) {
+    const project = await this.prisma.project.findUnique({ where: { id } });
+    if (!project) throw new BizException('common.notFound', 404);
+    if (!(await this.canManageMembers(u, id))) throw new BizException('eng.memberManage', 403);
+    const wanted = new Map(dto.members.map((m) => [m.userId, m.role]));
+    if (project.managerId) wanted.set(project.managerId, 'manager');
+    const users = await this.prisma.user.count({ where: { id: { in: [...wanted.keys()] } } });
+    if (users !== wanted.size) throw new BizException('validation.failed', 400);
+    const before = await this.prisma.projectMember.findMany({ where: { projectId: id }, select: { userId: true, role: true } });
+    await this.prisma.$transaction([
+      this.prisma.projectMember.deleteMany({ where: { projectId: id, userId: { notIn: [...wanted.keys()] } } }),
+      ...[...wanted].map(([userId, role]) => this.prisma.projectMember.upsert({
+        where: { projectId_userId: { projectId: id, userId } }, create: { projectId: id, userId, role }, update: { role },
+      })),
+    ]);
+    await this.audit.log(u.id, 'eng.project.members', `project:${id}`, { before, after: [...wanted].map(([userId, role]) => ({ userId, role })) });
+    return true;
+  }
 
   /** 项目全景:PJ → 合同 CT → 后续单据(按来源关系展开),附报销单 */
   @Get('projects/:id/relations')
@@ -36,8 +95,10 @@ class EngController {
 
   /**
    * 项目看板:按项目汇总(本位币)。
-   * 收入口径 = 业主计量产值;成本口径 = 对下结算 + 采购订单 + 报销费用
-   * ponytail: 当前按项目全量汇总,项目上百后改为物化视图并按项目成员做数据权限
+   * 收入口径 = 业主计量产值;成本口径 = 对下结算 + 工程领料(材料实际耗用)+ 报销费用
+   * 采购订单只作「已下单」参考,不计成本:采购入库进库存,领用到项目时才转成本(与凭证口径一致,避免重复计算)
+   * 进度:当前执行计划的计划完成 %(截至今天)与实际完成 %
+   * ponytail: 当前按项目全量汇总,项目上百后改为物化视图
    */
   @Get('projects')
   @RequirePerm('eng:dashboard:view')
@@ -46,7 +107,7 @@ class EngController {
     const ids = projects.map((p) => p.id);
     const approved = { status: 'approved', projectId: { in: ids } };
 
-    const [mc, om, ss, po, expense, omRows, ssRows] = await Promise.all([
+    const [mc, om, ss, po, expense, omRows, ssRows, mi, plans] = await Promise.all([
       this.prisma.mainContract.groupBy({ by: ['projectId'], where: approved, _sum: { baseAmount: true } }),
       this.prisma.ownerMeasurement.groupBy({ by: ['projectId'], where: approved, _sum: { baseAmount: true } }),
       this.prisma.subSettlement.groupBy({ by: ['projectId'], where: approved, _sum: { baseAmount: true } }),
@@ -54,6 +115,8 @@ class EngController {
       this.prisma.expenseClaimLine.groupBy({ by: ['projectId'], where: { projectId: { in: ids }, claim: { status: 'approved' } }, _sum: { baseAmount: true } }),
       this.prisma.ownerMeasurement.findMany({ where: approved, select: { id: true, projectId: true } }),
       this.prisma.subSettlement.findMany({ where: approved, select: { id: true, projectId: true } }),
+      this.prisma.materialIssue.groupBy({ by: ['projectId'], where: approved, _sum: { baseAmount: true } }),
+      this.prisma.schedulePlan.findMany({ where: { projectId: { in: ids }, isActive: true }, include: { lines: true } }),
     ]);
     // 收付款通过来源单据归到项目
     const [receipts, payments] = await Promise.all([
@@ -71,12 +134,15 @@ class EngController {
       const measured = sumBy(om, p.id);
       const subSettled = sumBy(ss, p.id);
       const purchase = sumBy(po, p.id);
+      const material = sumBy(mi, p.id);
       const exp = sumBy(expense, p.id);
-      const cost = subSettled + purchase + exp;
+      const cost = subSettled + material + exp;
+      const plan = plans.find((x) => x.projectId === p.id);
       return {
         id: p.id, code: p.code, nameZh: p.nameZh, nameEn: p.nameEn, country: p.country, status: p.status,
         contract, measured, received: sumFund(receipts, omRows, p.id),
-        subSettled, subPaid: sumFund(payments, ssRows, p.id), purchase, expense: exp, cost,
+        subSettled, subPaid: sumFund(payments, ssRows, p.id), purchase, material, expense: exp, cost,
+        schedule: plan ? { planId: plan.id, planned: plannedPct(plan.lines, new Date()), actual: num(plan.actualPct), planEnd: plan.planEnd } : null,
         targetCost: p.targetCost === null ? null : num(p.targetCost),
         margin: measured - cost,
         marginRate: measured ? (measured - cost) / measured : null,
@@ -92,10 +158,10 @@ class EngController {
     const project = await this.prisma.project.findUnique({ where: { id } });
     if (!project) throw new BizException('common.notFound', 404);
     const approved = { status: 'approved', projectId: id };
-    const [om, ss, po, claims] = await Promise.all([
+    const [om, ss, mi, claims] = await Promise.all([
       this.prisma.ownerMeasurement.findMany({ where: approved, select: { docDate: true, baseAmount: true } }),
       this.prisma.subSettlement.findMany({ where: approved, select: { docDate: true, baseAmount: true } }),
-      this.prisma.purchaseOrder.findMany({ where: approved, select: { docDate: true, baseAmount: true } }),
+      this.prisma.materialIssue.findMany({ where: approved, select: { docDate: true, baseAmount: true } }),
       this.prisma.expenseClaimLine.findMany({ where: { projectId: id, claim: { status: 'approved' } }, select: { baseAmount: true, claim: { select: { docDate: true } } } }),
     ]);
     const months = new Map<string, { measured: number; cost: number }>();
@@ -106,7 +172,7 @@ class EngController {
       months.set(m, cur);
     };
     om.forEach((r) => add(r.docDate, 'measured', r.baseAmount));
-    [...ss, ...po].forEach((r) => add(r.docDate, 'cost', r.baseAmount));
+    [...ss, ...mi].forEach((r) => add(r.docDate, 'cost', r.baseAmount));
     claims.forEach((r) => add(r.claim.docDate, 'cost', r.baseAmount));
     return [...months.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([month, v]) => ({ month, ...v }));
   }
@@ -128,6 +194,7 @@ export class EngineeringModule implements OnModuleInit {
           { code: `${d.perm}:create`, nameZh: `${d.nameZh}-新建/提交`, nameEn: `${d.nameEn} - create & submit` },
         ]),
         { code: 'eng:dashboard:view', nameZh: '项目看板', nameEn: 'Project dashboard' },
+        { code: 'eng:member:manage', nameZh: '项目成员管理(全部项目)', nameEn: 'Manage project members (all projects)' },
       ],
       apps: [
         ...ENG_DEFS.map((d) => ({
@@ -135,8 +202,6 @@ export class EngineeringModule implements OnModuleInit {
           route: `/biz/${d.code}`, status: 'ready' as const, perm: `${d.perm}:view`, sort: d.app.sort,
         })),
         { code: 'eng-dashboard', category: 'engineering', nameZh: '项目看板', nameEn: 'Project Dashboard', icon: 'FundOutlined', color: '#52c41a', route: '/eng/dashboard', status: 'ready', perm: 'eng:dashboard:view', sort: 7 },
-        { code: 'progress', category: 'engineering', nameZh: '进度计划', nameEn: 'Schedule', icon: 'ScheduleOutlined', color: '#52c41a', status: 'planned', phase: 'P3+', sort: 8 },
-        { code: 'material', category: 'engineering', nameZh: '工程物资', nameEn: 'Site Materials', icon: 'BuildOutlined', color: '#faad14', status: 'planned', phase: 'P3+', sort: 9 },
       ],
     });
   }

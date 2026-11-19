@@ -1,6 +1,6 @@
 // ============================================================
 // 贸易业务单据定义(通用单据引擎配置)
-// 业务链:报价单 → 销售合同 → 采购订单 → 入库单;销售合同 → 发货单(含报关);合同 → 收款单;订单 → 付款单
+// 业务链:报价单 → 销售合同 →(采购询价比价)→ 采购订单 → 入库单;销售合同 → 发货单(含报关);合同 → 收款单;订单 → 付款单
 // 过账规则(审批通过时、在审批事务内执行,失败整体回滚):
 //   入库单:库存 +,采购订单行已入库 +
 //   发货单:校验库存 → 库存 −,销售合同行已发货 +
@@ -185,6 +185,13 @@ export const salesContract: DocDef = {
   ],
   pushTo: [
     {
+      target: 'purchase_inquiry', labelZh: '采购询价比价', labelEn: 'Create Purchase RFQ',
+      map: (d) => ({
+        header: { contractId: d.id, projectId: d.projectId, currency: 'CNY' },
+        lines: (d.lines ?? []).map((l) => ({ itemId: l.itemId, qty: num(l.qty), price: 0, supplierId: null, awarded: false })),
+      }),
+    },
+    {
       target: 'purchase_order', labelZh: '生成采购订单', labelEn: 'Create Purchase Order',
       map: (d) => ({
         header: { contractId: d.id, projectId: d.projectId, currency: 'CNY', supplierId: null },
@@ -204,6 +211,81 @@ export const salesContract: DocDef = {
     },
   ],
   app: { category: 'trade', icon: 'FileProtectOutlined', color: '#13c2c2', sort: 2 },
+  launchGroup: { code: 'trade', nameZh: '国际贸易部', nameEn: 'International Trade', color: '#1677ff' },
+};
+
+// ---------------- 采购询价单(比价)----------------
+
+/**
+ * 每行 = 一家供应商对一个物料的报价;同一物料可有多行(多家比价),比价后勾选「中标」。
+ * 提交校验:每个物料恰好一家中标;中标价不是最低价时须在说明里写理由。
+ * 下推采购订单:按中标供应商逐个生成(每次生成一家尚未下单的供应商)。
+ */
+const rfqLineSchema = lineSchema.extend({
+  supplierId: z.string().min(1).max(40),
+  leadDays: z.coerce.number().int().min(0).max(3650).nullish().transform((v) => (v === null || v === undefined ? null : v)),
+  awarded: z.coerce.boolean().default(false),
+});
+
+async function checkAward(db: Prisma.TransactionClient, d: DocRecord) {
+  const byItem = new Map<string, NonNullable<DocRecord['lines']>>();
+  for (const l of d.lines ?? []) byItem.set(String(l.itemId), [...(byItem.get(String(l.itemId)) ?? []), l]);
+  // 先查每个物料是否恰好一家中标(结构问题优先提示),再查非最低价理由
+  for (const [itemId, rows] of byItem) {
+    if (rows.filter((r) => r.awarded).length !== 1) throw new BizException('trade.rfqAward', 400, { item: await itemName(db, itemId) });
+  }
+  for (const [itemId, rows] of byItem) {
+    const won = rows.filter((r) => r.awarded);
+    const lowest = rows.reduce((m, r) => (D(r.price).lt(m) ? D(r.price) : m), D(won[0].price));
+    if (D(won[0].price).gt(lowest) && !String(won[0].remark ?? '').trim()) {
+      throw new BizException('trade.rfqReason', 400, { item: await itemName(db, itemId), lowest: lowest.toString() });
+    }
+  }
+}
+
+export const purchaseInquiry: DocDef = {
+  code: 'purchase_inquiry', nameZh: '采购询价单', nameEn: 'Purchase RFQ', prefix: 'RQ', perm: 'trade:rq',
+  model: 'purchaseInquiry', lineModel: 'purchaseInquiryLine', sections: SECTIONS, totalFlag: 'awarded',
+  fields: [
+    { key: 'projectId', labelZh: '所属项目(PJ)', labelEn: 'Project (PJ)', type: 'ref', ref: 'project', required: true, section: 'basic', list: true },
+    { key: 'contractId', labelZh: '来源销售合同', labelEn: 'Source Contract', type: 'ref', ref: 'doc:sales_contract', readonly: true, section: 'basic' },
+    { key: 'deadline', labelZh: '报价截止', labelEn: 'Quote Deadline', type: 'date', section: 'basic', list: true },
+    { key: 'purpose', labelZh: '采购用途 / 比价说明', labelEn: 'Purpose / Notes', type: 'textarea', section: 'biz', span: 24 },
+  ],
+  lineColumns: [
+    { key: 'itemId', labelZh: '物料', labelEn: 'Item', type: 'ref', ref: 'item', required: true, width: 200 },
+    { key: 'qty', labelZh: '数量', labelEn: 'Qty', type: 'number', required: true, width: 100, precision: 3 },
+    { key: 'supplierId', labelZh: '报价供应商', labelEn: 'Supplier', type: 'ref', ref: 'partner', refFilter: { kind: 'supplier' }, required: true, width: 200 },
+    { key: 'price', labelZh: '报价单价', labelEn: 'Quoted Price', type: 'number', required: true, width: 110, precision: 4 },
+    { key: 'amount', labelZh: '报价金额', labelEn: 'Amount', type: 'money', readonly: true, width: 120 },
+    { key: 'leadDays', labelZh: '交货天数', labelEn: 'Lead Days', type: 'number', width: 90, precision: 0 },
+    { key: 'awarded', labelZh: '中标', labelEn: 'Awarded', type: 'boolean', width: 70 },
+    { key: 'remark', labelZh: '说明(非最低价中标须填理由)', labelEn: 'Remark (reason if not lowest)', type: 'text', width: 220 },
+  ],
+  headerSchema: z.object({ projectId: z.string().min(1).max(40), contractId: optId, deadline: optDate, purpose: optStr(1000) }),
+  lineSchema: rfqLineSchema,
+  title: (d) => `询价比价 ${d.purpose ? String(d.purpose).slice(0, 30) : ''}`.trim(),
+  defaults: () => ({ currency: 'CNY' }),
+  validate: async (db, d) => {
+    await assertProjectActive(db, d.projectId);
+    await checkAward(db, d);
+  },
+  pushTo: [{
+    target: 'purchase_order', labelZh: '按中标供应商生成采购订单', labelEn: 'Create PO for Awarded Supplier',
+    map: async (d, db) => {
+      // 已生成(含草稿)采购订单的供应商跳过,每次生成下一家
+      const links = await db.docLink.findMany({ where: { fromType: 'purchase_inquiry', fromId: d.id, toType: 'purchase_order' }, select: { toId: true } });
+      const done = new Set((await db.purchaseOrder.findMany({ where: { id: { in: links.map((l) => l.toId) } }, select: { supplierId: true } })).map((p) => p.supplierId));
+      const awarded = (d.lines ?? []).filter((l) => l.awarded);
+      const supplierId = [...new Set(awarded.map((l) => String(l.supplierId)))].find((s) => !done.has(s));
+      if (!supplierId) throw new BizException('trade.rfqAllOrdered');
+      return {
+        header: { supplierId, projectId: d.projectId, contractId: d.contractId, currency: d.currency },
+        lines: awarded.filter((l) => l.supplierId === supplierId).map((l) => ({ itemId: l.itemId, qty: num(l.qty), price: num(l.price), remark: l.remark })),
+      };
+    },
+  }],
+  app: { category: 'trade', icon: 'FileSearchOutlined', color: '#fa541c', sort: 3 },
   launchGroup: { code: 'trade', nameZh: '国际贸易部', nameEn: 'International Trade', color: '#1677ff' },
 };
 
@@ -393,4 +475,4 @@ function fundBill(kind: 'receipt' | 'payment'): DocDef {
 export const receipt = fundBill('receipt');
 export const payment = fundBill('payment');
 
-export const TRADE_DEFS = [quotation, salesContract, purchaseOrder, goodsReceipt, deliveryNote, receipt, payment];
+export const TRADE_DEFS = [quotation, salesContract, purchaseInquiry, purchaseOrder, goodsReceipt, deliveryNote, receipt, payment];

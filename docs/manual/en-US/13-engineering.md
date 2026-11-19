@@ -120,7 +120,34 @@ A settlement is generated from a subcontract and works like an owner measurement
 ## Approval and data permissions
 
 - **Escalation**: when a department head initiates a document, the "Department Head" approval step moves up automatically to the parent department head (e.g. the General Manager), so nobody approves their own document.
-- **Data scope**: the "Engineering Project Staff" role shares engineering documents at "own department and below", so people in the same project department see each other's documents. Expense claims and other documents remain visible only to their owner.
+- **Data scope**: the "Project Staff" role shares engineering documents by "My projects": project members see all engineering documents of their projects regardless of department; non-members do not. Expense claims and other documents remain visible only to their owner.
+
+### Project members
+
+Open "Engineering → Project Overview", select a project and click "Project Members".
+
+- When a project initiation is approved, the initiator and the proposed project manager are added automatically;
+- The project manager, or users with the member-management permission (department managers by default), can add or remove members and change roles; the project manager on file is always kept;
+- Changes are written to the audit log.
+
+## Material Issue
+
+Issues materials from a warehouse to a project. Choose the project, warehouse and usage; lines only need item and quantity — **no unit price**.
+
+1. Stock is checked on submit; issuing more than the balance is blocked;
+2. Approval: Department Head → Warehouse Keeper confirms the issue;
+3. On approval the stock is issued at moving-average cost, the unit cost and cost (base currency) are written back, and a voucher is generated: Dr Contract cost - materials (project) / Cr Inventory;
+4. The cost shows as "Materials issued" on the project dashboard. Warehouse keepers see the document but not its cost.
+
+## Schedule Plan and Progress Report
+
+**Schedule Plan**: enter tasks (WBS) with planned start, finish and weight; weights must total 100%. Once approved it becomes the project's current plan. Approving a new version deactivates the old one and carries reported progress over by WBS code (or task name).
+
+**Progress Report**: on the current plan, click "Generate → Report Progress". All tasks come with their previous cumulative %; enter the new cumulative % (not lower than before). The document date is the cut-off date.
+
+- Planned % = Σ weight × linear progress of each task's planned duration up to the cut-off date; Actual % = Σ weight × cumulative %; both are shown after saving;
+- On approval the task %, actual start (first date above 0) and actual finish (date reaching 100%) are written back to the plan;
+- The dashboard column "Schedule (plan / actual)" shows planned % to date and actual %; more than 5 points behind is flagged red.
 
 ## Project Dashboard
 
@@ -131,14 +158,16 @@ Menu "Engineering → Project Dashboard". Access: department managers, Finance a
 | Contract Value, Output (measured), Output Progress | Main contract amount, measured amount and its ratio |
 | Owner Received | Cumulative receipts |
 | Subcontract Settled, Subcontract Paid | Cumulative settlements and payments |
-| Purchasing, Expenses | Purchase orders by project; expense claims by line project |
+| Materials issued, Expenses | Cost of material issues; expense claims by line project |
+| Schedule (plan / actual) | Planned % to date and actual % of the current plan |
+| POs placed (ref.) | Purchase orders by project, for reference only, not counted as cost |
 | Total Cost, Target Cost | Actual cost and the target set at initiation |
 | Gross Profit, Margin | Revenue minus cost, and its ratio |
 
 Click a project to see the monthly output and cost trend chart.
 
-Basis: revenue = owner-measured output; cost = subcontractor settlements + purchase orders (by project) + expenses (by line project); all amounts are in base currency (CNY).
+Basis: revenue = owner-measured output; cost = subcontractor settlements + materials issued + expenses (by line project); all amounts are in base currency (CNY). Purchases go to inventory first and become project cost when issued, consistent with the vouchers and without double counting.
 
 ## Planned
 
-Planned for P3+: progress schedule, engineering materials, project-member data access.
+Planned: material requirement plans and returns, Gantt view for schedules.

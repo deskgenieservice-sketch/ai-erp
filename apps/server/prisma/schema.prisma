@@ -76,8 +76,9 @@ model User {
   createdAt     DateTime   @default(now())
   updatedAt     DateTime   @updatedAt
 
-  claimsAsClaimant ExpenseClaim[] @relation("ClaimClaimant")
-  claimsAsCreator  ExpenseClaim[] @relation("ClaimCreator")
+  claimsAsClaimant ExpenseClaim[]  @relation("ClaimClaimant")
+  claimsAsCreator  ExpenseClaim[]  @relation("ClaimCreator")
+  projectMembers   ProjectMember[] @relation("ProjectMemberUser")
 }
 
 model Role {
@@ -198,6 +199,21 @@ model Project {
   vos        VariationOrder[]   @relation("VoProject")
   sbs        SubContract[]      @relation("SbProject")
   sss        SubSettlement[]    @relation("SsProject")
+  members    ProjectMember[]
+}
+
+/// 项目成员:数据范围为「参与项目」的角色,可查看所参与项目的全部单据
+model ProjectMember {
+  id        String   @id @default(cuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation("ProjectMemberUser", fields: [userId], references: [id], onDelete: Cascade)
+  role      String   @default("member") // manager 项目经理 / member 成员
+  createdAt DateTime @default(now())
+
+  @@unique([projectId, userId])
+  @@index([userId])
 }
 
 // ============ 审批流(通用,按 docType 挂到任意单据) ============
@@ -1315,4 +1331,184 @@ model ExternalMapping {
   updatedAt    DateTime @updatedAt
 
   @@unique([system, kind, localId])
+}
+
+// ============ 采购询价比价 ============
+
+/// 采购询价单:同一物料向多家供应商询价,每行一条报价,比价后标记中标行;按中标供应商逐个下推采购订单
+model PurchaseInquiry {
+  id           String                @id @default(cuid())
+  docNo        String                @unique
+  docDate      DateTime              @db.Date
+  status       String                @default("draft")
+  deptId       String
+  ownerId      String
+  createdById  String
+  wfInstanceId String?
+  projectId    String
+  contractId   String? // 来源销售合同
+  deadline     DateTime?             @db.Date // 报价截止
+  purpose      String? // 采购用途 / 比价说明
+  currency     String
+  rate         Decimal               @db.Decimal(18, 6)
+  totalAmount  Decimal               @default(0) @db.Decimal(18, 2) // 中标金额(只计中标行)
+  baseAmount   Decimal               @default(0) @db.Decimal(18, 2)
+  remark       String?
+  createdAt    DateTime              @default(now())
+  updatedAt    DateTime              @updatedAt
+  lines        PurchaseInquiryLine[]
+
+  @@index([deptId, docDate])
+  @@index([projectId])
+}
+
+model PurchaseInquiryLine {
+  id         String          @id @default(cuid())
+  docId      String
+  doc        PurchaseInquiry @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq        Int
+  itemId     String
+  qty        Decimal         @db.Decimal(18, 3)
+  supplierId String
+  price      Decimal         @db.Decimal(18, 4) // 供应商报价单价
+  amount     Decimal         @db.Decimal(18, 2)
+  leadDays   Int? // 交货天数
+  awarded    Boolean         @default(false) // 中标
+  remark     String? // 非最低价中标须说明理由
+
+  @@index([docId])
+}
+
+// ============ 工程物资 ============
+
+/// 工程领料单:从仓库领用到项目,审批通过按移动加权平均出库,成本计入项目(合同履约成本-材料费)
+model MaterialIssue {
+  id           String              @id @default(cuid())
+  docNo        String              @unique
+  docDate      DateTime            @db.Date
+  status       String              @default("draft")
+  deptId       String
+  ownerId      String
+  createdById  String
+  wfInstanceId String?
+  projectId    String
+  warehouseId  String
+  usage        String // 使用部位 / 用途
+  receiverId   String? // 领料人
+  currency     String // 固定本位币
+  rate         Decimal             @db.Decimal(18, 6)
+  totalAmount  Decimal             @default(0) @db.Decimal(18, 2) // 出库成本(审批通过时按移动加权平均回写)
+  baseAmount   Decimal             @default(0) @db.Decimal(18, 2)
+  remark       String?
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+  lines        MaterialIssueLine[]
+
+  @@index([deptId, docDate])
+  @@index([projectId])
+}
+
+model MaterialIssueLine {
+  id     String        @id @default(cuid())
+  docId  String
+  doc    MaterialIssue @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq    Int
+  itemId String
+  qty    Decimal       @db.Decimal(18, 3)
+  price  Decimal       @default(0) @db.Decimal(18, 4) // 出库单价(审批时回写)
+  amount Decimal       @default(0) @db.Decimal(18, 2)
+  remark String?
+
+  @@index([docId])
+}
+
+// ============ 进度计划 ============
+
+/// 进度计划:任务(WBS)+ 计划起止 + 权重;审批通过成为项目当前计划(同项目旧计划失效)
+model SchedulePlan {
+  id           String             @id @default(cuid())
+  docNo        String             @unique
+  docDate      DateTime           @db.Date
+  status       String             @default("draft")
+  deptId       String
+  ownerId      String
+  createdById  String
+  wfInstanceId String?
+  projectId    String
+  version      String? // 计划版本说明,如「投标计划」「2027 年调整」
+  planStart    DateTime?          @db.Date // 由任务汇总
+  planEnd      DateTime?          @db.Date
+  isActive     Boolean            @default(false) // 项目当前执行的计划
+  actualPct    Decimal            @default(0) @db.Decimal(5, 2) // 实际完成 % = Σ 权重 × 任务完成%
+  currency     String
+  rate         Decimal            @db.Decimal(18, 6)
+  totalAmount  Decimal            @default(0) @db.Decimal(18, 2)
+  baseAmount   Decimal            @default(0) @db.Decimal(18, 2)
+  remark       String?
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+  lines        SchedulePlanLine[]
+
+  @@index([projectId])
+}
+
+model SchedulePlanLine {
+  id          String       @id @default(cuid())
+  docId       String
+  doc         SchedulePlan @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq         Int
+  wbsCode     String?
+  name        String
+  planStart   DateTime     @db.Date
+  planEnd     DateTime     @db.Date
+  weight      Decimal      @db.Decimal(5, 2) // 权重 %,合计 100
+  actualPct   Decimal      @default(0) @db.Decimal(5, 2) // 累计完成 %(进度填报审批后回写)
+  actualStart DateTime?    @db.Date
+  actualEnd   DateTime?    @db.Date
+  remark      String?
+
+  @@index([docId])
+}
+
+/// 进度填报:从当前计划下推,填写各任务累计完成 %,审批通过回写计划
+model ProgressReport {
+  id           String               @id @default(cuid())
+  docNo        String               @unique
+  docDate      DateTime             @db.Date // 填报日期(数据截止日)
+  status       String               @default("draft")
+  deptId       String
+  ownerId      String
+  createdById  String
+  wfInstanceId String?
+  projectId    String
+  planId       String
+  planPct      Decimal              @default(0) @db.Decimal(5, 2) // 截止填报日的计划完成 %
+  actualPct    Decimal              @default(0) @db.Decimal(5, 2) // 本次填报后的实际完成 %
+  summary      String? // 进度说明 / 滞后原因
+  currency     String
+  rate         Decimal              @db.Decimal(18, 6)
+  totalAmount  Decimal              @default(0) @db.Decimal(18, 2)
+  baseAmount   Decimal              @default(0) @db.Decimal(18, 2)
+  remark       String?
+  createdAt    DateTime             @default(now())
+  updatedAt    DateTime             @updatedAt
+  lines        ProgressReportLine[]
+
+  @@index([projectId])
+}
+
+model ProgressReportLine {
+  id         String         @id @default(cuid())
+  docId      String
+  doc        ProgressReport @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq        Int
+  sourceLine String // 计划任务行
+  wbsCode    String?
+  name       String
+  weight     Decimal        @db.Decimal(5, 2)
+  prevPct    Decimal        @default(0) @db.Decimal(5, 2) // 上次累计
+  pct        Decimal        @db.Decimal(5, 2) // 本次累计完成 %
+  remark     String?
+
+  @@index([docId])
 }

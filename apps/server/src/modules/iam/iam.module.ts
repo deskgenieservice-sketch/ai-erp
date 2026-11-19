@@ -21,7 +21,7 @@ import { DocEngineService } from '../docengine/doc-engine.service';
 import { ENTITIES } from '../masterdata/entities';
 import { STOCK_FIELD_RESOURCE } from '../trade/stock-cost';
 
-const DATA_SCOPES = ['self', 'dept', 'deptTree', 'company', 'all', 'custom'] as const;
+const DATA_SCOPES = ['self', 'dept', 'deptTree', 'company', 'all', 'custom', 'project'] as const;
 const code = z.string().trim().min(1).max(40).regex(/^[A-Za-z0-9_-]+$/, 'letters, digits, _ or -');
 const nameZh = z.string().trim().min(1).max(60);
 const nameEn = z.string().trim().min(1).max(100);

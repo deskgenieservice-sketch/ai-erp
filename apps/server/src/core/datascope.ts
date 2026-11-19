@@ -1,6 +1,7 @@
 // ============================================================
 // 数据权限
-// 每个角色有默认数据范围,可按资源覆盖;多角色取最宽;本人数据永远可见。
+// 每个角色有默认数据范围,可按资源覆盖;多角色取并集;本人数据永远可见。
+// 「参与项目」(project):可见本人作为成员 / 项目经理的项目下的单据(单据须有项目字段)。
 // 用法(列表查询):
 //   const scope = await dataScope.resolve(user, 'expense_claim');
 //   where: dataScope.where(scope, user, { ownerFields: ['createdById', 'claimantId'], deptField: 'deptId' })
@@ -12,6 +13,7 @@ import { PrismaService } from '../common/prisma';
 export interface ResolvedScope {
   all: boolean;
   deptIds: string[]; // 可见部门(已展开下级)
+  projectIds: string[]; // 可见项目(数据范围含「参与项目」时为本人参与的项目)
 }
 
 interface OrgNode {
@@ -69,11 +71,15 @@ export class DataScopeService {
   /** 计算用户对某资源的有效数据范围 */
   async resolve(user: AuthUser, resource: string): Promise<ResolvedScope> {
     const depts = new Set<string>();
+    let projectIds: string[] = [];
     for (const rs of user.roleScopes) {
       const scope: DataScope = rs.dataScopes[resource] ?? rs.dataScope;
       switch (scope) {
         case 'all':
-          return { all: true, deptIds: [] };
+          return { all: true, deptIds: [], projectIds: [] };
+        case 'project':
+          projectIds = await this.projectsOf(user.id);
+          break;
         case 'company': {
           const company = await this.companyOf(user.deptId);
           if (company) (await this.descendants([company])).forEach((d) => depts.add(d));
@@ -93,7 +99,16 @@ export class DataScopeService {
           break;
       }
     }
-    return { all: false, deptIds: [...depts] };
+    return { all: false, deptIds: [...depts], projectIds };
+  }
+
+  /** 本人参与的项目:项目成员 + 项目经理 */
+  async projectsOf(userId: string): Promise<string[]> {
+    const [members, managed] = await Promise.all([
+      this.prisma.projectMember.findMany({ where: { userId }, select: { projectId: true } }),
+      this.prisma.project.findMany({ where: { managerId: userId }, select: { id: true } }),
+    ]);
+    return [...new Set([...members.map((m) => m.projectId), ...managed.map((p) => p.id)])];
   }
 
   /**
@@ -104,20 +119,22 @@ export class DataScopeService {
   where(
     scope: ResolvedScope,
     user: AuthUser,
-    opts: { ownerFields?: string[]; ownerArrayField?: string; deptField?: string },
+    opts: { ownerFields?: string[]; ownerArrayField?: string; deptField?: string; projectField?: string },
   ): Record<string, unknown> {
     if (scope.all) return {};
     const or: Record<string, unknown>[] = [];
     for (const f of opts.ownerFields ?? []) or.push({ [f]: user.id });
     if (opts.ownerArrayField) or.push({ [opts.ownerArrayField]: { has: user.id } });
     if (opts.deptField && scope.deptIds.length) or.push({ [opts.deptField]: { in: scope.deptIds } });
+    if (opts.projectField && scope.projectIds.length) or.push({ [opts.projectField]: { in: scope.projectIds } });
     return { OR: or };
   }
 
   /** 单条记录判断(详情页用) */
-  canSee(scope: ResolvedScope, user: AuthUser, row: { ownerIds: (string | null | undefined)[]; deptId?: string | null }) {
+  canSee(scope: ResolvedScope, user: AuthUser, row: { ownerIds: (string | null | undefined)[]; deptId?: string | null; projectId?: string | null }) {
     if (scope.all) return true;
     if (row.ownerIds.includes(user.id)) return true;
+    if (row.projectId && scope.projectIds.includes(row.projectId)) return true;
     return Boolean(row.deptId && scope.deptIds.includes(row.deptId));
   }
 }

@@ -25,6 +25,10 @@ export interface DocMeta extends Named {
   fields: FieldMeta[];
   lineColumns: FieldMeta[];
   amountFromHeader: boolean;
+  /** 明细无数量金额(如进度计划) */
+  plainLines: boolean;
+  /** 只有该布尔列为真的明细计入金额(如询价单的中标行) */
+  totalFlag: string | null;
   pushTo: ({ target: string } & { labelZh: string; labelEn: string })[];
   canCreate: boolean;
   fieldPerms: Record<string, 'hidden' | 'readonly'>;

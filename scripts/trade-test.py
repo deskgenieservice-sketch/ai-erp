@@ -6,7 +6,8 @@
 覆盖:销售合同 → 采购订单(条件审批:超 50 万经总经理)→ 部分入库 → 发货(库存不足拦截)→ 收款(超额拦截)
       → 付款;执行量回写、库存台账、字段权限(库管看不到价格)、转办、Excel 导出、全局检索;
       出库成本移动加权平均(含外币入库、出清无尾差、发货凭证结转成本);
-      报价单(有效期校验、预估毛利率、转销售合同、合同审批后报价标记已成交)。
+      报价单(有效期校验、预估毛利率、转销售合同、合同审批后报价标记已成交);
+      采购询价比价(每物料一家中标、非最低价须说明理由、只计中标金额、按中标供应商逐个生成采购订单)。
 """
 import json
 import sys
@@ -272,6 +273,39 @@ check("合同审批前报价仍为待确认", ok(call("GET", f"/biz/quotation/{q
 ok(call("POST", f"/biz/sales_contract/{sc2_id}/submit", T["sunjiu"], {}))
 approve_all("sales_contract", sc2_id, ["zhaoliu", "zhoushi"])
 check("销售合同审批通过后报价标记已成交", ok(call("GET", f"/biz/quotation/{qt_id}", T["sunjiu"]))["quoteResult"] == "won")
+
+print("⑩ 采购询价比价")
+S_CN, S_NG = partner["S-CN-001"], partner["S-NG-001"]
+draft = ok(call("POST", f"/biz/sales_contract/{sc_id}/push/purchase_inquiry", T["sunjiu"]))
+check("从销售合同下推询价单,带出项目与物料", draft["projectId"] == TRADE_PJ and [l["itemId"] for l in draft["lines"]] == [REBAR, CEMENT])
+rows = [
+    {"itemId": REBAR, "qty": 100, "supplierId": S_CN, "price": 4200, "leadDays": 30, "awarded": True},
+    {"itemId": REBAR, "qty": 100, "supplierId": S_NG, "price": 4100, "leadDays": 90, "awarded": False},
+    {"itemId": CEMENT, "qty": 2000, "supplierId": S_CN, "price": 60, "leadDays": 30, "awarded": True},
+    {"itemId": CEMENT, "qty": 2000, "supplierId": S_NG, "price": 58, "leadDays": 20, "awarded": True},
+]
+draft.update({"deadline": "2026-11-25", "purpose": "钢筋水泥三家比价(本次两家回复)", "lines": rows})
+rq_id = ok(call("POST", "/biz/purchase_inquiry", T["sunjiu"], draft))["id"]
+status, res = call("POST", f"/biz/purchase_inquiry/{rq_id}/submit", T["sunjiu"], {})
+check("同一物料两家中标被拒绝", status == 400 and "一家" in str(res.get("message")), res.get("message"))
+rows[2]["awarded"] = False
+rq = save("purchase_inquiry", rq_id, T["sunjiu"], {"lines": rows})
+status, res = call("POST", f"/biz/purchase_inquiry/{rq_id}/submit", T["sunjiu"], {})
+check("非最低价中标未写理由被拒绝", status == 400 and "理由" in str(res.get("message")), res.get("message"))
+rows[0]["remark"] = "S-NG-001 交期 90 天不满足合同交货期"
+rq = save("purchase_inquiry", rq_id, T["sunjiu"], {"lines": rows})
+check("单据金额只计中标行:100×4200 + 2000×58 = 536,000", rq["totalAmount"] == "536000", rq["totalAmount"])
+ok(call("POST", f"/biz/purchase_inquiry/{rq_id}/submit", T["sunjiu"], {}))
+steps = approve_all("purchase_inquiry", rq_id, ["zhaoliu", "wangwu"])
+check("询价比价经部门负责人 + 财务审批", steps == 2 and ok(call("GET", f"/biz/purchase_inquiry/{rq_id}", T["sunjiu"]))["status"] == "approved")
+d1, po1 = push("purchase_inquiry", rq_id, "purchase_order", T["sunjiu"], {})
+check("第一次下推:唐山钢铁的中标物料(钢筋 4200)", d1["supplierId"] == S_CN and len(d1["lines"]) == 1 and float(d1["lines"][0]["price"]) == 4200, (d1["supplierId"], d1["lines"]))
+d2, po2 = push("purchase_inquiry", rq_id, "purchase_order", T["sunjiu"], {})
+check("第二次下推:另一家中标供应商(水泥 58)", d2["supplierId"] == S_NG and float(d2["lines"][0]["price"]) == 58 and float(d2["lines"][0]["qty"]) == 2000)
+status, res = call("POST", f"/biz/purchase_inquiry/{rq_id}/push/purchase_order", T["sunjiu"])
+check("中标供应商都已下单后不能再下推", status == 400 and "都已" in str(res.get("message")), res.get("message"))
+links = ok(call("GET", f"/links/purchase_inquiry/{rq_id}", T["sunjiu"]))
+check("询价单关联来源销售合同与 2 张采购订单", len([x for x in links if x["docType"] == "purchase_order"]) == 2 and any(x["docType"] == "sales_contract" for x in links))
 
 print(f"\n结果:{passed} 通过,{failed} 失败")
 sys.exit(1 if failed else 0)

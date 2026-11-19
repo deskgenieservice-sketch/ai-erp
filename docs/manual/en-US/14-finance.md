@@ -129,6 +129,7 @@ When a document is approved, a voucher in "Pending review" status is generated a
 | Payment | Accounts payable | Bank deposit |
 | Owner measurement | Accounts receivable (net) + Contract asset - retention | Main operating revenue - engineering |
 | Subcontract settlement | Contract performance cost - subcontract | Accounts payable (net) + Accounts payable - retention |
+| Material issue | Contract performance cost - materials (project) | Inventory (moving-average issue cost) |
 
 Notes:
 

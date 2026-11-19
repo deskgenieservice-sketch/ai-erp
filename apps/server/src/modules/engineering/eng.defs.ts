@@ -6,6 +6,8 @@
 //                          └──下推──▶ 变更签证单(审批通过回写主合同清单与合同额)
 //   分包合同 ──下推──▶ 对下结算单 ──下推──▶ 付款单(按应付净额)
 //      └──下推──▶ 分包变更签证(审批通过回写分包合同清单与合同额)
+//   工程领料单 ──审批通过──▶ 仓库出库(移动加权平均),成本计入项目
+//   进度计划 ──审批通过成为当前计划──下推──▶ 进度填报(回写任务累计完成 %)
 // 过账:业主计量单审批 → 主合同清单「累计已计量」+;对下结算单审批 → 分包清单「累计已结算」+
 // ============================================================
 import { Prisma } from '@prisma/client';
@@ -13,6 +15,7 @@ import { z } from 'zod';
 import { BizException } from '../../common/http';
 import { generateCode } from '../../core/code-rules';
 import { DocDef, DocRecord, FieldMeta, PushTarget, SectionMeta } from '../docengine/doc-def';
+import { issueCost, lockStock, stockBalance, unitCostOf } from '../trade/stock-cost';
 import { assertProjectActive, assignContractCode, CONTRACT_CODE_FIELD } from './contract-code';
 
 const D = (v: unknown) => new Prisma.Decimal(String(v ?? 0));
@@ -27,6 +30,8 @@ const SECTIONS: SectionMeta[] = [
   { key: 'basic', titleZh: '基本信息', titleEn: 'Basic Information' },
   { key: 'biz', titleZh: '合同与金额', titleEn: 'Contract & Amounts' },
 ];
+const MI_SECTIONS: SectionMeta[] = [SECTIONS[0], { key: 'biz', titleZh: '领料与成本', titleEn: 'Issue & Cost' }];
+const PLAN_SECTIONS: SectionMeta[] = [SECTIONS[0], { key: 'biz', titleZh: '计划与完成情况', titleEn: 'Plan & Progress' }];
 const ENG_GROUP = { code: 'engineering', nameZh: '海外工程部', nameEn: 'Overseas Engineering', color: '#fa8c16' };
 const app = (icon: string, color: string, sort: number) => ({ category: 'engineering', icon, color, sort });
 
@@ -141,6 +146,14 @@ export const projectSetup: DocDef = {
       },
     });
     await db.projectSetup.update({ where: { id: d.id }, data: { projectId: project.id, projectCode: code } });
+    // 立项人、拟任项目经理自动成为项目成员(「参与项目」数据范围据此共享项目单据)
+    const members = [{ userId: String(d.createdById), role: 'member' }, ...(d.managerId ? [{ userId: String(d.managerId), role: 'manager' }] : [])];
+    for (const m of members) {
+      await db.projectMember.upsert({
+        where: { projectId_userId: { projectId: project.id, userId: m.userId } },
+        create: { projectId: project.id, ...m }, update: m.role === 'manager' ? { role: 'manager' } : {},
+      });
+    }
     if (d.independentBook) {
       const parent = await db.accountBook.findFirst({ where: { isDefault: true } });
       await db.accountBook.create({
@@ -473,4 +486,237 @@ export const subSettlement: DocDef = {
   launchGroup: ENG_GROUP,
 };
 
-export const ENG_DEFS = [projectSetup, bid, mainContract, variationOrder, ownerMeasurement, subContract, subVariation, subSettlement];
+// ---------------- 工程领料单 ----------------
+
+/** 校验库存:同一物料多行汇总后与仓库结存比较 */
+async function checkStock(db: Prisma.TransactionClient, d: DocRecord) {
+  const warehouseId = String(d.warehouseId);
+  await lockStock(db, (d.lines ?? []).map((l) => ({ itemId: String(l.itemId), warehouseId })));
+  const need = new Map<string, Prisma.Decimal>();
+  for (const l of d.lines ?? []) need.set(String(l.itemId), (need.get(String(l.itemId)) ?? D(0)).add(D(l.qty)));
+  for (const [itemId, qty] of need) {
+    const available = (await stockBalance(db, itemId, warehouseId)).qty;
+    if (qty.gt(available)) {
+      const item = await db.item.findUnique({ where: { id: itemId } });
+      throw new BizException('trade.stockShort', 400, { item: item?.nameZh ?? itemId, available: available.toString(), need: qty.toString() });
+    }
+  }
+}
+
+export const materialIssue: DocDef = {
+  code: 'material_issue', nameZh: '工程领料单', nameEn: 'Material Issue', prefix: 'MI', perm: 'eng:mi',
+  model: 'materialIssue', lineModel: 'materialIssueLine', sections: MI_SECTIONS,
+  fields: [
+    { key: 'projectId', labelZh: '项目', labelEn: 'Project', type: 'ref', ref: 'project', required: true, section: 'basic', list: true },
+    { key: 'warehouseId', labelZh: '出库仓库', labelEn: 'Warehouse', type: 'ref', ref: 'warehouse', required: true, section: 'basic', list: true },
+    { key: 'usage', labelZh: '使用部位 / 用途', labelEn: 'Usage', type: 'text', required: true, section: 'basic', span: 12, list: true },
+    { key: 'receiverId', labelZh: '领料人', labelEn: 'Received By', type: 'ref', ref: 'user', section: 'biz' },
+  ],
+  lineColumns: [
+    { key: 'itemId', labelZh: '物料', labelEn: 'Item', type: 'ref', ref: 'item', required: true, width: 220 },
+    { key: 'qty', labelZh: '领用数量', labelEn: 'Qty', type: 'number', required: true, width: 110, precision: 3 },
+    { key: 'price', labelZh: '出库单价(审批后)', labelEn: 'Unit Cost (on approval)', type: 'number', readonly: true, width: 130, precision: 4 },
+    { key: 'amount', labelZh: '出库成本', labelEn: 'Cost', type: 'money', readonly: true, width: 130 },
+    { key: 'remark', labelZh: '说明', labelEn: 'Remark', type: 'text', width: 200 },
+  ],
+  headerSchema: z.object({
+    projectId: z.string().min(1).max(40), warehouseId: z.string().min(1).max(40), usage: z.string().trim().min(1).max(200), receiverId: optId,
+  }),
+  // 单价不由填单人决定,审批通过时按移动加权平均回写
+  lineSchema: z.object({ itemId: z.string().min(1).max(40), qty: z.coerce.number().positive().max(1e9), price: z.unknown().optional().transform(() => 0), remark: optStr(200) }),
+  title: (d) => `领料 ${d.usage ?? ''}`.trim(),
+  validate: async (db, d) => {
+    await assertProjectActive(db, d.projectId);
+    const base = await db.currency.findFirst({ where: { isBase: true } });
+    if (base && d.currency !== base.code) throw new BizException('eng.miCurrency', 400, { currency: base.code });
+    await checkStock(db, d);
+  },
+  /** 审批通过:逐行按移动加权平均出库,回写单价、成本与单据金额(本位币) */
+  onApproved: async (db, d) => {
+    await checkStock(db, d);
+    const warehouseId = String(d.warehouseId);
+    let total = D(0);
+    for (const l of d.lines ?? []) {
+      const qty = D(l.qty);
+      const cost = await issueCost(db, String(l.itemId), warehouseId, qty);
+      const unit = unitCostOf(cost, qty);
+      await db.stockMove.create({
+        data: {
+          itemId: String(l.itemId), warehouseId, qty: qty.neg(), amount: cost.neg(), unitCost: unit,
+          docType: 'material_issue', docId: d.id, docNo: d.docNo, moveDate: d.docDate as Date,
+        },
+      });
+      await db.materialIssueLine.update({ where: { id: l.id }, data: { price: unit, amount: cost } });
+      total = total.add(cost);
+    }
+    await db.materialIssue.update({ where: { id: d.id }, data: { totalAmount: total, baseAmount: total } });
+  },
+  defaults: (u) => ({ receiverId: u.id }),
+  app: app('InboxOutlined', '#faad14', 9),
+  launchGroup: ENG_GROUP,
+};
+
+// ---------------- 进度计划 ----------------
+
+const pct100 = z.coerce.number().min(0).max(100);
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const DAY = 864e5;
+
+/** 截止某日的计划完成 %:各任务按计划工期线性推进,乘权重求和 */
+export function plannedPct(tasks: { planStart: Date; planEnd: Date; weight: Prisma.Decimal | number }[], asOf: Date) {
+  let sum = 0;
+  for (const t of tasks) {
+    const start = t.planStart.getTime();
+    const end = t.planEnd.getTime() + DAY; // 计划完成日当天结束算 100%
+    const ratio = asOf.getTime() >= end ? 1 : asOf.getTime() < start ? 0 : (asOf.getTime() - start) / (end - start);
+    sum += Number(t.weight) * ratio;
+  }
+  return Math.round(sum * 100) / 100;
+}
+
+/** 实际完成 % = Σ 权重 × 任务累计完成 % / 100 */
+function actualPctOf(tasks: Record<string, unknown>[]) {
+  return tasks.reduce((s, t) => s.add(D(t.weight).mul(D(t.pct ?? t.actualPct)).div(100)), D(0)).toDecimalPlaces(2);
+}
+
+export const schedulePlan: DocDef = {
+  code: 'schedule_plan', nameZh: '进度计划', nameEn: 'Schedule Plan', prefix: 'SP', perm: 'eng:sp',
+  model: 'schedulePlan', lineModel: 'schedulePlanLine', sections: PLAN_SECTIONS, plainLines: true,
+  fields: [
+    { key: 'projectId', labelZh: '项目', labelEn: 'Project', type: 'ref', ref: 'project', required: true, section: 'basic', list: true },
+    { key: 'version', labelZh: '计划版本', labelEn: 'Version', type: 'text', section: 'basic', list: true },
+    { key: 'planStart', labelZh: '计划开始', labelEn: 'Planned Start', type: 'date', readonly: true, section: 'biz', list: true },
+    { key: 'planEnd', labelZh: '计划完成', labelEn: 'Planned Finish', type: 'date', readonly: true, section: 'biz', list: true },
+    { key: 'isActive', labelZh: '当前执行计划', labelEn: 'Current Plan', type: 'boolean', readonly: true, section: 'biz', list: true },
+    { key: 'actualPct', labelZh: '实际完成(%)', labelEn: 'Actual (%)', type: 'number', readonly: true, precision: 2, section: 'biz', list: true },
+  ],
+  lineColumns: [
+    { key: 'wbsCode', labelZh: 'WBS 编码', labelEn: 'WBS', type: 'text', width: 100 },
+    { key: 'name', labelZh: '任务名称', labelEn: 'Task', type: 'text', required: true, width: 220 },
+    { key: 'planStart', labelZh: '计划开始', labelEn: 'Start', type: 'date', required: true, width: 130 },
+    { key: 'planEnd', labelZh: '计划完成', labelEn: 'Finish', type: 'date', required: true, width: 130 },
+    { key: 'weight', labelZh: '权重(%)', labelEn: 'Weight (%)', type: 'number', required: true, width: 90, precision: 2 },
+    { key: 'actualPct', labelZh: '累计完成(%)', labelEn: 'Done (%)', type: 'number', readonly: true, width: 100, precision: 2 },
+    { key: 'actualStart', labelZh: '实际开始', labelEn: 'Actual Start', type: 'date', readonly: true, width: 120 },
+    { key: 'actualEnd', labelZh: '实际完成', labelEn: 'Actual Finish', type: 'date', readonly: true, width: 120 },
+    { key: 'remark', labelZh: '说明', labelEn: 'Remark', type: 'text', width: 160 },
+  ],
+  headerSchema: z.object({ projectId: z.string().min(1).max(40), version: optStr(60) }),
+  lineSchema: z.object({
+    wbsCode: optStr(40), name: z.string().trim().min(1).max(200), planStart: isoDate.transform((v) => new Date(v)), planEnd: isoDate.transform((v) => new Date(v)),
+    weight: z.coerce.number().positive().max(100), remark: optStr(200),
+  }),
+  computeHeader: async (_db, _h, _t, lines) => {
+    const starts = lines.map((l) => (l.planStart as Date).getTime());
+    const ends = lines.map((l) => (l.planEnd as Date).getTime());
+    return { planStart: new Date(Math.min(...starts)), planEnd: new Date(Math.max(...ends)) };
+  },
+  title: (d) => `进度计划 ${d.version ?? ''}`.trim(),
+  validate: async (db, d) => {
+    await assertProjectActive(db, d.projectId);
+    for (const l of d.lines ?? []) {
+      if ((l.planEnd as Date) < (l.planStart as Date)) throw new BizException('eng.spDates', 400, { task: String(l.name) });
+    }
+    const sum = (d.lines ?? []).reduce((s, l) => s.add(D(l.weight)), D(0));
+    if (!sum.equals(100)) throw new BizException('eng.spWeight', 400, { sum: sum.toString() });
+  },
+  /** 审批通过:成为项目当前计划,同项目其他计划失效(已有的完成情况按 WBS 编码 / 任务名带到新计划) */
+  onApproved: async (db, d) => {
+    const prev = await db.schedulePlan.findFirst({ where: { projectId: String(d.projectId), isActive: true, id: { not: d.id } }, include: { lines: true } });
+    if (prev) {
+      for (const l of d.lines ?? []) {
+        const old = prev.lines.find((o) => (l.wbsCode && o.wbsCode === l.wbsCode) || o.name === l.name);
+        if (old) await db.schedulePlanLine.update({ where: { id: l.id }, data: { actualPct: old.actualPct, actualStart: old.actualStart, actualEnd: old.actualEnd } });
+      }
+    }
+    await db.schedulePlan.updateMany({ where: { projectId: String(d.projectId), id: { not: d.id } }, data: { isActive: false } });
+    const lines = await db.schedulePlanLine.findMany({ where: { docId: d.id } });
+    await db.schedulePlan.update({ where: { id: d.id }, data: { isActive: true, actualPct: actualPctOf(lines) } });
+  },
+  progress: (d) => [
+    { labelZh: '计划完成(截至今天,%)', labelEn: 'Planned to date (%)', done: plannedPct((d.lines ?? []) as never, new Date()), total: 100 },
+    { labelZh: '实际完成(%)', labelEn: 'Actual (%)', done: num(d.actualPct), total: 100 },
+  ],
+  pushTo: [{
+    target: 'progress_report', labelZh: '进度填报', labelEn: 'Report Progress',
+    map: async (d, db) => {
+      const plan = await db.schedulePlan.findUnique({ where: { id: d.id }, include: { lines: { orderBy: { seq: 'asc' } } } });
+      if (!plan?.isActive) throw new BizException('eng.prPlan');
+      return {
+        header: { projectId: d.projectId, planId: d.id },
+        lines: plan.lines.map((l) => ({ sourceLine: l.id, wbsCode: l.wbsCode, name: l.name, weight: num(l.weight), prevPct: num(l.actualPct), pct: num(l.actualPct) })),
+      };
+    },
+  }],
+  app: app('ScheduleOutlined', '#52c41a', 10),
+  launchGroup: ENG_GROUP,
+};
+
+// ---------------- 进度填报 ----------------
+
+export const progressReport: DocDef = {
+  code: 'progress_report', nameZh: '进度填报', nameEn: 'Progress Report', prefix: 'PR', perm: 'eng:pr',
+  model: 'progressReport', lineModel: 'progressReportLine', sections: PLAN_SECTIONS, plainLines: true,
+  fields: [
+    { key: 'planId', labelZh: '进度计划', labelEn: 'Schedule Plan', type: 'ref', ref: 'doc:schedule_plan', readonly: true, section: 'basic' },
+    { key: 'projectId', labelZh: '项目', labelEn: 'Project', type: 'ref', ref: 'project', required: true, readonly: true, section: 'basic', list: true },
+    { key: 'planPct', labelZh: '计划完成(%)', labelEn: 'Planned (%)', type: 'number', readonly: true, precision: 2, section: 'biz', list: true },
+    { key: 'actualPct', labelZh: '实际完成(%)', labelEn: 'Actual (%)', type: 'number', readonly: true, precision: 2, section: 'biz', list: true },
+    { key: 'summary', labelZh: '进度说明 / 滞后原因', labelEn: 'Summary / Delay Reasons', type: 'textarea', section: 'biz', span: 24 },
+  ],
+  lineColumns: [
+    { key: 'wbsCode', labelZh: 'WBS 编码', labelEn: 'WBS', type: 'text', readonly: true, width: 100 },
+    { key: 'name', labelZh: '任务名称', labelEn: 'Task', type: 'text', readonly: true, width: 220 },
+    { key: 'weight', labelZh: '权重(%)', labelEn: 'Weight (%)', type: 'number', readonly: true, width: 90, precision: 2 },
+    { key: 'prevPct', labelZh: '上次累计(%)', labelEn: 'Previous (%)', type: 'number', readonly: true, width: 110, precision: 2 },
+    { key: 'pct', labelZh: '本次累计(%)', labelEn: 'Cumulative (%)', type: 'number', required: true, width: 110, precision: 2 },
+    { key: 'remark', labelZh: '说明', labelEn: 'Remark', type: 'text', width: 180 },
+  ],
+  headerSchema: z.object({ projectId: z.string().min(1).max(40), planId: z.string().min(1).max(40), summary: optStr(1000) }),
+  lineSchema: z.object({
+    sourceLine: z.string().min(1).max(40), wbsCode: optStr(40), name: z.string().trim().min(1).max(200),
+    weight: z.coerce.number().min(0).max(100), prevPct: pct100.default(0), pct: pct100, remark: optStr(200),
+  }),
+  // 计划 % 按填报日期计算;实际 % 按本次填报的累计值计算(保存时即可看到偏差)
+  computeHeader: async (db, h, _t, lines) => {
+    const plan = await db.schedulePlan.findUnique({ where: { id: String(h.planId) }, include: { lines: true } });
+    return { planPct: plannedPct(plan?.lines ?? [], new Date(String(h.docDate))), actualPct: actualPctOf(lines) };
+  },
+  title: (d) => `进度填报 实际 ${num(d.actualPct)}% / 计划 ${num(d.planPct)}%`,
+  /** 计划须为当前执行计划;累计完成 % 不能低于计划上已确认的累计值(更正请在说明里注明并由计划调整处理) */
+  validate: async (db, d) => {
+    const plan = await db.schedulePlan.findUnique({ where: { id: String(d.planId) }, include: { lines: true } });
+    if (!plan || !plan.isActive || plan.projectId !== d.projectId) throw new BizException('eng.prPlan');
+    for (const l of d.lines ?? []) {
+      const task = plan.lines.find((t) => t.id === l.sourceLine);
+      if (!task) throw new BizException('eng.prPlan');
+      if (D(l.pct).lt(task.actualPct)) throw new BizException('eng.prBackward', 400, { task: task.name, done: task.actualPct.toString() });
+    }
+  },
+  onApproved: async (db, d) => {
+    const day = d.docDate as Date;
+    for (const l of d.lines ?? []) {
+      const task = await db.schedulePlanLine.findUnique({ where: { id: String(l.sourceLine) } });
+      if (!task) continue;
+      const pct = D(l.pct);
+      await db.schedulePlanLine.update({
+        where: { id: task.id },
+        data: {
+          actualPct: pct,
+          actualStart: task.actualStart ?? (pct.gt(0) ? day : null),
+          actualEnd: pct.equals(100) ? task.actualEnd ?? day : null,
+        },
+      });
+    }
+    const lines = await db.schedulePlanLine.findMany({ where: { docId: String(d.planId) } });
+    await db.schedulePlan.update({ where: { id: String(d.planId) }, data: { actualPct: actualPctOf(lines) } });
+  },
+  progress: (d) => [
+    { labelZh: '计划完成(%)', labelEn: 'Planned (%)', done: num(d.planPct), total: 100 },
+    { labelZh: '实际完成(%)', labelEn: 'Actual (%)', done: num(d.actualPct), total: 100 },
+  ],
+  app: app('LineChartOutlined', '#52c41a', 11),
+  launchGroup: ENG_GROUP,
+};
+
+export const ENG_DEFS = [projectSetup, bid, mainContract, variationOrder, ownerMeasurement, subContract, subVariation, subSettlement, materialIssue, schedulePlan, progressReport];
