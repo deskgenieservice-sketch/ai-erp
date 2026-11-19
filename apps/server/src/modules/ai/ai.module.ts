@@ -4,7 +4,8 @@
 //  - 报销智能填单、审批助手、中英互译
 // 权限边界:AI 只能读到当前用户有权看到的数据(审批助手先校验单据查看权,知识库按可见范围过滤)
 // ============================================================
-import { Body, Controller, Get, Headers, Module, Post, Put } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Module, Post, Put, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, hasPerm, RequirePerm } from '../../common/auth';
 import { langFromHeader } from '../../common/i18n';
@@ -15,6 +16,7 @@ import { Registry } from '../../core/registry';
 import { KbModule } from '../kb/kb.module';
 import { KbService } from '../kb/kb.service';
 import { SettingsService, SystemModule } from '../system/system.module';
+import { INVOICE_MAX, recognizeInvoice } from './invoice';
 import { LlmService } from './llm.service';
 
 const chatSchema = z.object({
@@ -113,6 +115,15 @@ class AiController {
       }))
       .filter((l) => l.subjectId && Number.isFinite(l.amount) && l.amount > 0);
     return { reason: (out.reason ?? '').slice(0, 100), lines };
+  }
+
+  /** 发票识别:上传图片 / PDF,返回发票字段、可追加的报销明细行、重复报销提示 */
+  @Post('invoice/recognize')
+  @RequirePerm('expense:claim:create')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: INVOICE_MAX } }))
+  async recognizeInvoice(@UploadedFile() file?: Express.Multer.File) {
+    if (!file) throw new BizException('ai.invoiceFile', 400);
+    return recognizeInvoice(this.llm, this.prisma, file);
   }
 
   /** 审批助手:摘要 + 风险提示 + 建议 */

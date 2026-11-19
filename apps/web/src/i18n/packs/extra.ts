@@ -21,6 +21,17 @@ const pack = {
       maker: '制单人', reviewer: '审核', sigApprove: '批准', date: '日期',
       st: { approved: '同意', rejected: '驳回', pending: '待处理', cancelled: '已取消', transferred: '已转办' },
     },
+    ask: {
+      hint: '用一句话描述想看的数据,系统会理解成统计条件(数据集、指标、分组、筛选)并显示出来,请核对口径。只统计你有权查看的数据,默认只统计已审批单据。',
+      placeholder: '例:今年每个月各项目的对下结算金额', ask: '查询', thinking: '正在理解问题并查询,本地模型约需 20 秒……',
+      dataset: '数据', groupBy: '按', allStatus: '包含全部状态(草稿 / 审批中等)', noData: '没有符合条件的数据', showSpec: '查看查询描述(JSON)',
+      chart: { table: '表格', bar: '柱状图', line: '折线图', pie: '饼图' },
+    },
+    invoice: {
+      title: '识别发票', scan: '识别发票', hint: '上传发票照片 / 截图(JPG、PNG)或电子发票 PDF,识别后核对再追加到明细。识别结果不自动保存。',
+      drop: '点击或拖入发票文件', recognizing: '正在识别……', duplicate: '该发票已在报销单 {{docNo}} 中报销,不能重复报销', no: '发票号码', date: '开票日期',
+      seller: '销售方', amount: '金额(不含税)', tax: '税额', total: '价税合计', items: '项目', pickSubject: '未识别,追加后请选择', noAmount: '没有识别出金额,请手工录入',
+    },
     gantt: {
       task: '任务', plan: '计划', actual: '实际完成', done: '完成', shouldBe: '按计划应完成', today: '今天', noPlan: '该项目还没有审批通过的进度计划',
       plannedToDate: '截至今天计划', legend: '灰条为计划工期,绿色为实际完成比例(落后计划 10 个百分点以上显示红色),红色竖线为今天。悬停任务条查看计划与实际日期。',
@@ -58,6 +69,17 @@ const pack = {
       print: 'Print', amountCn: 'Amount in words (CN): ', approvals: 'Approval Records', step: 'Step', approver: 'Approver', result: 'Result',
       maker: 'Prepared by', reviewer: 'Reviewed by', sigApprove: 'Approved by', date: 'Date',
       st: { approved: 'Approved', rejected: 'Rejected', pending: 'Pending', cancelled: 'Cancelled', transferred: 'Transferred' },
+    },
+    ask: {
+      hint: 'Describe the figures you want in one sentence. The system shows how it understood the question (dataset, measures, grouping, filters) so you can check it. Only data you can see is counted; by default only approved documents.',
+      placeholder: 'e.g. monthly subcontract settlements by project this year', ask: 'Ask', thinking: 'Understanding the question and querying; the local model takes about 20 s…',
+      dataset: 'Data', groupBy: 'By', allStatus: 'Include all statuses (draft, in approval…)', noData: 'No matching data', showSpec: 'Show query spec (JSON)',
+      chart: { table: 'Table', bar: 'Bar', line: 'Line', pie: 'Pie' },
+    },
+    invoice: {
+      title: 'Recognize Invoice', scan: 'Scan invoice', hint: 'Upload an invoice photo / screenshot (JPG, PNG) or an e-invoice PDF, check the result, then append it to the lines. Nothing is saved automatically.',
+      drop: 'Click or drop the invoice file', recognizing: 'Recognizing…', duplicate: 'This invoice was already claimed in {{docNo}}', no: 'Invoice No.', date: 'Invoice date',
+      seller: 'Seller', amount: 'Amount (excl. tax)', tax: 'Tax', total: 'Total', items: 'Items', pickSubject: 'Not recognized; choose after appending', noAmount: 'No amount recognized; enter it manually',
     },
     gantt: {
       task: 'Task', plan: 'Plan', actual: 'Actual', done: 'Done', shouldBe: 'should be', today: 'Today', noPlan: 'This project has no approved schedule plan yet',

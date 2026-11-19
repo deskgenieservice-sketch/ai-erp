@@ -7,9 +7,12 @@ import { Global, Injectable, Logger, Module } from '@nestjs/common';
 import { BizException } from '../../common/http';
 import { SettingsService, SystemModule } from '../system/system.module';
 
+/** 多模态内容(兼容 OpenAI 协议):文本 + 图片(data URL) */
+export type ContentPart = { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } };
+
 export interface ChatMessage {
   role: 'system' | 'user' | 'assistant';
-  content: string;
+  content: string | ContentPart[];
 }
 
 interface AiOverride {
@@ -83,8 +86,9 @@ export class LlmService {
   }
 
   /** 让模型输出 JSON 并稳健解析(容忍 ```json 包裹) */
-  async chatJson<T>(messages: ChatMessage[]): Promise<T> {
-    const raw = await this.chat(messages, { json: true, temperature: 0 });
+  async chatJson<T>(messages: ChatMessage[], opts: { json?: boolean } = {}): Promise<T> {
+    // 带图片的请求部分本地模型不支持 response_format,可关掉(提示词里仍要求只输出 JSON)
+    const raw = await this.chat(messages, { json: opts.json ?? true, temperature: 0 });
     const m = raw.match(/\{[\s\S]*\}/);
     try {
       return JSON.parse(m ? m[0] : raw) as T;

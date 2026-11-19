@@ -98,7 +98,8 @@ export class ExpenseModule implements OnModuleInit {
       ],
       apps: [
         { code: 'expense-claim', category: 'finance', nameZh: '通用报销单', nameEn: 'Expense Claim', icon: 'AccountBookOutlined', color: '#ff7a45', route: '/expense/claims', status: 'ready', perm: 'expense:claim:view', sort: 1 },
-        { code: 'invoice-ocr', category: 'finance', nameZh: '电子影像/发票识别', nameEn: 'Invoice OCR', icon: 'ScanOutlined', color: '#13c2c2', status: 'planned', phase: 'P4', sort: 6 },
+        // 发票识别在报销单里使用(明细「识别发票」),入口直接打开新报销单
+        { code: 'invoice-ocr', category: 'finance', nameZh: '电子影像/发票识别', nameEn: 'Invoice OCR', icon: 'ScanOutlined', color: '#13c2c2', route: '/expense/claims/new', status: 'ready', perm: 'expense:claim:create', sort: 6 },
       ],
     });
   }

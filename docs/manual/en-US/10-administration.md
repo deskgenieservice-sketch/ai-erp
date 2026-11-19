@@ -98,3 +98,7 @@ Approvers can "Transfer" a task to a colleague from the approval panel; the tran
 ## Excel Import and Export
 
 Master data pages offer "Export", "Download template" and "Import". Import matches columns by the template headers: records whose code already exists are updated, others are created; failed rows are listed with row numbers and reasons while the rest are imported.
+
+## Print templates
+
+"System → Print Templates" adjusts the print layout per document type for everyone: print title, A4 portrait / landscape, whether to print approval records and the amount in words, header fields and line columns not printed (e.g. hide cost and margin on external quotations), signature boxes (up to 8; empty = default Prepared / Reviewed / Approved / Date), and header / footer notes. "Reset to default" restores the system layout. Content hidden by field permissions is never printed.

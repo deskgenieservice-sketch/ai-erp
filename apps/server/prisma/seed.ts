@@ -14,7 +14,7 @@ const D = (n: number) => new Prisma.Decimal(n);
 
 // ---------------- 角色 ----------------
 // 员工可发起的申请:报销、差旅、借款、业务支付、保证金,以及行政 / 人事 / 法务申请
-const EMP = ['expense:claim:view', 'expense:claim:create', 'kb:view', ...['finance:travel', 'finance:loan', 'finance:payreq', 'finance:deposit', 'oa:seal', 'oa:supplies', 'oa:asset', 'hr:leave', 'hr:trip', 'hr:hiring', 'legal:contract', 'legal:poa'].flatMap((p) => [`${p}:view`, `${p}:create`])];
+const EMP = ['expense:claim:view', 'expense:claim:create', 'kb:view', 'ask:use', ...['finance:travel', 'finance:loan', 'finance:payreq', 'finance:deposit', 'oa:seal', 'oa:supplies', 'oa:asset', 'hr:leave', 'hr:trip', 'hr:hiring', 'legal:contract', 'legal:poa'].flatMap((p) => [`${p}:view`, `${p}:create`])];
 const FIN_ALL = ['finance:voucher:view', 'finance:voucher:manage', 'finance:settings'];
 const TRADE_DOCS = ['qt', 'sc', 'pq', 'rq', 'po', 'gr', 'dn', 'receipt', 'payment'];
 const TRADE_VIEW = [...TRADE_DOCS.map((d) => `trade:${d}:view`), 'trade:stock:view'];
@@ -42,11 +42,11 @@ const ROLES = [
   // 工程单据按「参与项目」共享(项目成员互相可见,不论所在部门);其他单据(如报销)仍只看本人
   {
     code: 'eng_staff', nameZh: '工程项目人员', nameEn: 'Project Staff', description: '立项、投标、合同、计量、变更签证、分包结算、领料与进度;工程单据在项目成员间共享',
-    permissions: [...ENG_ALL, 'trade:pq:view', 'trade:pq:create', 'masterdata:view'], dataScope: 'self',
+    permissions: [...ENG_ALL, 'trade:pq:view', 'trade:pq:create', 'masterdata:view', 'ask:use'], dataScope: 'self',
     dataScopes: Object.fromEntries([...ENG_DOC_TYPES, 'purchase_requisition'].map((d) => [d, 'project'])), sort: 16,
   },
-  { code: 'trade_staff', nameZh: '贸易业务员', nameEn: 'Trade Staff', description: '报价、销售合同、采购、出入库、收付款全流程', permissions: [...TRADE_ALL, 'masterdata:view'], dataScope: 'self', sort: 14 },
-  { code: 'warehouse_keeper', nameZh: '库管员', nameEn: 'Warehouse Keeper', description: '出入库、工程领料发料确认与库存查询;看不到价格金额(字段权限)', permissions: ['trade:gr:view', 'trade:gr:create', 'trade:dn:view', 'trade:dn:create', 'trade:stock:view', 'eng:mi:view', 'eng:mr:view'], dataScope: 'dept', dataScopes: { material_issue: 'all', material_return: 'all' }, fieldPerms: KEEPER_FIELDS, sort: 15 },
+  { code: 'trade_staff', nameZh: '贸易业务员', nameEn: 'Trade Staff', description: '报价、销售合同、采购、出入库、收付款全流程', permissions: [...TRADE_ALL, 'masterdata:view', 'ask:use'], dataScope: 'self', sort: 14 },
+  { code: 'warehouse_keeper', nameZh: '库管员', nameEn: 'Warehouse Keeper', description: '出入库、工程领料发料确认与库存查询;看不到价格金额(字段权限)', permissions: ['trade:gr:view', 'trade:gr:create', 'trade:dn:view', 'trade:dn:create', 'trade:stock:view', 'eng:mi:view', 'eng:mr:view', 'ask:use'], dataScope: 'dept', dataScopes: { material_issue: 'all', material_return: 'all' }, fieldPerms: KEEPER_FIELDS, sort: 15 },
 ];
 
 // ---------------- 人员 ----------------

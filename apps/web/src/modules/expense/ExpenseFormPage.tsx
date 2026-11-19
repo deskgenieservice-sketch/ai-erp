@@ -7,17 +7,17 @@
 // ============================================================
 import {
   ArrowDownOutlined, ArrowUpOutlined, AuditOutlined, CloseOutlined, CopyOutlined, DeleteOutlined,
-  EditOutlined, PlusOutlined, PrinterOutlined, RobotOutlined, RollbackOutlined, SaveOutlined, SendOutlined,
+  EditOutlined, InboxOutlined, PlusOutlined, PrinterOutlined, RobotOutlined, RollbackOutlined, SaveOutlined, ScanOutlined, SendOutlined,
 } from '@ant-design/icons';
 import {
-  Alert, App, Button, Card, Col, ConfigProvider, DatePicker, Drawer, Form, Input, InputNumber, Modal, Row, Select, Space, Spin, Table, Tabs, Typography,
+  Alert, App, Button, Card, Col, ConfigProvider, DatePicker, Descriptions, Drawer, Form, Input, InputNumber, Modal, Row, Select, Space, Spin, Table, Tabs, Typography, Upload,
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs, { Dayjs } from 'dayjs';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate, useParams } from 'react-router';
-import { api, ApiError } from '../../api/client';
+import { api, ApiError, upload } from '../../api/client';
 import { ApprovalTimeline } from '../../components/ApprovalTimeline';
 import { ApprovePanel } from '../../components/ApprovePanel';
 import { DocAttachments, DocComments, DocLinks } from '../../components/DocCollab';
@@ -41,6 +41,8 @@ interface LineRow {
   /** 已保存明细的汇率(只读时显示) */
   rate?: string | number;
   description?: string | null;
+  /** 发票号码(提交时查重复报销) */
+  invoiceNo?: string | null;
 }
 
 interface Detail {
@@ -87,6 +89,7 @@ export default function ExpenseFormPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [flowOpen, setFlowOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
+  const [invoiceOpen, setInvoiceOpen] = useState(false);
   const [version, setVersion] = useState(0);
 
   useTabTitle(doc?.docNo ? `${t('expense.title')} ${doc.docNo}` : t('expense.title'));
@@ -160,7 +163,7 @@ export default function ExpenseFormPage() {
       payeeAccount: v.payeeAccount || null,
       lines: lines.map((l) => ({
         subjectId: l.subjectId, projectId: l.projectId || null, costDeptId: l.costDeptId || null,
-        occurDate: l.occurDate || null, currency: l.currency, amount: Number(l.amount), description: l.description || null,
+        occurDate: l.occurDate || null, currency: l.currency, amount: Number(l.amount), description: l.description || null, invoiceNo: l.invoiceNo || null,
       })),
     };
   };
@@ -292,6 +295,10 @@ export default function ExpenseFormPage() {
       title: t('expense.line.description'), dataIndex: 'description', width: 220,
       render: (v, r) => ro ? v : <Input size="small" value={v ?? ''} maxLength={200} onChange={(e) => patchLine(r.key, { description: e.target.value })} />,
     },
+    {
+      title: t('invoice.no'), dataIndex: 'invoiceNo', width: 140,
+      render: (v, r) => ro ? v : <Input size="small" value={v ?? ''} maxLength={40} onChange={(e) => patchLine(r.key, { invoiceNo: e.target.value })} />,
+    },
   ];
 
   const colSpan = { xs: 24, md: 12, xl: 6 };
@@ -318,6 +325,7 @@ export default function ExpenseFormPage() {
           <Button icon={<PrinterOutlined />} disabled={isNew} onClick={() => window.print()}>{t('common.print')}</Button>
           <Button disabled={isNew} onClick={() => setFlowOpen(true)}>{t('flow.viewFlow')}</Button>
           <Button icon={<RobotOutlined />} disabled={!editing} onClick={() => setAiOpen(true)}>{t('ai.fill')}</Button>
+          <Button icon={<ScanOutlined />} disabled={!editing} onClick={() => setInvoiceOpen(true)}>{t('invoice.scan')}</Button>
           <Button onClick={() => closeTab(pathname)}>{t('common.close')}</Button>
         </Space>
       </div>
@@ -367,6 +375,7 @@ export default function ExpenseFormPage() {
                       <Button size="small" icon={<ArrowUpOutlined />} disabled={!selected.length} onClick={() => move(-1)}>{t('common.moveUp')}</Button>
                       <Button size="small" icon={<ArrowDownOutlined />} disabled={!selected.length} onClick={() => move(1)}>{t('common.moveDown')}</Button>
                       <Button size="small" type="primary" ghost icon={<RobotOutlined />} onClick={() => setAiOpen(true)}>{t('ai.fill')}</Button>
+                      <Button size="small" type="primary" ghost icon={<ScanOutlined />} onClick={() => setInvoiceOpen(true)}>{t('invoice.scan')}</Button>
                     </Space>
                   )}
                   <Table<LineRow>
@@ -424,6 +433,15 @@ export default function ExpenseFormPage() {
         />
         <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t('collab.ccHint')}</Typography.Text>
       </Modal>
+
+      <InvoiceScanModal
+        open={invoiceOpen}
+        onClose={() => setInvoiceOpen(false)}
+        onApply={(l) => {
+          setLines((ls) => [...ls, { ...l, subjectId: l.subjectId ?? undefined, key: newKey(), costDeptId: form.getFieldValue('deptId') }]);
+          setInvoiceOpen(false);
+        }}
+      />
 
       <AiFillModal
         open={aiOpen}
@@ -501,6 +519,66 @@ function AiFillModal({ open, onClose, onApply }: { open: boolean; onClose: () =>
           />
         </div>
       )}
+    </Modal>
+  );
+}
+
+interface InvoiceResult {
+  invoice: {
+    invoiceNo: string | null; invoiceCode: string | null; date: string | null; sellerName: string | null; sellerTaxNo: string | null; buyerName: string | null;
+    currency: string | null; amount: number | null; taxAmount: number | null; totalAmount: number | null; items: { name: string; amount: number | null }[];
+  };
+  duplicate: { id: string; docNo: string; status: string } | null;
+  line: { subjectId: string | null; occurDate: string | null; currency: string; amount: number; invoiceNo: string | null; description: string } | null;
+}
+
+/** 发票识别:上传发票图片 / PDF,核对识别结果后追加为一行明细;发票已被报销过时给出提示 */
+function InvoiceScanModal({ open, onClose, onApply }: {
+  open: boolean; onClose: () => void; onApply: (l: NonNullable<InvoiceResult['line']>) => void;
+}) {
+  const { t } = useTranslation();
+  const md = useMasterdata();
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<InvoiceResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const scan = async (file: File) => {
+    setBusy(true);
+    setError(null);
+    setResult(null);
+    try { setResult(await upload<InvoiceResult>('/ai/invoice/recognize', file)); } catch (e) { setError((e as ApiError).message); } finally { setBusy(false); }
+    return false;
+  };
+  const inv = result?.invoice;
+  return (
+    <Modal
+      title={<span><ScanOutlined style={{ color: 'var(--erp-primary)' }} /> {t('invoice.title')}</span>}
+      open={open} onCancel={onClose} width={720} destroyOnHidden afterClose={() => { setResult(null); setError(null); }}
+      footer={[
+        <Button key="c" onClick={onClose}>{t('common.cancel')}</Button>,
+        <Button key="a" type="primary" disabled={!result?.line} onClick={() => result?.line && onApply(result.line)}>{t('ai.appendLines')}</Button>,
+      ]}
+    >
+      <Typography.Paragraph type="secondary">{t('invoice.hint')}</Typography.Paragraph>
+      <Upload.Dragger accept="image/jpeg,image/png,image/webp,application/pdf" showUploadList={false} beforeUpload={(f) => { void scan(f); return false; }} disabled={busy}>
+        <p className="ant-upload-drag-icon"><InboxOutlined /></p>
+        <p>{busy ? t('invoice.recognizing') : t('invoice.drop')}</p>
+      </Upload.Dragger>
+      {error && <Alert className="mt-3" type="warning" showIcon title={error} />}
+      {result?.duplicate && <Alert className="mt-3" type="error" showIcon title={t('invoice.duplicate', { docNo: result.duplicate.docNo })} />}
+      {inv && (
+        <Descriptions className="mt-3" size="small" bordered column={2}>
+          <Descriptions.Item label={t('invoice.no')}>{inv.invoiceNo ?? '—'}</Descriptions.Item>
+          <Descriptions.Item label={t('invoice.date')}>{inv.date ?? '—'}</Descriptions.Item>
+          <Descriptions.Item label={t('invoice.seller')} span={2}>{inv.sellerName ?? '—'} {inv.sellerTaxNo ? `(${inv.sellerTaxNo})` : ''}</Descriptions.Item>
+          <Descriptions.Item label={t('invoice.amount')}>{inv.amount === null ? '—' : money(inv.amount)}</Descriptions.Item>
+          <Descriptions.Item label={t('invoice.tax')}>{inv.taxAmount === null ? '—' : money(inv.taxAmount)}</Descriptions.Item>
+          <Descriptions.Item label={t('invoice.total')}>{inv.totalAmount === null ? '—' : `${inv.currency ?? ''} ${money(inv.totalAmount)}`}</Descriptions.Item>
+          <Descriptions.Item label={t('expense.line.subject')}>{result?.line?.subjectId ? pickName(md?.subjects.find((s) => s.id === result.line!.subjectId)) : t('invoice.pickSubject')}</Descriptions.Item>
+          {!!inv.items.length && <Descriptions.Item label={t('invoice.items')} span={2}>{inv.items.map((x) => `${x.name}${x.amount !== null ? ` ${money(x.amount)}` : ''}`).join(';')}</Descriptions.Item>}
+        </Descriptions>
+      )}
+      {result && !result.line && <Alert className="mt-3" type="info" showIcon title={t('invoice.noAmount')} />}
     </Modal>
   );
 }

@@ -171,3 +171,18 @@ Basis: revenue = owner-measured output; cost = subcontractor settlements + mater
 ## Planned
 
 Planned: material requirement plans and returns, Gantt view for schedules.
+
+## Material plans and returns
+
+**Material Plan** (quota issuing): planned quantity and budget price per item for a project; approval Department Head → Finance. Once a project has approved plans:
+
+- Cumulative issues of an item (net of returns) cannot exceed the planned total; the remaining quantity is shown when exceeded;
+- Items not in any plan cannot be issued;
+- Projects without plans are not limited;
+- A plan can generate a purchase requisition.
+
+**Material Return**: on an approved material issue, "Generate → Create Material Return" brings the unreturned quantities and the original issue cost. Returns cannot exceed the unreturned quantity; approval Department Head → Warehouse Keeper. On approval stock comes back at the original cost, the issue's "Returned" accumulates, and the voucher is Dr Inventory / Cr Contract cost - materials. Dashboard material cost = issues − returns.
+
+## Schedule Gantt
+
+Menu "Engineering → Schedule Gantt": select a project to see its current plan. Grey bars are planned durations, green is actual progress, the red line is today; tasks more than 10 points behind the planned progress to date turn red. Hover a bar for dates.

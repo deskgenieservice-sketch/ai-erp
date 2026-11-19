@@ -103,3 +103,16 @@ AI Fill quickly turns unstructured text into detail lines.
 5. When everything is correct, click "Append to Details" and the lines are added to the details table.
 
 AI results require human confirmation. The amounts and items you have verified are what count, so never submit without reviewing them.
+
+## Scan invoice
+
+Click "Scan invoice" on the toolbar or above the lines and upload an invoice photo / screenshot (JPG, PNG, WEBP) or an e-invoice PDF (max 10 MB).
+
+1. The invoice number, date, seller, amount, tax, total and items are recognized, and an expense type is suggested;
+2. If amount + tax does not match the total, the amount is corrected to total − tax;
+3. After checking, click "Append to lines": the claim amount is the total and the invoice number goes to the "Invoice No." column;
+4. If the invoice is already used in another claim (in approval or approved), its document number is shown.
+
+**Duplicate claims are blocked**: on submit, an invoice number used twice in the claim, or already used in another claim in approval or approved, stops the submission and names the original claim. Manually typed invoice numbers are checked too.
+
+Scanned PDFs have no text layer; upload a photo or screenshot instead. Requires an AI model (System → AI Settings).

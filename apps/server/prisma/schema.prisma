@@ -317,12 +317,14 @@ model ExpenseClaimLine {
   amount      Decimal      @db.Decimal(18, 2) // 原币金额
   baseAmount  Decimal      @db.Decimal(18, 2) // 本位币金额 = amount * rate
   description String?
+  invoiceNo   String? // 发票号码(提交时查重复报销)
 
   subject  ExpenseSubject @relation(fields: [subjectId], references: [id])
   project  Project?       @relation(fields: [projectId], references: [id])
   costDept Org?           @relation("ClaimLineCostDept", fields: [costDeptId], references: [id])
 
   @@index([claimId])
+  @@index([invoiceNo])
 }
 
 // ============ 审计日志(扩展点:所有单据关键动作留痕) ============

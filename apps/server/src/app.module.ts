@@ -20,6 +20,7 @@ import { KbModule } from './modules/kb/kb.module';
 import { MaintenanceModule } from './modules/maintenance/maintenance.module';
 import { MasterdataModule } from './modules/masterdata/masterdata.module';
 import { OaModule } from './modules/oa/oa.module';
+import { AskModule } from './modules/ask/ask.module';
 import { SearchModule } from './modules/search/search.module';
 import { SystemModule } from './modules/system/system.module';
 import { TradeModule } from './modules/trade/trade.module';
@@ -53,6 +54,7 @@ import { WorkflowModule } from './modules/workflow/workflow.module';
     TradeModule,
     EngineeringModule,
     OaModule,
+    AskModule,
     FinanceModule,
     KbModule,
     AnalyticsModule,

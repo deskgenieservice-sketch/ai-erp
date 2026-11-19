@@ -27,6 +27,7 @@ const AuditPage = lazy(() => import('./admin/AuditPage'));
 const MaintenancePage = lazy(() => import('./admin/MaintenancePage'));
 const MasterDataPage = lazy(() => import('./masterdata/MasterDataPage'));
 const KbPage = lazy(() => import('./kb/KbPage'));
+const AskDataPage = lazy(() => import('./ask/AskDataPage'));
 const HelpPage = lazy(() => import('./kb/HelpPage'));
 const ExpenseDashboard = lazy(() => import('./analytics/ExpenseDashboard'));
 const BizListPage = lazy(() => import('./biz/BizListPage'));
@@ -250,6 +251,7 @@ const knowledge: FrontModule = {
     {
       key: 'knowledge', labelKey: 'menu.knowledge', icon: <ReadOutlined />, children: [
         { key: 'kb', labelKey: 'menu.kb', path: '/kb', perm: 'kb:view' },
+        { key: 'ask', labelKey: 'menu.ask', path: '/ask', perm: 'ask:use' },
         { key: 'help', labelKey: 'menu.help', path: '/help' },
       ],
     },
@@ -257,6 +259,7 @@ const knowledge: FrontModule = {
   routes: [
     { path: '/analytics/expense', element: <ExpenseDashboard />, titleKey: 'menu.analytics', perm: 'analytics:view' },
     { path: '/kb', element: <KbPage />, titleKey: 'menu.kb', perm: 'kb:view' },
+    { path: '/ask', element: <AskDataPage />, titleKey: 'menu.ask', perm: 'ask:use' },
     { path: '/help', element: <HelpPage />, titleKey: 'menu.help' },
   ],
 };

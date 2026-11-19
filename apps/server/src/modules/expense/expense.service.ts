@@ -13,6 +13,7 @@ import { ratesOn } from '../../core/fx';
 import { SearchDoc, WfResult } from '../../core/registry';
 import { SearchService } from '../search/search.module';
 import { WorkflowService } from '../workflow/workflow.service';
+import { findDuplicate } from '../ai/invoice';
 
 export const DOC_TYPE = 'expense_claim';
 const EDITABLE = ['draft', 'rejected', 'withdrawn'];
@@ -27,6 +28,7 @@ export const lineSchema = z.object({
   currency: z.string().length(3),
   amount: z.number().positive().max(1e12),
   description: z.string().trim().max(200).nullish(),
+  invoiceNo: z.string().trim().max(40).nullish().transform((v) => v || null),
 });
 
 export const claimSchema = z.object({
@@ -116,6 +118,7 @@ export class ExpenseService {
         amount,
         baseAmount,
         description: l.description ?? null,
+        invoiceNo: l.invoiceNo ?? null,
       };
     });
     return { rows, total };
@@ -199,6 +202,15 @@ export class ExpenseService {
       if (c.createdById !== user.id) throw new BizException('doc.notOwner', 403);
       if (!EDITABLE.includes(c.status)) throw new BizException('doc.notEditable');
       if (!c.lines.length) throw new BizException('doc.noLines');
+      // 重复报销:同一发票号在本单出现多次,或已在其他审批中 / 已审批的报销单使用
+      const seen = new Set<string>();
+      for (const l of c.lines) {
+        if (!l.invoiceNo) continue;
+        if (seen.has(l.invoiceNo)) throw new BizException('expense.dupInvoice', 400, { invoiceNo: l.invoiceNo, docNo: c.docNo });
+        seen.add(l.invoiceNo);
+        const dup = await findDuplicate(tx, l.invoiceNo, c.id);
+        if (dup) throw new BizException('expense.dupInvoice', 400, { invoiceNo: l.invoiceNo, docNo: dup.docNo });
+      }
       const instance = await this.wf.start(tx, {
         docType: DOC_TYPE, docId: c.id, docNo: c.docNo, title: c.reason,
         amount: c.totalAmount, currency: c.currency, initiator: user, deptId: c.deptId, ccUserIds,

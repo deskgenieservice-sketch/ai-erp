@@ -204,3 +204,26 @@ Page: Finance Settings & Integration (Finance staff).
 | Finance staff | Voucher review and push, finance settings, chart of accounts |
 | Company leadership | View vouchers and trial balance |
 | System administrator | Numbering rules |
+
+## FX revaluation
+
+Menu "Finance → FX Revaluation". Vouchers are converted at the transaction-date rate and keep the original currency; at month end, foreign-currency monetary accounts are revalued at the closing rate:
+
+1. Tick "FX Revaluation" on the accounts (default: Bank, Receivables, Prepayments, Deposits paid, Payables, Advances from customers);
+2. Enter the closing rate for the last day of the month under Daily Rates;
+3. Choose the ledger and period and preview, per account + currency + dimensions, the foreign balance, closing rate, book base balance, revalued base and adjustment;
+4. Click "Generate revaluation voucher": the difference goes to Finance costs - exchange gains and losses; the voucher is pending.
+
+Only approved / pushed vouchers count; one active revaluation voucher per ledger and period (void or reverse it to redo); earlier periods' revaluation vouchers must be approved first. Revaluation lines carry zero foreign amount, so later revaluations include them and nothing is adjusted twice.
+
+## Kingdee / Yonyou / SAP integration
+
+Under "Finance Settings → Integration", choose the connector and fill in the parameters. Passwords / secrets live in server environment variables (the page only shows whether they are set). Save, then click "Test connection":
+
+| Connector | API | Parameters | Environment variable |
+|---|---|---|---|
+| Kingdee Cloud Galaxy | WebAPI: ValidateUser → Save (GL_VOUCHER) | Server URL, data center ID, user, voucher group, dimension fields (FFLEXn for department / project / partner / employee) | KINGDEE_PASSWORD |
+| Yonyou U8+ | OpenAPI: system/token → system/tradeid → api/voucher/add | Base URL, developer account, enterprise account, app key, preparer, project class, customer accounts | YONYOU_APP_SECRET |
+| SAP S/4HANA | SOAP JournalEntryBulkCreateRequest (communication user) | Service URL, user, company code currency, document type, customer / supplier reconciliation accounts | SAP_PASSWORD |
+
+External codes of accounts, departments, projects, partners and employees are maintained under master data mapping and the account's external code. The connectors follow each vendor's published API; field mapping differs between implementations, so **push a few vouchers to the vendor's test ledger before going live**.

@@ -24,7 +24,7 @@ const enUS: Messages = {
     system: 'System', theme: 'Theme', ai: 'AI Settings',
     cc: 'CC to Me', messages: 'Messages', search: 'Search', changePassword: 'Change Password', stock: 'Inventory', engDashboard: 'Project Dashboard', vouchers: 'Vouchers', trialBalance: 'Trial Balance', fxRevaluation: 'FX Revaluation', financeSettings: 'Finance Settings', codeRules: 'Code Rules', printTemplates: 'Print Templates', projectRelations: 'Project Overview', gantt: 'Schedule Gantt', mdAccount: 'Chart of Accounts', workflows: 'Approval Workflows', mdWarehouse: 'Warehouses',
     masterdata: 'Master Data', mdPartner: 'Partners', mdItem: 'Items', mdProject: 'Projects', mdCurrency: 'Currencies & FX', mdFxRate: 'Daily FX Rates', mdSubject: 'Expense Types',
-    analytics: 'Analytics', knowledge: 'Knowledge', kb: 'Knowledge Base', help: 'Help Center',
+    analytics: 'Analytics', knowledge: 'Knowledge', kb: 'Knowledge Base', ask: 'Ask Your Data', help: 'Help Center',
     iam: 'Access Control', orgs: 'Organization', users: 'Users', roles: 'Roles', audit: 'Audit Log', maintenance: 'Maintenance',
   },
   workbench: {

@@ -178,10 +178,13 @@ export class AnalyticsModule implements OnModuleInit {
       code: 'analytics',
       nameZh: '数据分析',
       nameEn: 'Analytics',
-      permissions: [{ code: 'analytics:view', nameZh: '查看数据分析看板', nameEn: 'View analytics dashboards' }],
+      permissions: [
+        { code: 'analytics:view', nameZh: '查看数据分析看板', nameEn: 'View analytics dashboards' },
+        { code: 'ask:use', nameZh: '自然语言查数(按本人数据权限)', nameEn: 'Ask your data (within own data scope)' },
+      ],
       apps: [
         { code: 'analytics', category: 'knowledge', nameZh: '费用分析看板', nameEn: 'Expense Analytics', icon: 'FundOutlined', color: '#fa541c', route: '/analytics/expense', status: 'ready', perm: 'analytics:view', sort: 2 },
-        { code: 'ask-data', category: 'knowledge', nameZh: '自然语言查数', nameEn: 'Ask Your Data', icon: 'RobotOutlined', color: '#722ed1', status: 'planned', phase: 'P2', sort: 4 },
+        { code: 'ask-data', category: 'knowledge', nameZh: '自然语言查数', nameEn: 'Ask Your Data', icon: 'RobotOutlined', color: '#722ed1', route: '/ask', status: 'ready', perm: 'ask:use', sort: 4 },
       ],
     });
   }
