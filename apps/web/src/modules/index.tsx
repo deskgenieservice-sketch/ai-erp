@@ -39,6 +39,7 @@ const VoucherPage = lazy(() => import('./finance/VoucherPage'));
 const TrialBalancePage = lazy(() => import('./finance/TrialBalancePage'));
 const FinanceSettingsPage = lazy(() => import('./finance/FinanceSettingsPage'));
 const CodeRulesPage = lazy(() => import('./admin/CodeRulesPage'));
+const PrintTemplatesPage = lazy(() => import('./admin/PrintTemplatesPage'));
 
 export interface MenuDef {
   key: string;
@@ -269,6 +270,7 @@ const admin: FrontModule = {
         { key: 'admin-ai', labelKey: 'menu.ai', path: '/admin/ai', perm: 'system:ai' },
         { key: 'admin-workflows', labelKey: 'menu.workflows', path: '/admin/workflows', perm: 'system:workflow' },
         { key: 'admin-coderules', labelKey: 'menu.codeRules', path: '/admin/code-rules', perm: 'system:coderule' },
+        { key: 'admin-print', labelKey: 'menu.printTemplates', path: '/admin/print-templates', perm: 'system:print' },
         { key: 'admin-maint', labelKey: 'menu.maintenance', path: '/admin/maintenance', perm: 'system:maintenance' },
       ],
     },
@@ -283,6 +285,7 @@ const admin: FrontModule = {
     { path: '/admin/maintenance', element: <MaintenancePage />, titleKey: 'menu.maintenance', perm: 'system:maintenance' },
     { path: '/admin/workflows', element: <WorkflowConfigPage />, titleKey: 'menu.workflows', perm: 'system:workflow' },
     { path: '/admin/code-rules', element: <CodeRulesPage />, titleKey: 'menu.codeRules', perm: 'system:coderule' },
+    { path: '/admin/print-templates', element: <PrintTemplatesPage />, titleKey: 'menu.printTemplates', perm: 'system:print' },
   ],
 };
 

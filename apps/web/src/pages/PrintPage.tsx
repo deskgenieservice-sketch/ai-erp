@@ -25,6 +25,10 @@ type Doc = Record<string, unknown> & {
   docNo: string; docDate: string; status: string; currency: string; totalAmount: string | number | null;
   lines?: Record<string, unknown>[]; refDocs?: Record<string, { docType: string; id: string; docNo: string }>;
 };
+interface PrintTpl {
+  title: string | null; orientation: 'portrait' | 'landscape'; showApprovals: boolean; showAmountInWords: boolean;
+  hiddenFields: string[]; hiddenColumns: string[]; signatures: string[]; headerNote: string | null; footerNote: string | null;
+}
 interface History {
   tasks: { id: string; stepNameZh: string; stepNameEn: string; status: string; comment: string | null; actedAt: string | null; assignee?: Named }[];
 }
@@ -92,10 +96,12 @@ export default function PrintPage() {
   const md = useMasterdata();
   const meta = useApi(() => api<Meta>(`/biz/${docType}/meta`), [docType]);
   const doc = useApi(() => api<Doc>(`/biz/${docType}/${id}`), [docType, id]);
+  // 打印模板(系统管理 → 打印模板);取不到时按默认版式
+  const tplApi = useApi(() => api<PrintTpl>(`/print-templates/${docType}`).catch(() => null), [docType]);
   // 审批记录取不到(如未走流程)时按空处理,不影响打印
   const history = useApi(() => api<History | null>(`/workflow/history/${docType}/${id}`).catch(() => null), [docType, id]);
 
-  const ready = !!(md && meta.data && doc.data) && !history.loading;
+  const ready = !!(md && meta.data && doc.data) && !history.loading && !tplApi.loading;
   const printed = useRef(false);
   // 数据加载完成后稍等一下让页面渲染完,再自动调起打印
   useEffect(() => {
@@ -115,10 +121,14 @@ export default function PrintPage() {
   if (error) return <Alert type="error" showIcon className="m-6" title={error.message} />;
   if (!ready || !meta.data || !doc.data || !md) return <div className="p-10 text-center"><Spin /></div>;
 
-  const m = meta.data;
+  const tpl = tplApi.data;
+  const hiddenF = new Set(tpl?.hiddenFields ?? []);
+  const m = { ...meta.data, fields: meta.data.fields.filter((f) => !hiddenF.has(f.key)), lineColumns: meta.data.lineColumns.filter((c) => !(tpl?.hiddenColumns ?? []).includes(c.key)) };
   const d = doc.data;
   const lines = d.lines ?? [];
-  const tasks = history.data?.tasks ?? [];
+  const tasks = tpl?.showApprovals === false ? [] : history.data?.tasks ?? [];
+  const landscape = tpl?.orientation === 'landscape';
+  const signatures = tpl?.signatures?.length ? tpl.signatures : [t('print.maker'), t('print.reviewer'), t('print.sigApprove'), t('print.date')];
 
   // 内置表头字段放在「基本信息」最前面
   const builtin: FieldMeta[] = [
@@ -134,9 +144,9 @@ export default function PrintPage() {
   const sections = (m.sections.length ? m.sections : [{ key: 'basic', titleZh: t('doc.basicInfo'), titleEn: t('doc.basicInfo') }]).map((s) => ({
     ...s,
     fields: [
-      ...(s.key === firstSection ? builtin.filter((f) => f.key !== 'remark') : []),
+      ...(s.key === firstSection ? builtin.filter((f) => f.key !== 'remark' && !hiddenF.has(f.key)) : []),
       ...m.fields.filter((f) => (f.section ?? 'basic') === s.key),
-      ...(s.key === firstSection ? builtin.filter((f) => f.key === 'remark') : []),
+      ...(s.key === firstSection ? builtin.filter((f) => f.key === 'remark' && !hiddenF.has(f.key)) : []),
     ],
   }));
 
@@ -147,6 +157,7 @@ export default function PrintPage() {
   return (
     <div className="print-screen">
       <style>{PRINT_CSS}</style>
+      {landscape && <style>{'@page { size: A4 landscape; margin: 12mm; } .print-paper { width: 273mm; }'}</style>}
       <div className="print-hide flex items-center gap-2 px-4 py-2 bg-white" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #f0f0f0' }}>
         <Button type="primary" icon={<PrinterOutlined />} onClick={() => window.print()}>{t('print.print')}</Button>
         <Button icon={<CloseOutlined />} onClick={close}>{t('common.close')}</Button>
@@ -156,7 +167,8 @@ export default function PrintPage() {
         {/* 抬头:公司名居中,编号/日期/状态在右上 */}
         <div style={{ position: 'relative', minHeight: 64, textAlign: 'center' }}>
           <div style={{ fontSize: 22, fontWeight: 700 }}>{companyName}</div>
-          <div style={{ fontSize: 16, fontWeight: 600, marginTop: 4 }}>{pickName(m)}</div>
+          <div style={{ fontSize: 16, fontWeight: 600, marginTop: 4 }}>{tpl?.title || pickName(m)}</div>
+          {tpl?.headerNote && <div style={{ fontSize: 12, marginTop: 2 }}>{tpl.headerNote}</div>}
           <div style={{ position: 'absolute', right: 0, top: 0, textAlign: 'left', fontSize: 12 }}>
             <div>{t('biz.docNo')}:{d.docNo}</div>
             <div>{t('biz.docDate')}:{String(d.docDate ?? '').slice(0, 10)}</div>
@@ -216,7 +228,7 @@ export default function PrintPage() {
           </>
         )}
 
-        {total !== null && Number.isFinite(total) && (
+        {tpl?.showAmountInWords !== false && !hiddenF.has('totalAmount') && total !== null && Number.isFinite(total) && (
           <div style={{ marginTop: 8, fontWeight: 600 }}>
             {t('print.amountCn')}{d.currency} {toChineseAmount(total)}
           </div>
@@ -252,10 +264,11 @@ export default function PrintPage() {
 
         {/* 签字栏:留空线手写 */}
         <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 36, gap: 16 }}>
-          {[t('print.maker'), t('print.reviewer'), t('print.sigApprove'), t('print.date')].map((x) => (
+          {signatures.map((x) => (
             <div key={x} style={{ flex: 1, whiteSpace: 'nowrap' }}>{x}:<span style={{ display: 'inline-block', width: '65%', borderBottom: '1px solid #333' }}>&nbsp;</span></div>
           ))}
         </div>
+        {tpl?.footerNote && <div style={{ marginTop: 16, fontSize: 11, whiteSpace: 'pre-wrap' }}>{tpl.footerNote}</div>}
       </div>
     </div>
   );

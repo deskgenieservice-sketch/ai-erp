@@ -6,7 +6,7 @@
 覆盖:用印(公章经总经理、外带须填归还日)、办公用品、固定资产(调拨须编号与调入部门)、请假(超 3 天经总经理、天数校验)、
       因公出国(在外天数自动计算)、用工、合同审批、授权委托(不超一年);
       业务支付申请(费用须选科目、凭证科目)、保证金付款与退回(收款单回写、凭证冲保证金、不能做付款);
-      采购申请(项目成员可见、下推询价 / 采购订单);业务发起与工作台不再有「规划中」占位。
+      采购申请(项目成员可见、下推询价 / 采购订单);业务发起与工作台不再有「规划中」占位;打印模板配置。
 """
 import json
 import sys
@@ -42,7 +42,7 @@ def check(name, cond, detail=""):
     print(f"  {'✓' if cond else '✗'} {name}  {'' if cond else detail}")
 
 
-USERS = ["zhangsan", "lisi", "wangwu", "qianqi", "zhoushi", "sunjiu", "zhaoliu"]
+USERS = ["zhangsan", "lisi", "wangwu", "qianqi", "zhoushi", "sunjiu", "zhaoliu", "sysadmin"]
 T = {u: ok(call("POST", "/auth/login", body={"username": u, "password": "Demo@123"}))["token"] for u in USERS}
 APPROVERS = ["lisi", "zhaoliu", "wangwu", "qianqi", "zhoushi"]
 
@@ -208,6 +208,20 @@ planned = [i["nameZh"] for g in launch for i in g["items"] if i.get("status") ==
 check("业务发起没有「规划中」流程", not planned, planned)
 names = {i["nameZh"] for g in launch for i in g["items"]}
 check("业务发起含行政 / 人事 / 法务 / 财务新流程", {"用印申请", "请假审批", "授权委托审批", "业务支付申请", "保证金付款单", "采购申请"} <= names, names)
+
+print("⑧ 打印模板")
+rows = ok(call("GET", "/system/print-templates", T["sysadmin"]))
+check("可配置打印模板的单据含报价单、请假单", {"quotation", "leave_request"} <= {r["docType"] for r in rows})
+check("业务人员不能配置打印模板", call("GET", "/system/print-templates", T["sunjiu"])[0] == 403 and call("PUT", "/system/print-templates/quotation", T["sunjiu"], {})[0] == 403)
+tpl = {"title": "QUOTATION 报价单", "orientation": "landscape", "showApprovals": False, "showAmountInWords": True,
+       "hiddenFields": ["costAmount", "marginRate"], "hiddenColumns": ["costPrice"], "signatures": ["报价人", "审核"], "headerNote": None, "footerNote": "本报价有效期内有效"}
+ok(call("PUT", "/system/print-templates/quotation", T["sysadmin"], tpl))
+got = ok(call("GET", "/print-templates/quotation", T["sunjiu"]))
+check("保存后打印页读到模板(隐藏成本与毛利、横向、自定义签字栏)", got["hiddenColumns"] == ["costPrice"] and got["orientation"] == "landscape" and got["signatures"] == ["报价人", "审核"])
+check("未知单据类型不能配置", call("PUT", "/system/print-templates/no_such_doc", T["sysadmin"], tpl)[0] == 404)
+check("签字栏超过 8 个被拒绝", call("PUT", "/system/print-templates/quotation", T["sysadmin"], {**tpl, "signatures": [f"S{i}" for i in range(9)]})[0] == 400)
+ok(call("DELETE", "/system/print-templates/leave_request", T["sysadmin"]))
+check("未配置的单据返回默认版式", ok(call("GET", "/print-templates/leave_request", T["zhangsan"]))["orientation"] == "portrait")
 
 print(f"\n结果:{passed} 通过,{failed} 失败")
 sys.exit(1 if failed else 0)

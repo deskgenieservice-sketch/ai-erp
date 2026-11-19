@@ -1,9 +1,9 @@
 // 系统管理:品牌与主题(管理员定制,全员生效)、Webhook 配置
-import { Body, Controller, Get, Injectable, Module, OnModuleInit, Put } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Injectable, Module, OnModuleInit, Param, Put } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, Public, RequirePerm } from '../../common/auth';
-import { ZodPipe } from '../../common/http';
+import { BizException, ZodPipe } from '../../common/http';
 import { PrismaService } from '../../common/prisma';
 import { AuditService } from '../../core/core.module';
 import { CodeRule, DEFAULT_CODE_RULES, docRule, getCodeRule } from '../../core/code-rules';
@@ -69,6 +69,24 @@ export class SettingsService {
   }
 }
 
+/** 打印模板:按单据类型配置标题、纸张方向、隐藏字段 / 明细列、签字栏、页脚说明 */
+export const printTemplateSchema = z.object({
+  title: z.string().trim().max(60).nullish().transform((v) => v || null),
+  orientation: z.enum(['portrait', 'landscape']).default('portrait'),
+  showApprovals: z.boolean().default(true),
+  showAmountInWords: z.boolean().default(true),
+  hiddenFields: z.array(z.string().max(60)).max(100).default([]),
+  hiddenColumns: z.array(z.string().max(60)).max(100).default([]),
+  signatures: z.array(z.string().trim().min(1).max(20)).max(8).default([]),
+  headerNote: z.string().trim().max(200).nullish().transform((v) => v || null),
+  footerNote: z.string().trim().max(500).nullish().transform((v) => v || null),
+});
+export type PrintTemplate = z.infer<typeof printTemplateSchema>;
+const DEFAULT_PRINT: PrintTemplate = {
+  title: null, orientation: 'portrait', showApprovals: true, showAmountInWords: true, hiddenFields: [], hiddenColumns: [],
+  signatures: [], headerNote: null, footerNote: null, // 签字栏为空 = 使用默认(制单人 / 审核 / 批准 / 日期)
+};
+
 const codeRuleSchema = z.record(z.string().max(60), z.object({
   prefix: z.string().trim().min(1).max(8).regex(/^[A-Za-z]+$/, 'letters only'),
   datePart: z.enum(['yyyy', 'yyyyMM', 'yyyyMMdd', 'none']),
@@ -101,6 +119,47 @@ class SystemController {
     await this.settings.set('codeRules', dto, u.id);
     await this.audit.log(u.id, 'system.code_rules.update', 'setting:codeRules', dto);
     return this.codeRules();
+  }
+
+  // ---------------- 打印模板 ----------------
+
+  /** 可配置打印模板的单据(通用单据引擎驱动的 /biz 单据) */
+  private printableDocTypes() {
+    return this.registry.listDocTypes().filter((d) => d.route('x').startsWith('/biz/'));
+  }
+
+  @Get('system/print-templates')
+  @RequirePerm('system:print')
+  async printTemplates() {
+    const rows = await this.prisma.setting.findMany({ where: { key: { startsWith: 'print:' } }, select: { key: true, updatedAt: true } });
+    return this.printableDocTypes().map((d) => {
+      const row = rows.find((r) => r.key === `print:${d.code}`);
+      return { docType: d.code, nameZh: d.nameZh, nameEn: d.nameEn, customized: !!row, updatedAt: row?.updatedAt ?? null };
+    });
+  }
+
+  /** 打印页读取模板(登录即可;未配置返回默认) */
+  @Get('print-templates/:docType')
+  async printTemplate(@Param('docType') docType: string) {
+    return { ...DEFAULT_PRINT, ...((await this.settings.get(`print:${docType}`, {})) as Partial<PrintTemplate>) };
+  }
+
+  @Put('system/print-templates/:docType')
+  @RequirePerm('system:print')
+  async savePrintTemplate(@CurrentUser() u: AuthUser, @Param('docType') docType: string, @Body(new ZodPipe(printTemplateSchema)) dto: PrintTemplate) {
+    if (!this.printableDocTypes().some((d) => d.code === docType)) throw new BizException('common.notFound', 404);
+    await this.settings.set(`print:${docType}`, dto, u.id);
+    await this.audit.log(u.id, 'system.print_template.update', `setting:print:${docType}`, dto);
+    return dto;
+  }
+
+  /** 恢复默认版式 */
+  @Delete('system/print-templates/:docType')
+  @RequirePerm('system:print')
+  async resetPrintTemplate(@CurrentUser() u: AuthUser, @Param('docType') docType: string) {
+    await this.prisma.setting.deleteMany({ where: { key: `print:${docType}` } });
+    await this.audit.log(u.id, 'system.print_template.reset', `setting:print:${docType}`);
+    return true;
   }
 
   /** 登录页也要用,所以公开 */
@@ -147,13 +206,14 @@ export class SystemModule implements OnModuleInit {
         { code: 'system:ai', nameZh: 'AI 配置', nameEn: 'AI settings' },
         { code: 'system:integration', nameZh: '集成与 Webhook', nameEn: 'Integrations & webhooks' },
         { code: 'system:coderule', nameZh: '编码规则', nameEn: 'Code rules' },
+        { code: 'system:print', nameZh: '打印模板', nameEn: 'Print templates' },
       ],
       apps: [
         { code: 'theme', category: 'system', nameZh: '主题定制', nameEn: 'Theme', icon: 'BgColorsOutlined', color: '#722ed1', route: '/admin/theme', status: 'ready', perm: 'system:theme', sort: 1 },
         { code: 'ai-settings', category: 'system', nameZh: 'AI 配置', nameEn: 'AI Settings', icon: 'RobotOutlined', color: '#13c2c2', route: '/admin/ai', status: 'ready', perm: 'system:ai', sort: 2 },
         { code: 'code-rules', category: 'system', nameZh: '编码规则', nameEn: 'Code Rules', icon: 'PartitionOutlined', color: '#2f54eb', route: '/admin/code-rules', status: 'ready', perm: 'system:coderule', sort: 9 },
         { code: 'wf-designer', category: 'system', nameZh: '审批流程配置', nameEn: 'Approval Workflows', icon: 'PartitionOutlined', color: '#eb2f96', route: '/admin/workflows', status: 'ready', perm: 'system:workflow', sort: 10 },
-        { code: 'print-tpl', category: 'system', nameZh: '打印模板', nameEn: 'Print Templates', icon: 'PrinterOutlined', color: '#52c41a', status: 'planned', phase: 'P1+', perm: 'system:role:manage', sort: 11 },
+        { code: 'print-tpl', category: 'system', nameZh: '打印模板', nameEn: 'Print Templates', icon: 'PrinterOutlined', color: '#52c41a', route: '/admin/print-templates', status: 'ready', perm: 'system:print', sort: 11 },
       ],
     });
   }

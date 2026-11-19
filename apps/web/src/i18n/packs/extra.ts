@@ -21,6 +21,14 @@ const pack = {
       maker: '制单人', reviewer: '审核', sigApprove: '批准', date: '日期',
       st: { approved: '同意', rejected: '驳回', pending: '待处理', cancelled: '已取消', transferred: '已转办' },
     },
+    ptpl: {
+      customized: '已定制', reset: '恢复默认', resetConfirm: '恢复为系统默认版式?', resetDone: '已恢复默认',
+      hint: '按单据类型调整打印版式,对所有人生效。表头字段与明细列可隐藏(如对外打印时隐藏成本);字段权限隐藏的内容始终不打印。',
+      title: '打印标题(留空用单据名称)', orientation: '纸张方向', portrait: 'A4 纵向', landscape: 'A4 横向',
+      showApprovals: '打印审批记录', showAmountInWords: '打印金额大写', hiddenFields: '不打印的表头字段', hiddenColumns: '不打印的明细列',
+      signatures: '签字栏', signaturesHint: '输入后回车添加,最多 8 个;留空使用默认(制单人 / 审核 / 批准 / 日期)',
+      headerNote: '页眉说明(标题下方)', footerNote: '页脚说明(如「本单一式两联」)',
+    },
     mdx: {
       export: '导出', template: '下载模板', import: '导入', templateSuffix: '导入模板', importResult: '导入结果',
       created: '新增', updated: '更新', failed: '失败', row: '行号', reason: '失败原因',
@@ -46,6 +54,14 @@ const pack = {
       print: 'Print', amountCn: 'Amount in words (CN): ', approvals: 'Approval Records', step: 'Step', approver: 'Approver', result: 'Result',
       maker: 'Prepared by', reviewer: 'Reviewed by', sigApprove: 'Approved by', date: 'Date',
       st: { approved: 'Approved', rejected: 'Rejected', pending: 'Pending', cancelled: 'Cancelled', transferred: 'Transferred' },
+    },
+    ptpl: {
+      customized: 'Customized', reset: 'Reset to default', resetConfirm: 'Reset to the default layout?', resetDone: 'Reset to default',
+      hint: 'Adjust the print layout per document type for everyone. Header fields and line columns can be hidden (e.g. hide costs on external copies); content hidden by field permissions is never printed.',
+      title: 'Print title (blank = document name)', orientation: 'Paper orientation', portrait: 'A4 portrait', landscape: 'A4 landscape',
+      showApprovals: 'Print approval records', showAmountInWords: 'Print amount in words', hiddenFields: 'Header fields not printed', hiddenColumns: 'Line columns not printed',
+      signatures: 'Signature boxes', signaturesHint: 'Press Enter to add, up to 8; leave empty for the default (Prepared / Reviewed / Approved / Date)',
+      headerNote: 'Header note (under the title)', footerNote: 'Footer note (e.g. "two copies")',
     },
     mdx: {
       export: 'Export', template: 'Download Template', import: 'Import', templateSuffix: 'import-template', importResult: 'Import Result',
