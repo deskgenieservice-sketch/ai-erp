@@ -1,0 +1,458 @@
+// ============================================================
+// 基础数据
+//  - 下拉选项接口(/masterdata/currencies 等):只返回启用的数据,给单据录入用
+//  - 通用维护接口(/masterdata/admin/:entity):按 entities.ts 配置提供增删改查
+//  - 同时注册「贸易」「工程」两大业务域的规划应用,让工作台呈现完整蓝图
+// ============================================================
+import {
+  Body, Controller, Delete, Get, Headers, Module, OnModuleInit, Param, Post, Put, Query, Res, StreamableFile, UploadedFile, UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { Prisma } from '@prisma/client';
+import ExcelJS from 'exceljs';
+import type { Response } from 'express';
+import { z } from 'zod';
+import { AuthUser, CurrentUser, hasPerm, RequirePerm } from '../../common/auth';
+import { langFromHeader, t } from '../../common/i18n';
+import { FieldPermsService } from '../../core/field-perms';
+import { BizException, pageQuery, ZodPipe } from '../../common/http';
+import { PrismaService } from '../../common/prisma';
+import { generateCode } from '../../core/code-rules';
+import { AuditService } from '../../core/core.module';
+import { ratesOn } from '../../core/fx';
+import { Registry } from '../../core/registry';
+import { EntityDef, entityByKey, ENTITIES, FieldDef } from './entities';
+
+/** Prisma delegate 的最小公共接口(各主数据表结构不同,统一按这几个方法调用) */
+interface Delegate {
+  count(args: { where: object }): Promise<number>;
+  findMany(args: object): Promise<Record<string, unknown>[]>;
+  findUnique(args: object): Promise<Record<string, unknown> | null>;
+  findFirst(args: object): Promise<Record<string, unknown> | null>;
+  create(args: { data: object }): Promise<Record<string, unknown>>;
+  update(args: { where: object; data: object }): Promise<Record<string, unknown>>;
+  delete(args: { where: object }): Promise<unknown>;
+}
+
+@Controller('masterdata')
+class MasterdataLookupController {
+  constructor(private readonly prisma: PrismaService, private readonly fieldPerms: FieldPermsService) {}
+
+  @Get('currencies')
+  currencies() {
+    return this.prisma.currency.findMany({ where: { isActive: true }, orderBy: { sort: 'asc' } });
+  }
+
+  /** 某日各币种汇率(单据录入时预览本位币金额;保存时服务端按同一规则重算) */
+  @Get('fx-rates')
+  async fxRates(@Query(new ZodPipe(z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }))) q: { date: string }) {
+    const rates = await ratesOn(this.prisma, q.date);
+    return [...rates].map(([code, r]) => ({ code, rate: r.rate.toString(), source: r.source, effectiveDate: r.effectiveDate?.toISOString().slice(0, 10) ?? null }));
+  }
+
+  @Get('expense-subjects')
+  subjects() {
+    return this.prisma.expenseSubject.findMany({ where: { isActive: true }, orderBy: { sort: 'asc' } });
+  }
+
+  @Get('projects')
+  projects(@Query('kind') kind?: string) {
+    return this.prisma.project.findMany({ where: { status: 'active', ...(kind ? { kind } : {}) }, orderBy: { code: 'asc' } });
+  }
+
+  @Get('partners')
+  async partners(@CurrentUser() u: AuthUser, @Query('kind') kind?: string) {
+    const rows = await this.prisma.partner.findMany({ where: { isActive: true, ...(kind ? { kinds: { has: kind } } : {}) }, orderBy: { code: 'asc' } });
+    const fp = await this.fieldPerms.forUser(u);
+    return rows.map((r) => fp.mask('partner', r));
+  }
+
+  @Get('items')
+  items() {
+    return this.prisma.item.findMany({ where: { isActive: true }, orderBy: { code: 'asc' } });
+  }
+
+  @Get('warehouses')
+  warehouses() {
+    return this.prisma.warehouse.findMany({ where: { isActive: true }, orderBy: { code: 'asc' } });
+  }
+
+  @Get('orgs')
+  orgs() {
+    return this.prisma.org.findMany({ orderBy: [{ type: 'asc' }, { sort: 'asc' }] });
+  }
+
+  @Get('users')
+  users() {
+    return this.prisma.user.findMany({
+      where: { isActive: true },
+      select: { id: true, username: true, nameZh: true, nameEn: true, deptId: true, position: true },
+      orderBy: { username: 'asc' },
+    });
+  }
+}
+
+const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+/** 单次导入最多处理的数据行数 */
+const IMPORT_MAX_ROWS = 2000;
+
+/** 表头标签 → 字段:忽略星号与空白,如「物料编码 *」 */
+const normLabel = (s: string) => s.replace(/[*＊\s]/g, '');
+
+/** 读取单元格文本(兼容富文本、公式、超链接、日期) */
+function cellText(v: ExcelJS.CellValue): string {
+  if (v === null || v === undefined) return '';
+  if (v instanceof Date) return v.toISOString().slice(0, 10);
+  if (typeof v === 'object') {
+    if ('richText' in v) return v.richText.map((r) => r.text).join('').trim();
+    if ('result' in v) return cellText(v.result as ExcelJS.CellValue);
+    if ('text' in v) return String(v.text).trim();
+    return '';
+  }
+  return String(v).trim();
+}
+
+const adminQuery = pageQuery.extend({
+  keyword: z.string().trim().max(60).optional(),
+  status: z.enum(['active', 'inactive']).optional(),
+});
+
+@Controller('masterdata/admin')
+class MasterdataAdminController {
+  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly fieldPerms: FieldPermsService) {}
+
+  private entity(key: string): EntityDef {
+    const e = entityByKey(key);
+    if (!e) throw new BizException('common.notFound', 404);
+    return e;
+  }
+
+  /** 实体可单独指定维护权限(如会计科目只允许财务维护) */
+  private assertManage(u: AuthUser, e: EntityDef) {
+    if (e.managePerm && !hasPerm(u, e.managePerm)) throw new BizException('common.forbidden', 403);
+  }
+
+  private delegate(e: EntityDef): Delegate {
+    return this.prisma[e.model] as unknown as Delegate;
+  }
+
+  /** 字段定义,前端据此生成表格与表单 */
+  @Get('meta')
+  @RequirePerm('masterdata:view')
+  meta() {
+    return ENTITIES.map(({ schema: _s, model: _m, ...rest }) => rest);
+  }
+
+  /** 导出全部数据(受字段权限隐藏的列不导出) */
+  @Get(':entity/export')
+  @RequirePerm('masterdata:view')
+  async exportExcel(@CurrentUser() u: AuthUser, @Param('entity') key: string, @Res({ passthrough: true }) res: Response) {
+    const e = this.entity(key);
+    const restricted = (await this.fieldPerms.forUser(u)).forResource(e.key);
+    const fields = e.fields.filter((f) => restricted[f.key] !== 'hidden');
+    const rows = await this.delegate(e).findMany({ where: {}, orderBy: e.orderBy });
+
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet(e.nameZh);
+    ws.columns = [
+      ...fields.map((f) => ({ header: f.labelZh, key: f.key, width: Math.max(14, (f.width ?? 100) / 6) })),
+      { header: '状态', key: '_status', width: 10 },
+    ];
+    ws.getRow(1).font = { bold: true };
+    ws.views = [{ state: 'frozen', ySplit: 1 }];
+    const optLabel = (f: FieldDef, v: unknown) => f.options?.find((o) => o.value === v)?.labelZh ?? String(v);
+    for (const r of rows) {
+      const row: Record<string, unknown> = {};
+      for (const f of fields) {
+        const v = r[f.key];
+        if (v === null || v === undefined) row[f.key] = '';
+        else if (f.type === 'boolean') row[f.key] = v ? '是' : '否';
+        else if (f.type === 'select') row[f.key] = optLabel(f, v);
+        else if (f.type === 'multiselect') row[f.key] = (Array.isArray(v) ? v : []).map((x) => optLabel(f, x)).join(',');
+        else if (f.type === 'number') row[f.key] = Number(v);
+        else if (f.type === 'date') row[f.key] = v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10);
+        else row[f.key] = v;
+      }
+      row._status = r[e.activeField.key] === e.activeField.activeValue ? '启用' : '停用';
+      ws.addRow(row);
+    }
+    res.set({
+      'Content-Type': XLSX_MIME,
+      'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(`${e.nameZh}-${new Date().toISOString().slice(0, 10)}.xlsx`)}`,
+    });
+    return new StreamableFile(Buffer.from(await wb.xlsx.writeBuffer()));
+  }
+
+  /** 导入模板:表头 + 一行灰色斜体的填写说明(导入时自动跳过) */
+  @Get(':entity/template')
+  @RequirePerm('masterdata:manage')
+  async template(@Param('entity') key: string, @Res({ passthrough: true }) res: Response) {
+    const e = this.entity(key);
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet(e.nameZh);
+    ws.columns = e.fields.map((f) => ({ header: f.required ? `${f.labelZh}*` : f.labelZh, key: f.key, width: Math.max(16, (f.width ?? 100) / 6) }));
+    ws.getRow(1).font = { bold: true };
+    const hint = (f: FieldDef) => {
+      const opts = f.options?.map((o) => o.labelZh).join('/');
+      if (f.type === 'boolean') return '是/否';
+      if (f.type === 'select') return `选项:${opts}`;
+      if (f.type === 'multiselect') return `可多选,逗号分隔:${opts}`;
+      return f.type === 'number' ? '数字' : '文本';
+    };
+    const sample = ws.addRow(e.fields.map((f, i) => (i === 0 ? `示例:${hint(f)}` : hint(f))));
+    sample.font = { italic: true, color: { argb: 'FF999999' } };
+    res.set({
+      'Content-Type': XLSX_MIME,
+      'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(`${e.nameZh}-导入模板.xlsx`)}`,
+    });
+    return new StreamableFile(Buffer.from(await wb.xlsx.writeBuffer()));
+  }
+
+  /** 导入:按编码判断存在则更新、否则新增;逐行独立处理,失败行汇总返回 */
+  @Post(':entity/import')
+  @RequirePerm('masterdata:manage')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 5 * 1024 * 1024 } }))
+  async importExcel(
+    @CurrentUser() u: AuthUser, @Param('entity') key: string, @UploadedFile() file: Express.Multer.File | undefined,
+    @Headers('accept-language') al: string,
+  ) {
+    const e = this.entity(key);
+    this.assertManage(u, e);
+    if (!file) throw new BizException('validation.failed');
+    const wb = new ExcelJS.Workbook();
+    try {
+      await wb.xlsx.load(file.buffer as unknown as ArrayBuffer);
+    } catch {
+      throw new BizException('validation.failed');
+    }
+    const ws = wb.worksheets[0];
+    if (!ws) throw new BizException('validation.failed');
+    if (ws.rowCount - 1 > IMPORT_MAX_ROWS) throw new BizException('validation.failed');
+
+    // 表头:列号 → 字段(认不出的列,如「状态」,忽略)
+    const byLabel = new Map(e.fields.map((f) => [normLabel(f.labelZh), f]));
+    const cols: { col: number; field: FieldDef }[] = [];
+    ws.getRow(1).eachCell((cell, col) => {
+      const f = byLabel.get(normLabel(cellText(cell.value)));
+      if (f) cols.push({ col, field: f });
+    });
+    if (!cols.length) throw new BizException('validation.failed');
+
+    const lang = langFromHeader(al);
+    const restricted = Object.keys((await this.fieldPerms.forUser(u)).forResource(e.key));
+    const d = this.delegate(e);
+    const errors: { row: number; message: string }[] = [];
+    let created = 0;
+    let updated = 0;
+
+    for (let r = 2; r <= ws.rowCount; r++) {
+      const texts = cols.map((c) => cellText(ws.getRow(r).getCell(c.col).value));
+      if (texts.every((x) => !x)) continue;
+      // 模板里的说明行(第一格以「示例」或 e.g. 开头)直接跳过
+      if (/^(示例|e\.g\.)/i.test(texts[0] ?? '')) continue;
+      try {
+        // 文本 → 字段类型;空单元格不写入(更新时即保持原值)
+        const values: Record<string, unknown> = {};
+        cols.forEach(({ field: f }, i) => {
+          const text = texts[i];
+          if (text) values[f.key] = this.parseCell(f, text);
+        });
+        // 按匹配字段(默认编码)找已有记录;匹配字段没填全则视为新增
+        const keys = e.matchKey ?? ['code'];
+        const keyWhere = Object.fromEntries(keys.map((k) => {
+          const v = values[k];
+          const f = e.fields.find((x) => x.key === k);
+          return [k, f?.type === 'date' && typeof v === 'string' ? new Date(`${v}T00:00:00.000Z`) : typeof v === 'string' && k === 'currency' ? v.toUpperCase() : v];
+        }));
+        const exist = keys.every((k) => keyWhere[k] !== undefined && keyWhere[k] !== '') ? await d.findFirst({ where: keyWhere }) : null;
+        // 已存在:只校验并更新有填写的列;不存在:按完整规则校验后新增
+        const parsed = (exist ? e.schema.partial() : e.schema).safeParse(values);
+        if (!parsed.success) {
+          throw new Error(parsed.error.issues.map((i) => `${e.fields.find((f) => f.key === i.path[0])?.labelZh ?? i.path.join('.')}: ${i.message}`).join('; '));
+        }
+        const data = parsed.data as Record<string, unknown>;
+        for (const f of restricted) delete data[f];
+        if (exist) {
+          for (const f of e.fields) if (f.immutable) delete data[f.key];
+          await d.update({ where: { [e.idField]: exist[e.idField] }, data });
+          updated++;
+        } else {
+          await d.create({ data });
+          created++;
+        }
+      } catch (err) {
+        const fr = this.friendly(err);
+        errors.push({ row: r, message: fr instanceof BizException ? t(fr.key, lang, fr.params) : err instanceof Error ? err.message : String(err) });
+      }
+    }
+    const result = { created, updated, errors };
+    await this.audit.log(u.id, `masterdata.${key}.import`, `${key}`, { created, updated, failed: errors.length });
+    return result;
+  }
+
+  /** 单元格文本转字段值:number→数字;multiselect→数组;select/multiselect 把中文标签映射回 value */
+  private parseCell(f: FieldDef, text: string): unknown {
+    const toValue = (s: string) => {
+      const o = f.options?.find((x) => x.labelZh === s || x.labelEn.toLowerCase() === s.toLowerCase() || x.value === s);
+      if (!o) throw new Error(`${f.labelZh}: 无效选项「${s}」`);
+      return o.value;
+    };
+    switch (f.type) {
+      case 'number': {
+        const n = Number(text.replace(/,/g, ''));
+        if (Number.isNaN(n)) throw new Error(`${f.labelZh}: 应为数字`);
+        return n;
+      }
+      case 'boolean': {
+        if (/^(是|true|yes|y|1)$/i.test(text)) return true;
+        if (/^(否|false|no|n|0)$/i.test(text)) return false;
+        throw new Error(`${f.labelZh}: 应为 是/否`);
+      }
+      case 'date': {
+        // Excel 日期单元格已由 cellText 转成 YYYY-MM-DD;手填的 2026/1/5 也兼容
+        const m = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/.exec(text);
+        if (!m) throw new Error(`${f.labelZh}: 应为日期 YYYY-MM-DD`);
+        return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+      }
+      case 'select': return toValue(text);
+      case 'multiselect': return text.split(/[,，、]/).map((s) => s.trim()).filter(Boolean).map(toValue);
+      default: return text;
+    }
+  }
+
+  @Get(':entity')
+  @RequirePerm('masterdata:view')
+  async list(@CurrentUser() u: AuthUser, @Param('entity') key: string, @Query(new ZodPipe(adminQuery)) q: z.infer<typeof adminQuery>) {
+    const e = this.entity(key);
+    const where: Record<string, unknown> = {
+      ...(q.keyword ? { OR: e.searchFields.map((f) => ({ [f]: { contains: q.keyword, mode: 'insensitive' } })) } : {}),
+      ...(q.status ? { [e.activeField.key]: q.status === 'active' ? e.activeField.activeValue : e.activeField.inactiveValue } : {}),
+    };
+    const d = this.delegate(e);
+    const [total, items] = await Promise.all([
+      d.count({ where }),
+      d.findMany({ where, orderBy: e.orderBy, skip: (q.page - 1) * q.pageSize, take: q.pageSize }),
+    ]);
+    const fp = await this.fieldPerms.forUser(u);
+    return {
+      total,
+      items: items.map((r) => ({ ...fp.mask(e.key, r), _id: r[e.idField], _active: r[e.activeField.key] === e.activeField.activeValue })),
+      fieldPerms: fp.forResource(e.key),
+    };
+  }
+
+  @Post(':entity')
+  @RequirePerm('masterdata:manage')
+  async create(@CurrentUser() u: AuthUser, @Param('entity') key: string, @Body() body: unknown) {
+    const e = this.entity(key);
+    this.assertManage(u, e);
+    const raw = { ...((body ?? {}) as Record<string, unknown>) };
+    // 编码留空:按编码规则自动生成(往来单位 BP… / 物料 MT… / 仓库 WH… / 项目 PJ…)
+    if (e.autoCode && !String(raw.code ?? '').trim()) raw.code = await generateCode(this.prisma, e.autoCode);
+    const data = new ZodPipe(e.schema).transform(raw) as Record<string, unknown>;
+    for (const f of Object.keys((await this.fieldPerms.forUser(u)).forResource(e.key))) delete data[f];
+    try {
+      const row = await this.delegate(e).create({ data });
+      await this.audit.log(u.id, `masterdata.${key}.create`, `${key}:${row[e.idField]}`, data);
+      return row;
+    } catch (err) {
+      throw this.friendly(err);
+    }
+  }
+
+  @Put(':entity/:id')
+  @RequirePerm('masterdata:manage')
+  async update(@CurrentUser() u: AuthUser, @Param('entity') key: string, @Param('id') id: string, @Body() body: unknown) {
+    const e = this.entity(key);
+    this.assertManage(u, e);
+    const data = new ZodPipe(e.schema.partial()).transform(body) as Record<string, unknown>;
+    // 不可修改的字段(如币种代码)、受字段权限限制的字段直接忽略
+    for (const f of e.fields) if (f.immutable) delete data[f.key];
+    for (const f of Object.keys((await this.fieldPerms.forUser(u)).forResource(e.key))) delete data[f];
+    try {
+      const row = await this.delegate(e).update({ where: { [e.idField]: id }, data });
+      await this.audit.log(u.id, `masterdata.${key}.update`, `${key}:${id}`, data);
+      return row;
+    } catch (err) {
+      throw this.friendly(err);
+    }
+  }
+
+  /** 启用/停用:被引用的主数据推荐停用而不是删除 */
+  @Put(':entity/:id/active')
+  @RequirePerm('masterdata:manage')
+  async setActive(@CurrentUser() u: AuthUser, @Param('entity') key: string, @Param('id') id: string, @Body(new ZodPipe(z.object({ active: z.boolean() }))) dto: { active: boolean }) {
+    const e = this.entity(key);
+    this.assertManage(u, e);
+    if (e.model === 'currency' && !dto.active) {
+      const c = await this.prisma.currency.findUnique({ where: { code: id } });
+      if (c?.isBase) throw new BizException('masterdata.baseCurrency');
+    }
+    await this.delegate(e).update({
+      where: { [e.idField]: id },
+      data: { [e.activeField.key]: dto.active ? e.activeField.activeValue : e.activeField.inactiveValue },
+    });
+    await this.audit.log(u.id, `masterdata.${key}.${dto.active ? 'enable' : 'disable'}`, `${key}:${id}`);
+    return true;
+  }
+
+  @Delete(':entity/:id')
+  @RequirePerm('masterdata:manage')
+  async remove(@CurrentUser() u: AuthUser, @Param('entity') key: string, @Param('id') id: string) {
+    const e = this.entity(key);
+    this.assertManage(u, e);
+    try {
+      await this.delegate(e).delete({ where: { [e.idField]: id } });
+    } catch (err) {
+      throw this.friendly(err, 'delete');
+    }
+    await this.audit.log(u.id, `masterdata.${key}.delete`, `${key}:${id}`);
+    return true;
+  }
+
+  /** 数据库约束错误转成用户能看懂的提示 */
+  private friendly(err: unknown, op: 'write' | 'delete' = 'write') {
+    if (err instanceof Prisma.PrismaClientKnownRequestError) {
+      if (err.code === 'P2002') return new BizException('masterdata.duplicate');
+      // 外键冲突:删除时是「被引用」,新增/修改时是「引用的数据不存在」(如汇率填了未建的币种)
+      if (err.code === 'P2003') return new BizException(op === 'delete' ? 'masterdata.inUse' : 'masterdata.invalidRef');
+      if (err.code === 'P2025') return new BizException('common.notFound', 404);
+    }
+    return err;
+  }
+}
+
+@Module({ controllers: [MasterdataLookupController, MasterdataAdminController] })
+export class MasterdataModule implements OnModuleInit {
+  constructor(private readonly registry: Registry) {}
+
+  onModuleInit() {
+    const planned = (phase: string) => ({ status: 'planned' as const, phase });
+    const ready = (route: string) => ({ status: 'ready' as const, route, perm: 'masterdata:view' });
+    this.registry.registerModule({
+      code: 'masterdata',
+      nameZh: '基础数据',
+      nameEn: 'Master Data',
+      categories: [
+        { code: 'trade', nameZh: '贸易业务', nameEn: 'Trading', sort: 30 },
+        { code: 'engineering', nameZh: '工程项目', nameEn: 'Engineering Projects', sort: 40 },
+        { code: 'masterdata', nameZh: '基础数据', nameEn: 'Master Data', sort: 80 },
+      ],
+      permissions: [
+        { code: 'masterdata:view', nameZh: '查看基础数据', nameEn: 'View master data' },
+        { code: 'masterdata:manage', nameZh: '维护基础数据', nameEn: 'Manage master data' },
+      ],
+      apps: [
+        // —— 贸易(P2)——
+        { code: 'inquiry', category: 'trade', nameZh: '询报价', nameEn: 'Inquiry & Quotation', icon: 'FileSearchOutlined', color: '#1677ff', ...planned('P2+'), sort: 1 },
+        // —— 基础数据(P1 已上线)——
+        { code: 'partners', category: 'masterdata', nameZh: '往来单位', nameEn: 'Business Partners', icon: 'ShopOutlined', color: '#fa8c16', ...ready('/masterdata/partner'), sort: 1 },
+        { code: 'items', category: 'masterdata', nameZh: '物料', nameEn: 'Items', icon: 'AppstoreOutlined', color: '#13c2c2', ...ready('/masterdata/item'), sort: 2 },
+        { code: 'projects', category: 'masterdata', nameZh: '项目档案', nameEn: 'Projects', icon: 'ProjectOutlined', color: '#722ed1', ...ready('/masterdata/project'), sort: 3 },
+        { code: 'currency', category: 'masterdata', nameZh: '币种与汇率', nameEn: 'Currencies & FX', icon: 'DollarOutlined', color: '#52c41a', ...ready('/masterdata/currency'), sort: 4 },
+        { code: 'warehouses', category: 'masterdata', nameZh: '仓库', nameEn: 'Warehouses', icon: 'InboxOutlined', color: '#faad14', ...ready('/masterdata/warehouse'), sort: 6 },
+        { code: 'subjects', category: 'masterdata', nameZh: '费用科目', nameEn: 'Expense Types', icon: 'AccountBookOutlined', color: '#1677ff', ...ready('/masterdata/expense-subject'), sort: 5 },
+      ],
+    });
+  }
+}

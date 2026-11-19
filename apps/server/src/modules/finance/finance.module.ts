@@ -1,0 +1,352 @@
+// 财务协同模块:借款单 / 差旅报销单 / 帐套 / 凭证自动生成与推送 / 科目余额表 / 财务系统对接
+import { Body, Controller, Get, Logger, Module, OnModuleInit, Param, Post, Put, Query, Res, StreamableFile } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import type { Response } from 'express';
+import ExcelJS from 'exceljs';
+import { z } from 'zod';
+import { AuthUser, CurrentUser, RequirePerm } from '../../common/auth';
+import { BizException, pageQuery, ZodPipe } from '../../common/http';
+import { PrismaService } from '../../common/prisma';
+import { AuditService } from '../../core/core.module';
+import { DomainEvents } from '../../core/events';
+import { Registry } from '../../core/registry';
+import { DocEngineService } from '../docengine/doc-engine.service';
+import { FINANCE_DEFS } from './finance.defs';
+import { DEFAULT_ACCOUNT_KEYS, FinanceSettings } from './posting';
+import { VoucherService } from './voucher.service';
+
+const period = z.string().regex(/^\d{4}-\d{2}$/);
+
+const settingsSchema = z.object({
+  accounts: z.record(z.string().max(40), z.string().trim().min(1).max(40)),
+  projectExpenseToContractCost: z.boolean(),
+  enabledDocTypes: z.array(z.string().max(40)).max(50),
+  autoApprove: z.boolean(),
+  autoPush: z.boolean(),
+  connector: z.enum(['manual', 'webhook', 'kingdee', 'yonyou', 'sap']),
+  webhookUrl: z.union([z.url(), z.literal('')]),
+  voucherWord: z.string().trim().min(1).max(4),
+});
+
+const bookSchema = z.object({
+  code: z.string().trim().min(1).max(30).regex(/^[A-Za-z0-9_.-]+$/),
+  nameZh: z.string().trim().min(1).max(100),
+  nameEn: z.string().trim().min(1).max(200),
+  parentId: z.string().max(40).nullish(),
+  externalCode: z.string().trim().max(40).nullish().transform((v) => v || null),
+  startPeriod: period,
+  closedPeriod: period.nullish().transform((v) => v || null),
+  isActive: z.boolean().default(true),
+});
+
+const voucherQuery = pageQuery.extend({
+  bookId: z.string().max(40).optional(),
+  status: z.string().max(20).optional(),
+  period: period.optional(),
+  keyword: z.string().trim().max(60).optional(),
+  sourceType: z.string().max(40).optional(),
+});
+
+const linesSchema = z.object({
+  lines: z.array(z.object({
+    id: z.string().max(40), accountCode: z.string().trim().min(1).max(40),
+    deptId: z.string().max(40).nullish(), projectId: z.string().max(40).nullish(), partnerId: z.string().max(40).nullish(),
+    employeeId: z.string().max(40).nullish(), contractCode: z.string().max(40).nullish(),
+  })).max(200),
+});
+const idsSchema = z.object({ ids: z.array(z.string().max(40)).min(1).max(500) });
+const markSchema = z.object({ items: z.array(z.object({ id: z.string().max(40), externalId: z.string().max(60).optional() })).min(1).max(500) });
+const mappingSchema = z.object({
+  kind: z.enum(['partner', 'dept', 'project', 'employee']),
+  items: z.array(z.object({ localId: z.string().max(40), externalCode: z.string().trim().max(60) })).max(2000),
+});
+
+function voucherWhere(q: z.infer<typeof voucherQuery>): Prisma.VoucherWhereInput {
+  return {
+    ...(q.bookId ? { bookId: q.bookId } : {}),
+    ...(q.status ? { status: q.status } : {}),
+    ...(q.period ? { period: q.period } : {}),
+    ...(q.sourceType ? { sourceType: q.sourceType } : {}),
+    ...(q.keyword ? { OR: [{ voucherNo: { contains: q.keyword } }, { sourceNo: { contains: q.keyword } }, { summary: { contains: q.keyword } }] } : {}),
+  };
+}
+
+@Controller('finance')
+class FinanceController {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly vouchers: VoucherService,
+    private readonly audit: AuditService,
+    private readonly registry: Registry,
+  ) {}
+
+  // ---------------- 设置 ----------------
+
+  @Get('settings')
+  @RequirePerm('finance:settings')
+  async settings() {
+    const s = await this.vouchers.settings();
+    return {
+      settings: s,
+      accountKeys: Object.entries(DEFAULT_ACCOUNT_KEYS).map(([key, v]) => ({ key, nameZh: v.nameZh, nameEn: v.nameEn, defaultCode: v.code })),
+      docTypes: this.registry.listDocTypes().map((d) => ({ code: d.code, nameZh: d.nameZh, nameEn: d.nameEn })),
+    };
+  }
+
+  @Put('settings')
+  @RequirePerm('finance:settings')
+  async saveSettings(@CurrentUser() u: AuthUser, @Body(new ZodPipe(settingsSchema)) dto: FinanceSettings) {
+    const codes = Object.values(dto.accounts);
+    const found = await this.prisma.account.findMany({ where: { code: { in: codes }, isLeaf: true, isActive: true }, select: { code: true } });
+    const bad = codes.filter((c) => !found.some((f) => f.code === c));
+    if (bad.length) throw new BizException('finance.accountInvalid', 400, { row: '-', code: bad.join(', ') });
+    await this.vouchers.saveSettings(dto, u.id);
+    return this.settings();
+  }
+
+  // ---------------- 帐套 ----------------
+
+  @Get('books')
+  @RequirePerm('finance:voucher:view')
+  async books() {
+    const [books, counts] = await Promise.all([
+      this.prisma.accountBook.findMany({ orderBy: [{ type: 'asc' }, { code: 'asc' }] }),
+      this.prisma.voucher.groupBy({ by: ['bookId'], _count: true }),
+    ]);
+    const projects = await this.prisma.project.findMany({ where: { id: { in: books.map((b) => b.projectId).filter(Boolean) as string[] } }, select: { id: true, code: true } });
+    return books.map((b) => ({ ...b, projectCode: projects.find((p) => p.id === b.projectId)?.code ?? null, voucherCount: counts.find((c) => c.bookId === b.id)?._count ?? 0 }));
+  }
+
+  @Post('books')
+  @RequirePerm('finance:settings')
+  async createBook(@CurrentUser() u: AuthUser, @Body(new ZodPipe(bookSchema)) dto: z.infer<typeof bookSchema>) {
+    const row = await this.prisma.accountBook.create({ data: { ...dto, parentId: dto.parentId ?? null, type: 'company' } });
+    await this.audit.log(u.id, 'finance.book.create', `book:${row.id}`, dto);
+    return row;
+  }
+
+  @Put('books/:id')
+  @RequirePerm('finance:settings')
+  async updateBook(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body(new ZodPipe(bookSchema)) dto: z.infer<typeof bookSchema>) {
+    const old = await this.prisma.accountBook.findUnique({ where: { id } });
+    if (!old) throw new BizException('common.notFound', 404);
+    if (dto.parentId === id) throw new BizException('iam.orgCycle');
+    // 帐套编码已出现在凭证号里,不允许修改
+    const row = await this.prisma.accountBook.update({ where: { id }, data: { ...dto, code: old.code, parentId: dto.parentId ?? null } });
+    await this.audit.log(u.id, 'finance.book.update', `book:${id}`, { before: { closedPeriod: old.closedPeriod, externalCode: old.externalCode }, after: dto });
+    return row;
+  }
+
+  // ---------------- 凭证 ----------------
+
+  @Get('vouchers')
+  @RequirePerm('finance:voucher:view')
+  async list(@Query(new ZodPipe(voucherQuery)) q: z.infer<typeof voucherQuery>) {
+    const where = voucherWhere(q);
+    const [total, items, byStatus] = await Promise.all([
+      this.prisma.voucher.count({ where }),
+      this.prisma.voucher.findMany({ where, orderBy: [{ period: 'desc' }, { voucherNo: 'desc' }], skip: (q.page - 1) * q.pageSize, take: q.pageSize, include: { book: { select: { code: true, nameZh: true, nameEn: true } } } }),
+      this.prisma.voucher.groupBy({ by: ['status'], where: { ...where, status: undefined }, _count: true }),
+    ]);
+    return { total, items, byStatus: Object.fromEntries(byStatus.map((s) => [s.status, s._count])) };
+  }
+
+  @Get('vouchers/export')
+  @RequirePerm('finance:voucher:view')
+  async export(@CurrentUser() u: AuthUser, @Query(new ZodPipe(voucherQuery)) q: z.infer<typeof voucherQuery>, @Res({ passthrough: true }) res: Response) {
+    const buf = await this.vouchers.exportExcel(voucherWhere(q));
+    await this.audit.log(u.id, 'finance.voucher.export', 'finance:voucher', q);
+    res.set({
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(`凭证-${q.period ?? new Date().toISOString().slice(0, 7)}.xlsx`)}`,
+    });
+    return new StreamableFile(buf);
+  }
+
+  @Get('vouchers/:id')
+  @RequirePerm('finance:voucher:view')
+  async detail(@Param('id') id: string) {
+    const v = await this.prisma.voucher.findUnique({ where: { id }, include: { lines: { orderBy: { seq: 'asc' } }, book: true } });
+    if (!v) throw new BizException('common.notFound', 404);
+    const accounts = await this.prisma.account.findMany({ where: { code: { in: v.lines.map((l) => l.accountCode) } } });
+    const route = this.registry.docType(v.sourceType)?.route(v.sourceId);
+    return { ...v, sourceRoute: route, lines: v.lines.map((l) => ({ ...l, account: accounts.find((a) => a.code === l.accountCode) ?? null })) };
+  }
+
+  @Put('vouchers/:id/lines')
+  @RequirePerm('finance:voucher:manage')
+  async updateLines(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body(new ZodPipe(linesSchema)) dto: z.infer<typeof linesSchema>) {
+    await this.vouchers.updateLines(id, u, dto.lines);
+    return true;
+  }
+
+  @Post('vouchers/:id/approve')
+  @RequirePerm('finance:voucher:manage')
+  async approve(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    await this.vouchers.approve(id, u);
+    return true;
+  }
+
+  @Post('vouchers/approve-batch')
+  @RequirePerm('finance:voucher:manage')
+  async approveBatch(@CurrentUser() u: AuthUser, @Body(new ZodPipe(idsSchema)) dto: z.infer<typeof idsSchema>) {
+    const results = [];
+    for (const id of dto.ids) {
+      try { await this.vouchers.approve(id, u); results.push({ id, ok: true }); } catch (e) { results.push({ id, ok: false, message: e instanceof BizException ? e.key : String(e) }); }
+    }
+    return results;
+  }
+
+  @Post('vouchers/:id/unapprove')
+  @RequirePerm('finance:voucher:manage')
+  async unapprove(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    await this.vouchers.unapprove(id, u);
+    return true;
+  }
+
+  @Post('vouchers/:id/void')
+  @RequirePerm('finance:voucher:manage')
+  async voidVoucher(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    await this.vouchers.void(id, u);
+    return true;
+  }
+
+  @Post('vouchers/:id/regenerate')
+  @RequirePerm('finance:voucher:manage')
+  regenerate(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    return this.vouchers.regenerate(id, u);
+  }
+
+  @Post('vouchers/push')
+  @RequirePerm('finance:voucher:manage')
+  push(@CurrentUser() u: AuthUser, @Body(new ZodPipe(idsSchema)) dto: z.infer<typeof idsSchema>) {
+    return this.vouchers.push(dto.ids, u);
+  }
+
+  @Post('vouchers/mark-pushed')
+  @RequirePerm('finance:voucher:manage')
+  async markPushed(@CurrentUser() u: AuthUser, @Body(new ZodPipe(markSchema)) dto: z.infer<typeof markSchema>) {
+    await this.vouchers.markPushed(dto.items, u);
+    return true;
+  }
+
+  @Post('vouchers/backfill')
+  @RequirePerm('finance:voucher:manage')
+  backfill(@CurrentUser() u: AuthUser) {
+    return this.vouchers.backfill(u);
+  }
+
+  // ---------------- 科目余额表 ----------------
+
+  @Get('trial-balance')
+  @RequirePerm('finance:voucher:view')
+  trialBalance(@Query(new ZodPipe(z.object({ bookId: z.string().max(40), period, includeChildren: z.enum(['1', '0']).default('0'), projectId: z.string().max(40).optional() }))) q: { bookId: string; period: string; includeChildren: '1' | '0'; projectId?: string }) {
+    return this.vouchers.trialBalance(q.bookId, q.period, q.includeChildren === '1', q.projectId);
+  }
+
+  // ---------------- 主数据对照与初始化导出 ----------------
+
+  @Get('mappings')
+  @RequirePerm('finance:settings')
+  mappings(@Query('kind') kind: string) {
+    return this.prisma.externalMapping.findMany({ where: { system: 'finance', ...(kind ? { kind } : {}) } });
+  }
+
+  @Put('mappings')
+  @RequirePerm('finance:settings')
+  async saveMappings(@CurrentUser() u: AuthUser, @Body(new ZodPipe(mappingSchema)) dto: z.infer<typeof mappingSchema>) {
+    await this.prisma.$transaction(dto.items.map((it) => (it.externalCode
+      ? this.prisma.externalMapping.upsert({
+        where: { system_kind_localId: { system: 'finance', kind: dto.kind, localId: it.localId } },
+        create: { system: 'finance', kind: dto.kind, localId: it.localId, externalCode: it.externalCode },
+        update: { externalCode: it.externalCode },
+      })
+      : this.prisma.externalMapping.deleteMany({ where: { system: 'finance', kind: dto.kind, localId: it.localId } }))));
+    await this.audit.log(u.id, 'finance.mapping.update', `mapping:${dto.kind}`, { count: dto.items.length });
+    return true;
+  }
+
+  /** 财务系统初始化包:帐套、科目、部门、项目、往来单位、员工(含已维护的外部编码) */
+  @Get('export/masterdata')
+  @RequirePerm('finance:settings')
+  async exportMasterdata(@CurrentUser() u: AuthUser, @Res({ passthrough: true }) res: Response) {
+    const [books, accounts, orgs, projects, partners, users, maps] = await Promise.all([
+      this.prisma.accountBook.findMany({ orderBy: { code: 'asc' } }), this.prisma.account.findMany({ orderBy: { code: 'asc' } }),
+      this.prisma.org.findMany({ orderBy: { code: 'asc' } }), this.prisma.project.findMany({ orderBy: { code: 'asc' } }),
+      this.prisma.partner.findMany({ orderBy: { code: 'asc' } }), this.prisma.user.findMany({ where: { isActive: true }, orderBy: { username: 'asc' } }),
+      this.prisma.externalMapping.findMany({ where: { system: 'finance' } }),
+    ]);
+    const ext = (kind: string, id: string) => maps.find((m) => m.kind === kind && m.localId === id)?.externalCode ?? '';
+    const wb = new ExcelJS.Workbook();
+    const sheet = (name: string, cols: [string, string, number][], rows: Record<string, unknown>[]) => {
+      const ws = wb.addWorksheet(name);
+      ws.columns = cols.map(([header, key, width]) => ({ header, key, width }));
+      ws.getRow(1).font = { bold: true };
+      rows.forEach((r) => ws.addRow(r));
+    };
+    sheet('帐套', [['编码', 'code', 14], ['名称', 'nameZh', 30], ['类型', 'type', 10], ['上级帐套', 'parent', 14], ['外部帐套号', 'externalCode', 14], ['启用期间', 'startPeriod', 10]],
+      books.map((b) => ({ ...b, parent: books.find((x) => x.id === b.parentId)?.code ?? '' })));
+    sheet('会计科目', [['编码', 'code', 12], ['名称', 'nameZh', 26], ['上级', 'parentCode', 10], ['类别', 'category', 10], ['方向', 'direction', 8], ['末级', 'isLeaf', 6], ['部门', 'auxDept', 6], ['项目', 'auxProject', 6], ['往来', 'auxPartner', 6], ['员工', 'auxEmployee', 6], ['合同', 'auxContract', 6], ['外部编码', 'externalCode', 12]], accounts);
+    sheet('部门', [['编码', 'code', 12], ['名称', 'nameZh', 24], ['类型', 'type', 10], ['外部编码', 'ext', 12]], orgs.map((o) => ({ ...o, ext: ext('dept', o.id) })));
+    sheet('项目', [['项目编码', 'code', 14], ['名称', 'nameZh', 30], ['类型', 'kind', 12], ['状态', 'status', 8], ['外部编码', 'ext', 12]], projects.map((p) => ({ ...p, ext: ext('project', p.id) })));
+    sheet('往来单位', [['编码', 'code', 14], ['名称', 'nameZh', 30], ['类型', 'kinds', 20], ['税号', 'taxNo', 18], ['外部编码', 'ext', 12]], partners.map((p) => ({ ...p, kinds: p.kinds.join(','), ext: ext('partner', p.id) })));
+    sheet('员工', [['账号', 'username', 14], ['姓名', 'nameZh', 12], ['外部编码', 'ext', 12]], users.map((x) => ({ username: x.username, nameZh: x.nameZh, ext: ext('employee', x.id) })));
+    await this.audit.log(u.id, 'finance.export_masterdata', 'finance:masterdata');
+    res.set({
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent('财务系统初始化数据.xlsx')}`,
+    });
+    return new StreamableFile(Buffer.from(await wb.xlsx.writeBuffer()));
+  }
+}
+
+@Module({ controllers: [FinanceController], providers: [VoucherService], exports: [VoucherService] })
+export class FinanceModule implements OnModuleInit {
+  private readonly logger = new Logger('Finance');
+
+  constructor(
+    private readonly engine: DocEngineService,
+    private readonly registry: Registry,
+    private readonly events: DomainEvents,
+    private readonly vouchers: VoucherService,
+  ) {}
+
+  onModuleInit() {
+    FINANCE_DEFS.forEach((d) => this.engine.register(d));
+
+    // 业务单据审批通过 → 自动生成凭证(失败只记日志,可在凭证管理里「补生成」)
+    this.events.on('workflow.finished', async (p) => {
+      if (p.result !== 'approved') return;
+      try {
+        await this.vouchers.generate(String(p.docType), String(p.docId));
+      } catch (e) {
+        this.logger.warn(`voucher for ${p.docType}:${p.docId} failed: ${e instanceof BizException ? e.key : e}`);
+      }
+    });
+
+    this.registry.registerModule({
+      code: 'finance',
+      nameZh: '财务协同',
+      nameEn: 'Finance',
+      permissions: [
+        ...FINANCE_DEFS.flatMap((d) => [
+          { code: `${d.perm}:view`, nameZh: `${d.nameZh}-查看`, nameEn: `${d.nameEn} - view` },
+          { code: `${d.perm}:create`, nameZh: `${d.nameZh}-新建/提交`, nameEn: `${d.nameEn} - create & submit` },
+        ]),
+        { code: 'finance:voucher:view', nameZh: '查看凭证与科目余额表', nameEn: 'View vouchers & trial balance' },
+        { code: 'finance:voucher:manage', nameZh: '凭证审核与推送', nameEn: 'Review & push vouchers' },
+        { code: 'finance:settings', nameZh: '财务设置(科目、帐套、对接)', nameEn: 'Finance settings' },
+      ],
+      apps: [
+        ...FINANCE_DEFS.map((d) => ({
+          code: d.code, category: d.app.category, nameZh: d.nameZh, nameEn: d.nameEn, icon: d.app.icon, color: d.app.color,
+          route: `/biz/${d.code}`, status: 'ready' as const, perm: `${d.perm}:view`, sort: d.app.sort,
+        })),
+        { code: 'vouchers', category: 'finance', nameZh: '凭证管理', nameEn: 'Vouchers', icon: 'AuditOutlined', color: '#1677ff', route: '/finance/vouchers', status: 'ready', perm: 'finance:voucher:view', sort: 7 },
+        { code: 'trial-balance', category: 'finance', nameZh: '科目余额表', nameEn: 'Trial Balance', icon: 'FundOutlined', color: '#52c41a', route: '/finance/trial-balance', status: 'ready', perm: 'finance:voucher:view', sort: 8 },
+        { code: 'finance-settings', category: 'finance', nameZh: '财务设置与对接', nameEn: 'Finance Settings', icon: 'ApiOutlined', color: '#722ed1', route: '/finance/settings', status: 'ready', perm: 'finance:settings', sort: 9 },
+      ],
+    });
+  }
+}
+

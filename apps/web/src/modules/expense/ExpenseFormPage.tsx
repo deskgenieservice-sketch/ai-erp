@@ -1,0 +1,506 @@
+// ============================================================
+// 通用报销单(单据页标准范式,后续所有单据照此结构写)
+//  ① 工具栏:新增/编辑/取消/保存/删除/提交/撤回/打印/查看流程/AI 填单/关闭
+//  ② 审批面板:当前用户有待办时出现(同意/驳回/AI 审批助手)
+//  ③ 表头分组:基本信息 / 业务信息(4 列栅格,可折叠)
+//  ④ 页签:费用明细(可编辑子表 + 合计行)/ 支付信息 / 审批记录
+// ============================================================
+import {
+  ArrowDownOutlined, ArrowUpOutlined, AuditOutlined, CloseOutlined, CopyOutlined, DeleteOutlined,
+  EditOutlined, PlusOutlined, PrinterOutlined, RobotOutlined, RollbackOutlined, SaveOutlined, SendOutlined,
+} from '@ant-design/icons';
+import {
+  Alert, App, Button, Card, Col, ConfigProvider, DatePicker, Drawer, Form, Input, InputNumber, Modal, Row, Select, Space, Spin, Table, Tabs, Typography,
+} from 'antd';
+import type { ColumnsType } from 'antd/es/table';
+import dayjs, { Dayjs } from 'dayjs';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useLocation, useNavigate, useParams } from 'react-router';
+import { api, ApiError } from '../../api/client';
+import { ApprovalTimeline } from '../../components/ApprovalTimeline';
+import { ApprovePanel } from '../../components/ApprovePanel';
+import { DocAttachments, DocComments, DocLinks } from '../../components/DocCollab';
+import { DocSection } from '../../components/DocSection';
+import { DocStatusTag } from '../../components/StatusTag';
+import { useTabs, useTabTitle } from '../../layout/tabs';
+import { useTheme } from '../../theme/ThemeProvider';
+import { money, pickName } from '../../utils/format';
+import { useFxRates, useMasterdata } from '../../utils/masterdata';
+
+const DOC_TYPE = 'expense_claim';
+
+interface LineRow {
+  key: string;
+  subjectId?: string;
+  projectId?: string | null;
+  costDeptId?: string | null;
+  occurDate?: string | null;
+  currency: string;
+  amount?: number;
+  /** 已保存明细的汇率(只读时显示) */
+  rate?: string | number;
+  description?: string | null;
+}
+
+interface Detail {
+  id?: string;
+  docNo?: string;
+  docDate: string;
+  companyId: string | null;
+  deptId: string | null;
+  claimantId: string;
+  handlerId: string;
+  currency: string;
+  status: string;
+  attachmentCount: number;
+  reason?: string;
+  remark?: string | null;
+  payeeName?: string | null;
+  payeeBank?: string | null;
+  payeeAccount?: string | null;
+  loanOffset?: string;
+  lines: (Omit<LineRow, 'key' | 'amount'> & { id?: string; amount: string | number })[];
+  actions?: { edit: boolean; submit: boolean; delete: boolean; withdraw: boolean; approveTaskId: string | null };
+}
+
+let keySeq = 0;
+const newKey = () => `l${Date.now()}${keySeq++}`;
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+export default function ExpenseFormPage() {
+  const { t } = useTranslation();
+  const { id } = useParams();
+  const isNew = !id;
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const { closeTab } = useTabs();
+  const { companyName } = useTheme();
+  const { message, modal } = App.useApp();
+  const md = useMasterdata();
+  const [form] = Form.useForm();
+
+  const [doc, setDoc] = useState<Detail | null>(null);
+  const [lines, setLines] = useState<LineRow[]>([]);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [editing, setEditing] = useState(isNew);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [flowOpen, setFlowOpen] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
+  const [version, setVersion] = useState(0);
+
+  useTabTitle(doc?.docNo ? `${t('expense.title')} ${doc.docNo}` : t('expense.title'));
+
+  const load = useCallback(async () => {
+    try {
+      const d = id ? await api<Detail>(`/expense/claims/${id}`) : await api<Detail>('/expense/claims/defaults');
+      setDoc(d);
+      setLines(d.lines.map((l) => ({ ...l, key: l.id ?? newKey(), amount: Number(l.amount) })));
+      setEditing(!id);
+      setVersion((v) => v + 1);
+    } catch (e) {
+      message.error((e as ApiError).message);
+    }
+  }, [id, form, message]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  // Form 挂载后再回填(加载期间渲染的是 Spin,Form 尚未挂载)
+  const ready = Boolean(doc && md);
+  useEffect(() => {
+    if (!ready || !doc) return;
+    form.resetFields();
+    form.setFieldsValue({ ...doc, docDate: dayjs(doc.docDate) });
+  }, [ready, doc, form]);
+
+  // —— 计算 ——
+  const docDate = Form.useWatch('docDate', form);
+  const fx = useFxRates(docDate);
+  // 编辑中按报销日期取汇率预览;只读时显示保存时的汇率
+  const rateOf = useCallback((l: LineRow) => Number(!editing && l.rate !== undefined ? l.rate : fx?.get(l.currency)?.rate ?? 0), [fx, editing]);
+  const baseOf = useCallback((l: LineRow) => round2((l.amount ?? 0) * rateOf(l)), [rateOf]);
+  const total = useMemo(() => round2(lines.reduce((s, l) => s + baseOf(l), 0)), [lines, baseOf]);
+  const loanOffset = Number(doc?.loanOffset ?? 0);
+
+  // —— 明细操作 ——
+  const patchLine = (key: string, patch: Partial<LineRow>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+  const addLine = () => setLines((ls) => [...ls, { key: newKey(), currency: 'CNY', costDeptId: form.getFieldValue('deptId') }]);
+  const copyLines = () => setLines((ls) => [...ls, ...ls.filter((l) => selected.includes(l.key)).map((l) => ({ ...l, key: newKey() }))]);
+  const removeLines = () => { setLines((ls) => ls.filter((l) => !selected.includes(l.key))); setSelected([]); };
+  const move = (dir: -1 | 1) => setLines((ls) => {
+    const arr = [...ls];
+    const idxs = arr.map((l, i) => (selected.includes(l.key) ? i : -1)).filter((i) => i >= 0);
+    const order = dir === -1 ? idxs : idxs.reverse();
+    for (const i of order) {
+      const j = i + dir;
+      if (j < 0 || j >= arr.length || selected.includes(arr[j].key)) continue;
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+  });
+
+  // —— 保存 / 提交 / 撤回 / 删除 ——
+  const buildPayload = async () => {
+    await form.validateFields();
+    const v = form.getFieldsValue(true);
+    if (!lines.length) throw new ApiError(t('doc.lineInvalid', { row: 1, field: t('expense.line.subject') }), 400);
+    lines.forEach((l, i) => {
+      const missing = !l.subjectId ? 'subject' : !l.currency ? 'currency' : !(Number(l.amount) > 0) ? 'amount' : null;
+      if (missing) throw new ApiError(t('doc.lineInvalid', { row: i + 1, field: t(`expense.line.${missing}`) }), 400);
+    });
+    return {
+      docDate: (v.docDate as Dayjs).format('YYYY-MM-DD'),
+      deptId: v.deptId,
+      claimantId: v.claimantId,
+      attachmentCount: v.attachmentCount ?? 0,
+      reason: v.reason,
+      remark: v.remark || null,
+      payeeName: v.payeeName || null,
+      payeeBank: v.payeeBank || null,
+      payeeAccount: v.payeeAccount || null,
+      lines: lines.map((l) => ({
+        subjectId: l.subjectId, projectId: l.projectId || null, costDeptId: l.costDeptId || null,
+        occurDate: l.occurDate || null, currency: l.currency, amount: Number(l.amount), description: l.description || null,
+      })),
+    };
+  };
+
+  /** 保存,返回单据 id */
+  const save = async (silent = false): Promise<string | undefined> => {
+    setBusy('save');
+    try {
+      const body = await buildPayload();
+      let docId = id;
+      if (isNew) {
+        const r = await api<{ id: string }>('/expense/claims', { body });
+        docId = r.id;
+      } else {
+        await api(`/expense/claims/${id}`, { method: 'PUT', body });
+      }
+      if (!silent) message.success(t('common.saved'));
+      if (isNew) {
+        closeTab(pathname, true);
+        navigate(`/expense/claims/${docId}`, { replace: true });
+      } else {
+        await load();
+      }
+      return docId;
+    } catch (e) {
+      if (e instanceof ApiError) message.error(e.message);
+      return undefined;
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const [ccOpen, setCcOpen] = useState(false);
+  const [ccUserIds, setCcUserIds] = useState<string[]>([]);
+
+  /** 提交审批:可选抄送人;编辑中的单据先保存 */
+  const submit = async () => {
+    const docId = editing ? await save(true) : id;
+    if (!docId) return;
+    setBusy('submit');
+    try {
+      await api(`/expense/claims/${docId}/submit`, { body: { ccUserIds } });
+      message.success(t('doc.submitted'));
+      setCcOpen(false);
+      setCcUserIds([]);
+      if (docId === id) await load();
+    } catch (e) {
+      message.error((e as ApiError).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const withdraw = () => modal.confirm({
+    title: t('common.withdraw'),
+    content: t('doc.withdrawConfirm'),
+    onOk: async () => {
+      try {
+        await api(`/expense/claims/${id}/withdraw`, { method: 'POST' });
+        message.success(t('doc.withdrawn'));
+        await load();
+      } catch (e) {
+        message.error((e as ApiError).message);
+      }
+    },
+  });
+
+  const remove = () => modal.confirm({
+    title: t('common.delete'),
+    content: t('common.confirmDelete'),
+    okButtonProps: { danger: true },
+    onOk: async () => {
+      try {
+        await api(`/expense/claims/${id}`, { method: 'DELETE' });
+        message.success(t('common.deleted'));
+        closeTab(pathname);
+        navigate('/expense/claims');
+      } catch (e) {
+        message.error((e as ApiError).message);
+      }
+    },
+  });
+
+  if (!doc || !md) return <Card><Spin /></Card>;
+
+  const a = doc.actions;
+  const deptOptions = md.orgs.filter((o) => o.type === 'dept').map((o) => ({ value: o.id, label: pickName(o) }));
+  const userOptions = md.users.map((u) => ({ value: u.id, label: pickName(u) }));
+  const handler = md.users.find((u) => u.id === doc.handlerId);
+  const company = md.orgs.find((o) => o.id === doc.companyId);
+  const baseCur = md.currencies.find((c) => c.isBase);
+
+  // —— 明细表列 ——
+  const ro = !editing;
+  const cols: ColumnsType<LineRow> = [
+    { title: t('common.seq'), width: 56, align: 'center', render: (_, __, i) => i + 1 },
+    {
+      title: <Req>{t('expense.line.subject')}</Req>, width: 150, dataIndex: 'subjectId',
+      render: (v, r) => ro ? pickName(md.subjects.find((s) => s.id === v))
+        : <Select size="small" className="w-full" showSearch optionFilterProp="label" value={v} status={v ? undefined : 'error'} onChange={(x) => patchLine(r.key, { subjectId: x })} options={md.subjects.map((s) => ({ value: s.id, label: pickName(s) }))} />,
+    },
+    {
+      title: t('expense.line.project'), width: 200, dataIndex: 'projectId',
+      render: (v, r) => ro ? pickName(md.projects.find((p) => p.id === v))
+        : <Select size="small" className="w-full" allowClear showSearch optionFilterProp="label" value={v ?? undefined} onChange={(x) => patchLine(r.key, { projectId: x ?? null })} options={md.projects.map((p) => ({ value: p.id, label: pickName(p) }))} />,
+    },
+    {
+      title: t('expense.line.costDept'), width: 150, dataIndex: 'costDeptId',
+      render: (v, r) => ro ? pickName(md.orgs.find((o) => o.id === v))
+        : <Select size="small" className="w-full" allowClear value={v ?? undefined} onChange={(x) => patchLine(r.key, { costDeptId: x ?? null })} options={deptOptions} />,
+    },
+    {
+      title: t('expense.line.occurDate'), width: 130, dataIndex: 'occurDate',
+      render: (v, r) => ro ? v : <DatePicker size="small" className="w-full" value={v ? dayjs(v) : null} onChange={(d) => patchLine(r.key, { occurDate: d ? d.format('YYYY-MM-DD') : null })} />,
+    },
+    {
+      title: <Req>{t('expense.line.currency')}</Req>, width: 130, dataIndex: 'currency',
+      render: (v, r) => ro ? `${v}-${pickName(md.currencies.find((c) => c.code === v))}`
+        : <Select size="small" className="w-full" value={v} onChange={(x) => patchLine(r.key, { currency: x })} options={md.currencies.map((c) => ({ value: c.code, label: `${c.code}-${pickName(c)}` }))} />,
+    },
+    { title: t('expense.line.rate'), width: 100, align: 'right', render: (_, r) => rateOf(r).toFixed(6) },
+    {
+      title: <Req>{t('expense.line.amount')}</Req>, width: 140, dataIndex: 'amount', align: 'right',
+      render: (v, r) => ro ? money(v)
+        : <InputNumber size="small" className="w-full" min={0} precision={2} value={v} status={Number(v) > 0 ? undefined : 'error'} onChange={(x) => patchLine(r.key, { amount: x ?? undefined })} />,
+    },
+    { title: t('expense.line.baseAmount'), width: 130, align: 'right', render: (_, r) => money(baseOf(r)) },
+    {
+      title: t('expense.line.description'), dataIndex: 'description', width: 220,
+      render: (v, r) => ro ? v : <Input size="small" value={v ?? ''} maxLength={200} onChange={(e) => patchLine(r.key, { description: e.target.value })} />,
+    },
+  ];
+
+  const colSpan = { xs: 24, md: 12, xl: 6 };
+
+  return (
+    <Card size="small" styles={{ body: { padding: '8px 16px 16px' } }}>
+      {/* ① 标题 + 工具栏 */}
+      <div className="flex flex-wrap items-center gap-2 py-2 erp-no-print" style={{ borderBottom: '1px solid #f0f0f0' }}>
+        <Typography.Title level={5} style={{ margin: 0 }} className="flex items-center gap-2">
+          <span style={{ width: 24, height: 24, borderRadius: 6, background: 'var(--erp-primary)', color: '#fff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 13 }}><AuditOutlined /></span>
+          {t('expense.title')}
+          {doc.docNo && <span className="text-gray-400 font-normal" style={{ fontSize: 13 }}>{doc.docNo}</span>}
+          <DocStatusTag status={doc.status} />
+        </Typography.Title>
+        <div className="flex-1" />
+        <Space wrap size={6}>
+          <Button icon={<PlusOutlined />} onClick={() => navigate('/expense/claims/new')} disabled={isNew}>{t('common.add')}</Button>
+          <Button icon={<EditOutlined />} disabled={editing || !a?.edit} onClick={() => setEditing(true)}>{t('common.edit')}</Button>
+          <Button icon={<CloseOutlined />} disabled={!editing || isNew} onClick={() => load()}>{t('common.cancel')}</Button>
+          <Button icon={<SaveOutlined />} disabled={!editing} loading={busy === 'save'} onClick={() => save()}>{t('common.save')}</Button>
+          <Button icon={<DeleteOutlined />} disabled={!a?.delete} danger onClick={remove}>{t('common.delete')}</Button>
+          <Button type="primary" icon={<SendOutlined />} disabled={!(isNew || a?.submit)} onClick={() => setCcOpen(true)}>{t('common.submit')}</Button>
+          <Button icon={<RollbackOutlined />} disabled={!a?.withdraw} onClick={withdraw}>{t('common.withdraw')}</Button>
+          <Button icon={<PrinterOutlined />} disabled={isNew} onClick={() => window.print()}>{t('common.print')}</Button>
+          <Button disabled={isNew} onClick={() => setFlowOpen(true)}>{t('flow.viewFlow')}</Button>
+          <Button icon={<RobotOutlined />} disabled={!editing} onClick={() => setAiOpen(true)}>{t('ai.fill')}</Button>
+          <Button onClick={() => closeTab(pathname)}>{t('common.close')}</Button>
+        </Space>
+      </div>
+
+      {/* ② 审批面板 */}
+      {a?.approveTaskId && <ApprovePanel taskId={a.approveTaskId} docType={DOC_TYPE} docId={doc.id!} onDone={load} />}
+
+      {/* ③ 表头 */}
+      <Form form={form} disabled={!editing} labelCol={{ flex: '118px' }} labelWrap colon={false} className="erp-doc-form" onValuesChange={() => {}}>
+        <DocSection title={t('doc.basicInfo')}>
+          <Row gutter={16}>
+            <Col {...colSpan}><Form.Item label={t('expense.docNo')}><Input disabled value={doc.docNo ?? ''} placeholder={t('doc.autoNo')} /></Form.Item></Col>
+            <Col {...colSpan}><Form.Item label={t('expense.company')} required><Input disabled value={pickName(company) || companyName} /></Form.Item></Col>
+            <Col {...colSpan}><Form.Item name="deptId" label={t('expense.dept')} rules={[{ required: true, message: t('common.required') }]}><Select options={deptOptions} /></Form.Item></Col>
+            <Col {...colSpan}><Form.Item name="claimantId" label={t('expense.claimant')} rules={[{ required: true, message: t('common.required') }]}><Select showSearch optionFilterProp="label" options={userOptions} /></Form.Item></Col>
+            <Col {...colSpan}><Form.Item name="docDate" label={t('expense.docDate')} rules={[{ required: true, message: t('common.required') }]}><DatePicker className="w-full" allowClear={false} /></Form.Item></Col>
+            <Col {...colSpan}><Form.Item label={t('expense.status')} required><Input disabled value={t(`doc.status.${doc.status}`)} /></Form.Item></Col>
+            <Col {...colSpan}><Form.Item label={t('expense.handler')} required><Input disabled value={pickName(handler)} /></Form.Item></Col>
+            <Col {...colSpan}><Form.Item label={t('expense.source')} required><Input disabled value={t('expense.sourceManual')} /></Form.Item></Col>
+          </Row>
+        </DocSection>
+        <DocSection title={t('doc.bizInfo')}>
+          <Row gutter={16}>
+            <Col {...colSpan}><Form.Item label={t('expense.currency')} required><Input disabled value={baseCur ? `${baseCur.code}-${pickName(baseCur)}` : 'CNY'} /></Form.Item></Col>
+            <Col {...colSpan}><Form.Item label={t('expense.totalAmount')}><Input disabled className="text-right" value={money(total)} /></Form.Item></Col>
+            <Col {...colSpan}><Form.Item label={t('expense.loanOffset')}><Input disabled className="text-right" value={money(loanOffset)} /></Form.Item></Col>
+            <Col {...colSpan}><Form.Item label={t('expense.payAmount')}><Input disabled className="text-right" value={money(total - loanOffset)} /></Form.Item></Col>
+            <Col {...colSpan}><Form.Item name="attachmentCount" label={t('expense.attachments')} rules={[{ required: true, message: t('common.required') }]}><InputNumber className="w-full" min={0} max={999} precision={0} /></Form.Item></Col>
+            <Col span={24}><Form.Item name="reason" label={t('expense.reason')} rules={[{ required: true, whitespace: true, message: t('common.required') }]}><Input maxLength={100} showCount /></Form.Item></Col>
+            <Col span={24}><Form.Item name="remark" label={t('expense.remark')}><Input.TextArea maxLength={400} showCount autoSize={{ minRows: 1, maxRows: 4 }} /></Form.Item></Col>
+          </Row>
+        </DocSection>
+
+        {/* ④ 页签 */}
+        <Tabs
+          className="mt-2"
+          items={[
+            {
+              key: 'lines', label: t('expense.tabs.lines'),
+              children: (
+                <>
+                  {editing && (
+                    <Space size={6} className="mb-2 erp-no-print flex justify-end" style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                      <Button size="small" icon={<PlusOutlined />} onClick={addLine}>{t('common.add')}</Button>
+                      <Button size="small" icon={<CopyOutlined />} disabled={!selected.length} onClick={copyLines}>{t('common.copy')}</Button>
+                      <Button size="small" icon={<DeleteOutlined />} disabled={!selected.length} onClick={removeLines}>{t('common.delete')}</Button>
+                      <Button size="small" icon={<ArrowUpOutlined />} disabled={!selected.length} onClick={() => move(-1)}>{t('common.moveUp')}</Button>
+                      <Button size="small" icon={<ArrowDownOutlined />} disabled={!selected.length} onClick={() => move(1)}>{t('common.moveDown')}</Button>
+                      <Button size="small" type="primary" ghost icon={<RobotOutlined />} onClick={() => setAiOpen(true)}>{t('ai.fill')}</Button>
+                    </Space>
+                  )}
+                  <Table<LineRow>
+                    className="erp-lines"
+                    size="small"
+                    bordered
+                    rowKey="key"
+                    pagination={false}
+                    dataSource={lines}
+                    columns={cols}
+                    scroll={{ x: 1400 }}
+                    rowSelection={editing ? { selectedRowKeys: selected, onChange: (k) => setSelected(k as string[]), columnWidth: 40 } : undefined}
+                    summary={() => (
+                      <Table.Summary.Row>
+                        <Table.Summary.Cell index={0} colSpan={editing ? 9 : 8} align="right">{t('common.total')}</Table.Summary.Cell>
+                        <Table.Summary.Cell index={1} align="right">{money(total)}</Table.Summary.Cell>
+                        <Table.Summary.Cell index={2} />
+                      </Table.Summary.Row>
+                    )}
+                  />
+                </>
+              ),
+            },
+            {
+              key: 'payment', label: t('expense.tabs.payment'), forceRender: true,
+              children: (
+                <Row gutter={16}>
+                  <Col xs={24} md={8}><Form.Item name="payeeName" label={t('expense.payeeName')}><Input maxLength={100} /></Form.Item></Col>
+                  <Col xs={24} md={8}><Form.Item name="payeeBank" label={t('expense.payeeBank')}><Input maxLength={100} /></Form.Item></Col>
+                  <Col xs={24} md={8}><Form.Item name="payeeAccount" label={t('expense.payeeAccount')}><Input maxLength={64} /></Form.Item></Col>
+                </Row>
+              ),
+            },
+            ...(isNew ? [] : [
+              // 协同页签不受单据只读状态影响:审批中也要能传附件、沟通
+              { key: 'attachments', label: t('collab.attachments'), children: <ConfigProvider componentDisabled={false}><DocAttachments docType={DOC_TYPE} docId={id!} /></ConfigProvider> },
+              { key: 'comments', label: t('collab.comments'), children: <ConfigProvider componentDisabled={false}><DocComments docType={DOC_TYPE} docId={id!} /></ConfigProvider> },
+              { key: 'links', label: t('collab.links'), children: <DocLinks docType={DOC_TYPE} docId={id!} /> },
+              { key: 'flow', label: t('expense.tabs.flow'), children: <ApprovalTimeline docType={DOC_TYPE} docId={id!} refreshKey={version} /> },
+            ]),
+          ]}
+        />
+      </Form>
+
+      <Drawer title={t('flow.viewFlow')} open={flowOpen} onClose={() => setFlowOpen(false)} size={420}>
+        {id && <ApprovalTimeline docType={DOC_TYPE} docId={id} refreshKey={version} />}
+      </Drawer>
+
+      <Modal title={t('collab.ccTitle')} open={ccOpen} onCancel={() => setCcOpen(false)} onOk={submit} confirmLoading={busy === 'submit'}>
+        <Typography.Paragraph>{t('doc.submitConfirm')}</Typography.Paragraph>
+        <div className="mb-1">{t('collab.ccLabel')}</div>
+        <Select
+          mode="multiple" allowClear className="w-full" value={ccUserIds} onChange={setCcUserIds} showSearch optionFilterProp="label"
+          options={md.users.map((u) => ({ value: u.id, label: pickName(u) }))}
+        />
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t('collab.ccHint')}</Typography.Text>
+      </Modal>
+
+      <AiFillModal
+        open={aiOpen}
+        onClose={() => setAiOpen(false)}
+        onApply={(r) => {
+          setLines((ls) => [...ls, ...r.lines.map((l) => ({ ...l, key: newKey(), costDeptId: form.getFieldValue('deptId') }))]);
+          if (r.reason && !form.getFieldValue('reason')) form.setFieldValue('reason', r.reason);
+          setAiOpen(false);
+        }}
+      />
+    </Card>
+  );
+}
+
+/** 必填列头的红星 */
+function Req({ children }: { children: React.ReactNode }) {
+  return <span><span style={{ color: '#ff4d4f' }}>*</span>{children}</span>;
+}
+
+interface ParsedLine { subjectId: string; projectId: string | null; occurDate: string | null; currency: string; amount: number; description: string }
+
+/** AI 智能填单弹窗 */
+function AiFillModal({ open, onClose, onApply }: { open: boolean; onClose: () => void; onApply: (r: { reason: string; lines: ParsedLine[] }) => void }) {
+  const { t } = useTranslation();
+  const md = useMasterdata();
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{ reason: string; lines: ParsedLine[] } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const parse = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      setResult(await api('/ai/expense/parse', { body: { text } }));
+    } catch (e) {
+      setError((e as ApiError).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal
+      title={<span><RobotOutlined style={{ color: 'var(--erp-primary)' }} /> {t('ai.fillTitle')}</span>}
+      open={open}
+      onCancel={onClose}
+      width={760}
+      destroyOnHidden
+      afterClose={() => { setText(''); setResult(null); setError(null); }}
+      footer={[
+        <Button key="c" onClick={onClose}>{t('common.cancel')}</Button>,
+        <Button key="p" loading={busy} disabled={!text.trim()} onClick={parse}>{t('ai.parse')}</Button>,
+        <Button key="a" type="primary" disabled={!result?.lines.length} onClick={() => result && onApply(result)}>{t('ai.appendLines')}</Button>,
+      ]}
+    >
+      <Typography.Paragraph type="secondary">{t('ai.fillHint')}</Typography.Paragraph>
+      <Input.TextArea value={text} onChange={(e) => setText(e.target.value)} autoSize={{ minRows: 4, maxRows: 10 }} maxLength={4000} showCount />
+      {error && <Alert className="mt-3" type="warning" showIcon title={error} />}
+      {result && (
+        <div className="mt-3">
+          <div className="mb-2">{t('ai.parsed', { n: result.lines.length })}{result.reason && ` · ${t('expense.reason')}:${result.reason}`}</div>
+          <Table<ParsedLine>
+            size="small"
+            rowKey={(_, i) => String(i)}
+            pagination={false}
+            dataSource={result.lines}
+            columns={[
+              { title: t('expense.line.subject'), render: (_, l) => pickName(md?.subjects.find((s) => s.id === l.subjectId)) },
+              { title: t('expense.line.occurDate'), dataIndex: 'occurDate' },
+              { title: t('expense.line.currency'), dataIndex: 'currency' },
+              { title: t('expense.line.amount'), dataIndex: 'amount', align: 'right', render: (v) => money(v) },
+              { title: t('expense.line.description'), dataIndex: 'description' },
+            ]}
+          />
+        </div>
+      )}
+    </Modal>
+  );
+}

@@ -1,0 +1,123 @@
+// ============================================================
+// 数据权限
+// 每个角色有默认数据范围,可按资源覆盖;多角色取最宽;本人数据永远可见。
+// 用法(列表查询):
+//   const scope = await dataScope.resolve(user, 'expense_claim');
+//   where: dataScope.where(scope, user, { ownerFields: ['createdById', 'claimantId'], deptField: 'deptId' })
+// ============================================================
+import { Injectable } from '@nestjs/common';
+import { AuthUser, DataScope } from '../common/auth';
+import { PrismaService } from '../common/prisma';
+
+export interface ResolvedScope {
+  all: boolean;
+  deptIds: string[]; // 可见部门(已展开下级)
+}
+
+interface OrgNode {
+  id: string;
+  parentId: string | null;
+  type: string;
+}
+
+@Injectable()
+export class DataScopeService {
+  private orgCache: { at: number; list: OrgNode[] } | null = null;
+
+  constructor(private readonly prisma: PrismaService) {}
+
+  /** 组织树缓存 30 秒(组织变更时调用 invalidateOrgs 立即失效) */
+  private async orgs(): Promise<OrgNode[]> {
+    if (this.orgCache && Date.now() - this.orgCache.at < 30_000) return this.orgCache.list;
+    const list = await this.prisma.org.findMany({ select: { id: true, parentId: true, type: true } });
+    this.orgCache = { at: Date.now(), list };
+    return list;
+  }
+
+  invalidateOrgs() {
+    this.orgCache = null;
+  }
+
+  /** 某节点及全部下级的 id */
+  async descendants(rootIds: string[]): Promise<string[]> {
+    const list = await this.orgs();
+    const children = new Map<string, string[]>();
+    for (const o of list) {
+      if (!o.parentId) continue;
+      children.set(o.parentId, [...(children.get(o.parentId) ?? []), o.id]);
+    }
+    const out = new Set<string>();
+    const stack = [...rootIds];
+    while (stack.length) {
+      const id = stack.pop()!;
+      if (out.has(id)) continue;
+      out.add(id);
+      stack.push(...(children.get(id) ?? []));
+    }
+    return [...out];
+  }
+
+  /** 部门所属公司(向上找第一个 company 节点) */
+  async companyOf(deptId: string | null): Promise<string | null> {
+    if (!deptId) return null;
+    const byId = new Map((await this.orgs()).map((o) => [o.id, o]));
+    let cur = byId.get(deptId);
+    while (cur && cur.type !== 'company') cur = cur.parentId ? byId.get(cur.parentId) : undefined;
+    return cur?.id ?? null;
+  }
+
+  /** 计算用户对某资源的有效数据范围 */
+  async resolve(user: AuthUser, resource: string): Promise<ResolvedScope> {
+    const depts = new Set<string>();
+    for (const rs of user.roleScopes) {
+      const scope: DataScope = rs.dataScopes[resource] ?? rs.dataScope;
+      switch (scope) {
+        case 'all':
+          return { all: true, deptIds: [] };
+        case 'company': {
+          const company = await this.companyOf(user.deptId);
+          if (company) (await this.descendants([company])).forEach((d) => depts.add(d));
+          break;
+        }
+        case 'deptTree':
+          if (user.deptId) (await this.descendants([user.deptId])).forEach((d) => depts.add(d));
+          break;
+        case 'dept':
+          if (user.deptId) depts.add(user.deptId);
+          break;
+        case 'custom':
+          (await this.descendants(rs.customDeptIds)).forEach((d) => depts.add(d));
+          break;
+        case 'self':
+        default:
+          break;
+      }
+    }
+    return { all: false, deptIds: [...depts] };
+  }
+
+  /**
+   * 生成 Prisma where 片段。
+   * ownerFields:标量字段(如 createdById),值等于当前用户即可见
+   * ownerArrayField:数组字段(如 ownerIds),包含当前用户即可见
+   */
+  where(
+    scope: ResolvedScope,
+    user: AuthUser,
+    opts: { ownerFields?: string[]; ownerArrayField?: string; deptField?: string },
+  ): Record<string, unknown> {
+    if (scope.all) return {};
+    const or: Record<string, unknown>[] = [];
+    for (const f of opts.ownerFields ?? []) or.push({ [f]: user.id });
+    if (opts.ownerArrayField) or.push({ [opts.ownerArrayField]: { has: user.id } });
+    if (opts.deptField && scope.deptIds.length) or.push({ [opts.deptField]: { in: scope.deptIds } });
+    return { OR: or };
+  }
+
+  /** 单条记录判断(详情页用) */
+  canSee(scope: ResolvedScope, user: AuthUser, row: { ownerIds: (string | null | undefined)[]; deptId?: string | null }) {
+    if (scope.all) return true;
+    if (row.ownerIds.includes(user.id)) return true;
+    return Boolean(row.deptId && scope.deptIds.includes(row.deptId));
+  }
+}

@@ -1,0 +1,100 @@
+---
+title: System Administration
+order: 10
+---
+
+# System Administration (for Administrators)
+
+This chapter is for administrators; regular employees do not need to read it. Each function requires the corresponding administrative permission.
+
+## Organization Structure
+
+The organization structure maintains companies and departments as a tree.
+
+1. Go to "Access Control > Organization".
+2. Select a parent node and click "New" to create a company or department.
+3. Set a department head for each department.
+
+The department head acts as the approver in the first step of the expense flow, so maintain it accurately. Update it promptly when people leave or transfer, otherwise approvers cannot be found.
+
+## User Management
+
+| Operation | Description |
+|---|---|
+| Create | Creates an account and sets an initial password; the employee must change it on first login |
+| Disable | Disables the account of someone who has left or no longer needs access |
+| Reset Password | Resets the password for someone who forgot it; old sessions become invalid immediately |
+| Unlock | Removes a lock caused by repeated incorrect passwords |
+| Assign Roles | Assigns roles to a user; requires security administrator permission |
+
+## Roles & Permissions
+
+1. Open "Access Control → Roles" and create a role or select an existing one.
+2. In the permission tree, tick the menus and buttons available to the role.
+3. Set the data scope (self, own department, own department and subordinates, entire company, all, specified departments).
+
+Built-in system roles cannot be deleted. Defining and assigning roles is the security administrator's responsibility.
+
+## Theme Customization
+
+The appearance of the system can be adjusted for everyone:
+
+- 6 preset themes to choose from;
+- brand name, colors, and corner radius;
+- compact mode;
+- watermark toggle.
+
+A live preview appears as you adjust settings. After you click Save, the changes take effect for all users.
+
+## AI Configuration
+
+In "AI Configuration", set up the AI large language model interface:
+
+1. Enter the API endpoint address.
+2. Enter the model name.
+3. Click "Test Connection" to confirm it works.
+
+The API Key is not entered on the page. It is configured through a server environment variable maintained by operations staff. When it is not configured, employees see a "Not Configured" message when using AI features.
+
+## Master Data Maintenance
+
+Master data includes currencies and exchange rates, expense items, project records, business partners (customers, suppliers, subcontractors), and materials (including HS codes).
+
+- Exchange rates have two layers: "Daily FX Rates" are maintained per effective date (by Finance; Excel import is supported, and importing the same currency and date updates the existing rate). The "Default rate" under Currencies is used only when no daily rate is found.
+- Documents take the rate by **document date**: the latest rate whose effective date is on or before the document date. For example, with USD 7.10 effective 1 Nov and 7.15 effective 15 Nov, a document dated 10 Nov uses 7.10 and one dated 15 Nov or later uses 7.15.
+- A saved document keeps the rate it was saved with; later rate changes do not affect it. Saving a draft again recalculates with the current rate.
+- Maintain both Chinese and English names for every record. Click "AI Translate" to generate the name in the other language in one step, and review the result.
+
+## Data Maintenance Console
+
+| Function | Description |
+|---|---|
+| Usage statistics | View database and attachment space usage and the row count of each table |
+| Backup list | View existing backups |
+| Back Up Now | Run a backup manually |
+| Download Backup | Download a backup file |
+| Rebuild Search Index | Use when search results are abnormal |
+| Rebuild Knowledge Base Index | Use when knowledge base answers cite outdated content |
+
+The system backs up automatically every day at 02:00 and keeps backups for 14 days. Data cannot be restored from the page; operations staff must run the restore script on the server.
+
+## Audit Log
+
+The audit log is viewed by the audit administrator. It can be filtered by person, action, and time range, and is used to trace who did what and when. Log entries cannot be modified.
+
+
+## Approval Workflows
+
+"System → Approval Workflows" maintains approval steps per document type:
+
+1. Select a document type on the left;
+2. For each step set a name and the approver: department head, a role, or a specific user;
+3. For role steps choose "Any one" or "All must approve";
+4. Turn on "Condition" to add an amount threshold, e.g. only when the base amount > 500,000;
+5. Changes apply to documents submitted afterwards; documents already in approval continue with the snapshot taken at submission.
+
+Approvers can "Transfer" a task to a colleague from the approval panel; the transfer is kept in the approval history.
+
+## Excel Import and Export
+
+Master data pages offer "Export", "Download template" and "Import". Import matches columns by the template headers: records whose code already exists are updated, others are created; failed rows are listed with row numbers and reasons while the rest are imported.

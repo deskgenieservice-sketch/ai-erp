@@ -1,0 +1,17 @@
+{
+  "name": "ai-erp",
+  "private": true,
+  "version": "0.1.0",
+  "description": "AI-ERP:面向工程与贸易行业的内部 ERP(分期开发)",
+  "scripts": {
+    "db:up": "bash scripts/db-up.sh",
+    "db:migrate": "pnpm --filter server prisma:deploy",
+    "db:migrate:new": "pnpm --filter server prisma:migrate",
+    "db:seed": "pnpm --filter server seed",
+    "dev:server": "pnpm --filter server dev",
+    "dev:web": "pnpm --filter web dev",
+    "dev": "pnpm -r --parallel dev",
+    "build": "pnpm -r build"
+  },
+  "packageManager": "pnpm@11.9.0"
+}

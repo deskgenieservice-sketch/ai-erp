@@ -1,0 +1,320 @@
+// 通用报销单:单据引擎的第一个实现,后续单据(差旅报销/采购订单/计量单)照此模式写
+import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { z } from 'zod';
+import { AuthUser } from '../../common/auth';
+import { BizException } from '../../common/http';
+import { Db, PrismaService } from '../../common/prisma';
+import { AuditService, NumberingService } from '../../core/core.module';
+import { DataScopeService } from '../../core/datascope';
+import { DocAccessService } from '../../core/doc-access';
+import { DomainEvents } from '../../core/events';
+import { ratesOn } from '../../core/fx';
+import { SearchDoc, WfResult } from '../../core/registry';
+import { SearchService } from '../search/search.module';
+import { WorkflowService } from '../workflow/workflow.service';
+
+export const DOC_TYPE = 'expense_claim';
+const EDITABLE = ['draft', 'rejected', 'withdrawn'];
+
+const dateStr = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+export const lineSchema = z.object({
+  subjectId: z.string().min(1),
+  projectId: z.string().min(1).nullish(),
+  costDeptId: z.string().min(1).nullish(),
+  occurDate: dateStr.nullish(),
+  currency: z.string().length(3),
+  amount: z.number().positive().max(1e12),
+  description: z.string().trim().max(200).nullish(),
+});
+
+export const claimSchema = z.object({
+  docDate: dateStr,
+  deptId: z.string().min(1),
+  claimantId: z.string().min(1),
+  attachmentCount: z.number().int().min(0).max(999),
+  reason: z.string().trim().min(1).max(100),
+  remark: z.string().trim().max(400).nullish(),
+  payeeName: z.string().trim().max(100).nullish(),
+  payeeBank: z.string().trim().max(100).nullish(),
+  payeeAccount: z.string().trim().max(64).nullish(),
+  lines: z.array(lineSchema).max(500),
+});
+export type ClaimInput = z.infer<typeof claimSchema>;
+
+export const listQuery = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(200).default(20),
+  status: z.string().optional(),
+  keyword: z.string().trim().max(100).optional(),
+  // mine = 我的;all = 我的数据权限范围内的全部
+  scope: z.enum(['mine', 'all']).default('mine'),
+});
+
+// 请求体可省略(不抄送)
+export const submitSchema = z.object({ ccUserIds: z.array(z.string().max(40)).max(20).default([]) }).default({ ccUserIds: [] });
+
+@Injectable()
+export class ExpenseService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly numbering: NumberingService,
+    private readonly wf: WorkflowService,
+    private readonly events: DomainEvents,
+    private readonly audit: AuditService,
+    private readonly dataScope: DataScopeService,
+    private readonly access: DocAccessService,
+    private readonly search: SearchService,
+  ) {}
+
+  /** 新建页默认值 */
+  async defaults(user: AuthUser) {
+    const u = await this.prisma.user.findUniqueOrThrow({ where: { id: user.id }, include: { dept: true } });
+    return {
+      docDate: new Date().toISOString().slice(0, 10),
+      companyId: u.dept?.parentId ?? null,
+      deptId: u.deptId,
+      claimantId: u.id,
+      handlerId: u.id,
+      currency: 'CNY',
+      status: 'draft',
+      sourceSystem: 'manual',
+      attachmentCount: 0,
+      lines: [],
+    };
+  }
+
+  /** 金额在服务端重算:汇率按报销日期取日期汇率表,本位币金额 = 原币 × 汇率;引用的主数据必须存在且启用 */
+  private async buildLines(db: Db, lines: ClaimInput['lines'], docDate: string) {
+    const [fx, subjects, projects] = await Promise.all([
+      ratesOn(db, docDate),
+      db.expenseSubject.findMany({ where: { isActive: true }, select: { id: true } }),
+      db.project.findMany({ where: { status: 'active' }, select: { id: true } }),
+    ]);
+    const subjectIds = new Set(subjects.map((x) => x.id));
+    const projectIds = new Set(projects.map((x) => x.id));
+    lines.forEach((l, i) => {
+      if (!subjectIds.has(l.subjectId)) throw new BizException('validation.failed', 400, undefined, [{ path: `lines.${i}.subjectId`, message: 'invalid subject' }]);
+      if (l.projectId && !projectIds.has(l.projectId)) throw new BizException('validation.failed', 400, undefined, [{ path: `lines.${i}.projectId`, message: 'invalid project' }]);
+    });
+    let total = new Prisma.Decimal(0);
+    const rows = lines.map((l, i) => {
+      const r = fx.get(l.currency)?.rate;
+      if (!r) throw new BizException('validation.failed', 400, undefined, [{ path: `lines.${i}.currency`, message: 'unknown currency' }]);
+      const amount = new Prisma.Decimal(l.amount).toDecimalPlaces(2);
+      const baseAmount = amount.mul(r).toDecimalPlaces(2);
+      total = total.add(baseAmount);
+      return {
+        seq: i + 1,
+        subjectId: l.subjectId,
+        projectId: l.projectId ?? null,
+        costDeptId: l.costDeptId ?? null,
+        occurDate: l.occurDate ? new Date(l.occurDate) : null,
+        currency: l.currency,
+        rate: r,
+        amount,
+        baseAmount,
+        description: l.description ?? null,
+      };
+    });
+    return { rows, total };
+  }
+
+  private async companyOf(db: Db, deptId: string) {
+    const dept = await db.org.findUnique({ where: { id: deptId } });
+    if (!dept) throw new BizException('validation.failed', 400, undefined, [{ path: 'deptId', message: 'dept not found' }]);
+    return dept.parentId ?? dept.id;
+  }
+
+  async create(dto: ClaimInput, user: AuthUser) {
+    const claim = await this.prisma.$transaction(async (tx) => {
+      const { rows, total } = await this.buildLines(tx, dto.lines, dto.docDate);
+      const docNo = await this.numbering.next(tx, 'BX', new Date(dto.docDate));
+      const { lines: _l, ...header } = dto;
+      return tx.expenseClaim.create({
+        data: {
+          ...header,
+          docNo,
+          docDate: new Date(dto.docDate),
+          companyId: await this.companyOf(tx, dto.deptId),
+          handlerId: user.id,
+          createdById: user.id,
+          totalAmount: total,
+          payAmount: total,
+          lines: { create: rows },
+        },
+      });
+    });
+    await this.audit.log(user.id, `${DOC_TYPE}.create`, `${DOC_TYPE}:${claim.id}`);
+    await this.search.index(DOC_TYPE, claim.id);
+    this.events.emit(`${DOC_TYPE}.created`, { id: claim.id, docNo: claim.docNo });
+    return { id: claim.id, docNo: claim.docNo };
+  }
+
+  async update(id: string, dto: ClaimInput, user: AuthUser) {
+    const old = await this.mustGet(id);
+    if (old.createdById !== user.id) throw new BizException('doc.notOwner', 403);
+    if (!EDITABLE.includes(old.status)) throw new BizException('doc.notEditable');
+    await this.prisma.$transaction(async (tx) => {
+      const { rows, total } = await this.buildLines(tx, dto.lines, dto.docDate);
+      const { lines: _l, ...header } = dto;
+      await tx.expenseClaimLine.deleteMany({ where: { claimId: id } });
+      await tx.expenseClaim.update({
+        where: { id },
+        data: {
+          ...header,
+          docDate: new Date(dto.docDate),
+          companyId: await this.companyOf(tx, dto.deptId),
+          totalAmount: total,
+          payAmount: total.sub(old.loanOffset),
+          lines: { create: rows },
+        },
+      });
+    });
+    await this.audit.log(user.id, `${DOC_TYPE}.update`, `${DOC_TYPE}:${id}`);
+    await this.search.index(DOC_TYPE, id);
+    return { id };
+  }
+
+  async remove(id: string, user: AuthUser) {
+    const old = await this.mustGet(id);
+    if (old.createdById !== user.id) throw new BizException('doc.notOwner', 403);
+    if (old.status !== 'draft') throw new BizException('doc.notDeletable');
+    await this.prisma.$transaction([
+      this.prisma.expenseClaim.delete({ where: { id } }),
+      this.prisma.docComment.deleteMany({ where: { docType: DOC_TYPE, docId: id } }),
+      // ponytail: 附件文件本身留在磁盘,由维护台「清理孤立附件」统一回收(P1+)
+      this.prisma.attachment.deleteMany({ where: { docType: DOC_TYPE, docId: id } }),
+    ]);
+    await this.search.index(DOC_TYPE, id);
+    await this.audit.log(user.id, `${DOC_TYPE}.delete`, `${DOC_TYPE}:${id}`, { docNo: old.docNo });
+    return true;
+  }
+
+  async submit(id: string, user: AuthUser, ccUserIds: string[] = []) {
+    const inst = await this.prisma.$transaction(async (tx) => {
+      const c = await tx.expenseClaim.findUnique({ where: { id }, include: { lines: true } });
+      if (!c) throw new BizException('common.notFound', 404);
+      if (c.createdById !== user.id) throw new BizException('doc.notOwner', 403);
+      if (!EDITABLE.includes(c.status)) throw new BizException('doc.notEditable');
+      if (!c.lines.length) throw new BizException('doc.noLines');
+      const instance = await this.wf.start(tx, {
+        docType: DOC_TYPE, docId: c.id, docNo: c.docNo, title: c.reason,
+        amount: c.totalAmount, currency: c.currency, initiator: user, deptId: c.deptId, ccUserIds,
+      });
+      await tx.expenseClaim.update({ where: { id }, data: { status: 'approving', wfInstanceId: instance.id } });
+      return instance;
+    });
+    await this.audit.log(user.id, `${DOC_TYPE}.submit`, `${DOC_TYPE}:${id}`, { ccUserIds });
+    await this.search.index(DOC_TYPE, id);
+    this.events.emit(`${DOC_TYPE}.submitted`, { id, instanceId: inst.id });
+    this.events.emit('workflow.task_created', { instanceId: inst.id, docType: DOC_TYPE, docId: id });
+    return { instanceId: inst.id };
+  }
+
+  async withdraw(id: string, user: AuthUser) {
+    await this.prisma.$transaction((tx) => this.wf.withdraw(tx, DOC_TYPE, id, user));
+    await this.audit.log(user.id, `${DOC_TYPE}.withdraw`, `${DOC_TYPE}:${id}`);
+    await this.search.index(DOC_TYPE, id);
+    this.events.emit('workflow.finished', { docType: DOC_TYPE, docId: id, result: 'withdrawn' });
+    return true;
+  }
+
+  /** 审批流回调:在审批流事务里更新单据状态 */
+  async onWorkflowFinished(db: Db, docId: string, result: WfResult) {
+    const status = result === 'approved' ? 'approved' : result === 'rejected' ? 'rejected' : 'withdrawn';
+    await db.expenseClaim.update({ where: { id: docId }, data: { status } });
+  }
+
+  private async mustGet(id: string) {
+    const c = await this.prisma.expenseClaim.findUnique({ where: { id } });
+    if (!c) throw new BizException('common.notFound', 404);
+    return c;
+  }
+
+  /** 数据权限判断:本人(制单人/报销人)或单据部门在数据范围内 */
+  async canViewByScope(user: AuthUser, id: string) {
+    const c = await this.prisma.expenseClaim.findUnique({ where: { id }, select: { createdById: true, claimantId: true, deptId: true } });
+    if (!c) return false;
+    const scope = await this.dataScope.resolve(user, DOC_TYPE);
+    return this.dataScope.canSee(scope, user, { ownerIds: [c.createdById, c.claimantId], deptId: c.deptId });
+  }
+
+  /** 检索索引内容 */
+  async indexDoc(id: string): Promise<SearchDoc | null> {
+    const c = await this.prisma.expenseClaim.findUnique({ where: { id }, include: { lines: true } });
+    if (!c) return null;
+    return {
+      docNo: c.docNo, title: c.reason,
+      content: [c.remark, c.payeeName, ...c.lines.map((l) => l.description)].filter(Boolean).join(' '),
+      amount: c.totalAmount, currency: c.currency, status: c.status,
+      ownerIds: [...new Set([c.createdById, c.claimantId])], deptId: c.deptId, docDate: c.docDate,
+    };
+  }
+
+  async allIds() {
+    return (await this.prisma.expenseClaim.findMany({ select: { id: true } })).map((x) => x.id);
+  }
+
+  async detail(id: string, user: AuthUser) {
+    const c = await this.prisma.expenseClaim.findUnique({ where: { id }, include: { lines: { orderBy: { seq: 'asc' } } } });
+    if (!c) throw new BizException('common.notFound', 404);
+    await this.access.assertCanView(user, DOC_TYPE, id);
+    const pendingTask = await this.wf.pendingTaskFor(DOC_TYPE, id, user.id);
+    const isOwner = c.createdById === user.id;
+    return {
+      ...c,
+      docDate: c.docDate.toISOString().slice(0, 10),
+      lines: c.lines.map((l) => ({ ...l, occurDate: l.occurDate?.toISOString().slice(0, 10) ?? null })),
+      // 按钮权限由后端计算,前端只负责显示,避免两边规则不一致
+      actions: {
+        edit: isOwner && EDITABLE.includes(c.status),
+        submit: isOwner && EDITABLE.includes(c.status),
+        delete: isOwner && c.status === 'draft',
+        withdraw: isOwner && c.status === 'approving',
+        approveTaskId: pendingTask?.id ?? null,
+      },
+    };
+  }
+
+  async list(q: z.infer<typeof listQuery>, user: AuthUser) {
+    const scopeWhere = q.scope === 'all'
+      ? this.dataScope.where(await this.dataScope.resolve(user, DOC_TYPE), user, { ownerFields: ['createdById', 'claimantId'], deptField: 'deptId' })
+      : { OR: [{ createdById: user.id }, { claimantId: user.id }] };
+    const where: Prisma.ExpenseClaimWhereInput = {
+      ...scopeWhere,
+      ...(q.status ? { status: q.status } : {}),
+      ...(q.keyword ? { AND: [{ OR: [{ docNo: { contains: q.keyword } }, { reason: { contains: q.keyword, mode: 'insensitive' } }] }] } : {}),
+    };
+    const [total, items] = await Promise.all([
+      this.prisma.expenseClaim.count({ where }),
+      this.prisma.expenseClaim.findMany({
+        where, orderBy: { createdAt: 'desc' }, skip: (q.page - 1) * q.pageSize, take: q.pageSize,
+      }),
+    ]);
+    return { total, items: items.map((c) => ({ ...c, docDate: c.docDate.toISOString().slice(0, 10) })) };
+  }
+
+  /** 给 AI 审批助手的单据描述 */
+  async describeForAi(id: string, lang: 'zh-CN' | 'en-US') {
+    const c = await this.prisma.expenseClaim.findUniqueOrThrow({ where: { id }, include: { lines: { orderBy: { seq: 'asc' } } } });
+    const [subjects, projects, users, depts] = await Promise.all([
+      this.prisma.expenseSubject.findMany(), this.prisma.project.findMany(),
+      this.prisma.user.findMany({ where: { id: { in: [c.claimantId] } } }), this.prisma.org.findMany(),
+    ]);
+    const n = (o?: { nameZh: string; nameEn: string } | null) => (o ? (lang === 'en-US' ? o.nameEn : o.nameZh) : '-');
+    const lines = c.lines.map((l) =>
+      `#${l.seq} ${n(subjects.find((s) => s.id === l.subjectId))} | ${n(projects.find((p) => p.id === l.projectId))} | ${l.occurDate?.toISOString().slice(0, 10) ?? '-'} | ${l.amount} ${l.currency} × ${l.rate} = ${l.baseAmount} CNY | ${l.description ?? ''}`,
+    ).join('\n');
+    return [
+      `单据/Doc: 通用报销单 ${c.docNo}`,
+      `报销人/Claimant: ${n(users[0])}  部门/Dept: ${n(depts.find((d) => d.id === c.deptId))}`,
+      `日期/Date: ${c.docDate.toISOString().slice(0, 10)}  附件/Attachments: ${c.attachmentCount}`,
+      `事由/Reason: ${c.reason}`,
+      `备注/Remark: ${c.remark ?? '-'}`,
+      `合计/Total: ${c.totalAmount} CNY`,
+      `明细/Lines:\n${lines}`,
+    ].join('\n');
+  }
+}

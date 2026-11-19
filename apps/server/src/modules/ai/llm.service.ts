@@ -1,0 +1,99 @@
+// ============================================================
+// 大模型调用层(全局)
+// 统一走「兼容 OpenAI 的 /chat/completions」协议:OpenAI / DeepSeek / 通义 / 智谱 / Moonshot / 本地 Ollama 都能接
+// API Key 只放环境变量(AI_API_KEY),不进数据库、不回传前端;地址和模型可在后台覆盖
+// ============================================================
+import { Global, Injectable, Logger, Module } from '@nestjs/common';
+import { BizException } from '../../common/http';
+import { SettingsService, SystemModule } from '../system/system.module';
+
+export interface ChatMessage {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+}
+
+interface AiOverride {
+  baseUrl?: string;
+  model?: string;
+  temperature?: number;
+}
+
+/** 厂商特有参数,如关闭思考:AI_EXTRA_BODY={"reasoning_effort":"none"} */
+function parseExtraBody(raw?: string): Record<string, unknown> {
+  if (!raw) return {};
+  try {
+    const v = JSON.parse(raw);
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  } catch {
+    new Logger('LLM').warn('AI_EXTRA_BODY 不是合法 JSON,已忽略');
+    return {};
+  }
+}
+
+@Injectable()
+export class LlmService {
+  private readonly logger = new Logger('LLM');
+  constructor(private readonly settings: SettingsService) {}
+
+  async config() {
+    const o = await this.settings.get<AiOverride>('ai', {});
+    return {
+      baseUrl: (o.baseUrl || process.env.AI_BASE_URL || '').replace(/\/+$/, ''),
+      model: o.model || process.env.AI_MODEL || '',
+      temperature: o.temperature ?? 0.3,
+      apiKey: process.env.AI_API_KEY || '',
+      extraBody: parseExtraBody(process.env.AI_EXTRA_BODY),
+    };
+  }
+
+  async status() {
+    const c = await this.config();
+    return { configured: Boolean(c.baseUrl && c.model), baseUrl: c.baseUrl, model: c.model, temperature: c.temperature, hasKey: Boolean(c.apiKey) };
+  }
+
+  async chat(messages: ChatMessage[], opts: { json?: boolean; temperature?: number } = {}): Promise<string> {
+    const c = await this.config();
+    if (!c.baseUrl || !c.model) throw new BizException('ai.notConfigured', 503);
+    let res: Response;
+    try {
+      res = await fetch(`${c.baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(c.apiKey ? { Authorization: `Bearer ${c.apiKey}` } : {}) },
+        body: JSON.stringify({
+          model: c.model,
+          messages,
+          temperature: opts.temperature ?? c.temperature,
+          stream: false,
+          ...(opts.json ? { response_format: { type: 'json_object' } } : {}),
+          ...c.extraBody,
+        }),
+        signal: AbortSignal.timeout(120_000),
+      });
+    } catch (e) {
+      throw new BizException('ai.callFailed', 502, { reason: e instanceof Error ? e.message : String(e) });
+    }
+    if (!res.ok) {
+      const text = (await res.text()).slice(0, 300);
+      this.logger.warn(`LLM ${res.status}: ${text}`);
+      throw new BizException('ai.callFailed', 502, { reason: `HTTP ${res.status}` });
+    }
+    const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+    // 部分推理模型会输出 <think>…</think>,这里去掉
+    return (data.choices?.[0]?.message?.content ?? '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+  }
+
+  /** 让模型输出 JSON 并稳健解析(容忍 ```json 包裹) */
+  async chatJson<T>(messages: ChatMessage[]): Promise<T> {
+    const raw = await this.chat(messages, { json: true, temperature: 0 });
+    const m = raw.match(/\{[\s\S]*\}/);
+    try {
+      return JSON.parse(m ? m[0] : raw) as T;
+    } catch {
+      throw new BizException('ai.parseFailed', 502);
+    }
+  }
+}
+
+@Global()
+@Module({ imports: [SystemModule], providers: [LlmService], exports: [LlmService] })
+export class LlmModule {}

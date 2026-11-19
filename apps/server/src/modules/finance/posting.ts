@@ -1,0 +1,269 @@
+// ============================================================
+// 凭证生成规则(业务单据 → 会计分录)
+// 每条规则返回若干「分组」:同一分组借贷平衡,且属于同一个项目(决定记入哪个帐套)。
+// 科目不写死:
+//   - 费用类按「费用科目 → 会计科目」映射(基础数据 / 费用科目 / 会计科目列)
+//   - 往来、银行、收入、成本等按「科目设置」里的键取科目(财务设置页可改)
+// 收入确认时点等属于会计政策,可在财务设置里按单据类型关闭自动生成。
+// ============================================================
+import { Prisma } from '@prisma/client';
+import { BizException } from '../../common/http';
+
+export type Db = Prisma.TransactionClient;
+
+/** 科目设置的键 → 默认会计科目编码(与种子里的科目表对应) */
+export const DEFAULT_ACCOUNT_KEYS: Record<string, { code: string; nameZh: string; nameEn: string }> = {
+  bank: { code: '1002', nameZh: '银行存款', nameEn: 'Bank' },
+  ar: { code: '1122', nameZh: '应收账款', nameEn: 'Accounts receivable' },
+  retentionReceivable: { code: '1125', nameZh: '合同资产-质保金', nameEn: 'Contract asset - retention' },
+  employeeLoan: { code: '1221.01', nameZh: '其他应收款-员工借款', nameEn: 'Employee advances' },
+  inventory: { code: '1405', nameZh: '库存商品', nameEn: 'Inventory' },
+  ap: { code: '2202.01', nameZh: '应付账款-货款及分包款', nameEn: 'AP - trade & subcontract' },
+  retentionPayable: { code: '2202.02', nameZh: '应付账款-质保金', nameEn: 'AP - retention' },
+  employeePayable: { code: '2241.01', nameZh: '其他应付款-员工报销', nameEn: 'Employee reimbursements payable' },
+  contractCost: { code: '5401.01', nameZh: '合同履约成本-分包成本', nameEn: 'Contract cost - subcontract' },
+  contractCostOther: { code: '5401.02', nameZh: '合同履约成本-其他直接费', nameEn: 'Contract cost - other direct' },
+  revenueTrade: { code: '6001.01', nameZh: '主营业务收入-贸易', nameEn: 'Revenue - trading' },
+  revenueEng: { code: '6001.02', nameZh: '主营业务收入-工程', nameEn: 'Revenue - construction' },
+  costOfSales: { code: '6401', nameZh: '主营业务成本', nameEn: 'Cost of sales' },
+  travel: { code: '6602.01', nameZh: '管理费用-差旅费', nameEn: 'Admin expense - travel' },
+};
+
+export interface FinanceSettings {
+  accounts: Record<string, string>;
+  /** 工程项目上发生的费用记入「合同履约成本」而不是期间费用 */
+  projectExpenseToContractCost: boolean;
+  /** 生成凭证的单据类型(收入确认时点等会计政策由财务决定) */
+  enabledDocTypes: string[];
+  autoApprove: boolean;
+  autoPush: boolean;
+  connector: 'manual' | 'webhook' | 'kingdee' | 'yonyou' | 'sap';
+  webhookUrl: string;
+  voucherWord: string;
+}
+
+export const DEFAULT_FINANCE_SETTINGS: FinanceSettings = {
+  accounts: Object.fromEntries(Object.entries(DEFAULT_ACCOUNT_KEYS).map(([k, v]) => [k, v.code])),
+  projectExpenseToContractCost: true,
+  enabledDocTypes: ['expense_claim', 'travel_claim', 'loan_bill', 'goods_receipt', 'delivery_note', 'receipt', 'payment', 'owner_measurement', 'sub_settlement'],
+  autoApprove: false,
+  autoPush: false,
+  connector: 'manual',
+  webhookUrl: '',
+  voucherWord: '记',
+};
+
+export interface DraftLine {
+  summary: string;
+  accountCode: string;
+  debit: Prisma.Decimal;
+  credit: Prisma.Decimal;
+  currency: string;
+  rate: Prisma.Decimal;
+  origAmount: Prisma.Decimal;
+  deptId?: string | null;
+  projectId?: string | null;
+  partnerId?: string | null;
+  employeeId?: string | null;
+  contractCode?: string | null;
+}
+
+export interface DraftGroup {
+  projectId: string | null;
+  lines: DraftLine[];
+}
+
+export interface DraftVoucher {
+  date: Date;
+  summary: string;
+  sourceNo: string;
+  attachments: number;
+  groups: DraftGroup[];
+}
+
+const D = (v: unknown) => new Prisma.Decimal(String(v ?? 0));
+const ZERO = new Prisma.Decimal(0);
+
+/** 规则上下文:科目解析 + 金额折算 */
+export class PostingContext {
+  constructor(readonly db: Db, readonly settings: FinanceSettings) {}
+
+  account(key: string): string {
+    const code = this.settings.accounts[key] ?? DEFAULT_ACCOUNT_KEYS[key]?.code;
+    if (!code) throw new BizException('finance.accountMissing', 400, { key });
+    return code;
+  }
+
+  /** 原币 → 本位币 */
+  base(orig: unknown, rate: unknown) {
+    return D(orig).mul(D(rate)).toDecimalPlaces(2);
+  }
+
+  dr(summary: string, accountCode: string, orig: unknown, cur: { currency: string; rate: unknown }, aux: Partial<DraftLine> = {}): DraftLine {
+    return { summary, accountCode, debit: this.base(orig, cur.rate), credit: ZERO, currency: cur.currency, rate: D(cur.rate), origAmount: D(orig), ...aux };
+  }
+
+  cr(summary: string, accountCode: string, orig: unknown, cur: { currency: string; rate: unknown }, aux: Partial<DraftLine> = {}): DraftLine {
+    return { summary, accountCode, debit: ZERO, credit: this.base(orig, cur.rate), currency: cur.currency, rate: D(cur.rate), origAmount: D(orig), ...aux };
+  }
+
+  /** 工程项目上的费用是否进合同履约成本 */
+  async isEngProject(projectId: string | null | undefined) {
+    if (!projectId || !this.settings.projectExpenseToContractCost) return false;
+    return (await this.db.project.findUnique({ where: { id: projectId }, select: { kind: true } }))?.kind === 'engineering';
+  }
+}
+
+export type PostingRule = (ctx: PostingContext, docId: string) => Promise<DraftVoucher | null>;
+
+/** 合同编码:由单据 id 查 CT 码 */
+async function ctOf(db: Db, model: 'salesContract' | 'purchaseOrder' | 'mainContract' | 'subContract', id: unknown) {
+  if (!id) return null;
+  const row = await (db[model] as unknown as { findUnique(a: object): Promise<{ contractCode: string | null; projectId: string | null } | null> })
+    .findUnique({ where: { id: String(id) }, select: { contractCode: true, projectId: true } });
+  return row;
+}
+
+// ---------------- 规则 ----------------
+
+export const POSTING_RULES: Record<string, PostingRule> = {
+  /** 通用报销:借 费用(按费用科目映射 / 工程项目进合同履约成本)  贷 其他应付款-员工报销;按项目拆分组 */
+  expense_claim: async (ctx, id) => {
+    const c = await ctx.db.expenseClaim.findUnique({ where: { id }, include: { lines: { include: { subject: true } } } });
+    if (!c) return null;
+    const cur = { currency: 'CNY', rate: 1 }; // 报销单明细已折为本位币
+    const byProject = new Map<string | null, DraftLine[]>();
+    for (const l of c.lines) {
+      const projectId = l.projectId ?? null;
+      const account = (await ctx.isEngProject(projectId)) ? ctx.account('contractCostOther') : l.subject.accountCode;
+      if (!account) throw new BizException('finance.subjectUnmapped', 400, { subject: l.subject.nameZh });
+      const lines = byProject.get(projectId) ?? [];
+      lines.push(ctx.dr(`${c.reason} - ${l.subject.nameZh}`, account, l.baseAmount, cur, { deptId: l.costDeptId ?? c.deptId, projectId, employeeId: c.claimantId }));
+      byProject.set(projectId, lines);
+    }
+    const groups: DraftGroup[] = [...byProject.entries()].map(([projectId, lines]) => {
+      const sum = lines.reduce((s, x) => s.add(x.debit), ZERO);
+      return { projectId, lines: [...lines, ctx.cr(`${c.reason} - 应付报销款`, ctx.account('employeePayable'), sum, cur, { projectId, employeeId: c.claimantId, deptId: c.deptId })] };
+    });
+    return { date: c.docDate, summary: `通用报销 ${c.reason}`, sourceNo: c.docNo, attachments: c.attachmentCount, groups };
+  },
+
+  /** 差旅报销:借 差旅费(工程项目进合同履约成本)  贷 员工借款(核销部分)+ 应付报销款(实付部分) */
+  travel_claim: async (ctx, id) => {
+    const t = await ctx.db.travelClaim.findUnique({ where: { id } });
+    if (!t) return null;
+    const cur = { currency: t.currency, rate: t.rate };
+    const aux = { projectId: t.projectId, employeeId: t.ownerId, deptId: t.deptId };
+    const expense = (await ctx.isEngProject(t.projectId)) ? ctx.account('contractCostOther') : ctx.account('travel');
+    const lines = [ctx.dr(`差旅 ${t.tripReason}`, expense, t.totalAmount, cur, aux)];
+    if (t.loanOffset.gt(0)) lines.push(ctx.cr(`差旅 ${t.tripReason} - 核销借款`, ctx.account('employeeLoan'), t.loanOffset, cur, aux));
+    if (t.payAmount.gt(0)) lines.push(ctx.cr(`差旅 ${t.tripReason} - 应付报销款`, ctx.account('employeePayable'), t.payAmount, cur, aux));
+    return { date: t.docDate, summary: `差旅报销 ${t.tripReason}`, sourceNo: t.docNo, attachments: t.attachments, groups: [{ projectId: t.projectId, lines }] };
+  },
+
+  /** 借款:借 其他应收款-员工借款  贷 银行存款 */
+  loan_bill: async (ctx, id) => {
+    const b = await ctx.db.loanBill.findUnique({ where: { id } });
+    if (!b) return null;
+    const cur = { currency: b.currency, rate: b.rate };
+    const aux = { projectId: b.projectId, employeeId: b.ownerId, deptId: b.deptId };
+    return {
+      date: b.docDate, summary: `员工借款 ${b.purpose}`, sourceNo: b.docNo, attachments: 0,
+      groups: [{ projectId: b.projectId, lines: [ctx.dr(`借款 ${b.purpose}`, ctx.account('employeeLoan'), b.totalAmount, cur, aux), ctx.cr(`借款 ${b.purpose}`, ctx.account('bank'), b.totalAmount, cur, { projectId: b.projectId })] }],
+    };
+  },
+
+  /** 采购入库:借 库存商品  贷 应付账款(供应商 / 采购合同 CT) */
+  goods_receipt: async (ctx, id) => {
+    const g = await ctx.db.goodsReceipt.findUnique({ where: { id } });
+    if (!g) return null;
+    const po = await ctOf(ctx.db, 'purchaseOrder', g.orderId);
+    const cur = { currency: g.currency, rate: g.rate };
+    const aux = { projectId: po?.projectId ?? null, contractCode: po?.contractCode ?? null };
+    return {
+      date: g.docDate, summary: `采购入库 ${g.docNo}`, sourceNo: g.docNo, attachments: 0,
+      groups: [{ projectId: aux.projectId, lines: [ctx.dr('采购入库', ctx.account('inventory'), g.totalAmount, cur, aux), ctx.cr('采购入库 - 应付货款', ctx.account('ap'), g.totalAmount, cur, { ...aux, partnerId: g.supplierId })] }],
+    };
+  },
+
+  /**
+   * 销售发货:借 应收账款(客户 / 销售合同 CT)  贷 主营业务收入-贸易
+   *          同时结转成本:借 主营业务成本  贷 库存商品(出库成本按移动加权平均,取库存流水)
+   */
+  delivery_note: async (ctx, id) => {
+    const n = await ctx.db.deliveryNote.findUnique({ where: { id } });
+    if (!n) return null;
+    const sc = await ctOf(ctx.db, 'salesContract', n.contractId);
+    const cur = { currency: n.currency, rate: n.rate };
+    const aux = { projectId: sc?.projectId ?? null, contractCode: sc?.contractCode ?? null };
+    const lines = [ctx.dr('销售发货 - 应收货款', ctx.account('ar'), n.totalAmount, cur, { ...aux, partnerId: n.customerId }), ctx.cr('销售收入', ctx.account('revenueTrade'), n.totalAmount, cur, aux)];
+    const moved = await ctx.db.stockMove.aggregate({ where: { docType: 'delivery_note', docId: n.id }, _sum: { amount: true } });
+    const cost = D(moved._sum.amount).neg();
+    if (cost.gt(0)) {
+      const base = await ctx.db.currency.findFirst({ where: { isBase: true }, select: { code: true } });
+      const baseCur = { currency: base?.code ?? 'CNY', rate: 1 };
+      lines.push(ctx.dr('结转销售成本', ctx.account('costOfSales'), cost, baseCur, aux), ctx.cr('结转销售成本', ctx.account('inventory'), cost, baseCur, aux));
+    }
+    return { date: n.docDate, summary: `销售发货 ${n.blNo ?? n.docNo}`, sourceNo: n.docNo, attachments: 0, groups: [{ projectId: aux.projectId, lines }] };
+  },
+
+  /** 收款:借 银行存款  贷 应收账款(按来源归到项目与合同) */
+  receipt: async (ctx, id) => fundRule(ctx, id, 'receipt'),
+  /** 付款:借 应付账款  贷 银行存款 */
+  payment: async (ctx, id) => fundRule(ctx, id, 'payment'),
+
+  /** 业主计量(确认工程收入):借 应收账款(净额)+ 合同资产-质保金  贷 主营业务收入-工程 */
+  owner_measurement: async (ctx, id) => {
+    const m = await ctx.db.ownerMeasurement.findUnique({ where: { id } });
+    if (!m) return null;
+    const mc = await ctx.db.mainContract.findUnique({ where: { id: m.contractId } });
+    const cur = { currency: m.currency, rate: m.rate };
+    const aux = { projectId: m.projectId, contractCode: mc?.contractCode ?? null, partnerId: mc?.clientId ?? null };
+    const lines = [ctx.dr(`业主计量 ${m.period} - 应收工程款`, ctx.account('ar'), m.netAmount, cur, aux)];
+    if (m.retentionAmount.gt(0)) lines.push(ctx.dr(`业主计量 ${m.period} - 质保金`, ctx.account('retentionReceivable'), m.retentionAmount, cur, aux));
+    lines.push(ctx.cr(`业主计量 ${m.period} - 工程收入`, ctx.account('revenueEng'), m.totalAmount, cur, { projectId: m.projectId, contractCode: aux.contractCode }));
+    return { date: m.docDate, summary: `业主计量 ${m.period}`, sourceNo: m.docNo, attachments: 0, groups: [{ projectId: m.projectId, lines }] };
+  },
+
+  /** 对下结算(确认分包成本):借 合同履约成本-分包  贷 应付账款(净额)+ 应付质保金 */
+  sub_settlement: async (ctx, id) => {
+    const s = await ctx.db.subSettlement.findUnique({ where: { id } });
+    if (!s) return null;
+    const sb = await ctOf(ctx.db, 'subContract', s.contractId);
+    const cur = { currency: s.currency, rate: s.rate };
+    const aux = { projectId: s.projectId, contractCode: sb?.contractCode ?? null };
+    const lines = [
+      ctx.dr(`对下结算 ${s.period}`, ctx.account('contractCost'), s.totalAmount, cur, aux),
+      ctx.cr(`对下结算 ${s.period} - 应付分包款`, ctx.account('ap'), s.netAmount, cur, { ...aux, partnerId: s.subcontractorId }),
+    ];
+    if (s.retentionAmount.gt(0)) lines.push(ctx.cr(`对下结算 ${s.period} - 质保金`, ctx.account('retentionPayable'), s.retentionAmount, cur, { ...aux, partnerId: s.subcontractorId }));
+    return { date: s.docDate, summary: `对下结算 ${s.period}`, sourceNo: s.docNo, attachments: 0, groups: [{ projectId: s.projectId, lines }] };
+  },
+};
+
+/** 收付款:按来源单据找到项目与合同 CT */
+async function fundRule(ctx: PostingContext, id: string, kind: 'receipt' | 'payment'): Promise<DraftVoucher | null> {
+  const f = await ctx.db.fundBill.findUnique({ where: { id } });
+  if (!f) return null;
+  let projectId: string | null = null;
+  let contractCode: string | null = null;
+  if (f.sourceType === 'sales_contract' || f.sourceType === 'purchase_order') {
+    const c = await ctOf(ctx.db, f.sourceType === 'sales_contract' ? 'salesContract' : 'purchaseOrder', f.sourceId);
+    projectId = c?.projectId ?? null;
+    contractCode = c?.contractCode ?? null;
+  } else if (f.sourceType === 'owner_measurement') {
+    const m = f.sourceId ? await ctx.db.ownerMeasurement.findUnique({ where: { id: f.sourceId } }) : null;
+    projectId = m?.projectId ?? null;
+    contractCode = (await ctOf(ctx.db, 'mainContract', m?.contractId))?.contractCode ?? null;
+  } else if (f.sourceType === 'sub_settlement') {
+    const s = f.sourceId ? await ctx.db.subSettlement.findUnique({ where: { id: f.sourceId } }) : null;
+    projectId = s?.projectId ?? null;
+    contractCode = (await ctOf(ctx.db, 'subContract', s?.contractId))?.contractCode ?? null;
+  }
+  const cur = { currency: f.currency, rate: f.rate };
+  const aux = { projectId, contractCode, partnerId: f.partnerId };
+  const lines = kind === 'receipt'
+    ? [ctx.dr('收款', ctx.account('bank'), f.totalAmount, cur, { projectId }), ctx.cr('收款 - 冲应收', ctx.account('ar'), f.totalAmount, cur, aux)]
+    : [ctx.dr('付款 - 冲应付', ctx.account('ap'), f.totalAmount, cur, aux), ctx.cr('付款', ctx.account('bank'), f.totalAmount, cur, { projectId })];
+  return { date: f.docDate, summary: `${kind === 'receipt' ? '收款' : '付款'} ${f.docNo}`, sourceNo: f.docNo, attachments: 0, groups: [{ projectId, lines }] };
+}

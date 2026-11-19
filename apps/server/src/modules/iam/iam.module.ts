@@ -1,0 +1,402 @@
+// ============================================================
+// 权限管理(IAM):组织架构 / 用户 / 角色 / 审计日志
+// 三员分立:
+//   system:org:manage、system:user:manage  → 系统管理员
+//   system:role:manage、system:role:assign → 安全管理员
+//   system:audit                            → 审计管理员
+// ============================================================
+import { Body, Controller, Delete, Get, Module, OnModuleInit, Param, Post, Put, Query } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import bcrypt from 'bcryptjs';
+import { randomInt } from 'node:crypto';
+import { z } from 'zod';
+import { AuthUser, CurrentUser, hasPerm, RequirePerm } from '../../common/auth';
+import { BizException, pageQuery, ZodPipe } from '../../common/http';
+import { PrismaService } from '../../common/prisma';
+import { AuditService } from '../../core/core.module';
+import { DataScopeService } from '../../core/datascope';
+import { Registry } from '../../core/registry';
+import { passwordSchema } from '../auth/auth.module';
+import { DocEngineService } from '../docengine/doc-engine.service';
+import { ENTITIES } from '../masterdata/entities';
+import { STOCK_FIELD_RESOURCE } from '../trade/stock-cost';
+
+const DATA_SCOPES = ['self', 'dept', 'deptTree', 'company', 'all', 'custom'] as const;
+const code = z.string().trim().min(1).max(40).regex(/^[A-Za-z0-9_-]+$/, 'letters, digits, _ or -');
+const nameZh = z.string().trim().min(1).max(60);
+const nameEn = z.string().trim().min(1).max(100);
+
+/** 生成临时密码:字母 + 数字,满足密码策略 */
+function tempPassword() {
+  const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz';
+  const digits = '23456789';
+  const pick = (s: string) => s[randomInt(s.length)];
+  return Array.from({ length: 6 }, () => pick(letters)).join('') + pick(digits) + pick(digits);
+}
+
+// ---------------- 组织 ----------------
+
+const orgSchema = z.object({
+  code,
+  nameZh,
+  nameEn,
+  type: z.enum(['company', 'dept']),
+  parentId: z.string().nullish(),
+  leaderId: z.string().nullish(),
+  sort: z.number().int().min(0).max(9999).default(0),
+});
+
+@Controller('iam/orgs')
+class OrgController {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+    private readonly dataScope: DataScopeService,
+  ) {}
+
+  /** 平铺返回,前端组装树;附带人数 */
+  @Get()
+  async list() {
+    const [orgs, counts] = await Promise.all([
+      this.prisma.org.findMany({ orderBy: [{ sort: 'asc' }, { code: 'asc' }] }),
+      this.prisma.user.groupBy({ by: ['deptId'], where: { isActive: true }, _count: true }),
+    ]);
+    const cnt = new Map(counts.map((c) => [c.deptId, c._count]));
+    return orgs.map((o) => ({ ...o, userCount: cnt.get(o.id) ?? 0 }));
+  }
+
+  @Post()
+  @RequirePerm('system:org:manage')
+  async create(@CurrentUser() u: AuthUser, @Body(new ZodPipe(orgSchema)) dto: z.infer<typeof orgSchema>) {
+    const row = await this.prisma.org.create({ data: { ...dto, parentId: dto.parentId ?? null, leaderId: dto.leaderId ?? null } });
+    this.dataScope.invalidateOrgs();
+    await this.audit.log(u.id, 'iam.org.create', `org:${row.id}`, dto);
+    return row;
+  }
+
+  @Put(':id')
+  @RequirePerm('system:org:manage')
+  async update(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body(new ZodPipe(orgSchema)) dto: z.infer<typeof orgSchema>) {
+    if (dto.parentId) {
+      // 不允许把节点挪到自己的下级下面,形成环
+      const subtree = await this.dataScope.descendants([id]);
+      if (subtree.includes(dto.parentId)) throw new BizException('iam.orgCycle');
+    }
+    const row = await this.prisma.org.update({ where: { id }, data: { ...dto, parentId: dto.parentId ?? null, leaderId: dto.leaderId ?? null } });
+    this.dataScope.invalidateOrgs();
+    await this.audit.log(u.id, 'iam.org.update', `org:${id}`, dto);
+    return row;
+  }
+
+  @Delete(':id')
+  @RequirePerm('system:org:manage')
+  async remove(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    const [children, users] = await Promise.all([
+      this.prisma.org.count({ where: { parentId: id } }),
+      this.prisma.user.count({ where: { deptId: id } }),
+    ]);
+    if (children || users) throw new BizException('iam.orgNotEmpty');
+    await this.prisma.org.delete({ where: { id } });
+    this.dataScope.invalidateOrgs();
+    await this.audit.log(u.id, 'iam.org.delete', `org:${id}`);
+    return true;
+  }
+}
+
+// ---------------- 用户 ----------------
+
+const userQuery = pageQuery.extend({
+  keyword: z.string().trim().max(60).optional(),
+  deptId: z.string().max(40).optional(),
+  status: z.enum(['active', 'inactive', 'locked']).optional(),
+});
+
+const userSchema = z.object({
+  username: z.string().trim().min(2).max(40).regex(/^[A-Za-z0-9_.-]+$/),
+  nameZh,
+  nameEn,
+  email: z.union([z.email(), z.literal('')]).nullish(),
+  phone: z.string().trim().max(30).nullish(),
+  position: z.string().trim().max(60).nullish(),
+  deptId: z.string().min(1),
+  locale: z.enum(['zh-CN', 'en-US']).default('zh-CN'),
+});
+const createUserSchema = userSchema.extend({ password: passwordSchema.optional() });
+const assignSchema = z.object({ roleIds: z.array(z.string()).max(20) });
+
+@Controller('iam/users')
+class UserController {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+    private readonly dataScope: DataScopeService,
+  ) {}
+
+  @Get()
+  @RequirePerm('system:user:manage')
+  async list(@Query(new ZodPipe(userQuery)) q: z.infer<typeof userQuery>) {
+    const where: Prisma.UserWhereInput = {
+      ...(q.keyword ? { OR: [{ username: { contains: q.keyword, mode: 'insensitive' } }, { nameZh: { contains: q.keyword } }, { nameEn: { contains: q.keyword, mode: 'insensitive' } }] } : {}),
+      ...(q.deptId ? { deptId: { in: await this.dataScope.descendants([q.deptId]) } } : {}),
+      ...(q.status === 'active' ? { isActive: true } : q.status === 'inactive' ? { isActive: false } : q.status === 'locked' ? { lockedUntil: { gt: new Date() } } : {}),
+    };
+    const [total, rows] = await Promise.all([
+      this.prisma.user.count({ where }),
+      this.prisma.user.findMany({
+        where, orderBy: { username: 'asc' }, skip: (q.page - 1) * q.pageSize, take: q.pageSize,
+        include: { dept: true, roles: { include: { role: true } } },
+      }),
+    ]);
+    return {
+      total,
+      items: rows.map(({ passwordHash: _h, roles, dept, ...x }) => ({
+        ...x,
+        dept: dept && { id: dept.id, nameZh: dept.nameZh, nameEn: dept.nameEn },
+        roles: roles.map((r) => ({ id: r.role.id, code: r.role.code, nameZh: r.role.nameZh, nameEn: r.role.nameEn })),
+        locked: Boolean(x.lockedUntil && x.lockedUntil > new Date()),
+      })),
+    };
+  }
+
+  /** 新建用户:未给密码则生成临时密码,首次登录强制修改 */
+  @Post()
+  @RequirePerm('system:user:manage')
+  async create(@CurrentUser() u: AuthUser, @Body(new ZodPipe(createUserSchema)) dto: z.infer<typeof createUserSchema>) {
+    const plain = dto.password ?? tempPassword();
+    const { password: _p, ...data } = dto;
+    try {
+      const row = await this.prisma.user.create({
+        data: { ...data, email: data.email || null, passwordHash: await bcrypt.hash(plain, 10), mustChangePwd: true },
+      });
+      await this.audit.log(u.id, 'iam.user.create', `user:${row.id}`, { username: row.username });
+      return { id: row.id, tempPassword: dto.password ? undefined : plain };
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') throw new BizException('iam.usernameTaken');
+      throw e;
+    }
+  }
+
+  @Put(':id')
+  @RequirePerm('system:user:manage')
+  async update(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body(new ZodPipe(userSchema.omit({ username: true }))) dto: Omit<z.infer<typeof userSchema>, 'username'>) {
+    await this.prisma.user.update({ where: { id }, data: { ...dto, email: dto.email || null } });
+    await this.audit.log(u.id, 'iam.user.update', `user:${id}`, dto);
+    return true;
+  }
+
+  /** 启用/停用:停用时令牌立即失效 */
+  @Put(':id/active')
+  @RequirePerm('system:user:manage')
+  async setActive(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body(new ZodPipe(z.object({ isActive: z.boolean() }))) dto: { isActive: boolean }) {
+    if (id === u.id) throw new BizException('iam.cannotDisableSelf');
+    await this.prisma.user.update({ where: { id }, data: { isActive: dto.isActive, ...(dto.isActive ? {} : { tokenVersion: { increment: 1 } }) } });
+    await this.audit.log(u.id, dto.isActive ? 'iam.user.enable' : 'iam.user.disable', `user:${id}`);
+    return true;
+  }
+
+  /** 重置密码:返回一次性临时密码,首次登录强制修改 */
+  @Post(':id/reset-password')
+  @RequirePerm('system:user:manage')
+  async resetPassword(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    const plain = tempPassword();
+    await this.prisma.user.update({
+      where: { id },
+      data: { passwordHash: await bcrypt.hash(plain, 10), mustChangePwd: true, failedLogins: 0, lockedUntil: null, tokenVersion: { increment: 1 } },
+    });
+    await this.audit.log(u.id, 'iam.user.reset_password', `user:${id}`);
+    return { tempPassword: plain };
+  }
+
+  @Post(':id/unlock')
+  @RequirePerm('system:user:manage')
+  async unlock(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    await this.prisma.user.update({ where: { id }, data: { failedLogins: 0, lockedUntil: null } });
+    await this.audit.log(u.id, 'iam.user.unlock', `user:${id}`);
+    return true;
+  }
+
+  /** 分配角色:安全管理员职责(与用户管理分离) */
+  @Put(':id/roles')
+  @RequirePerm('system:role:assign')
+  async assignRoles(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body(new ZodPipe(assignSchema)) dto: z.infer<typeof assignSchema>) {
+    // 防止越权:只有超级管理员能分配含 "*" 的角色
+    const roles = await this.prisma.role.findMany({ where: { id: { in: dto.roleIds } } });
+    if (roles.some((r) => r.permissions.includes('*')) && !u.permissions.includes('*')) throw new BizException('common.forbidden', 403);
+    await this.prisma.$transaction([
+      this.prisma.userRole.deleteMany({ where: { userId: id } }),
+      this.prisma.userRole.createMany({ data: dto.roleIds.map((roleId) => ({ userId: id, roleId })) }),
+    ]);
+    await this.audit.log(u.id, 'iam.user.assign_roles', `user:${id}`, { roles: roles.map((r) => r.code) });
+    return true;
+  }
+}
+
+// ---------------- 角色 ----------------
+
+const scopeEnum = z.enum(DATA_SCOPES);
+const roleSchema = z.object({
+  code,
+  nameZh,
+  nameEn,
+  description: z.string().trim().max(200).nullish(),
+  permissions: z.array(z.string().max(80)).max(200),
+  dataScope: scopeEnum,
+  dataScopes: z.record(z.string().max(64), scopeEnum).default({}),
+  customDeptIds: z.array(z.string()).max(200).default([]),
+  // 字段权限:{ "purchase_order.price": "hidden" };不配置的字段可见
+  fieldPerms: z.record(z.string().max(120), z.enum(['hidden', 'readonly'])).default({}),
+  sort: z.number().int().min(0).max(9999).default(0),
+});
+
+@Controller('iam/roles')
+class RoleController {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+    private readonly registry: Registry,
+    private readonly engine: DocEngineService,
+  ) {}
+
+  /** 角色列表:用户管理(分配角色)与角色管理都要用 */
+  @Get()
+  async list(@CurrentUser() u: AuthUser) {
+    const allowed = ['system:role:manage', 'system:role:assign', 'system:user:manage', 'system:workflow', 'kb:manage'];
+    if (!allowed.some((p) => hasPerm(u, p))) {
+      throw new BizException('common.forbidden', 403);
+    }
+    const rows = await this.prisma.role.findMany({ orderBy: [{ sort: 'asc' }, { code: 'asc' }], include: { _count: { select: { users: true } } } });
+    return rows.map(({ _count, ...r }) => ({ ...r, userCount: _count.users }));
+  }
+
+  /** 权限点树(按模块分组)+ 支持数据权限的资源 */
+  @Get('meta')
+  @RequirePerm('system:role:manage')
+  meta() {
+    return {
+      modules: this.registry.listModules()
+        .filter((m) => m.permissions?.length)
+        .map((m) => ({ code: m.code, nameZh: m.nameZh, nameEn: m.nameEn, permissions: m.permissions })),
+      resources: this.registry.listDocTypes().map((d) => ({ code: d.code, nameZh: d.nameZh, nameEn: d.nameEn })),
+      dataScopes: DATA_SCOPES,
+      // 可配置字段权限的资源:引擎单据(表头 + 明细列)与主数据
+      fieldResources: [
+        ...this.engine.listDefs().map((d) => ({
+          code: d.code, nameZh: d.nameZh, nameEn: d.nameEn,
+          fields: [...d.fields, ...(d.lineColumns ?? [])].filter((f) => !f.readonly || f.type === 'money').map((f) => ({ key: f.key, nameZh: f.labelZh, nameEn: f.labelEn })),
+        })),
+        ...ENTITIES.map((e) => ({ code: e.key, nameZh: e.nameZh, nameEn: e.nameEn, fields: e.fields.map((f) => ({ key: f.key, nameZh: f.labelZh, nameEn: f.labelEn })) })),
+        STOCK_FIELD_RESOURCE,
+      ],
+    };
+  }
+
+  @Get(':id/users')
+  @RequirePerm('system:role:manage')
+  async members(@Param('id') id: string) {
+    const rows = await this.prisma.userRole.findMany({ where: { roleId: id }, include: { user: { include: { dept: true } } } });
+    return rows.map((r) => ({ id: r.user.id, username: r.user.username, nameZh: r.user.nameZh, nameEn: r.user.nameEn, dept: r.user.dept && { nameZh: r.user.dept.nameZh, nameEn: r.user.dept.nameEn } }));
+  }
+
+  @Post()
+  @RequirePerm('system:role:manage')
+  async create(@CurrentUser() u: AuthUser, @Body(new ZodPipe(roleSchema)) dto: z.infer<typeof roleSchema>) {
+    this.guardWildcard(u, dto.permissions);
+    try {
+      const row = await this.prisma.role.create({ data: { ...dto, dataScopes: dto.dataScopes, fieldPerms: dto.fieldPerms } });
+      await this.audit.log(u.id, 'iam.role.create', `role:${row.id}`, dto);
+      return row;
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') throw new BizException('iam.codeTaken');
+      throw e;
+    }
+  }
+
+  @Put(':id')
+  @RequirePerm('system:role:manage')
+  async update(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body(new ZodPipe(roleSchema)) dto: z.infer<typeof roleSchema>) {
+    const old = await this.prisma.role.findUnique({ where: { id } });
+    if (!old) throw new BizException('common.notFound', 404);
+    this.guardWildcard(u, dto.permissions);
+    // 内置角色编码不可改
+    const row = await this.prisma.role.update({ where: { id }, data: { ...dto, code: old.isSystem ? old.code : dto.code } });
+    await this.audit.log(u.id, 'iam.role.update', `role:${id}`, { before: { permissions: old.permissions, dataScope: old.dataScope, fieldPerms: old.fieldPerms }, after: dto });
+    return row;
+  }
+
+  @Delete(':id')
+  @RequirePerm('system:role:manage')
+  async remove(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    const role = await this.prisma.role.findUnique({ where: { id }, include: { _count: { select: { users: true } } } });
+    if (!role) throw new BizException('common.notFound', 404);
+    if (role.isSystem) throw new BizException('iam.roleIsSystem');
+    if (role._count.users) throw new BizException('iam.roleInUse');
+    await this.prisma.role.delete({ where: { id } });
+    await this.audit.log(u.id, 'iam.role.delete', `role:${id}`, { code: role.code });
+    return true;
+  }
+
+  /** 只有超级管理员才能授予通配权限 */
+  private guardWildcard(u: AuthUser, perms: string[]) {
+    if (perms.some((p) => p === '*' || p.endsWith(':*')) && !u.permissions.includes('*')) {
+      throw new BizException('common.forbidden', 403);
+    }
+  }
+}
+
+// ---------------- 审计日志 ----------------
+
+const auditQuery = pageQuery.extend({
+  userId: z.string().max(40).optional(),
+  action: z.string().max(80).optional(),
+  target: z.string().max(120).optional(),
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+});
+
+@Controller('iam/audit')
+class AuditController {
+  constructor(private readonly prisma: PrismaService) {}
+
+  @Get()
+  @RequirePerm('system:audit')
+  async list(@Query(new ZodPipe(auditQuery)) q: z.infer<typeof auditQuery>) {
+    const where: Prisma.AuditLogWhereInput = {
+      ...(q.userId ? { userId: q.userId } : {}),
+      ...(q.action ? { action: { startsWith: q.action } } : {}),
+      ...(q.target ? { target: { contains: q.target } } : {}),
+      ...(q.from || q.to ? { createdAt: { ...(q.from ? { gte: new Date(q.from) } : {}), ...(q.to ? { lt: new Date(new Date(q.to).getTime() + 86_400_000) } : {}) } } : {}),
+    };
+    const [total, rows] = await Promise.all([
+      this.prisma.auditLog.count({ where }),
+      this.prisma.auditLog.findMany({ where, orderBy: { createdAt: 'desc' }, skip: (q.page - 1) * q.pageSize, take: q.pageSize }),
+    ]);
+    const users = await this.prisma.user.findMany({ where: { id: { in: rows.map((r) => r.userId).filter(Boolean) as string[] } }, select: { id: true, username: true, nameZh: true, nameEn: true } });
+    return { total, items: rows.map((r) => ({ ...r, user: users.find((x) => x.id === r.userId) ?? null })) };
+  }
+}
+
+@Module({ controllers: [OrgController, UserController, RoleController, AuditController] })
+export class IamModule implements OnModuleInit {
+  constructor(private readonly registry: Registry) {}
+
+  onModuleInit() {
+    this.registry.registerModule({
+      code: 'iam',
+      nameZh: '权限管理',
+      nameEn: 'Access Control',
+      permissions: [
+        { code: 'system:org:manage', nameZh: '组织架构维护', nameEn: 'Manage organization' },
+        { code: 'system:user:manage', nameZh: '用户维护(新建/停用/重置密码)', nameEn: 'Manage users' },
+        { code: 'system:role:manage', nameZh: '角色定义(权限点/数据范围)', nameEn: 'Define roles' },
+        { code: 'system:role:assign', nameZh: '为用户分配角色', nameEn: 'Assign roles to users' },
+        { code: 'system:audit', nameZh: '查看审计日志', nameEn: 'View audit log' },
+      ],
+      apps: [
+        { code: 'org', category: 'system', nameZh: '组织架构', nameEn: 'Organization', icon: 'ApartmentOutlined', color: '#fa8c16', route: '/admin/orgs', status: 'ready', perm: 'system:org:manage', sort: 3 },
+        { code: 'users', category: 'system', nameZh: '用户管理', nameEn: 'Users', icon: 'TeamOutlined', color: '#2f54eb', route: '/admin/users', status: 'ready', perm: 'system:user:manage', sort: 4 },
+        { code: 'roles', category: 'system', nameZh: '角色权限', nameEn: 'Roles & Permissions', icon: 'SafetyCertificateOutlined', color: '#eb2f96', route: '/admin/roles', status: 'ready', perm: 'system:role:manage', sort: 5 },
+        { code: 'audit', category: 'system', nameZh: '审计日志', nameEn: 'Audit Log', icon: 'FileSearchOutlined', color: '#595959', route: '/admin/audit', status: 'ready', perm: 'system:audit', sort: 9 },
+      ],
+    });
+  }
+}

@@ -1,0 +1,13 @@
+# 有 docker compose 的服务器上可用:docker compose up -d db
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: erp
+      POSTGRES_PASSWORD: erp_dev_pwd
+      POSTGRES_DB: ai_erp
+    ports: ["127.0.0.1:5433:5432"]
+    volumes: [ai-erp-pgdata:/var/lib/postgresql/data]
+volumes:
+  ai-erp-pgdata:

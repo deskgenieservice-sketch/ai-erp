@@ -1,0 +1,72 @@
+import { createContext, ReactNode, useCallback, useContext, useEffect, useState } from 'react';
+import { api, tokenStore } from '../api/client';
+import type { Named } from '../utils/format';
+
+export interface Me extends Named {
+  id: string;
+  username: string;
+  email: string | null;
+  position: string | null;
+  locale: string;
+  dept: ({ id: string } & Named) | null;
+  company: ({ id: string } & Named) | null;
+  roles: string[];
+  permissions: string[];
+  mustChangePwd: boolean;
+  lastLoginAt: string | null;
+  phone: string | null;
+}
+
+interface Ctx {
+  me: Me | null;
+  loading: boolean;
+  login: (username: string, password: string) => Promise<void>;
+  logout: () => void;
+  can: (perm: string) => boolean;
+  /** 改密后换上新令牌并刷新当前用户 */
+  replaceToken: (token: string) => Promise<void>;
+}
+
+const AuthCtx = createContext<Ctx>(null as never);
+export const useAuth = () => useContext(AuthCtx);
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [me, setMe] = useState<Me | null>(null);
+  const [loading, setLoading] = useState(Boolean(tokenStore.get()));
+
+  const loadMe = useCallback(async () => {
+    if (!tokenStore.get()) { setLoading(false); return; }
+    try {
+      setMe(await api<Me>('/auth/me'));
+    } catch {
+      tokenStore.clear();
+      setMe(null);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { void loadMe(); }, [loadMe]);
+
+  const login = async (username: string, password: string) => {
+    const { token } = await api<{ token: string }>('/auth/login', { body: { username, password } });
+    tokenStore.set(token);
+    await loadMe();
+  };
+
+  const logout = () => {
+    tokenStore.clear();
+    setMe(null);
+    location.href = '/login';
+  };
+
+  // 与后端 matchPerm 一致:"*" 全部,"expense:*" 匹配 expense 下所有权限
+  const can = (perm: string) => !!me && me.permissions.some((g) => g === '*' || g === perm || (g.endsWith(':*') && perm.startsWith(g.slice(0, -1))));
+
+  const replaceToken = async (token: string) => {
+    tokenStore.set(token);
+    await loadMe();
+  };
+
+  return <AuthCtx.Provider value={{ me, loading, login, logout, can, replaceToken }}>{children}</AuthCtx.Provider>;
+}

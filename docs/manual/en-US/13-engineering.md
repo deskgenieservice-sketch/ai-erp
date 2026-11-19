@@ -1,0 +1,133 @@
+---
+title: Engineering Projects
+order: 13
+---
+
+# Engineering Projects
+
+The engineering module covers "Project Initiation → Bid → Main Contract → Owner Measurement → Receipt" and "Subcontract → Subcontractor Settlement → Payment", plus a project dashboard that summarises revenue, cost and gross profit. Open it from the left menu "Engineering"; the submenus are: Project Initiation, Bid Quotation, Main Contract, Variation Order, Owner Measurement, Subcontract, Subcontractor Settlement and Project Dashboard. All engineering documents work like trading documents: add, save, submit, generate, print, export, attachments, discussion and related documents.
+
+## Document chain and "Generate"
+
+```
+Project Initiation ─approved→ Project Record (Master Data → Projects)
+Bid Quotation ─generate "Won → Main Contract"→ Main Contract ─generate→ Owner Measurement ─generate→ Receipt
+                                                 └generate→ Variation Order (on approval, updates the contract BOQ and value)
+Subcontract ─generate→ Subcontractor Settlement ─generate→ Payment
+```
+
+1. When a project initiation is approved, the system creates a "Project Record" automatically, visible under "Master Data → Projects";
+2. After winning a bid, click "Generate" on the bid quotation and choose "Won → Main Contract";
+3. After the main contract is approved, generate an owner measurement; after the measurement is approved, Finance generates a receipt from it;
+4. After a subcontract is approved, generate a subcontractor settlement; after the settlement is approved, generate a payment;
+5. Use the "Related Docs" tab on any document to trace sources and follow-up documents.
+
+## Project Initiation
+
+| Field | Description |
+|---|---|
+| Project Code | Unique |
+| Project Name (CN/EN) | Chinese and English names |
+| Owner | A partner of type customer |
+| Country, Location | Where the project is |
+| Contract Mode | EPC / General Construction Contracting / Specialist Subcontracting / Design-Build |
+| Proposed Project Manager | Select from staff |
+| Planned Start, Planned Completion | Dates |
+| Target Cost | Amount in base currency; the dashboard compares actual cost to it |
+| Estimated Contract Value | Amount field |
+
+Approval: Department Head → General Manager. Once approved, the project record is created and can be referenced by bids, contracts, expense claims and so on.
+
+## Bid Quotation
+
+| Field | Description |
+|---|---|
+| Bid Project | Name of the project being bid |
+| Tenderer (Owner) | A partner |
+| Related Project | An initiated project |
+| Bid Deadline | Date |
+| Bid Bond | Amount |
+| Bid Result | Pending / Won / Lost |
+| Bid Price | Amount |
+
+Approval: Department Head → General Manager. When the bid is won, click "Generate" and choose "Won → Main Contract"; the project and owner are copied, so just complete the rest and save.
+
+## Main Contract and Bill of Quantities
+
+| Field | Description |
+|---|---|
+| Project, Owner | The project refers to a project record |
+| Contract No. | The owner's contract number |
+| Start Date, Completion Date | Dates |
+| Retention (%) | Default 5; withheld on each measurement |
+| Advance Payment (%) | As agreed in the contract |
+
+The lines are the Bill of Quantities (BOQ): item code, item name, unit, quantity, composite unit price, amount and cumulative measured. "Cumulative measured" is updated when owner measurements are approved and cannot be edited.
+
+Approval: Department Head → Finance → General Manager. The contract header shows "Output progress (measured amount)".
+
+## Variation Order
+
+Design changes, site instructions and quantity adjustments all change the main contract through a variation order. **Do not edit an approved main contract directly.**
+
+1. On an approved main contract, click "Generate" → "Create Variation Order". All BOQ lines are brought in with their "Contract Qty"; the change quantity defaults to 0.
+2. Fill in the type, the client approval reference and the reason.
+3. To change an existing BOQ item, enter the change quantity on its line: positive to add, negative to omit. The rate must stay the same as in the contract.
+4. To add a new BOQ item (new work or a new rate), click "Add line" and enter the BOQ code, description, unit, quantity and rate.
+5. Lines with a zero change are removed on save. The variation amount = Σ change quantity × rate (negative for omissions).
+6. Approval: Department Head → Finance → General Manager (when the base-currency amount exceeds 200,000).
+7. On approval the main contract is updated automatically: quantities and amounts of existing lines change, new items are appended to the BOQ, and the contract value is recalculated. Later owner measurements are checked against the revised quantities.
+
+The system blocks: a revised quantity below the measured quantity; a quantity change that also changes the rate (add a new item for a new rate); a currency different from the main contract.
+
+## Owner Measurement
+
+Generated from a main contract.
+
+1. The system copies all BOQ lines with the "Previous cumulative";
+2. Enter the quantity for this period in "This period"; the period format is YYYY-MM;
+3. Lines with a quantity of 0 are removed automatically on save;
+4. The system calculates "Retention" and "Net receivable" from the contract's retention percentage;
+5. Submit. **This period + cumulative cannot exceed the contract quantity**, otherwise submission is blocked.
+
+Approval: Department Head → Finance. On approval the contract's "Cumulative measured" is updated. The page shows collection progress.
+
+## Subcontract and Subcontractor Settlement
+
+On a subcontract, the subcontractor can only be a partner of type "Subcontractor". Its lines are the same as a main contract BOQ, plus "Cumulative settled". Approval: Department Head → Finance; **amounts above CNY 1,000,000 (base currency) add General Manager approval**.
+
+A settlement is generated from a subcontract and works like an owner measurement: BOQ lines and previous cumulative are copied, you enter this period's quantity, zero lines are removed, retention and net payable are calculated from the subcontract's retention percentage, and this period + cumulative cannot exceed the subcontracted quantity. On approval "Cumulative settled" on the subcontract is updated.
+
+## Receipts and Payments
+
+- A receipt is generated from an owner measurement by Finance, with the owner and net receivable filled in;
+- A payment is generated from a subcontractor settlement, with the subcontractor and net payable filled in;
+- The amount may be reduced (instalments) but cannot exceed the outstanding net amount, and the currency must match the source;
+- On approval the measurement's "Received" or the settlement's "Paid" is updated;
+- The Finance node excludes the initiator, so another finance user must confirm.
+
+## Approval and data permissions
+
+- **Escalation**: when a department head initiates a document, the "Department Head" approval step moves up automatically to the parent department head (e.g. the General Manager), so nobody approves their own document.
+- **Data scope**: the "Engineering Project Staff" role shares engineering documents at "own department and below", so people in the same project department see each other's documents. Expense claims and other documents remain visible only to their owner.
+
+## Project Dashboard
+
+Menu "Engineering → Project Dashboard". Access: department managers, Finance and company leaders; project staff do not have it by default. One row per project:
+
+| Column | Meaning |
+|---|---|
+| Contract Value, Output (measured), Output Progress | Main contract amount, measured amount and its ratio |
+| Owner Received | Cumulative receipts |
+| Subcontract Settled, Subcontract Paid | Cumulative settlements and payments |
+| Purchasing, Expenses | Purchase orders by project; expense claims by line project |
+| Total Cost, Target Cost | Actual cost and the target set at initiation |
+| Gross Profit, Margin | Revenue minus cost, and its ratio |
+
+Click a project to see the monthly output and cost trend chart.
+
+Basis: revenue = owner-measured output; cost = subcontractor settlements + purchase orders (by project) + expenses (by line project); all amounts are in base currency (CNY).
+
+## Planned
+
+Planned for P3+: progress schedule, engineering materials, variation orders on subcontracts.

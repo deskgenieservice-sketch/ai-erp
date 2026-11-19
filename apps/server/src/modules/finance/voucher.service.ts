@@ -1,0 +1,379 @@
+// ============================================================
+// 凭证服务
+//   生成:业务单据审批通过 → 按规则生成分组分录 → 按项目决定帐套 → 同帐套合并为一张凭证
+//   帐套:项目有独立帐套记项目帐套,否则记默认公司帐套(按项目辅助核算区分)
+//   期间:落在已关账期间的凭证顺延到下一开放期间(摘要注明)
+//   审核:借贷平衡、科目为在用末级、辅助核算齐全
+//   推送:按连接器推送标准凭证报文;失败可重推;manual 方式导出 Excel 后标记已推送
+//   科目余额表:按帐套 + 期间;公司帐套可含下级项目帐套(归集到公司总账,内部往来自动抵消)
+// ============================================================
+import { Injectable, Logger } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import ExcelJS from 'exceljs';
+import { AuthUser } from '../../common/auth';
+import { BizException } from '../../common/http';
+import { PrismaService } from '../../common/prisma';
+import { generateCode } from '../../core/code-rules';
+import { AuditService } from '../../core/core.module';
+import { createConnector, VoucherPayload } from './connectors';
+import { DEFAULT_FINANCE_SETTINGS, DraftLine, FinanceSettings, POSTING_RULES, PostingContext } from './posting';
+
+const ZERO = new Prisma.Decimal(0);
+const num = (v: Prisma.Decimal | null | undefined) => Number(v ?? 0);
+
+type VoucherWithLines = Prisma.VoucherGetPayload<{ include: { lines: true; book: { include: { parent: true } } } }>;
+
+@Injectable()
+export class VoucherService {
+  private readonly logger = new Logger('Voucher');
+
+  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService) {}
+
+  // ---------------- 设置 ----------------
+
+  async settings(): Promise<FinanceSettings> {
+    const row = await this.prisma.setting.findUnique({ where: { key: 'finance' } });
+    const saved = (row?.value ?? {}) as Partial<FinanceSettings>;
+    return { ...DEFAULT_FINANCE_SETTINGS, ...saved, accounts: { ...DEFAULT_FINANCE_SETTINGS.accounts, ...(saved.accounts ?? {}) } };
+  }
+
+  async saveSettings(s: FinanceSettings, userId: string) {
+    await this.prisma.setting.upsert({
+      where: { key: 'finance' },
+      create: { key: 'finance', value: s as unknown as Prisma.InputJsonValue, updatedBy: userId },
+      update: { value: s as unknown as Prisma.InputJsonValue, updatedBy: userId },
+    });
+    await this.audit.log(userId, 'finance.settings.update', 'setting:finance', s as unknown as Record<string, unknown>);
+  }
+
+  // ---------------- 生成 ----------------
+
+  private async defaultBook() {
+    const book = await this.prisma.accountBook.findFirst({ where: { isDefault: true, isActive: true } });
+    if (!book) throw new BizException('common.notFound', 404);
+    return book;
+  }
+
+  /** 项目有独立帐套 → 项目帐套;否则默认公司帐套 */
+  private async bookFor(projectId: string | null) {
+    if (projectId) {
+      const own = await this.prisma.accountBook.findFirst({ where: { projectId, isActive: true } });
+      if (own) return own;
+    }
+    return this.defaultBook();
+  }
+
+  /** 已关账期间顺延到下一个开放期间 */
+  private periodFor(date: Date, closedPeriod: string | null): { date: Date; period: string; shifted: boolean } {
+    const period = date.toISOString().slice(0, 7);
+    if (!closedPeriod || period > closedPeriod) return { date, period, shifted: false };
+    const [y, m] = closedPeriod.split('-').map(Number);
+    const next = new Date(Date.UTC(m === 12 ? y + 1 : y, m === 12 ? 0 : m, 1));
+    return { date: next, period: next.toISOString().slice(0, 7), shifted: true };
+  }
+
+  /** 尾差处理:四舍五入后借贷差额 ≤ 0.05 时调整到最后一条贷方 */
+  private balance(lines: DraftLine[]) {
+    const dr = lines.reduce((s, l) => s.add(l.debit), ZERO);
+    const cr = lines.reduce((s, l) => s.add(l.credit), ZERO);
+    const diff = dr.sub(cr);
+    if (diff.isZero() || diff.abs().gt(0.05)) return;
+    const last = [...lines].reverse().find((l) => l.credit.gt(0));
+    if (last) last.credit = last.credit.add(diff);
+  }
+
+  /**
+   * 为单据生成凭证(幂等:同一单据在同一帐套只生成一次)。
+   * 返回生成的凭证 id;单据类型未启用或无规则时返回空数组。
+   */
+  async generate(docType: string, docId: string): Promise<string[]> {
+    const settings = await this.settings();
+    const rule = POSTING_RULES[docType];
+    if (!rule || !settings.enabledDocTypes.includes(docType)) return [];
+
+    const created: string[] = [];
+    await this.prisma.$transaction(async (tx) => {
+      const draft = await rule(new PostingContext(tx, settings), docId);
+      if (!draft) return;
+      // 按帐套合并分组
+      const byBook = new Map<string, { book: Awaited<ReturnType<VoucherService['bookFor']>>; lines: DraftLine[] }>();
+      for (const g of draft.groups) {
+        const book = await this.bookFor(g.projectId);
+        const entry = byBook.get(book.id) ?? { book, lines: [] };
+        entry.lines.push(...g.lines.filter((l) => !l.debit.isZero() || !l.credit.isZero()));
+        byBook.set(book.id, entry);
+      }
+      for (const { book, lines } of byBook.values()) {
+        if (!lines.length) continue;
+        const exists = await tx.voucher.findUnique({ where: { sourceType_sourceId_bookId: { sourceType: docType, sourceId: docId, bookId: book.id } } });
+        if (exists) continue;
+        this.balance(lines);
+        const { date, period, shifted } = this.periodFor(draft.date, book.closedPeriod);
+        const word = settings.voucherWord || '记';
+        const voucherNo = await generateCode(tx, `voucher:${book.code}:${period}`, date, {
+          key: `voucher:${book.code}:${period}`, nameZh: '凭证号', nameEn: 'Voucher No.', prefix: `${word}-${book.code}-${period.replace('-', '')}-`, datePart: 'none', seqWidth: 4,
+        });
+        const totalDebit = lines.reduce((s, l) => s.add(l.debit), ZERO);
+        const totalCredit = lines.reduce((s, l) => s.add(l.credit), ZERO);
+        const v = await tx.voucher.create({
+          data: {
+            bookId: book.id, voucherNo, voucherDate: date, period, word, sourceType: docType, sourceId: docId, sourceNo: draft.sourceNo,
+            summary: shifted ? `${draft.summary}(原期间已关账,顺延至 ${period})` : draft.summary,
+            totalDebit, totalCredit, attachments: draft.attachments,
+            lines: { create: lines.map((l, i) => ({ ...l, seq: i + 1 })) },
+          },
+        });
+        created.push(v.id);
+      }
+    });
+
+    if (settings.autoApprove) {
+      for (const id of created) {
+        try {
+          await this.approve(id, null);
+          if (settings.autoPush) await this.push([id], null);
+        } catch (e) {
+          this.logger.warn(`auto approve/push ${id} failed: ${e}`);
+        }
+      }
+    }
+    return created;
+  }
+
+  // ---------------- 审核 / 修改 / 作废 ----------------
+
+  private async load(id: string): Promise<VoucherWithLines> {
+    const v = await this.prisma.voucher.findUnique({ where: { id }, include: { lines: { orderBy: { seq: 'asc' } }, book: { include: { parent: true } } } });
+    if (!v) throw new BizException('common.notFound', 404);
+    return v;
+  }
+
+  /** 审核校验:借贷平衡、科目为在用末级、辅助核算齐全 */
+  async check(v: VoucherWithLines) {
+    const dr = v.lines.reduce((s, l) => s.add(l.debit), ZERO);
+    const cr = v.lines.reduce((s, l) => s.add(l.credit), ZERO);
+    if (!dr.equals(cr)) throw new BizException('finance.unbalanced', 400, { debit: dr.toString(), credit: cr.toString() });
+    const accounts = await this.prisma.account.findMany({ where: { code: { in: v.lines.map((l) => l.accountCode) } } });
+    for (const l of v.lines) {
+      const a = accounts.find((x) => x.code === l.accountCode);
+      if (!a || !a.isActive || !a.isLeaf) throw new BizException('finance.accountInvalid', 400, { row: l.seq, code: l.accountCode });
+      const missing = [
+        a.auxDept && !l.deptId && '部门', a.auxProject && !l.projectId && '项目', a.auxPartner && !l.partnerId && '往来单位',
+        a.auxEmployee && !l.employeeId && '员工', a.auxContract && !l.contractCode && '合同',
+      ].filter(Boolean);
+      if (missing.length) throw new BizException('finance.auxRequired', 400, { row: l.seq, code: l.accountCode, aux: missing.join('、') });
+    }
+  }
+
+  async approve(id: string, user: AuthUser | null) {
+    const v = await this.load(id);
+    if (v.status !== 'pending') throw new BizException('finance.voucherState');
+    await this.check(v);
+    await this.prisma.voucher.update({ where: { id }, data: { status: 'approved', reviewerId: user?.id ?? null, reviewedAt: new Date() } });
+    await this.audit.log(user?.id ?? null, 'finance.voucher.approve', `voucher:${id}`, { voucherNo: v.voucherNo });
+  }
+
+  /** 反审核:已审核未推送的退回待审核 */
+  async unapprove(id: string, user: AuthUser) {
+    const v = await this.load(id);
+    if (v.status !== 'approved' && v.status !== 'failed') throw new BizException('finance.voucherState');
+    await this.prisma.voucher.update({ where: { id }, data: { status: 'pending', reviewerId: null, reviewedAt: null } });
+    await this.audit.log(user.id, 'finance.voucher.unapprove', `voucher:${id}`);
+  }
+
+  /** 待审核凭证可调整科目与辅助核算(金额不可改,金额以业务单据为准) */
+  async updateLines(id: string, user: AuthUser, lines: { id: string; accountCode: string; deptId?: string | null; projectId?: string | null; partnerId?: string | null; employeeId?: string | null; contractCode?: string | null }[]) {
+    const v = await this.load(id);
+    if (v.status !== 'pending') throw new BizException('finance.voucherState');
+    await this.prisma.$transaction(lines.filter((l) => v.lines.some((x) => x.id === l.id)).map((l) => this.prisma.voucherLine.update({
+      where: { id: l.id },
+      data: { accountCode: l.accountCode, deptId: l.deptId ?? null, projectId: l.projectId ?? null, partnerId: l.partnerId ?? null, employeeId: l.employeeId ?? null, contractCode: l.contractCode ?? null },
+    })));
+    await this.audit.log(user.id, 'finance.voucher.edit', `voucher:${id}`, { lines });
+  }
+
+  /** 作废:已推送的凭证不能在本系统作废(需在财务系统红冲) */
+  async void(id: string, user: AuthUser) {
+    const v = await this.load(id);
+    if (v.status === 'pushed' || v.status === 'void') throw new BizException('finance.voucherState');
+    await this.prisma.voucher.update({ where: { id }, data: { status: 'void' } });
+    await this.audit.log(user.id, 'finance.voucher.void', `voucher:${id}`, { voucherNo: v.voucherNo });
+  }
+
+  /** 重新生成:删除未推送凭证后按当前规则与映射重新生成(科目映射调整后使用) */
+  async regenerate(id: string, user: AuthUser) {
+    const v = await this.load(id);
+    if (v.status === 'pushed') throw new BizException('finance.voucherState');
+    await this.prisma.voucher.delete({ where: { id } });
+    const ids = await this.generate(v.sourceType, v.sourceId);
+    await this.audit.log(user.id, 'finance.voucher.regenerate', `voucher:${id}`, { newIds: ids });
+    return ids;
+  }
+
+  /** 补生成:为已审批但还没有凭证的单据生成(上线前的历史单据、规则启用后的补录) */
+  async backfill(user: AuthUser) {
+    const settings = await this.settings();
+    const sources: Record<string, () => Promise<{ id: string }[]>> = {
+      expense_claim: () => this.prisma.expenseClaim.findMany({ where: { status: 'approved' }, select: { id: true } }),
+      travel_claim: () => this.prisma.travelClaim.findMany({ where: { status: 'approved' }, select: { id: true } }),
+      loan_bill: () => this.prisma.loanBill.findMany({ where: { status: 'approved' }, select: { id: true } }),
+      goods_receipt: () => this.prisma.goodsReceipt.findMany({ where: { status: 'approved' }, select: { id: true } }),
+      delivery_note: () => this.prisma.deliveryNote.findMany({ where: { status: 'approved' }, select: { id: true } }),
+      receipt: () => this.prisma.fundBill.findMany({ where: { status: 'approved', docType: 'receipt' }, select: { id: true } }),
+      payment: () => this.prisma.fundBill.findMany({ where: { status: 'approved', docType: 'payment' }, select: { id: true } }),
+      owner_measurement: () => this.prisma.ownerMeasurement.findMany({ where: { status: 'approved' }, select: { id: true } }),
+      sub_settlement: () => this.prisma.subSettlement.findMany({ where: { status: 'approved' }, select: { id: true } }),
+    };
+    let created = 0;
+    const errors: { docType: string; docId: string; message: string }[] = [];
+    for (const docType of settings.enabledDocTypes) {
+      for (const { id } of (await sources[docType]?.()) ?? []) {
+        if (await this.prisma.voucher.count({ where: { sourceType: docType, sourceId: id } })) continue;
+        try {
+          created += (await this.generate(docType, id)).length;
+        } catch (e) {
+          errors.push({ docType, docId: id, message: e instanceof BizException ? e.key : String(e) });
+        }
+      }
+    }
+    await this.audit.log(user.id, 'finance.voucher.backfill', 'finance:voucher', { created, errors: errors.length });
+    return { created, errors: errors.slice(0, 50) };
+  }
+
+  // ---------------- 推送 ----------------
+
+  /** 组装标准凭证报文:科目、辅助核算转换为外部系统编码(有对照用对照,没有用本系统编码) */
+  private async payload(v: VoucherWithLines): Promise<VoucherPayload> {
+    const lines = v.lines;
+    const ids = (k: 'deptId' | 'projectId' | 'partnerId' | 'employeeId') => [...new Set(lines.map((l) => l[k]).filter(Boolean) as string[])];
+    const [accounts, orgs, projects, partners, users, maps] = await Promise.all([
+      this.prisma.account.findMany({ where: { code: { in: lines.map((l) => l.accountCode) } } }),
+      this.prisma.org.findMany({ where: { id: { in: ids('deptId') } } }),
+      this.prisma.project.findMany({ where: { id: { in: ids('projectId') } } }),
+      this.prisma.partner.findMany({ where: { id: { in: ids('partnerId') } } }),
+      this.prisma.user.findMany({ where: { id: { in: ids('employeeId') } } }),
+      this.prisma.externalMapping.findMany({ where: { system: 'finance' } }),
+    ]);
+    const ext = (kind: string, id: string | null, fallback?: string) => (id ? maps.find((m) => m.kind === kind && m.localId === id)?.externalCode ?? fallback : undefined);
+    // 项目帐套未配置外部帐套号:推到上级公司帐套,靠项目辅助核算归集到公司总账
+    const book = v.book.externalCode ?? v.book.parent?.externalCode ?? v.book.code;
+    return {
+      book, voucherNo: v.voucherNo, word: v.word, date: v.voucherDate.toISOString().slice(0, 10), period: v.period, summary: v.summary,
+      attachments: v.attachments, source: { type: v.sourceType, id: v.sourceId, no: v.sourceNo },
+      lines: lines.map((l) => {
+        const a = accounts.find((x) => x.code === l.accountCode);
+        return {
+          seq: l.seq, summary: l.summary, account: a?.externalCode || l.accountCode, accountName: a?.nameZh ?? '',
+          debit: num(l.debit), credit: num(l.credit), currency: l.currency, rate: num(l.rate), origAmount: num(l.origAmount),
+          aux: {
+            dept: ext('dept', l.deptId, orgs.find((o) => o.id === l.deptId)?.code),
+            project: ext('project', l.projectId, projects.find((p) => p.id === l.projectId)?.code),
+            partner: ext('partner', l.partnerId, partners.find((p) => p.id === l.partnerId)?.code),
+            employee: ext('employee', l.employeeId, users.find((u) => u.id === l.employeeId)?.username),
+            contract: l.contractCode ?? undefined,
+          },
+        };
+      }),
+    };
+  }
+
+  async push(ids: string[], user: AuthUser | null) {
+    const settings = await this.settings();
+    const connector = createConnector(settings.connector, settings.webhookUrl);
+    const results: { id: string; voucherNo: string; ok: boolean; externalId?: string | null; message?: string }[] = [];
+    for (const id of ids) {
+      const v = await this.load(id);
+      if (v.status !== 'approved' && v.status !== 'failed') {
+        results.push({ id, voucherNo: v.voucherNo, ok: false, message: 'status' });
+        continue;
+      }
+      try {
+        const r = await connector.push(await this.payload(v));
+        await this.prisma.voucher.update({ where: { id }, data: { status: 'pushed', pushedAt: new Date(), externalId: r.externalId, pushError: null, pushCount: { increment: 1 } } });
+        results.push({ id, voucherNo: v.voucherNo, ok: true, externalId: r.externalId });
+      } catch (e) {
+        if (e instanceof BizException && e.key === 'finance.connectorManual') throw e;
+        const message = e instanceof BizException ? `${e.key} ${JSON.stringify(e.params ?? {})}` : String(e);
+        await this.prisma.voucher.update({ where: { id }, data: { status: 'failed', pushError: message.slice(0, 500), pushCount: { increment: 1 } } });
+        results.push({ id, voucherNo: v.voucherNo, ok: false, message });
+      }
+    }
+    await this.audit.log(user?.id ?? null, 'finance.voucher.push', 'finance:voucher', { connector: settings.connector, ok: results.filter((r) => r.ok).length, failed: results.filter((r) => !r.ok).length });
+    return results;
+  }
+
+  /** 导出 Excel 方式:财务系统导入成功后标记已推送(可填外部凭证号) */
+  async markPushed(items: { id: string; externalId?: string }[], user: AuthUser) {
+    for (const it of items) {
+      const v = await this.load(it.id);
+      if (v.status !== 'approved' && v.status !== 'failed') continue;
+      await this.prisma.voucher.update({ where: { id: it.id }, data: { status: 'pushed', pushedAt: new Date(), externalId: it.externalId ?? null, pushError: null } });
+    }
+    await this.audit.log(user.id, 'finance.voucher.mark_pushed', 'finance:voucher', { count: items.length });
+  }
+
+  /** 导出凭证(通用导入格式:一行一条分录,科目与辅助核算为外部编码) */
+  async exportExcel(where: Prisma.VoucherWhereInput) {
+    const list = await this.prisma.voucher.findMany({ where, include: { lines: { orderBy: { seq: 'asc' } }, book: { include: { parent: true } } }, orderBy: [{ bookId: 'asc' }, { voucherNo: 'asc' }], take: 2000 });
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('凭证');
+    ws.columns = [
+      ['帐套', 'book', 12], ['凭证字', 'word', 8], ['凭证号', 'voucherNo', 22], ['日期', 'date', 12], ['期间', 'period', 9], ['附件数', 'attachments', 8],
+      ['分录号', 'seq', 7], ['摘要', 'summary', 36], ['科目编码', 'account', 12], ['科目名称', 'accountName', 22], ['借方', 'debit', 14], ['贷方', 'credit', 14],
+      ['币种', 'currency', 7], ['汇率', 'rate', 10], ['原币金额', 'origAmount', 14], ['部门', 'dept', 10], ['项目', 'project', 14], ['往来单位', 'partner', 14],
+      ['员工', 'employee', 12], ['合同', 'contract', 14], ['来源单据', 'sourceNo', 18],
+    ].map(([header, key, width]) => ({ header: header as string, key: key as string, width: width as number }));
+    ws.getRow(1).font = { bold: true };
+    for (const v of list) {
+      const p = await this.payload(v);
+      for (const l of p.lines) {
+        ws.addRow({ book: p.book, word: p.word, voucherNo: p.voucherNo, date: p.date, period: p.period, attachments: p.attachments, seq: l.seq, summary: l.summary, account: l.account, accountName: l.accountName, debit: l.debit || null, credit: l.credit || null, currency: l.currency, rate: l.rate, origAmount: l.origAmount, ...l.aux, sourceNo: p.source.no });
+      }
+    }
+    ['debit', 'credit', 'origAmount'].forEach((k) => (ws.getColumn(k).numFmt = '#,##0.00'));
+    return Buffer.from(await wb.xlsx.writeBuffer());
+  }
+
+  // ---------------- 科目余额表 ----------------
+
+  /**
+   * 科目余额表(已审核 + 已推送的凭证):期初 / 本期借方 / 本期贷方 / 期末,按余额方向列示。
+   * includeChildren:公司帐套含下级项目帐套 → 公司总账口径(内部往来科目双方方向相反,汇总后自动抵消)
+   * projectId:只看某个项目(按项目辅助核算)
+   */
+  async trialBalance(bookId: string, period: string, includeChildren: boolean, projectId?: string) {
+    const bookIds = [bookId];
+    if (includeChildren) {
+      const stack = [bookId];
+      while (stack.length) {
+        const kids = await this.prisma.accountBook.findMany({ where: { parentId: stack.pop()! }, select: { id: true } });
+        kids.forEach((k) => { bookIds.push(k.id); stack.push(k.id); });
+      }
+    }
+    const base: Prisma.VoucherLineWhereInput = {
+      voucher: { bookId: { in: bookIds }, status: { in: ['approved', 'pushed'] } },
+      ...(projectId ? { projectId } : {}),
+    };
+    const [opening, current, accounts] = await Promise.all([
+      this.prisma.voucherLine.groupBy({ by: ['accountCode'], where: { ...base, voucher: { ...(base.voucher as object), period: { lt: period } } }, _sum: { debit: true, credit: true } }),
+      this.prisma.voucherLine.groupBy({ by: ['accountCode'], where: { ...base, voucher: { ...(base.voucher as object), period } }, _sum: { debit: true, credit: true } }),
+      this.prisma.account.findMany({ orderBy: { code: 'asc' } }),
+    ]);
+    const codes = [...new Set([...opening, ...current].map((r) => r.accountCode))].sort();
+    const rows = codes.map((code) => {
+      const a = accounts.find((x) => x.code === code);
+      const sign = a?.direction === 'credit' ? -1 : 1;
+      const o = opening.find((r) => r.accountCode === code);
+      const c = current.find((r) => r.accountCode === code);
+      const openingBal = sign * (num(o?._sum.debit) - num(o?._sum.credit));
+      const debit = num(c?._sum.debit);
+      const credit = num(c?._sum.credit);
+      return {
+        code, nameZh: a?.nameZh ?? code, nameEn: a?.nameEn ?? code, direction: a?.direction ?? 'debit', category: a?.category,
+        opening: openingBal, debit, credit, closing: openingBal + sign * (debit - credit),
+      };
+    });
+    const total = rows.reduce((s, r) => ({ debit: s.debit + r.debit, credit: s.credit + r.credit }), { debit: 0, credit: 0 });
+    return { bookIds, rows, total: { debit: Math.round(total.debit * 100) / 100, credit: Math.round(total.credit * 100) / 100 } };
+  }
+}

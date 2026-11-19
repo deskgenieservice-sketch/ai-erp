@@ -1,0 +1,313 @@
+// 财务设置与对接:科目设置、帐套、财务系统对接方式、主数据对照
+import { DownloadOutlined, PlusOutlined, SaveOutlined } from '@ant-design/icons';
+import {
+  Alert, App, Button, Card, Checkbox, Collapse, Form, Input, Modal, Radio, Segmented, Select, Space, Switch, Table, Tabs, Tag, Typography,
+} from 'antd';
+import type { ColumnsType } from 'antd/es/table';
+import { useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { api, ApiError, download } from '../../api/client';
+import { Named, pickName } from '../../utils/format';
+import { useMasterdata } from '../../utils/masterdata';
+import { useApi } from '../../utils/useApi';
+
+type Connector = 'manual' | 'webhook' | 'kingdee' | 'yonyou' | 'sap';
+interface Settings {
+  accounts: Record<string, string>; projectExpenseToContractCost: boolean; enabledDocTypes: string[];
+  autoApprove: boolean; autoPush: boolean; connector: Connector; webhookUrl: string; voucherWord: string;
+}
+interface SettingsResult { settings: Settings; accountKeys: (Named & { key: string; defaultCode: string })[]; docTypes: (Named & { code: string })[] }
+interface BookRow extends Named {
+  id: string; code: string; type: 'company' | 'project'; parentId: string | null; isDefault: boolean; externalCode: string | null;
+  startPeriod: string; closedPeriod: string | null; projectCode: string | null; voucherCount: number; isActive?: boolean;
+}
+interface AccountOption extends Named { code: string; isLeaf: boolean }
+type MapKind = 'partner' | 'dept' | 'project' | 'employee';
+interface MapRow { kind: MapKind; localId: string; externalCode: string }
+
+const PERIOD_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+const CONNECTORS: { value: Connector; key: string; pending?: boolean }[] = [
+  { value: 'manual', key: 'cManual' }, { value: 'webhook', key: 'cWebhook' },
+  { value: 'kingdee', key: 'cKingdee', pending: true }, { value: 'yonyou', key: 'cYonyou', pending: true }, { value: 'sap', key: 'cSap', pending: true },
+];
+// 推送报文示例(与后端 webhook 连接器保持一致)
+const SAMPLE_PAYLOAD = JSON.stringify({
+  book: 'HQ', voucherNo: '记-HQ-202611-0001', date: '2026-11-19', period: '2026-11',
+  lines: [
+    { account: '6602.01', debit: 1000, credit: 0, aux: { dept: 'D001', project: 'PJ20260001', partner: null, employee: 'E001', contract: null } },
+    { account: '2241.01', debit: 0, credit: 1000, aux: { dept: null, project: null, partner: null, employee: 'E001', contract: null } },
+  ],
+}, null, 2);
+
+export default function FinanceSettingsPage() {
+  const { t } = useTranslation();
+  const { message } = App.useApp();
+  const md = useMasterdata();
+
+  const settingsApi = useApi(() => api<SettingsResult>('/finance/settings'), []);
+  const books = useApi(() => api<BookRow[]>('/finance/books'), []);
+  const accounts = useApi(() => api<{ items: AccountOption[] }>('/masterdata/admin/account', { query: { pageSize: 200, status: 'active' } }), []);
+
+  const [settings, setSettings] = useState<Settings>();
+  const [saving, setSaving] = useState(false);
+  useEffect(() => { if (settingsApi.data) setSettings(settingsApi.data.settings); }, [settingsApi.data]);
+
+  const leafOptions = useMemo(
+    () => (accounts.data?.items ?? []).filter((a) => a.isLeaf).map((a) => ({ value: a.code, label: `${a.code} ${pickName(a)}` })),
+    [accounts.data],
+  );
+  const patch = (p: Partial<Settings>) => setSettings((s) => (s ? { ...s, ...p } : s));
+
+  const saveSettings = async () => {
+    if (!settings) return;
+    setSaving(true);
+    try {
+      // 自动推送依赖自动审核:关闭自动审核时一并关闭自动推送
+      await api('/finance/settings', { method: 'PUT', body: { ...settings, autoPush: settings.autoApprove && settings.autoPush } });
+      message.success(t('fin.saved'));
+      await settingsApi.reload();
+    } catch (e) {
+      if (e instanceof ApiError) message.error(e.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const saveButton = <Button type="primary" icon={<SaveOutlined />} loading={saving} onClick={saveSettings}>{t('common.save')}</Button>;
+
+  // ---------- a) 科目设置 ----------
+  const accountTab = settings && settingsApi.data && (
+    <Space orientation="vertical" style={{ width: '100%' }} size="middle">
+      <Table
+        rowKey="key" size="small" bordered pagination={false} dataSource={settingsApi.data.accountKeys}
+        columns={[
+          { title: t('fin.accountItem'), width: 260, render: (_, r) => pickName(r) },
+          { title: t('fin.defaultCode'), dataIndex: 'defaultCode', width: 120 },
+          {
+            title: t('fin.mappedAccount'),
+            render: (_, r) => (
+              <Select
+                showSearch optionFilterProp="label" style={{ width: 340 }} options={leafOptions}
+                value={settings.accounts[r.key] ?? r.defaultCode} onChange={(v) => patch({ accounts: { ...settings.accounts, [r.key]: v } })}
+              />
+            ),
+          },
+        ]}
+      />
+      <Space><Switch checked={settings.projectExpenseToContractCost} onChange={(v) => patch({ projectExpenseToContractCost: v })} /><span>{t('fin.projectCost')}</span></Space>
+      <div>
+        <div className="mb-2">{t('fin.docTypes')}</div>
+        <Checkbox.Group
+          value={settings.enabledDocTypes} onChange={(v) => patch({ enabledDocTypes: v as string[] })}
+          options={settingsApi.data.docTypes.map((d) => ({ value: d.code, label: pickName(d) }))}
+        />
+      </div>
+      <div>{saveButton}</div>
+    </Space>
+  );
+
+  // ---------- b) 帐套 ----------
+  const [bookEditing, setBookEditing] = useState<BookRow | 'new' | null>(null);
+  const [bookSaving, setBookSaving] = useState(false);
+  const [bookForm] = Form.useForm();
+
+  const openBook = (b: BookRow | 'new') => {
+    bookForm.resetFields();
+    if (b === 'new') bookForm.setFieldsValue({ isActive: true });
+    else bookForm.setFieldsValue({ ...b, isActive: b.isActive ?? true });
+    setBookEditing(b);
+  };
+
+  const submitBook = async () => {
+    const v = await bookForm.validateFields();
+    const body = {
+      code: v.code, nameZh: v.nameZh, nameEn: v.nameEn, parentId: v.parentId || undefined, externalCode: v.externalCode || undefined,
+      startPeriod: v.startPeriod, closedPeriod: v.closedPeriod || null, isActive: !!v.isActive,
+    };
+    setBookSaving(true);
+    try {
+      if (bookEditing === 'new') await api('/finance/books', { method: 'POST', body });
+      else if (bookEditing) await api(`/finance/books/${bookEditing.id}`, { method: 'PUT', body });
+      message.success(t('common.saved'));
+      setBookEditing(null);
+      await books.reload();
+    } catch (e) {
+      if (e instanceof ApiError) message.error(e.message);
+    } finally {
+      setBookSaving(false);
+    }
+  };
+
+  const bookName = (id: string | null) => { const b = books.data?.find((x) => x.id === id); return b ? `${b.code} ${pickName(b)}` : '-'; };
+  const bookColumns: ColumnsType<BookRow> = [
+    { title: t('fin.code'), dataIndex: 'code', width: 130 },
+    { title: t('fin.name'), ellipsis: true, render: (_, b) => pickName(b) },
+    { title: t('fin.type'), width: 100, render: (_, b) => <Tag color={b.type === 'project' ? 'orange' : 'blue'}>{b.type === 'project' ? t('fin.project') : t('fin.company')}</Tag> },
+    { title: t('fin.parent'), width: 200, ellipsis: true, render: (_, b) => bookName(b.parentId) },
+    { title: t('fin.projectCode'), width: 140, render: (_, b) => b.projectCode || '-' },
+    { title: t('fin.externalCode'), width: 130, render: (_, b) => b.externalCode || '-' },
+    { title: t('fin.startPeriod'), dataIndex: 'startPeriod', width: 100 },
+    { title: t('fin.closedPeriod'), width: 100, render: (_, b) => b.closedPeriod || '-' },
+    { title: t('fin.voucherCount'), dataIndex: 'voucherCount', width: 90, align: 'right' },
+    { title: t('common.actions'), width: 80, fixed: 'right', render: (_, b) => <Typography.Link onClick={() => openBook(b)}>{t('common.edit')}</Typography.Link> },
+  ];
+
+  const bookTab = (
+    <Space orientation="vertical" style={{ width: '100%' }}>
+      <Alert type="info" showIcon title={t('fin.bookNote')} />
+      <div><Button type="primary" icon={<PlusOutlined />} onClick={() => openBook('new')}>{t('fin.addBook')}</Button></div>
+      <Table<BookRow> rowKey="id" size="middle" loading={books.loading} dataSource={books.data} columns={bookColumns} pagination={false} scroll={{ x: 'max-content' }} />
+    </Space>
+  );
+
+  // ---------- c) 对接 ----------
+  const connectorTab = settings && (
+    <Space orientation="vertical" style={{ width: '100%' }} size="middle">
+      <Form layout="vertical" style={{ maxWidth: 640 }}>
+        <Form.Item label={t('fin.connector')}>
+          <Radio.Group value={settings.connector} onChange={(e) => patch({ connector: e.target.value })}>
+            <Space orientation="vertical">
+              {CONNECTORS.map((c) => (
+                <Radio key={c.value} value={c.value}>{t(`fin.${c.key}`)}{c.pending && <Tag className="ml-2">{t('fin.pending')}</Tag>}</Radio>
+              ))}
+            </Space>
+          </Radio.Group>
+        </Form.Item>
+        <Form.Item label={t('fin.webhookUrl')}>
+          <Input value={settings.webhookUrl} placeholder="https://" disabled={settings.connector !== 'webhook'} onChange={(e) => patch({ webhookUrl: e.target.value })} />
+        </Form.Item>
+        <Form.Item label={t('fin.autoApprove')}>
+          <Switch checked={settings.autoApprove} onChange={(v) => patch(v ? { autoApprove: v } : { autoApprove: false, autoPush: false })} />
+        </Form.Item>
+        <Form.Item label={t('fin.autoPush')} extra={t('fin.autoPushHint')}>
+          <Switch checked={settings.autoPush} disabled={!settings.autoApprove} onChange={(v) => patch({ autoPush: v })} />
+        </Form.Item>
+        <Form.Item label={t('fin.voucherWord')}>
+          <Input value={settings.voucherWord} maxLength={4} style={{ width: 120 }} onChange={(e) => patch({ voucherWord: e.target.value })} />
+        </Form.Item>
+      </Form>
+      <Collapse
+        items={[{
+          key: 'payload', label: t('fin.payloadDoc'),
+          children: (
+            <Space orientation="vertical" style={{ width: '100%' }}>
+              <Typography.Text>{t('fin.payloadSign')}</Typography.Text>
+              <pre className="m-0 p-3 rounded" style={{ background: 'rgba(0,0,0,0.04)', overflow: 'auto' }}>{SAMPLE_PAYLOAD}</pre>
+            </Space>
+          ),
+        }]}
+      />
+      <div>{saveButton}</div>
+    </Space>
+  );
+
+  // ---------- d) 主数据对照 ----------
+  const [kind, setKind] = useState<MapKind>('partner');
+  const mappings = useApi(() => api<MapRow[]>('/finance/mappings', { query: { kind } }), [kind]);
+  const [codes, setCodes] = useState<Record<string, string>>({});
+  const [mapSaving, setMapSaving] = useState(false);
+  useEffect(() => {
+    setCodes(Object.fromEntries((mappings.data ?? []).map((m) => [m.localId, m.externalCode])));
+  }, [mappings.data]);
+
+  const localRows = useMemo(() => {
+    if (!md) return [];
+    switch (kind) {
+      case 'partner': return md.partners.map((x) => ({ id: x.id, code: x.code, name: pickName(x) }));
+      case 'dept': return md.orgs.map((x) => ({ id: x.id, code: x.code, name: pickName(x) }));
+      case 'project': return md.projects.map((x) => ({ id: x.id, code: x.code, name: pickName(x) }));
+      default: return md.users.map((x) => ({ id: x.id, code: x.username, name: pickName(x) }));
+    }
+  }, [md, kind]);
+
+  const original = useMemo(() => Object.fromEntries((mappings.data ?? []).map((m) => [m.localId, m.externalCode])), [mappings.data]);
+  // 只提交有变化的行(清空 = 删除对照)
+  const mapChanges = localRows.filter((r) => (codes[r.id] ?? '').trim() !== (original[r.id] ?? '')).map((r) => ({ localId: r.id, externalCode: (codes[r.id] ?? '').trim() }));
+
+  const saveMapping = async () => {
+    if (!mapChanges.length) { message.info(t('fin.noChange')); return; }
+    setMapSaving(true);
+    try {
+      await api('/finance/mappings', { method: 'PUT', body: { kind, items: mapChanges } });
+      message.success(t('fin.mapSaved', { n: mapChanges.length }));
+      await mappings.reload();
+    } catch (e) {
+      if (e instanceof ApiError) message.error(e.message);
+    } finally {
+      setMapSaving(false);
+    }
+  };
+
+  const exportInit = async () => {
+    try { await download('/finance/export/masterdata', '财务系统初始化数据.xlsx'); } catch (e) { message.error((e as ApiError).message); }
+  };
+
+  const mappingTab = (
+    <Space orientation="vertical" style={{ width: '100%' }}>
+      <Space wrap style={{ justifyContent: 'space-between', width: '100%' }}>
+        <Segmented<MapKind>
+          value={kind} onChange={setKind}
+          options={(['partner', 'dept', 'project', 'employee'] as MapKind[]).map((k) => ({ value: k, label: t(`fin.mapKind.${k}`) }))}
+        />
+        <Space>
+          <Button icon={<DownloadOutlined />} onClick={exportInit}>{t('fin.exportInit')}</Button>
+          <Button type="primary" icon={<SaveOutlined />} loading={mapSaving} disabled={!mapChanges.length} onClick={saveMapping}>{t('common.save')}</Button>
+        </Space>
+      </Space>
+      <Table
+        rowKey="id" size="small" bordered loading={mappings.loading || !md} dataSource={localRows}
+        pagination={{ pageSize: 20, showSizeChanger: true, showTotal: (n) => `${t('common.total')} ${n}` }}
+        columns={[
+          { title: t('fin.localCode'), dataIndex: 'code', width: 200 },
+          { title: t('fin.localName'), dataIndex: 'name', ellipsis: true },
+          {
+            title: t('fin.externalCode'), width: 260,
+            render: (_, r) => <Input size="small" allowClear value={codes[r.id] ?? ''} onChange={(e) => setCodes({ ...codes, [r.id]: e.target.value })} />,
+          },
+        ]}
+      />
+    </Space>
+  );
+
+  return (
+    <Card size="small" title={t('fin.title')} loading={settingsApi.loading && !settings}>
+      <Tabs
+        items={[
+          { key: 'accounts', label: t('fin.tabAccounts'), children: accountTab },
+          { key: 'books', label: t('fin.tabBooks'), children: bookTab },
+          { key: 'connector', label: t('fin.tabConnector'), children: connectorTab },
+          { key: 'mapping', label: t('fin.tabMapping'), children: mappingTab },
+        ]}
+      />
+      <Modal
+        open={!!bookEditing} destroyOnHidden width={560} confirmLoading={bookSaving} onCancel={() => setBookEditing(null)} onOk={submitBook}
+        title={bookEditing === 'new' ? t('fin.addBook') : t('fin.editBook')}
+      >
+        <Form form={bookForm} layout="vertical" preserve={false}>
+          <Form.Item name="code" label={t('fin.code')} rules={[{ required: true, message: t('common.required') }]} extra={bookEditing !== 'new' ? t('fin.codeLocked') : undefined}>
+            <Input disabled={bookEditing !== 'new'} />
+          </Form.Item>
+          <Form.Item name="nameZh" label={t('fin.nameZh')} rules={[{ required: true, message: t('common.required') }]}><Input /></Form.Item>
+          <Form.Item name="nameEn" label={t('fin.nameEn')} rules={[{ required: true, message: t('common.required') }]}><Input /></Form.Item>
+          <Form.Item name="parentId" label={t('fin.parent')}>
+            <Select
+              allowClear showSearch optionFilterProp="label" disabled={typeof bookEditing === 'object' && bookEditing?.type === 'project'}
+              options={(books.data ?? []).filter((b) => b.type === 'company').map((b) => ({ value: b.id, label: `${b.code} ${pickName(b)}` }))}
+            />
+          </Form.Item>
+          <Form.Item name="externalCode" label={t('fin.externalCode')}><Input /></Form.Item>
+          <Form.Item
+            name="startPeriod" label={t('fin.startPeriod')}
+            rules={[{ required: true, message: t('common.required') }, { pattern: PERIOD_RE, message: t('fin.periodFmt') }]}
+          >
+            <Input placeholder="2026-01" />
+          </Form.Item>
+          <Form.Item name="closedPeriod" label={t('fin.closedPeriod')} rules={[{ pattern: PERIOD_RE, message: t('fin.periodFmt') }]}>
+            <Input allowClear placeholder="2026-10" />
+          </Form.Item>
+          <Form.Item name="isActive" label={t('fin.isActive')} valuePropName="checked"><Switch /></Form.Item>
+        </Form>
+      </Modal>
+    </Card>
+  );
+}

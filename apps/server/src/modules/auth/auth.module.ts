@@ -1,0 +1,110 @@
+// 登录 / 当前用户 / 修改密码 / 语言偏好
+import { Body, Controller, Get, Headers, Ip, Module, Post, Put } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
+import bcrypt from 'bcryptjs';
+import { z } from 'zod';
+import { AllowWhenPwdExpired, AuthUser, CurrentUser, Public } from '../../common/auth';
+import { BizException, ZodPipe } from '../../common/http';
+import { PrismaService } from '../../common/prisma';
+import { AuditService } from '../../core/core.module';
+
+export const MAX_FAILED_LOGINS = 5;
+export const LOCK_MINUTES = 15;
+
+/** 密码策略:≥8 位,同时包含字母和数字 */
+export const passwordSchema = z.string().min(8).max(64)
+  .regex(/[A-Za-z]/, 'must contain letters')
+  .regex(/\d/, 'must contain digits');
+
+const loginSchema = z.object({
+  username: z.string().trim().min(1).max(64),
+  password: z.string().min(1).max(128),
+});
+const changePwdSchema = z.object({ oldPassword: z.string().min(1).max(128), newPassword: passwordSchema });
+const localeSchema = z.object({ locale: z.enum(['zh-CN', 'en-US']) });
+
+@Controller('auth')
+class AuthController {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly jwt: JwtService,
+    private readonly audit: AuditService,
+  ) {}
+
+  private sign(user: { id: string; tokenVersion: number }) {
+    return this.jwt.signAsync({ sub: user.id, tv: user.tokenVersion });
+  }
+
+  @Public()
+  @Post('login')
+  async login(@Body(new ZodPipe(loginSchema)) dto: z.infer<typeof loginSchema>, @Ip() ip: string, @Headers('user-agent') ua?: string) {
+    const user = await this.prisma.user.findUnique({ where: { username: dto.username } });
+    // 用户不存在、已停用、密码错误一律返回同样提示,避免枚举账号
+    if (!user || !user.isActive) throw new BizException('auth.invalid', 401);
+    if (user.lockedUntil && user.lockedUntil > new Date()) {
+      const minutes = Math.ceil((user.lockedUntil.getTime() - Date.now()) / 60_000);
+      throw new BizException('auth.locked', 423, { minutes });
+    }
+    if (!(await bcrypt.compare(dto.password, user.passwordHash))) {
+      const failed = user.failedLogins + 1;
+      const lock = failed >= MAX_FAILED_LOGINS;
+      await this.prisma.user.update({
+        where: { id: user.id },
+        data: { failedLogins: lock ? 0 : failed, lockedUntil: lock ? new Date(Date.now() + LOCK_MINUTES * 60_000) : null },
+      });
+      await this.audit.log(user.id, lock ? 'auth.locked' : 'auth.login_failed', `user:${user.id}`, { ip, failed });
+      if (lock) throw new BizException('auth.locked', 423, { minutes: LOCK_MINUTES });
+      throw new BizException('auth.invalid', 401);
+    }
+    await this.prisma.user.update({ where: { id: user.id }, data: { failedLogins: 0, lockedUntil: null, lastLoginAt: new Date() } });
+    await this.audit.log(user.id, 'auth.login', `user:${user.id}`, { ip, ua: ua?.slice(0, 200) });
+    return { token: await this.sign(user), mustChangePwd: user.mustChangePwd };
+  }
+
+  @AllowWhenPwdExpired()
+  @Get('me')
+  async me(@CurrentUser() u: AuthUser) {
+    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: u.id }, include: { dept: true } });
+    const company = user.dept?.parentId ? await this.prisma.org.findUnique({ where: { id: user.dept.parentId } }) : null;
+    return {
+      id: user.id,
+      username: user.username,
+      nameZh: user.nameZh,
+      nameEn: user.nameEn,
+      email: user.email,
+      phone: user.phone,
+      position: user.position,
+      locale: user.locale,
+      lastLoginAt: user.lastLoginAt,
+      mustChangePwd: user.mustChangePwd,
+      dept: user.dept && { id: user.dept.id, nameZh: user.dept.nameZh, nameEn: user.dept.nameEn },
+      company: company && { id: company.id, nameZh: company.nameZh, nameEn: company.nameEn },
+      roles: u.roles,
+      permissions: u.permissions,
+    };
+  }
+
+  /** 修改密码:成功后旧令牌全部失效,返回新令牌 */
+  @AllowWhenPwdExpired()
+  @Post('change-password')
+  async changePassword(@CurrentUser() u: AuthUser, @Body(new ZodPipe(changePwdSchema)) dto: z.infer<typeof changePwdSchema>) {
+    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: u.id } });
+    if (!(await bcrypt.compare(dto.oldPassword, user.passwordHash))) throw new BizException('auth.oldPwdWrong');
+    if (dto.oldPassword === dto.newPassword) throw new BizException('auth.pwdSame');
+    const updated = await this.prisma.user.update({
+      where: { id: u.id },
+      data: { passwordHash: await bcrypt.hash(dto.newPassword, 10), mustChangePwd: false, tokenVersion: { increment: 1 } },
+    });
+    await this.audit.log(u.id, 'auth.change_password', `user:${u.id}`);
+    return { token: await this.sign(updated) };
+  }
+
+  @Put('locale')
+  async setLocale(@CurrentUser() u: AuthUser, @Body(new ZodPipe(localeSchema)) dto: z.infer<typeof localeSchema>) {
+    await this.prisma.user.update({ where: { id: u.id }, data: { locale: dto.locale } });
+    return true;
+  }
+}
+
+@Module({ controllers: [AuthController] })
+export class AuthModule {}

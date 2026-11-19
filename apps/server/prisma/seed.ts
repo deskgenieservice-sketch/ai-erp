@@ -1,0 +1,394 @@
+// 演示数据:组织 / 角色(三员分立 + 业务角色)/ 人员 / 主数据 / 审批流 / 近 6 个月报销单
+// 用法:pnpm db:seed(可重复执行:组织、角色、人员、主数据按唯一键 upsert;演示单据只在没有时生成)
+// 演示账号密码统一为 Demo@123,仅限开发环境
+// 说明:使用说明导入知识库、检索索引重建在服务启动时自动完成(见 KbModule / MaintenanceModule)
+import { config } from 'dotenv';
+import { resolve } from 'node:path';
+config({ path: resolve(__dirname, '../../../.env') });
+
+import { Prisma, PrismaClient } from '@prisma/client';
+import bcrypt from 'bcryptjs';
+
+const prisma = new PrismaClient();
+const D = (n: number) => new Prisma.Decimal(n);
+
+// ---------------- 角色 ----------------
+const EMP = ['expense:claim:view', 'expense:claim:create', 'finance:travel:view', 'finance:travel:create', 'finance:loan:view', 'finance:loan:create', 'kb:view'];
+const FIN_ALL = ['finance:voucher:view', 'finance:voucher:manage', 'finance:settings'];
+const TRADE_DOCS = ['sc', 'po', 'gr', 'dn', 'receipt', 'payment'];
+const TRADE_VIEW = [...TRADE_DOCS.map((d) => `trade:${d}:view`), 'trade:stock:view'];
+const TRADE_ALL = [...TRADE_VIEW, ...TRADE_DOCS.map((d) => `trade:${d}:create`)];
+const ENG_DOCS = ['ps', 'bid', 'mc', 'vo', 'om', 'sub', 'ss'];
+const ENG_VIEW = [...ENG_DOCS.map((d) => `eng:${d}:view`), 'eng:dashboard:view'];
+// 项目人员不含项目看板(含毛利等经营数据,只给部门经理、财务、领导)
+const ENG_ALL = [...ENG_DOCS.map((d) => `eng:${d}:view`), ...ENG_DOCS.map((d) => `eng:${d}:create`)];
+// 库管员看不到入库/发货单的价格与金额、库存台账的结存单价与金额(字段权限示例)
+const KEEPER_FIELDS = Object.fromEntries([
+  ...['goods_receipt', 'delivery_note'].flatMap((d) => ['price', 'amount', 'totalAmount', 'baseAmount'].map((f) => [`${d}.${f}`, 'hidden'])),
+  ['stock.avgCost', 'hidden'], ['stock.amount', 'hidden'],
+]);
+const ROLES = [
+  { code: 'super_admin', nameZh: '超级管理员', nameEn: 'Super Administrator', description: '仅用于演示与初始化,生产环境应停用', permissions: ['*'], dataScope: 'all', sort: 0 },
+  { code: 'sysadmin', nameZh: '系统管理员', nameEn: 'System Administrator', description: '三员之一:组织、用户、基础数据、系统配置、备份维护', permissions: ['system:org:manage', 'system:user:manage', 'system:theme', 'system:ai', 'system:integration', 'system:maintenance', 'system:workflow', 'system:coderule', 'masterdata:view', 'masterdata:manage', 'kb:view', 'kb:manage'], dataScope: 'self', sort: 1 },
+  { code: 'secadmin', nameZh: '安全管理员', nameEn: 'Security Administrator', description: '三员之一:定义角色、为用户分配角色', permissions: ['system:role:manage', 'system:role:assign'], dataScope: 'self', sort: 2 },
+  { code: 'auditor', nameZh: '审计管理员', nameEn: 'Auditor', description: '三员之一:只读审计日志', permissions: ['system:audit'], dataScope: 'self', sort: 3 },
+  { code: 'employee', nameZh: '普通员工', nameEn: 'Employee', description: '填报本人单据', permissions: EMP, dataScope: 'self', sort: 10 },
+  { code: 'dept_manager', nameZh: '部门经理', nameEn: 'Department Manager', description: '审批并查看本部门及下级数据', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, 'analytics:view'], dataScope: 'deptTree', sort: 11 },
+  { code: 'finance', nameZh: '财务人员', nameEn: 'Finance Staff', description: '财务审核,收付款,查看全部报销,维护基础数据与知识库', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, 'trade:receipt:create', 'trade:payment:create', ...FIN_ALL, 'analytics:view', 'masterdata:view', 'masterdata:manage', 'kb:manage'], dataScope: 'company', dataScopes: { expense_claim: 'all', travel_claim: 'all', loan_bill: 'all' }, sort: 12 },
+  { code: 'executive', nameZh: '公司领导', nameEn: 'Executive', description: '查看全公司数据与分析', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, 'finance:voucher:view', 'analytics:view'], dataScope: 'all', sort: 13 },
+  // 工程单据按「本部门及下级」共享(同一项目部的人互相可见);其他单据(如报销)仍只看本人
+  {
+    code: 'eng_staff', nameZh: '工程项目人员', nameEn: 'Project Staff', description: '立项、投标、主合同、计量、分包与结算;工程单据部门内共享',
+    permissions: [...ENG_ALL, 'masterdata:view'], dataScope: 'self',
+    dataScopes: Object.fromEntries(['project_setup', 'bid', 'main_contract', 'variation_order', 'owner_measurement', 'sub_contract', 'sub_settlement'].map((d) => [d, 'deptTree'])), sort: 16,
+  },
+  { code: 'trade_staff', nameZh: '贸易业务员', nameEn: 'Trade Staff', description: '销售合同、采购、出入库、收付款全流程', permissions: [...TRADE_ALL, 'masterdata:view'], dataScope: 'self', sort: 14 },
+  { code: 'warehouse_keeper', nameZh: '库管员', nameEn: 'Warehouse Keeper', description: '出入库与库存查询;看不到价格金额(字段权限)', permissions: ['trade:gr:view', 'trade:gr:create', 'trade:dn:view', 'trade:dn:create', 'trade:stock:view'], dataScope: 'dept', fieldPerms: KEEPER_FIELDS, sort: 15 },
+];
+
+// ---------------- 人员 ----------------
+const USERS = [
+  { username: 'admin', nameZh: '超级管理员', nameEn: 'Super Admin', dept: 'OFF', position: '管理员', roles: ['super_admin'] },
+  { username: 'sysadmin', nameZh: '系统管理员', nameEn: 'Sys Admin', dept: 'OFF', position: '信息化专员', roles: ['sysadmin'] },
+  { username: 'secadmin', nameZh: '安全管理员', nameEn: 'Sec Admin', dept: 'OFF', position: '信息安全专员', roles: ['secadmin'] },
+  { username: 'auditor', nameZh: '审计管理员', nameEn: 'Auditor', dept: 'OFF', position: '内审专员', roles: ['auditor'] },
+  { username: 'zhoushi', nameZh: '周十', nameEn: 'Zhou Shi', dept: 'OFF', position: '总经理', roles: ['executive'] },
+  { username: 'zhangsan', nameZh: '张三', nameEn: 'Zhang San', dept: 'ENG', position: '项目工程师', roles: ['employee', 'eng_staff'] },
+  { username: 'lisi', nameZh: '李四', nameEn: 'Li Si', dept: 'ENG', position: '部门经理', roles: ['dept_manager', 'eng_staff'] },
+  { username: 'chenba', nameZh: '陈八', nameEn: 'Chen Ba', dept: 'ENG-ABJ', position: '现场工程师', roles: ['employee', 'eng_staff'] },
+  { username: 'wangwu', nameZh: '王五', nameEn: 'Wang Wu', dept: 'FIN', position: '财务主管', roles: ['finance'] },
+  { username: 'qianqi', nameZh: '钱七', nameEn: 'Qian Qi', dept: 'FIN', position: '会计', roles: ['finance'] },
+  { username: 'zhaoliu', nameZh: '赵六', nameEn: 'Zhao Liu', dept: 'TRD', position: '贸易经理', roles: ['dept_manager', 'trade_staff'] },
+  { username: 'sunjiu', nameZh: '孙九', nameEn: 'Sun Jiu', dept: 'TRD', position: '外贸业务员', roles: ['employee', 'trade_staff'] },
+  { username: 'zhengshiyi', nameZh: '郑十一', nameEn: 'Zheng Shiyi', dept: 'TRD', position: '库管员', roles: ['employee', 'warehouse_keeper'] },
+];
+
+async function main() {
+  const pwd = await bcrypt.hash('Demo@123', 10);
+
+  // —— 组织 ——
+  const company = await prisma.org.upsert({
+    where: { code: 'HQ' }, update: {},
+    create: { code: 'HQ', type: 'company', nameZh: '示例国际工程贸易有限公司', nameEn: 'Demo International Engineering & Trading Co., Ltd.' },
+  });
+  const deptDefs = [
+    { code: 'ENG', nameZh: '海外工程部', nameEn: 'Overseas Engineering Dept.', sort: 1, parent: 'HQ' },
+    { code: 'ENG-ABJ', nameZh: '阿布贾项目部', nameEn: 'Abuja Project Office', sort: 1, parent: 'ENG' },
+    { code: 'TRD', nameZh: '国际贸易部', nameEn: 'International Trade Dept.', sort: 2, parent: 'HQ' },
+    { code: 'FIN', nameZh: '财务部', nameEn: 'Finance Dept.', sort: 3, parent: 'HQ' },
+    { code: 'OFF', nameZh: '综合办公室', nameEn: 'General Office', sort: 4, parent: 'HQ' },
+  ];
+  const org: Record<string, string> = { HQ: company.id };
+  for (const d of deptDefs) {
+    const { parent, ...data } = d;
+    const o = await prisma.org.upsert({ where: { code: d.code }, update: { parentId: org[parent] }, create: { ...data, type: 'dept', parentId: org[parent] } });
+    org[d.code] = o.id;
+  }
+
+  // —— 角色 ——
+  for (const r of ROLES) {
+    const data = { ...r, dataScopes: (r as { dataScopes?: object }).dataScopes ?? {}, fieldPerms: (r as { fieldPerms?: object }).fieldPerms ?? {}, isSystem: true };
+    await prisma.role.upsert({ where: { code: r.code }, update: data, create: data });
+  }
+  // 旧版本(P0)的角色编码,迁移后删除
+  await prisma.role.deleteMany({ where: { code: { in: ['admin'] } } });
+
+  // —— 人员 ——
+  const uid: Record<string, string> = {};
+  for (const u of USERS) {
+    const row = await prisma.user.upsert({
+      where: { username: u.username },
+      update: { deptId: org[u.dept], position: u.position, nameZh: u.nameZh, nameEn: u.nameEn },
+      create: { username: u.username, passwordHash: pwd, nameZh: u.nameZh, nameEn: u.nameEn, position: u.position, deptId: org[u.dept] },
+    });
+    uid[u.username] = row.id;
+    const roleRows = await prisma.role.findMany({ where: { code: { in: u.roles } } });
+    await prisma.userRole.deleteMany({ where: { userId: row.id } });
+    await prisma.userRole.createMany({ data: roleRows.map((r) => ({ userId: row.id, roleId: r.id })) });
+  }
+  const leaders: Record<string, string> = { HQ: 'zhoushi', ENG: 'lisi', 'ENG-ABJ': 'lisi', TRD: 'zhaoliu', FIN: 'wangwu', OFF: 'zhoushi' };
+  for (const [code, user] of Object.entries(leaders)) await prisma.org.update({ where: { id: org[code] }, data: { leaderId: uid[user] } });
+
+  // —— 币种(汇率为演示值)——
+  const currencies = [
+    { code: 'CNY', nameZh: '人民币', nameEn: 'Chinese Yuan', symbol: '¥', rateToBase: 1, isBase: true, sort: 1 },
+    { code: 'USD', nameZh: '美元', nameEn: 'US Dollar', symbol: '$', rateToBase: 7.1, sort: 2 },
+    { code: 'EUR', nameZh: '欧元', nameEn: 'Euro', symbol: '€', rateToBase: 7.7, sort: 3 },
+    { code: 'NGN', nameZh: '尼日利亚奈拉', nameEn: 'Nigerian Naira', symbol: '₦', rateToBase: 0.0046, sort: 4 },
+    { code: 'GHS', nameZh: '加纳塞地', nameEn: 'Ghanaian Cedi', symbol: '₵', rateToBase: 0.46, sort: 5 },
+  ];
+  for (const c of currencies) await prisma.currency.upsert({ where: { code: c.code }, update: {}, create: c });
+
+  // —— 费用科目 ——
+  const subjects = [
+    ['6601', '差旅费', 'Travel'], ['6602', '交通费', 'Local Transport'], ['6603', '办公费', 'Office Supplies'],
+    ['6604', '业务招待费', 'Business Entertainment'], ['6605', '通讯费', 'Telecom'], ['6606', '会议费', 'Meetings'],
+    ['6607', '培训费', 'Training'], ['6608', '签证及外事费', 'Visa & Foreign Affairs'], ['6609', '项目现场费用', 'Site Expenses'],
+    ['6610', '快递及物流费', 'Courier & Logistics'],
+  ];
+  for (const [i, [code, nameZh, nameEn]] of subjects.entries()) {
+    await prisma.expenseSubject.upsert({ where: { code }, update: {}, create: { code, nameZh, nameEn, sort: i } });
+  }
+
+  // —— 项目 ——
+  // 项目统一编码 PJ + 年份 + 流水;老版本的 PRJ-xxx 编码首次运行时改为 PJ 编码
+  const projects = [
+    { code: 'PJ20260001', old: 'PRJ-ENG-001', nameZh: '阿布贾住宅总承包项目', nameEn: 'Abuja Residential EPC Project', kind: 'engineering' },
+    { code: 'PJ20260002', old: 'PRJ-ENG-002', nameZh: '拉各斯物流仓储项目', nameEn: 'Lagos Logistics Warehouse Project', kind: 'engineering' },
+    { code: 'PJ20260003', old: 'PRJ-TRD-001', nameZh: '钢材出口贸易(2026)', nameEn: 'Steel Export Trade (2026)', kind: 'trade' },
+    { code: 'PJ20260004', old: 'PRJ-TRD-002', nameZh: '工程机械进口代理', nameEn: 'Construction Machinery Import Agency', kind: 'trade' },
+  ];
+  for (const { old, ...p } of projects) {
+    const legacy = await prisma.project.findUnique({ where: { code: old } });
+    if (legacy) await prisma.project.update({ where: { id: legacy.id }, data: { code: p.code } });
+    else await prisma.project.upsert({ where: { code: p.code }, update: {}, create: p });
+  }
+  // 其他非 PJ 编码的项目(早期测试数据)依次补发 PJ 编码
+  let pjSeq = Math.max(4, ...(await prisma.project.findMany({ where: { code: { startsWith: 'PJ2026' } } })).map((p) => Number(p.code.slice(6)) || 0));
+  for (const p of await prisma.project.findMany({ where: { NOT: { code: { startsWith: 'PJ' } } }, orderBy: { createdAt: 'asc' } })) {
+    pjSeq += 1;
+    await prisma.project.update({ where: { id: p.id }, data: { code: `PJ2026${String(pjSeq).padStart(4, '0')}` } });
+  }
+  await prisma.docSequence.upsert({ where: { key: 'PJ2026' }, create: { key: 'PJ2026', value: pjSeq }, update: { value: pjSeq } });
+
+  // —— 往来单位 / 物料 ——
+  const partners = [
+    { code: 'C-NG-001', nameZh: '阿布贾联邦首都区开发署', nameEn: 'FCT Development Authority, Abuja', kinds: ['customer'], country: 'Nigeria', contact: 'Musa Ibrahim' },
+    { code: 'C-GH-001', nameZh: '阿克拉建材贸易公司', nameEn: 'Accra Building Materials Trading Ltd.', kinds: ['customer'], country: 'Ghana', contact: 'Kwame Mensah' },
+    { code: 'S-CN-001', nameZh: '唐山钢铁集团有限公司', nameEn: 'Tangshan Iron & Steel Group Co., Ltd.', kinds: ['supplier'], country: 'China', contact: '刘经理' },
+    { code: 'S-NG-001', nameZh: '拉各斯本地劳务分包公司', nameEn: 'Lagos Local Labour Subcontractor Ltd.', kinds: ['subcontractor', 'supplier'], country: 'Nigeria', contact: 'Chinedu Okafor' },
+  ];
+  for (const p of partners) await prisma.partner.upsert({ where: { code: p.code }, update: {}, create: p });
+  const items = [
+    { code: 'M-STL-001', nameZh: '热轧带肋钢筋 HRB400', nameEn: 'Hot-rolled Ribbed Rebar HRB400', spec: 'Φ12mm', uom: 't', category: '钢材', hsCode: '7214200000' },
+    { code: 'M-CEM-001', nameZh: '普通硅酸盐水泥 P.O 42.5', nameEn: 'Ordinary Portland Cement P.O 42.5', spec: '50kg/袋', uom: 'bag', category: '水泥', hsCode: '2523290000' },
+    { code: 'M-EQP-001', nameZh: '履带式液压挖掘机', nameEn: 'Crawler Hydraulic Excavator', spec: '20t', uom: 'set', category: '工程机械', hsCode: '8429521200' },
+    { code: 'M-ELE-001', nameZh: '铜芯电力电缆 YJV', nameEn: 'Copper Power Cable YJV', spec: '3×95+1×50', uom: 'm', category: '电气', hsCode: '8544492100' },
+  ];
+  for (const it of items) await prisma.item.upsert({ where: { code: it.code }, update: {}, create: it });
+
+  await seedFinance();
+
+  // —— 仓库 ——
+  const warehouses = [
+    { code: 'WH-TJ', nameZh: '天津港保税仓', nameEn: 'Tianjin Port Bonded Warehouse', location: '天津市滨海新区' },
+    { code: 'WH-LOS', nameZh: '拉各斯仓库', nameEn: 'Lagos Warehouse', location: 'Apapa, Lagos, Nigeria' },
+  ];
+  for (const w of warehouses) await prisma.warehouse.upsert({ where: { code: w.code }, update: {}, create: w });
+
+  // —— 贸易审批流(条件节点示例:金额超过阈值才经总经理)——
+  const leader = { key: 'leader', nameZh: '部门负责人审批', nameEn: 'Department Head', assignee: { type: 'deptLeader' } };
+  const fin = { key: 'finance', nameZh: '财务审核', nameEn: 'Finance Review', assignee: { type: 'role', value: 'finance', mode: 'any' } };
+  const ceo = (amount: number) => ({ key: 'ceo', nameZh: '总经理审批', nameEn: 'General Manager', assignee: { type: 'role', value: 'executive', mode: 'any' }, condition: { field: 'baseAmount', op: '>', value: amount } });
+  const tradeFlows: [string, string, string, object[]][] = [
+    ['sales_contract', '销售合同审批', 'Sales Contract Approval', [leader, ceo(1_000_000)]],
+    ['purchase_order', '采购订单审批', 'Purchase Order Approval', [leader, fin, ceo(500_000)]],
+    ['goods_receipt', '入库审批', 'Goods Receipt Approval', [leader]],
+    ['delivery_note', '发货审批', 'Delivery Approval', [leader]],
+    ['receipt', '收款确认', 'Receipt Confirmation', [fin]],
+    ['payment', '付款审批', 'Payment Approval', [leader, fin, ceo(200_000)]],
+    ['project_setup', '项目立项审批', 'Project Initiation Approval', [leader, ceo(0)]],
+    ['bid', '投标报价审批', 'Bid Approval', [leader, ceo(0)]],
+    ['main_contract', '主合同审批', 'Main Contract Approval', [leader, fin, ceo(0)]],
+    ['variation_order', '变更签证审批', 'Variation Order Approval', [leader, fin, ceo(200_000)]],
+    ['owner_measurement', '业主计量审批', 'Owner Measurement Approval', [leader, fin]],
+    ['sub_contract', '分包合同审批', 'Subcontract Approval', [leader, fin, ceo(1_000_000)]],
+    ['sub_settlement', '对下结算审批', 'Settlement Approval', [leader, fin]],
+    ['loan_bill', '借款审批', 'Loan Approval', [leader, fin]],
+    ['travel_claim', '差旅报销审批', 'Travel Claim Approval', [leader, fin]],
+  ];
+  for (const [docType, nameZh, nameEn, steps] of tradeFlows) {
+    await prisma.wfDefinition.upsert({ where: { docType }, update: {}, create: { docType, nameZh, nameEn, steps: steps as Prisma.InputJsonValue } });
+  }
+
+  // —— 审批流:报销单 = 部门负责人 → 财务审核 ——
+  await prisma.wfDefinition.upsert({
+    where: { docType: 'expense_claim' }, update: {},
+    create: {
+      docType: 'expense_claim', nameZh: '通用报销单审批', nameEn: 'Expense Claim Approval',
+      steps: [
+        { key: 'leader', nameZh: '部门负责人审批', nameEn: 'Department Head', assignee: { type: 'deptLeader' } },
+        { key: 'finance', nameZh: '财务审核', nameEn: 'Finance Review', assignee: { type: 'role', value: 'finance' } },
+      ],
+    },
+  });
+
+  await seedDemoClaims(uid, org);
+  console.log('种子数据完成。演示账号密码均为 Demo@123:');
+  console.log('  业务:zhangsan/chenba/sunjiu(员工) lisi/zhaoliu(部门经理) wangwu(财务) zhoushi(总经理)');
+  console.log('  三员:sysadmin(系统) secadmin(安全) auditor(审计);admin 为超级管理员');
+}
+
+/** 财务:会计科目表、默认公司帐套、费用科目 → 会计科目映射、历史合同补 CT 编码 */
+async function seedFinance() {
+  // [编码, 名称, 英文, 类别, 方向, 末级, 辅助核算(d 部门 p 项目 b 往来 e 员工 c 合同)]
+  const A: [string, string, string, string, string, boolean, string][] = [
+    ['1001', '库存现金', 'Cash on hand', 'asset', 'debit', true, ''],
+    ['1002', '银行存款', 'Bank deposits', 'asset', 'debit', true, 'p'],
+    ['1122', '应收账款', 'Accounts receivable', 'asset', 'debit', true, 'pbc'],
+    ['1123', '预付账款', 'Prepayments', 'asset', 'debit', true, 'pbc'],
+    ['1125', '合同资产-质保金', 'Contract asset - retention', 'asset', 'debit', true, 'pbc'],
+    ['1221', '其他应收款', 'Other receivables', 'asset', 'debit', false, ''],
+    ['1221.01', '其他应收款-员工借款', 'Employee advances', 'asset', 'debit', true, 'e'],
+    ['1405', '库存商品', 'Inventory', 'asset', 'debit', true, 'p'],
+    ['1199', '内部往来', 'Inter-unit current account', 'asset', 'debit', true, 'p'],
+    ['2202', '应付账款', 'Accounts payable', 'liability', 'credit', false, ''],
+    ['2202.01', '应付账款-货款及分包款', 'AP - trade & subcontract', 'liability', 'credit', true, 'pbc'],
+    ['2202.02', '应付账款-质保金', 'AP - retention', 'liability', 'credit', true, 'pbc'],
+    ['2203', '预收账款', 'Advances from customers', 'liability', 'credit', true, 'pbc'],
+    ['2211', '应付职工薪酬', 'Payroll payable', 'liability', 'credit', true, 'd'],
+    ['2221', '应交税费', 'Taxes payable', 'liability', 'credit', true, ''],
+    ['2241', '其他应付款', 'Other payables', 'liability', 'credit', false, ''],
+    ['2241.01', '其他应付款-员工报销', 'Employee reimbursements payable', 'liability', 'credit', true, 'e'],
+    ['4001', '实收资本', 'Paid-in capital', 'equity', 'credit', true, ''],
+    ['5401', '合同履约成本', 'Contract fulfilment cost', 'cost', 'debit', false, ''],
+    ['5401.01', '合同履约成本-分包成本', 'Contract cost - subcontract', 'cost', 'debit', true, 'pc'],
+    ['5401.02', '合同履约成本-其他直接费', 'Contract cost - other direct', 'cost', 'debit', true, 'p'],
+    ['6001', '主营业务收入', 'Revenue', 'income', 'credit', false, ''],
+    ['6001.01', '主营业务收入-贸易', 'Revenue - trading', 'income', 'credit', true, 'pc'],
+    ['6001.02', '主营业务收入-工程', 'Revenue - construction', 'income', 'credit', true, 'pc'],
+    ['6401', '主营业务成本', 'Cost of sales', 'expense', 'debit', true, 'p'],
+    ['6602', '管理费用', 'Administrative expenses', 'expense', 'debit', false, ''],
+    ['6602.01', '管理费用-差旅费', 'Travel', 'expense', 'debit', true, 'd'],
+    ['6602.02', '管理费用-交通费', 'Local transport', 'expense', 'debit', true, 'd'],
+    ['6602.03', '管理费用-办公费', 'Office expenses', 'expense', 'debit', true, 'd'],
+    ['6602.04', '管理费用-业务招待费', 'Entertainment', 'expense', 'debit', true, 'd'],
+    ['6602.05', '管理费用-通讯费', 'Telecom', 'expense', 'debit', true, 'd'],
+    ['6602.06', '管理费用-会议费', 'Meetings', 'expense', 'debit', true, 'd'],
+    ['6602.07', '管理费用-培训费', 'Training', 'expense', 'debit', true, 'd'],
+    ['6602.08', '管理费用-签证及外事费', 'Visa & foreign affairs', 'expense', 'debit', true, 'd'],
+    ['6602.09', '管理费用-快递物流费', 'Courier & logistics', 'expense', 'debit', true, 'd'],
+  ];
+  for (const [i, [code, nameZh, nameEn, category, direction, isLeaf, aux]] of A.entries()) {
+    const data = {
+      nameZh, nameEn, category, direction, isLeaf, parentCode: code.includes('.') ? code.split('.')[0] : null, sort: i,
+      auxDept: aux.includes('d'), auxProject: aux.includes('p'), auxPartner: aux.includes('b'), auxEmployee: aux.includes('e'), auxContract: aux.includes('c'),
+    };
+    await prisma.account.upsert({ where: { code }, update: {}, create: { code, ...data } });
+  }
+  // 费用科目 → 会计科目(项目现场费用记合同履约成本)
+  const subjectMap: Record<string, string> = {
+    '6601': '6602.01', '6602': '6602.02', '6603': '6602.03', '6604': '6602.04', '6605': '6602.05',
+    '6606': '6602.06', '6607': '6602.07', '6608': '6602.08', '6609': '5401.02', '6610': '6602.09',
+  };
+  for (const [code, accountCode] of Object.entries(subjectMap)) await prisma.expenseSubject.updateMany({ where: { code, accountCode: null }, data: { accountCode } });
+
+  await prisma.accountBook.upsert({
+    where: { code: 'HQ' }, update: {},
+    create: { code: 'HQ', nameZh: '公司本部帐套', nameEn: 'Head Office Ledger', type: 'company', isDefault: true, startPeriod: '2026-01' },
+  });
+
+  // 历史数据:已审批的合同补 CT 编码;无项目的贸易合同归到贸易项目下
+  const tradeProject = await prisma.project.findUnique({ where: { code: 'PJ20260003' } });
+  if (tradeProject) {
+    await prisma.salesContract.updateMany({ where: { projectId: null }, data: { projectId: tradeProject.id } });
+    await prisma.purchaseOrder.updateMany({ where: { projectId: null }, data: { projectId: tradeProject.id } });
+  }
+  let ct = (await prisma.docSequence.findUnique({ where: { key: 'CT2026' } }))?.value ?? 0;
+  const models = ['salesContract', 'purchaseOrder', 'mainContract', 'subContract'] as const;
+  for (const m of models) {
+    const delegate = prisma[m] as unknown as { findMany(a: object): Promise<{ id: string }[]>; update(a: object): Promise<unknown> };
+    for (const row of await delegate.findMany({ where: { status: 'approved', contractCode: null }, orderBy: { createdAt: 'asc' }, select: { id: true } })) {
+      ct += 1;
+      await delegate.update({ where: { id: row.id }, data: { contractCode: `CT2026${String(ct).padStart(4, '0')}` } });
+    }
+  }
+  await prisma.docSequence.upsert({ where: { key: 'CT2026' }, create: { key: 'CT2026', value: ct }, update: { value: ct } });
+}
+
+/** 近 6 个月的演示报销单(已存在 30 张以上则跳过),用于数据分析看板 */
+async function seedDemoClaims(uid: Record<string, string>, org: Record<string, string>) {
+  if ((await prisma.expenseClaim.count()) >= 30) return;
+  const subjects = Object.fromEntries((await prisma.expenseSubject.findMany()).map((s) => [s.code, s.id]));
+  const projects = Object.fromEntries((await prisma.project.findMany()).map((p) => [p.code, p.id]));
+  const rates: Record<string, number> = { CNY: 1, USD: 7.1, NGN: 0.0046, GHS: 0.46, EUR: 7.7 };
+  const def = await prisma.wfDefinition.findUniqueOrThrow({ where: { docType: 'expense_claim' } });
+
+  // 固定种子的伪随机数,保证每次生成结果一致
+  let seed = 20261119;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
+  const pick = <T>(arr: T[]) => arr[Math.floor(rnd() * arr.length)];
+
+  const people = [
+    { u: 'zhangsan', dept: 'ENG', proj: ['PRJ-ENG-001', 'PRJ-ENG-002'], leader: 'lisi' },
+    { u: 'chenba', dept: 'ENG-ABJ', proj: ['PRJ-ENG-001'], leader: 'lisi' },
+    { u: 'lisi', dept: 'ENG', proj: ['PRJ-ENG-001', 'PRJ-ENG-002'], leader: 'zhoushi' },
+    { u: 'sunjiu', dept: 'TRD', proj: ['PRJ-TRD-001', 'PRJ-TRD-002'], leader: 'zhaoliu' },
+    { u: 'zhaoliu', dept: 'TRD', proj: ['PRJ-TRD-001'], leader: 'zhoushi' },
+  ];
+  const templates = [
+    { reason: '项目现场考察差旅', lines: [['6601', 'USD', 380, 520, '往返机票'], ['6601', 'NGN', 120000, 260000, '酒店住宿'], ['6602', 'NGN', 8000, 30000, '当地交通']] },
+    { reason: '业主协调会议及接待', lines: [['6604', 'NGN', 60000, 180000, '业主工作餐'], ['6602', 'NGN', 5000, 15000, '会议往返交通']] },
+    { reason: '签证及工作许可办理', lines: [['6608', 'USD', 150, 420, '签证费'], ['6610', 'CNY', 60, 260, '材料快递']] },
+    { reason: '现场办公用品采购', lines: [['6603', 'NGN', 25000, 90000, '办公用品'], ['6605', 'NGN', 10000, 30000, '通讯费']] },
+    { reason: '客户拜访及展会', lines: [['6601', 'USD', 300, 700, '机票'], ['6606', 'USD', 200, 600, '展会费用'], ['6604', 'GHS', 400, 1500, '客户接待']] },
+    { reason: '项目现场临时费用', lines: [['6609', 'NGN', 50000, 250000, '现场临时用工'], ['6610', 'NGN', 8000, 40000, '物资转运']] },
+  ];
+
+  const today = new Date('2026-11-19');
+  for (let i = 0; i < 64; i++) {
+    const p = pick(people);
+    const t = pick(templates);
+    const docDate = new Date(today.getTime() - Math.floor(rnd() * 175) * 86_400_000);
+    const ymd = docDate.toISOString().slice(0, 10).replaceAll('-', '');
+    const seqRow = await prisma.docSequence.upsert({ where: { key: `BX${ymd}` }, create: { key: `BX${ymd}`, value: 1 }, update: { value: { increment: 1 } } });
+    const docNo = `BX${ymd}${String(seqRow.value).padStart(4, '0')}`;
+
+    const projectCode = pick(p.proj);
+    const lines = t.lines.map(([code, cur, min, max, desc], idx) => {
+      const amount = Math.round((Number(min) + rnd() * (Number(max) - Number(min))) * 100) / 100;
+      const rate = rates[String(cur)];
+      return {
+        seq: idx + 1, subjectId: subjects[String(code)], projectId: projects[projectCode], costDeptId: org[p.dept],
+        occurDate: docDate, currency: String(cur), rate: D(rate), amount: D(amount), baseAmount: D(Math.round(amount * rate * 100) / 100),
+        description: String(desc),
+      };
+    });
+    const total = lines.reduce((s, l) => s.add(l.baseAmount), D(0));
+
+    // 状态分布:近两周多为审批中,早期多为已完成,少量驳回
+    const ageDays = (today.getTime() - docDate.getTime()) / 86_400_000;
+    const r = rnd();
+    const status = ageDays < 14 && r < 0.6 ? 'approving' : r < 0.08 ? 'rejected' : 'approved';
+
+    const claim = await prisma.expenseClaim.create({
+      data: {
+        docNo, docDate, companyId: org.HQ, deptId: org[p.dept], claimantId: uid[p.u], handlerId: uid[p.u], createdById: uid[p.u],
+        reason: `${t.reason}-${projectCode}`, attachmentCount: 1 + Math.floor(rnd() * 6), currency: 'CNY',
+        totalAmount: total, payAmount: total, status, lines: { create: lines },
+      },
+    });
+
+    // 审批轨迹:提交 → 部门负责人(4~40 小时)→ 财务(2~30 小时)
+    const submitAt = new Date(docDate.getTime() + 9 * 3_600_000);
+    const t1 = new Date(submitAt.getTime() + (4 + rnd() * 36) * 3_600_000);
+    const t2 = new Date(t1.getTime() + (2 + rnd() * 28) * 3_600_000);
+    const inst = await prisma.wfInstance.create({
+      data: {
+        docType: 'expense_claim', docId: claim.id, docNo, title: claim.reason, amount: total, currency: 'CNY',
+        initiatorId: uid[p.u], status: status === 'approving' ? 'running' : status, currentStep: status === 'approving' ? 0 : 1,
+        steps: { deptId: org[p.dept], list: def.steps } as Prisma.InputJsonValue, createdAt: submitAt,
+        finishedAt: status === 'approved' ? t2 : status === 'rejected' ? t1 : null,
+      },
+    });
+    const leaderTask = {
+      instanceId: inst.id, stepIndex: 0, stepNameZh: '部门负责人审批', stepNameEn: 'Department Head', assigneeId: uid[p.leader], createdAt: submitAt,
+    };
+    if (status === 'approving') {
+      await prisma.wfTask.create({ data: { ...leaderTask, status: 'pending' } });
+    } else if (status === 'rejected') {
+      await prisma.wfTask.create({ data: { ...leaderTask, status: 'rejected', comment: '事由不清晰,请补充项目说明', actedAt: t1 } });
+    } else {
+      await prisma.wfTask.create({ data: { ...leaderTask, status: 'approved', comment: '同意', actedAt: t1 } });
+      await prisma.wfTask.create({ data: { instanceId: inst.id, stepIndex: 1, stepNameZh: '财务审核', stepNameEn: 'Finance Review', assigneeId: uid.wangwu, status: 'approved', comment: '审核通过', createdAt: t1, actedAt: t2 } });
+    }
+    await prisma.expenseClaim.update({ where: { id: claim.id }, data: { wfInstanceId: inst.id } });
+  }
+}
+
+main()
+  .catch((e) => {
+    console.error(e);
+    process.exit(1);
+  })
+  .finally(() => prisma.$disconnect());

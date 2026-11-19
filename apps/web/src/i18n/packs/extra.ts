@@ -1,0 +1,56 @@
+// 审批流程配置、库存查询、单据打印、主数据导入导出词条
+const pack = {
+  'zh-CN': {
+    wfcfg: {
+      title: '审批流程配置', configured: '已配置', notConfigured: '未配置', enabled: '启用', disabled: '停用',
+      snapshotTip: '修改只影响之后提交的单据,审批中的单据按提交时的流程快照继续',
+      nameZh: '流程名称(中文)', nameEn: '流程名称(英文)', steps: '审批节点', addStep: '新增节点', newStep: '新节点',
+      stepNameZh: '节点名称(中文)', stepNameEn: '节点名称(英文)', assigneeType: '审批人类型',
+      deptLeader: '部门负责人', role: '角色', user: '指定人员', pickRole: '请选择角色', pickUser: '请选择人员',
+      modeAny: '或签(任一人)', modeAll: '会签(全部)', condition: '条件(满足时才经过此节点)',
+      preview: '{{field}} {{op}} {{value}} 时才经过此节点',
+      nameRequired: '请填写流程中英文名称', needStep: '请至少添加一个审批节点', stepInvalid: '第 {{row}} 个节点信息不完整',
+    },
+    stock: {
+      title: '库存查询', keywordHint: '物料编码 / 名称', itemCode: '物料编码', itemName: '物料名称', spec: '规格', uom: '单位',
+      warehouse: '仓库', qty: '结存数量', lastMove: '最近变动', avgCost: '结存单价', amount: '结存金额', unitCost: '单价', moveAmount: '金额', moves: '流水', moveDate: '日期', docType: '单据类型',
+      inQty: '入库数量', outQty: '出库数量',
+    },
+    print: {
+      print: '打印', amountCn: '金额大写:', approvals: '审批记录', step: '环节', approver: '审批人', result: '结果',
+      maker: '制单人', reviewer: '审核', sigApprove: '批准', date: '日期',
+      st: { approved: '同意', rejected: '驳回', pending: '待处理', cancelled: '已取消', transferred: '已转办' },
+    },
+    mdx: {
+      export: '导出', template: '下载模板', import: '导入', templateSuffix: '导入模板', importResult: '导入结果',
+      created: '新增', updated: '更新', failed: '失败', row: '行号', reason: '失败原因',
+    },
+  },
+  'en-US': {
+    wfcfg: {
+      title: 'Approval Workflow', configured: 'Configured', notConfigured: 'Not set', enabled: 'Enabled', disabled: 'Disabled',
+      snapshotTip: 'Changes only affect documents submitted afterwards; documents under approval continue with the workflow snapshot taken at submission',
+      nameZh: 'Workflow name (ZH)', nameEn: 'Workflow name (EN)', steps: 'Approval steps', addStep: 'Add step', newStep: 'New step',
+      stepNameZh: 'Step name (ZH)', stepNameEn: 'Step name (EN)', assigneeType: 'Approver type',
+      deptLeader: 'Department head', role: 'Role', user: 'Specific user', pickRole: 'Select a role', pickUser: 'Select a user',
+      modeAny: 'Any one approves', modeAll: 'All must approve', condition: 'Condition (step applies only when met)',
+      preview: 'This step applies only when {{field}} {{op}} {{value}}',
+      nameRequired: 'Please enter the workflow name in both languages', needStep: 'Add at least one approval step', stepInvalid: 'Step {{row}} is incomplete',
+    },
+    stock: {
+      title: 'Stock Inquiry', keywordHint: 'Item code / name', itemCode: 'Item Code', itemName: 'Item Name', spec: 'Specification', uom: 'UoM',
+      warehouse: 'Warehouse', qty: 'On-hand Qty', lastMove: 'Last Movement', avgCost: 'Average Cost', amount: 'Stock Value', unitCost: 'Unit Cost', moveAmount: 'Amount', moves: 'Movements', moveDate: 'Date', docType: 'Document Type',
+      inQty: 'Qty In', outQty: 'Qty Out',
+    },
+    print: {
+      print: 'Print', amountCn: 'Amount in words (CN): ', approvals: 'Approval Records', step: 'Step', approver: 'Approver', result: 'Result',
+      maker: 'Prepared by', reviewer: 'Reviewed by', sigApprove: 'Approved by', date: 'Date',
+      st: { approved: 'Approved', rejected: 'Rejected', pending: 'Pending', cancelled: 'Cancelled', transferred: 'Transferred' },
+    },
+    mdx: {
+      export: 'Export', template: 'Download Template', import: 'Import', templateSuffix: 'import-template', importResult: 'Import Result',
+      created: 'Created', updated: 'Updated', failed: 'Failed', row: 'Row', reason: 'Reason',
+    },
+  },
+};
+export default pack;

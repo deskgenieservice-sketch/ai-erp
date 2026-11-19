@@ -1,0 +1,1256 @@
+// AI-ERP 数据模型
+// 约定:
+//  - 主数据一律中英双语字段 nameZh / nameEn,前端按当前语言取值
+//  - 金额 Decimal(18,2),汇率 Decimal(18,6),金额计算在服务端完成,不信任前端
+//  - 单据通用字段:docNo / status / createdById / wfInstanceId,由「单据引擎 + 审批流」统一驱动
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [pg_trgm, vector]
+}
+
+// ============ 组织与权限 ============
+
+model Org {
+  id        String   @id @default(cuid())
+  code      String   @unique
+  nameZh    String
+  nameEn    String
+  type      String // company | dept
+  parentId  String?
+  parent    Org?     @relation("OrgTree", fields: [parentId], references: [id])
+  children  Org[]    @relation("OrgTree")
+  leaderId  String? // 部门负责人(审批流 deptLeader 节点用)
+  sort      Int      @default(0)
+  createdAt DateTime @default(now())
+
+  users User[] @relation("UserDept")
+
+  // 被业务单据引用(外键 Restrict:有单据引用的组织不能删)
+  claimsAsCompany ExpenseClaim[]     @relation("ClaimCompany")
+  scs             SalesContract[]    @relation("ScDept")
+  pos             PurchaseOrder[]    @relation("PoDept")
+  grs             GoodsReceipt[]     @relation("GrDept")
+  dns             DeliveryNote[]     @relation("DnDept")
+  fbs             FundBill[]         @relation("FbDept")
+  pss             ProjectSetup[]     @relation("PsDept")
+  bds             Bid[]              @relation("BdDept")
+  mcs             MainContract[]     @relation("McDept")
+  oms             OwnerMeasurement[] @relation("OmDept")
+  vos             VariationOrder[]   @relation("VoDept")
+  sbs             SubContract[]      @relation("SbDept")
+  sss             SubSettlement[]    @relation("SsDept")
+  lbs             LoanBill[]         @relation("LbDept")
+  tcs             TravelClaim[]      @relation("TcDept")
+  claimsAsDept    ExpenseClaim[]     @relation("ClaimDept")
+  claimLinesCost  ExpenseClaimLine[] @relation("ClaimLineCostDept")
+}
+
+model User {
+  id            String     @id @default(cuid())
+  username      String     @unique
+  passwordHash  String
+  nameZh        String
+  nameEn        String
+  email         String?
+  position      String?
+  deptId        String?
+  dept          Org?       @relation("UserDept", fields: [deptId], references: [id])
+  phone         String?
+  locale        String     @default("zh-CN")
+  isActive      Boolean    @default(true)
+  // 账号安全
+  tokenVersion  Int        @default(0) // 改密/停用/重置时 +1,旧令牌立即失效
+  failedLogins  Int        @default(0)
+  lockedUntil   DateTime?
+  lastLoginAt   DateTime?
+  mustChangePwd Boolean    @default(false)
+  roles         UserRole[]
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  claimsAsClaimant ExpenseClaim[] @relation("ClaimClaimant")
+  claimsAsCreator  ExpenseClaim[] @relation("ClaimCreator")
+}
+
+model Role {
+  id            String     @id @default(cuid())
+  code          String     @unique
+  nameZh        String
+  nameEn        String
+  description   String?
+  permissions   String[] // 功能权限点,支持通配:"*"、"expense:*"
+  // 数据权限:默认范围 + 按资源覆盖,如 { "expense_claim": "all" }
+  dataScope     String     @default("self") // self | dept | deptTree | company | all | custom
+  dataScopes    Json       @default("{}")
+  customDeptIds String[] // dataScope = custom 时生效(含下级)
+  // 字段权限:{ "purchase_order.price": "hidden", "partner.bankAccount": "readonly" }
+  fieldPerms    Json       @default("{}")
+  isSystem      Boolean    @default(false) // 内置角色不可删除
+  sort          Int        @default(0)
+  users         UserRole[]
+}
+
+model UserRole {
+  userId String
+  roleId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role   Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+}
+
+// ============ 系统设置(主题/品牌/AI 等,key-value) ============
+
+model Setting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+  updatedBy String?
+}
+
+// 用户偏好(工作台收藏等)
+model UserPref {
+  userId String
+  key    String
+  value  Json
+
+  @@id([userId, key])
+}
+
+// 单据编号流水
+model DocSequence {
+  key   String @id // 如 BX20261119
+  value Int
+}
+
+// ============ 基础数据 ============
+
+model Currency {
+  code       String  @id // ISO 4217:CNY/USD/NGN...
+  nameZh     String
+  nameEn     String
+  symbol     String?
+  rateToBase Decimal @db.Decimal(18, 6) // 默认汇率:日期汇率表里查不到时使用
+  isBase     Boolean @default(false)
+  isActive   Boolean @default(true)
+  sort       Int     @default(0)
+
+  rates ExchangeRate[]
+}
+
+/// 日期汇率表:单据按「单据日期当天或之前最近一条」取汇率
+model ExchangeRate {
+  id            String   @id @default(cuid())
+  currency      String
+  effectiveDate DateTime @db.Date
+  rate          Decimal  @db.Decimal(18, 6) // 1 单位外币 = rate 本位币
+  isActive      Boolean  @default(true)
+  remark        String?
+  createdAt     DateTime @default(now())
+
+  cur Currency @relation(fields: [currency], references: [code])
+
+  @@unique([currency, effectiveDate])
+  @@index([currency, effectiveDate(sort: Desc)])
+}
+
+model ExpenseSubject {
+  id          String  @id @default(cuid())
+  code        String  @unique
+  nameZh      String
+  nameEn      String
+  accountCode String? // 对应会计科目(末级),生成凭证时使用
+  isActive    Boolean @default(true)
+  sort        Int     @default(0)
+
+  claimLines ExpenseClaimLine[]
+}
+
+model Project {
+  id         String   @id @default(cuid())
+  code       String   @unique
+  nameZh     String
+  nameEn     String
+  kind       String // engineering | trade
+  status     String   @default("active")
+  // 工程项目(立项审批通过后由系统写入)
+  clientId   String?
+  managerId  String?
+  country    String?
+  targetCost Decimal? @db.Decimal(18, 2)
+  createdAt  DateTime @default(now())
+
+  claimLines ExpenseClaimLine[]
+  scs        SalesContract[]    @relation("ScProject")
+  pos        PurchaseOrder[]    @relation("PoProject")
+  bds        Bid[]              @relation("BdProject")
+  mcs        MainContract[]     @relation("McProject")
+  oms        OwnerMeasurement[] @relation("OmProject")
+  vos        VariationOrder[]   @relation("VoProject")
+  sbs        SubContract[]      @relation("SbProject")
+  sss        SubSettlement[]    @relation("SsProject")
+}
+
+// ============ 审批流(通用,按 docType 挂到任意单据) ============
+
+model WfDefinition {
+  id      String  @id @default(cuid())
+  docType String  @unique
+  nameZh  String
+  nameEn  String
+  // 节点数组:[{ key, nameZh, nameEn, assignee: { type: 'deptLeader' | 'role' | 'user', value? } }]
+  // P1 升级为 BPMN(bpmn-js 设计器),这里的结构作为"简单线性流程"继续保留
+  steps   Json
+  enabled Boolean @default(true)
+}
+
+model WfInstance {
+  id          String    @id @default(cuid())
+  docType     String
+  docId       String
+  docNo       String
+  title       String
+  amount      Decimal?  @db.Decimal(18, 2)
+  currency    String?
+  initiatorId String
+  status      String // running | approved | rejected | withdrawn
+  currentStep Int       @default(0)
+  steps       Json // 发起时冻结的流程定义快照,后续改定义不影响在途单据
+  createdAt   DateTime  @default(now())
+  finishedAt  DateTime?
+  tasks       WfTask[]
+
+  @@index([docType, docId])
+  @@index([initiatorId])
+}
+
+model WfTask {
+  id         String     @id @default(cuid())
+  instanceId String
+  instance   WfInstance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
+  stepIndex  Int
+  stepNameZh String
+  stepNameEn String
+  assigneeId String
+  status     String // pending | approved | rejected | cancelled
+  comment    String?
+  actedAt    DateTime?
+  createdAt  DateTime   @default(now())
+
+  @@index([assigneeId, status])
+}
+
+// ============ 业务:通用报销单 ============
+
+model ExpenseClaim {
+  id              String             @id @default(cuid())
+  docNo           String             @unique
+  docDate         DateTime           @db.Date
+  companyId       String
+  deptId          String
+  claimantId      String // 报销人
+  handlerId       String // 经办人
+  sourceSystem    String             @default("manual")
+  currency        String             @default("CNY") // 本位币
+  totalAmount     Decimal            @default(0) @db.Decimal(18, 2) // 报销金额(本位币)
+  loanOffset      Decimal            @default(0) @db.Decimal(18, 2) // 核销借款(P4 借款单上线后生效)
+  payAmount       Decimal            @default(0) @db.Decimal(18, 2) // 实付金额
+  attachmentCount Int                @default(0)
+  reason          String
+  remark          String?
+  payeeName       String?
+  payeeBank       String?
+  payeeAccount    String?
+  status          String             @default("draft") // draft | approving | approved | rejected | withdrawn
+  wfInstanceId    String?
+  createdById     String
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  lines           ExpenseClaimLine[]
+
+  company   Org  @relation("ClaimCompany", fields: [companyId], references: [id])
+  dept      Org  @relation("ClaimDept", fields: [deptId], references: [id])
+  claimant  User @relation("ClaimClaimant", fields: [claimantId], references: [id])
+  createdBy User @relation("ClaimCreator", fields: [createdById], references: [id])
+
+  @@index([deptId, docDate])
+  @@index([claimantId])
+  @@index([createdById])
+}
+
+model ExpenseClaimLine {
+  id          String       @id @default(cuid())
+  claimId     String
+  claim       ExpenseClaim @relation(fields: [claimId], references: [id], onDelete: Cascade)
+  seq         Int
+  subjectId   String
+  projectId   String?
+  costDeptId  String?
+  occurDate   DateTime?    @db.Date
+  currency    String
+  rate        Decimal      @db.Decimal(18, 6)
+  amount      Decimal      @db.Decimal(18, 2) // 原币金额
+  baseAmount  Decimal      @db.Decimal(18, 2) // 本位币金额 = amount * rate
+  description String?
+
+  subject  ExpenseSubject @relation(fields: [subjectId], references: [id])
+  project  Project?       @relation(fields: [projectId], references: [id])
+  costDept Org?           @relation("ClaimLineCostDept", fields: [costDeptId], references: [id])
+
+  @@index([claimId])
+}
+
+// ============ 审计日志(扩展点:所有单据关键动作留痕) ============
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  action    String // 如 expense_claim.submit
+  target    String? // docType:docId
+  detail    Json?
+  createdAt DateTime @default(now())
+
+  @@index([target])
+}
+
+// ============ 协同:消息 / 沟通 / 授权访问 / 附件 / 单据关联 ============
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  kind      String // todo | result | cc | mention | system
+  title     String
+  content   String?
+  docType   String?
+  docId     String?
+  link      String? // 前端路由
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([userId, isRead, createdAt])
+}
+
+/// 单据沟通记录(支持 @提及)
+model DocComment {
+  id         String   @id @default(cuid())
+  docType    String
+  docId      String
+  userId     String
+  content    String
+  mentionIds String[]
+  createdAt  DateTime @default(now())
+
+  @@index([docType, docId])
+}
+
+/// 流程以外的单据访问授权:被抄送、被 @ 的人获得查看权
+model DocAccess {
+  docType   String
+  docId     String
+  userId    String
+  reason    String // cc | mention
+  createdAt DateTime @default(now())
+
+  @@id([docType, docId, userId])
+  @@index([userId])
+}
+
+model Attachment {
+  id           String   @id @default(cuid())
+  docType      String
+  docId        String
+  fileName     String
+  mime         String
+  size         Int
+  storagePath  String // 相对 UPLOAD_DIR
+  sha256       String
+  uploadedById String
+  createdAt    DateTime @default(now())
+
+  @@index([docType, docId])
+}
+
+/// 单据关联:上游 → 下游(数据传递、联查)
+model DocLink {
+  id        String   @id @default(cuid())
+  fromType  String
+  fromId    String
+  toType    String
+  toId      String
+  relation  String // push(下推) | reference(引用) | offset(核销)
+  createdAt DateTime @default(now())
+
+  @@unique([fromType, fromId, toType, toId])
+  @@index([toType, toId])
+}
+
+// ============ 全局检索 ============
+
+model SearchIndex {
+  id        String    @id @default(cuid())
+  docType   String
+  docId     String
+  docNo     String?
+  title     String
+  content   String    @default("")
+  amount    Decimal?  @db.Decimal(18, 2)
+  currency  String?
+  status    String?
+  ownerIds  String[] // 创建人/申请人,用于数据权限
+  deptId    String?
+  docDate   DateTime? @db.Date
+  updatedAt DateTime  @updatedAt
+
+  @@unique([docType, docId])
+}
+
+// ============ 知识库 ============
+
+model KbDoc {
+  id           String    @id @default(cuid())
+  title        String
+  category     String // manual | policy | spec | faq
+  lang         String    @default("zh-CN")
+  content      String // Markdown
+  slug         String?   @unique // 系统使用说明用:如 zh-CN/01-getting-started
+  sort         Int       @default(0)
+  visibility   String    @default("all") // all | roles | depts
+  visibleRoles String[]
+  visibleDepts String[]
+  createdById  String?
+  updatedById  String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  chunks       KbChunk[]
+
+  @@index([category, lang])
+}
+
+model KbChunk {
+  id        String                 @id @default(cuid())
+  docId     String
+  doc       KbDoc                  @relation(fields: [docId], references: [id], onDelete: Cascade)
+  idx       Int
+  heading   String
+  content   String
+  embedding Unsupported("vector")?
+
+  @@index([docId])
+}
+
+// ============ 主数据:往来单位 / 物料 ============
+
+model Partner {
+  id          String   @id @default(cuid())
+  code        String   @unique
+  nameZh      String
+  nameEn      String
+  kinds       String[] // customer | supplier | subcontractor
+  country     String?
+  taxNo       String?
+  contact     String?
+  phone       String?
+  email       String?
+  address     String?
+  bankName    String?
+  bankAccount String?
+  remark      String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  scs SalesContract[] @relation("ScCustomer")
+  pos PurchaseOrder[] @relation("PoSupplier")
+  grs GoodsReceipt[]  @relation("GrSupplier")
+  dns DeliveryNote[]  @relation("DnCustomer")
+  fbs FundBill[]      @relation("FbPartner")
+  pss ProjectSetup[]  @relation("PsClient")
+  bds Bid[]           @relation("BdClient")
+  mcs MainContract[]  @relation("McClient")
+  sbs SubContract[]   @relation("SbSubcontractor")
+}
+
+model Item {
+  id        String   @id @default(cuid())
+  code      String   @unique
+  nameZh    String
+  nameEn    String
+  spec      String?
+  uom       String // 计量单位
+  category  String?
+  hsCode    String? // 海关编码(贸易报关)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  scLines SalesContractLine[] @relation("ScLineItem")
+  poLines PurchaseOrderLine[] @relation("PoLineItem")
+  grLines GoodsReceiptLine[]  @relation("GrLineItem")
+  dnLines DeliveryNoteLine[]  @relation("DnLineItem")
+  moves   StockMove[]         @relation("SmItem")
+}
+
+// ============ 仓库 ============
+
+model Warehouse {
+  id        String   @id @default(cuid())
+  code      String   @unique
+  nameZh    String
+  nameEn    String
+  location  String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  grs   GoodsReceipt[] @relation("GrWarehouse")
+  dns   DeliveryNote[] @relation("DnWarehouse")
+  moves StockMove[]    @relation("SmWarehouse")
+}
+
+// ============ 贸易业务单据(由通用单据引擎驱动) ============
+// 表头通用列:docNo / docDate / status / deptId / ownerId(业务员)/ createdById / wfInstanceId
+//            currency / rate / totalAmount(原币)/ baseAmount(本位币)/ remark
+// 明细通用列:docId / seq / itemId / qty / price / amount / remark
+
+/// 销售合同
+model SalesContract {
+  id             String              @id @default(cuid())
+  docNo          String              @unique
+  contractCode   String?             @unique // 合同编码 CT + 年份 + 4 位流水,审批通过时生成;必须归属某个 PJ 项目
+  docDate        DateTime            @db.Date
+  status         String              @default("draft")
+  deptId         String
+  ownerId        String
+  createdById    String
+  wfInstanceId   String?
+  customerId     String
+  projectId      String?
+  contractNo     String? // 客户合同号
+  incoterm       String? // FOB / CIF / EXW ...
+  paymentTerm    String? // T/T 30% 预付等
+  destPort       String?
+  deliveryDate   DateTime?           @db.Date
+  currency       String
+  rate           Decimal             @db.Decimal(18, 6)
+  totalAmount    Decimal             @default(0) @db.Decimal(18, 2)
+  baseAmount     Decimal             @default(0) @db.Decimal(18, 2)
+  receivedAmount Decimal             @default(0) @db.Decimal(18, 2) // 已收款(原币,收款单审批后回写)
+  remark         String?
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+  lines          SalesContractLine[]
+
+  customer Partner  @relation("ScCustomer", fields: [customerId], references: [id])
+  project  Project? @relation("ScProject", fields: [projectId], references: [id])
+  dept     Org      @relation("ScDept", fields: [deptId], references: [id])
+
+  @@index([deptId, docDate])
+}
+
+model SalesContractLine {
+  id         String        @id @default(cuid())
+  docId      String
+  doc        SalesContract @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq        Int
+  itemId     String
+  item       Item          @relation("ScLineItem", fields: [itemId], references: [id])
+  qty        Decimal       @db.Decimal(18, 3)
+  price      Decimal       @db.Decimal(18, 4)
+  amount     Decimal       @db.Decimal(18, 2)
+  shippedQty Decimal       @default(0) @db.Decimal(18, 3) // 已发货(发货单审批后回写)
+  remark     String?
+
+  @@index([docId])
+}
+
+/// 采购订单
+model PurchaseOrder {
+  id           String              @id @default(cuid())
+  docNo        String              @unique
+  contractCode String?             @unique // 合同编码 CT + 年份 + 4 位流水,审批通过时生成;必须归属某个 PJ 项目
+  docDate      DateTime            @db.Date
+  status       String              @default("draft")
+  deptId       String
+  ownerId      String
+  createdById  String
+  wfInstanceId String?
+  supplierId   String
+  projectId    String?
+  contractId   String? // 来源销售合同(以销定采)
+  deliveryDate DateTime?           @db.Date
+  paymentTerm  String?
+  currency     String
+  rate         Decimal             @db.Decimal(18, 6)
+  totalAmount  Decimal             @default(0) @db.Decimal(18, 2)
+  baseAmount   Decimal             @default(0) @db.Decimal(18, 2)
+  paidAmount   Decimal             @default(0) @db.Decimal(18, 2)
+  remark       String?
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+  lines        PurchaseOrderLine[]
+
+  supplier Partner  @relation("PoSupplier", fields: [supplierId], references: [id])
+  project  Project? @relation("PoProject", fields: [projectId], references: [id])
+  dept     Org      @relation("PoDept", fields: [deptId], references: [id])
+
+  @@index([deptId, docDate])
+}
+
+model PurchaseOrderLine {
+  id          String        @id @default(cuid())
+  docId       String
+  doc         PurchaseOrder @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq         Int
+  itemId      String
+  item        Item          @relation("PoLineItem", fields: [itemId], references: [id])
+  qty         Decimal       @db.Decimal(18, 3)
+  price       Decimal       @db.Decimal(18, 4)
+  amount      Decimal       @db.Decimal(18, 2)
+  receivedQty Decimal       @default(0) @db.Decimal(18, 3) // 已入库
+  remark      String?
+
+  @@index([docId])
+}
+
+/// 入库单
+model GoodsReceipt {
+  id           String             @id @default(cuid())
+  docNo        String             @unique
+  docDate      DateTime           @db.Date
+  status       String             @default("draft")
+  deptId       String
+  ownerId      String
+  createdById  String
+  wfInstanceId String?
+  warehouseId  String
+  supplierId   String?
+  orderId      String? // 来源采购订单
+  currency     String
+  rate         Decimal            @db.Decimal(18, 6)
+  totalAmount  Decimal            @default(0) @db.Decimal(18, 2)
+  baseAmount   Decimal            @default(0) @db.Decimal(18, 2)
+  remark       String?
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+  lines        GoodsReceiptLine[]
+
+  warehouse Warehouse @relation("GrWarehouse", fields: [warehouseId], references: [id])
+  supplier  Partner?  @relation("GrSupplier", fields: [supplierId], references: [id])
+  dept      Org       @relation("GrDept", fields: [deptId], references: [id])
+}
+
+model GoodsReceiptLine {
+  id         String       @id @default(cuid())
+  docId      String
+  doc        GoodsReceipt @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq        Int
+  itemId     String
+  item       Item         @relation("GrLineItem", fields: [itemId], references: [id])
+  qty        Decimal      @db.Decimal(18, 3)
+  price      Decimal      @db.Decimal(18, 4)
+  amount     Decimal      @db.Decimal(18, 2)
+  sourceLine String? // 来源采购订单行 id
+  remark     String?
+
+  @@index([docId])
+}
+
+/// 发货单(含报关信息)
+model DeliveryNote {
+  id            String             @id @default(cuid())
+  docNo         String             @unique
+  docDate       DateTime           @db.Date
+  status        String             @default("draft")
+  deptId        String
+  ownerId       String
+  createdById   String
+  wfInstanceId  String?
+  warehouseId   String
+  customerId    String
+  contractId    String? // 来源销售合同
+  blNo          String? // 提单号
+  vessel        String? // 船名航次
+  customsDeclNo String? // 报关单号
+  destPort      String?
+  etd           DateTime?          @db.Date // 预计开船日
+  currency      String
+  rate          Decimal            @db.Decimal(18, 6)
+  totalAmount   Decimal            @default(0) @db.Decimal(18, 2)
+  baseAmount    Decimal            @default(0) @db.Decimal(18, 2)
+  remark        String?
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+  lines         DeliveryNoteLine[]
+
+  warehouse Warehouse @relation("DnWarehouse", fields: [warehouseId], references: [id])
+  customer  Partner   @relation("DnCustomer", fields: [customerId], references: [id])
+  dept      Org       @relation("DnDept", fields: [deptId], references: [id])
+}
+
+model DeliveryNoteLine {
+  id         String       @id @default(cuid())
+  docId      String
+  doc        DeliveryNote @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq        Int
+  itemId     String
+  item       Item         @relation("DnLineItem", fields: [itemId], references: [id])
+  qty        Decimal      @db.Decimal(18, 3)
+  price      Decimal      @db.Decimal(18, 4)
+  amount     Decimal      @db.Decimal(18, 2)
+  sourceLine String? // 来源销售合同行 id
+  remark     String?
+
+  @@index([docId])
+}
+
+/// 收款单 / 付款单(direction 区分),按单据金额回写合同已收 / 订单已付
+model FundBill {
+  id           String   @id @default(cuid())
+  docType      String // receipt | payment
+  docNo        String   @unique
+  docDate      DateTime @db.Date
+  status       String   @default("draft")
+  deptId       String
+  ownerId      String
+  createdById  String
+  wfInstanceId String?
+  partnerId    String
+  sourceType   String? // sales_contract | purchase_order
+  sourceId     String?
+  method       String? // T/T / L/C / 现金 ...
+  bankAccount  String?
+  currency     String
+  rate         Decimal  @db.Decimal(18, 6)
+  totalAmount  Decimal  @default(0) @db.Decimal(18, 2)
+  baseAmount   Decimal  @default(0) @db.Decimal(18, 2)
+  remark       String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  partner Partner @relation("FbPartner", fields: [partnerId], references: [id])
+  dept    Org     @relation("FbDept", fields: [deptId], references: [id])
+
+  @@index([docType, docDate])
+}
+
+/// 库存台账:入库 +、出库 −;余额 = 按物料/仓库汇总
+model StockMove {
+  id          String   @id @default(cuid())
+  itemId      String
+  warehouseId String
+  qty         Decimal  @db.Decimal(18, 3)
+  unitCost    Decimal  @default(0) @db.Decimal(18, 4) // 本位币单价(展示用,= amount / qty)
+  amount      Decimal  @default(0) @db.Decimal(18, 2) // 本位币金额:入库为正、出库为负;库存计价以此为准
+  docType     String
+  docId       String
+  docNo       String
+  moveDate    DateTime @db.Date
+  createdAt   DateTime @default(now())
+
+  item      Item      @relation("SmItem", fields: [itemId], references: [id])
+  warehouse Warehouse @relation("SmWarehouse", fields: [warehouseId], references: [id])
+
+  @@index([itemId, warehouseId])
+  @@index([docType, docId])
+}
+
+// ============ 工程项目业务单据(由通用单据引擎驱动) ============
+
+/// 项目立项:审批通过后自动生成项目档案
+model ProjectSetup {
+  id              String    @id @default(cuid())
+  docNo           String    @unique
+  docDate         DateTime  @db.Date
+  status          String    @default("draft")
+  deptId          String
+  ownerId         String
+  createdById     String
+  wfInstanceId    String?
+  projectCode     String? // 审批通过时自动生成:PJ + 年份 + 4 位流水(如 PJ20260001)
+  projectKind     String    @default("engineering") // engineering 工程 / trade 贸易
+  projectNameZh   String
+  projectNameEn   String
+  clientId        String // 业主
+  country         String?
+  location        String?
+  contractMode    String? // EPC / 施工总承包 / 专业分包
+  managerId       String? // 项目经理
+  startDate       DateTime? @db.Date
+  endDate         DateTime? @db.Date
+  targetCost      Decimal?  @db.Decimal(18, 2) // 目标成本(本位币)
+  independentBook Boolean   @default(false) // 独立核算:审批通过后自动开设项目帐套
+  projectId       String? // 审批通过后生成的项目档案
+  currency        String
+  rate            Decimal   @db.Decimal(18, 6)
+  totalAmount     Decimal   @default(0) @db.Decimal(18, 2) // 预计合同额
+  baseAmount      Decimal   @default(0) @db.Decimal(18, 2)
+  remark          String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  client Partner @relation("PsClient", fields: [clientId], references: [id])
+  dept   Org     @relation("PsDept", fields: [deptId], references: [id])
+}
+
+/// 投标报价审批
+model Bid {
+  id           String    @id @default(cuid())
+  docNo        String    @unique
+  docDate      DateTime  @db.Date
+  status       String    @default("draft")
+  deptId       String
+  ownerId      String
+  createdById  String
+  wfInstanceId String?
+  bidName      String
+  clientId     String
+  projectId    String?
+  deadline     DateTime? @db.Date // 截标日期
+  bondAmount   Decimal?  @db.Decimal(18, 2) // 投标保证金
+  bidResult    String?   @default("pending") // pending / won / lost
+  currency     String
+  rate         Decimal   @db.Decimal(18, 6)
+  totalAmount  Decimal   @default(0) @db.Decimal(18, 2) // 投标报价
+  baseAmount   Decimal   @default(0) @db.Decimal(18, 2)
+  remark       String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  client  Partner  @relation("BdClient", fields: [clientId], references: [id])
+  project Project? @relation("BdProject", fields: [projectId], references: [id])
+  dept    Org      @relation("BdDept", fields: [deptId], references: [id])
+}
+
+/// 主合同(与业主签订),明细为工程量清单(BOQ)
+model MainContract {
+  id            String             @id @default(cuid())
+  docNo         String             @unique
+  contractCode  String?            @unique // 合同编码 CT + 年份 + 4 位流水,审批通过时生成;必须归属某个 PJ 项目
+  docDate       DateTime           @db.Date
+  status        String             @default("draft")
+  deptId        String
+  ownerId       String
+  createdById   String
+  wfInstanceId  String?
+  projectId     String
+  clientId      String
+  contractNo    String?
+  startDate     DateTime?          @db.Date
+  endDate       DateTime?          @db.Date
+  retentionRate Decimal            @default(5) @db.Decimal(5, 2) // 质保金比例 %
+  advanceRate   Decimal            @default(0) @db.Decimal(5, 2) // 预付款比例 %
+  currency      String
+  rate          Decimal            @db.Decimal(18, 6)
+  totalAmount   Decimal            @default(0) @db.Decimal(18, 2)
+  baseAmount    Decimal            @default(0) @db.Decimal(18, 2)
+  remark        String?
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+  lines         MainContractLine[]
+
+  project Project @relation("McProject", fields: [projectId], references: [id])
+  client  Partner @relation("McClient", fields: [clientId], references: [id])
+  dept    Org     @relation("McDept", fields: [deptId], references: [id])
+}
+
+model MainContractLine {
+  id          String       @id @default(cuid())
+  docId       String
+  doc         MainContract @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq         Int
+  boqCode     String? // 清单编码
+  name        String // 清单项目名称
+  unit        String
+  qty         Decimal      @db.Decimal(18, 3)
+  price       Decimal      @db.Decimal(18, 4)
+  amount      Decimal      @db.Decimal(18, 2)
+  measuredQty Decimal      @default(0) @db.Decimal(18, 3) // 累计已计量(业主计量单审批后回写)
+  remark      String?
+
+  @@index([docId])
+}
+
+/// 业主计量单(期中计量 / 产值确认)
+model OwnerMeasurement {
+  id              String                 @id @default(cuid())
+  docNo           String                 @unique
+  docDate         DateTime               @db.Date
+  status          String                 @default("draft")
+  deptId          String
+  ownerId         String
+  createdById     String
+  wfInstanceId    String?
+  contractId      String // 主合同
+  projectId       String
+  period          String // 计量期,如 2026-11
+  retentionAmount Decimal                @default(0) @db.Decimal(18, 2) // 扣质保金
+  netAmount       Decimal                @default(0) @db.Decimal(18, 2) // 应收净额
+  receivedAmount  Decimal                @default(0) @db.Decimal(18, 2) // 已收款
+  currency        String
+  rate            Decimal                @db.Decimal(18, 6)
+  totalAmount     Decimal                @default(0) @db.Decimal(18, 2) // 本期计量金额
+  baseAmount      Decimal                @default(0) @db.Decimal(18, 2)
+  remark          String?
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+  lines           OwnerMeasurementLine[]
+
+  project Project @relation("OmProject", fields: [projectId], references: [id])
+  dept    Org     @relation("OmDept", fields: [deptId], references: [id])
+}
+
+model OwnerMeasurementLine {
+  id         String           @id @default(cuid())
+  docId      String
+  doc        OwnerMeasurement @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq        Int
+  sourceLine String? // 主合同清单行
+  boqCode    String?
+  name       String
+  unit       String
+  prevQty    Decimal          @default(0) @db.Decimal(18, 3) // 上期末累计(下推时带出)
+  qty        Decimal          @db.Decimal(18, 3) // 本期计量
+  price      Decimal          @db.Decimal(18, 4)
+  amount     Decimal          @db.Decimal(18, 2)
+  remark     String?
+
+  @@index([docId])
+}
+
+/// 变更签证单:由主合同下推;审批通过后回写主合同清单(调整原清单量 / 新增清单项)与合同金额
+model VariationOrder {
+  id           String               @id @default(cuid())
+  docNo        String               @unique
+  docDate      DateTime             @db.Date
+  status       String               @default("draft")
+  deptId       String
+  ownerId      String
+  createdById  String
+  wfInstanceId String?
+  contractId   String // 主合同
+  projectId    String
+  voType       String // design_change 设计变更 / site_instruction 现场签证 / qty_adjust 工程量调整
+  clientRef    String? // 业主批复文号
+  reason       String
+  currency     String
+  rate         Decimal              @db.Decimal(18, 6)
+  totalAmount  Decimal              @default(0) @db.Decimal(18, 2) // 变更金额(减项为负)
+  baseAmount   Decimal              @default(0) @db.Decimal(18, 2)
+  remark       String?
+  createdAt    DateTime             @default(now())
+  updatedAt    DateTime             @updatedAt
+  lines        VariationOrderLine[]
+
+  project Project @relation("VoProject", fields: [projectId], references: [id])
+  dept    Org     @relation("VoDept", fields: [deptId], references: [id])
+}
+
+model VariationOrderLine {
+  id          String         @id @default(cuid())
+  docId       String
+  doc         VariationOrder @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq         Int
+  sourceLine  String? // 调整的主合同清单行;为空表示新增清单项
+  boqCode     String?
+  name        String
+  unit        String
+  contractQty Decimal        @default(0) @db.Decimal(18, 3) // 变更前合同量(审批时按实际回写)
+  qty         Decimal        @db.Decimal(18, 3) // 变更量(减项为负)
+  price       Decimal        @db.Decimal(18, 4)
+  amount      Decimal        @db.Decimal(18, 2)
+  remark      String?
+
+  @@index([docId])
+}
+
+/// 分包合同
+model SubContract {
+  id              String            @id @default(cuid())
+  docNo           String            @unique
+  contractCode    String?           @unique // 合同编码 CT + 年份 + 4 位流水,审批通过时生成;必须归属某个 PJ 项目
+  docDate         DateTime          @db.Date
+  status          String            @default("draft")
+  deptId          String
+  ownerId         String
+  createdById     String
+  wfInstanceId    String?
+  projectId       String
+  subcontractorId String
+  contractNo      String?
+  scope           String? // 分包范围
+  retentionRate   Decimal           @default(5) @db.Decimal(5, 2)
+  currency        String
+  rate            Decimal           @db.Decimal(18, 6)
+  totalAmount     Decimal           @default(0) @db.Decimal(18, 2)
+  baseAmount      Decimal           @default(0) @db.Decimal(18, 2)
+  remark          String?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  lines           SubContractLine[]
+
+  project       Project @relation("SbProject", fields: [projectId], references: [id])
+  subcontractor Partner @relation("SbSubcontractor", fields: [subcontractorId], references: [id])
+  dept          Org     @relation("SbDept", fields: [deptId], references: [id])
+}
+
+model SubContractLine {
+  id         String      @id @default(cuid())
+  docId      String
+  doc        SubContract @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq        Int
+  boqCode    String?
+  name       String
+  unit       String
+  qty        Decimal     @db.Decimal(18, 3)
+  price      Decimal     @db.Decimal(18, 4)
+  amount     Decimal     @db.Decimal(18, 2)
+  settledQty Decimal     @default(0) @db.Decimal(18, 3) // 累计已结算
+  remark     String?
+
+  @@index([docId])
+}
+
+/// 对下结算单(分包工程量结算)
+model SubSettlement {
+  id              String              @id @default(cuid())
+  docNo           String              @unique
+  docDate         DateTime            @db.Date
+  status          String              @default("draft")
+  deptId          String
+  ownerId         String
+  createdById     String
+  wfInstanceId    String?
+  contractId      String // 分包合同
+  projectId       String
+  subcontractorId String
+  period          String
+  retentionAmount Decimal             @default(0) @db.Decimal(18, 2)
+  netAmount       Decimal             @default(0) @db.Decimal(18, 2) // 应付净额
+  paidAmount      Decimal             @default(0) @db.Decimal(18, 2)
+  currency        String
+  rate            Decimal             @db.Decimal(18, 6)
+  totalAmount     Decimal             @default(0) @db.Decimal(18, 2)
+  baseAmount      Decimal             @default(0) @db.Decimal(18, 2)
+  remark          String?
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+  lines           SubSettlementLine[]
+
+  project Project @relation("SsProject", fields: [projectId], references: [id])
+  dept    Org     @relation("SsDept", fields: [deptId], references: [id])
+}
+
+model SubSettlementLine {
+  id         String        @id @default(cuid())
+  docId      String
+  doc        SubSettlement @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq        Int
+  sourceLine String?
+  boqCode    String?
+  name       String
+  unit       String
+  prevQty    Decimal       @default(0) @db.Decimal(18, 3)
+  qty        Decimal       @db.Decimal(18, 3)
+  price      Decimal       @db.Decimal(18, 4)
+  amount     Decimal       @db.Decimal(18, 2)
+  remark     String?
+
+  @@index([docId])
+}
+
+// ============ 财务:会计科目 / 凭证 / 借款 / 差旅报销 ============
+
+/// 会计科目(按企业会计准则编码;externalCode 对接外部财务系统的真实科目编码)
+model Account {
+  id           String   @id @default(cuid())
+  code         String   @unique // 本系统科目编码,如 6602.01
+  nameZh       String
+  nameEn       String
+  parentCode   String?
+  category     String // asset 资产 / liability 负债 / equity 权益 / cost 成本 / income 损益-收入 / expense 损益-费用
+  direction    String // debit 借 / credit 贷(余额方向)
+  isLeaf       Boolean  @default(true) // 只有末级科目可以记账
+  auxDept      Boolean  @default(false) // 辅助核算:部门
+  auxProject   Boolean  @default(false) // 辅助核算:项目
+  auxPartner   Boolean  @default(false) // 辅助核算:往来单位
+  auxEmployee  Boolean  @default(false) // 辅助核算:员工
+  auxContract  Boolean  @default(false) // 辅助核算:合同(CT)
+  externalCode String? // 外部财务系统科目编码(未填时推送用本系统编码)
+  isActive     Boolean  @default(true)
+  sort         Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+/// 帐套:公司帐套(默认)+ 项目帐套(工程项目独立核算)
+/// 凭证按帐套归属与编号;推送外部财务系统时带帐套号(externalCode)
+model AccountBook {
+  id           String        @id @default(cuid())
+  code         String        @unique // 如 HQ、P-ENG-001
+  nameZh       String
+  nameEn       String
+  type         String // company 公司帐套 / project 项目帐套
+  projectId    String?       @unique // 项目帐套对应的项目
+  isDefault    Boolean       @default(false) // 未独立核算的业务都记到默认帐套
+  // 归集:项目帐套挂在公司帐套下,公司总账 = 本帐套 + 全部下级项目帐套(内部往来科目汇总时自动抵消)
+  parentId     String?
+  parent       AccountBook?  @relation("BookTree", fields: [parentId], references: [id])
+  children     AccountBook[] @relation("BookTree")
+  // 外部财务系统帐套号(金蝶/用友的账套编码等);项目帐套未填时,凭证推送到上级公司帐套并带项目辅助核算
+  externalCode String?
+  startPeriod  String // 启用期间 YYYY-MM
+  closedPeriod String? // 已关账到的期间(含);落在已关账期间的凭证顺延到下一开放期间
+  isActive     Boolean       @default(true)
+  createdAt    DateTime      @default(now())
+  vouchers     Voucher[]
+}
+
+/// 记账凭证:业务单据审批通过后自动生成,会计审核后推送到外部财务系统
+/// 一张单据的明细分属不同帐套时(如报销分摊到多个独立核算项目),按帐套拆成多张凭证
+model Voucher {
+  id          String        @id @default(cuid())
+  bookId      String
+  book        AccountBook   @relation(fields: [bookId], references: [id])
+  voucherNo   String        @unique // 如 记-HQ-202611-0001
+  voucherDate DateTime      @db.Date
+  period      String // 会计期间 YYYY-MM
+  word        String        @default("记") // 凭证字
+  summary     String
+  sourceType  String
+  sourceId    String
+  sourceNo    String
+  status      String        @default("pending") // pending 待审核 / approved 已审核 / pushed 已推送 / failed 推送失败 / void 已作废
+  totalDebit  Decimal       @default(0) @db.Decimal(18, 2)
+  totalCredit Decimal       @default(0) @db.Decimal(18, 2)
+  attachments Int           @default(0)
+  reviewerId  String?
+  reviewedAt  DateTime?
+  pushedAt    DateTime?
+  externalId  String? // 外部财务系统返回的凭证号
+  pushError   String?
+  pushCount   Int           @default(0)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  lines       VoucherLine[]
+
+  @@unique([sourceType, sourceId, bookId])
+  @@index([bookId, status, period])
+}
+
+model VoucherLine {
+  id           String  @id @default(cuid())
+  voucherId    String
+  voucher      Voucher @relation(fields: [voucherId], references: [id], onDelete: Cascade)
+  seq          Int
+  summary      String
+  accountCode  String
+  debit        Decimal @default(0) @db.Decimal(18, 2) // 本位币
+  credit       Decimal @default(0) @db.Decimal(18, 2)
+  currency     String  @default("CNY") // 原币
+  rate         Decimal @default(1) @db.Decimal(18, 6)
+  origAmount   Decimal @default(0) @db.Decimal(18, 2)
+  deptId       String?
+  projectId    String?
+  partnerId    String?
+  employeeId   String?
+  contractCode String? // 合同编码(CT),按合同核算应收应付与收入成本
+
+  @@index([voucherId])
+}
+
+/// 借款单(员工备用金 / 出差借款),报销时核销
+model LoanBill {
+  id           String    @id @default(cuid())
+  docNo        String    @unique
+  docDate      DateTime  @db.Date
+  status       String    @default("draft")
+  deptId       String
+  ownerId      String // 借款人
+  createdById  String
+  wfInstanceId String?
+  purpose      String
+  projectId    String?
+  repayDate    DateTime? @db.Date
+  offsetAmount Decimal   @default(0) @db.Decimal(18, 2) // 已核销(报销单审批后回写)
+  currency     String
+  rate         Decimal   @db.Decimal(18, 6)
+  totalAmount  Decimal   @default(0) @db.Decimal(18, 2)
+  baseAmount   Decimal   @default(0) @db.Decimal(18, 2)
+  remark       String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  dept Org @relation("LbDept", fields: [deptId], references: [id])
+}
+
+/// 差旅报销单(与通用报销单分开)
+model TravelClaim {
+  id           String            @id @default(cuid())
+  docNo        String            @unique
+  docDate      DateTime          @db.Date
+  status       String            @default("draft")
+  deptId       String
+  ownerId      String // 报销人
+  createdById  String
+  wfInstanceId String?
+  tripReason   String // 出差事由
+  projectId    String?
+  tripType     String? // domestic 境内 / overseas 境外
+  loanId       String? // 核销的借款单
+  loanOffset   Decimal           @default(0) @db.Decimal(18, 2) // 核销借款金额
+  payAmount    Decimal           @default(0) @db.Decimal(18, 2) // 实付金额 = 报销 − 核销
+  attachments  Int               @default(0)
+  currency     String
+  rate         Decimal           @db.Decimal(18, 6)
+  totalAmount  Decimal           @default(0) @db.Decimal(18, 2)
+  baseAmount   Decimal           @default(0) @db.Decimal(18, 2)
+  remark       String?
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+  lines        TravelClaimLine[]
+
+  dept Org @relation("TcDept", fields: [deptId], references: [id])
+}
+
+model TravelClaimLine {
+  id            String      @id @default(cuid())
+  docId         String
+  doc           TravelClaim @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq           Int
+  travelerId    String // 出差人
+  departDate    DateTime    @db.Date
+  arriveDate    DateTime    @db.Date
+  fromPlace     String
+  toPlace       String
+  vehicle       String? // 飞机 / 火车 / 汽车 / 轮船
+  transportFee  Decimal     @default(0) @db.Decimal(18, 2) // 交通费(票价含税费)
+  hotelFee      Decimal     @default(0) @db.Decimal(18, 2) // 住宿费
+  allowanceDays Decimal     @default(0) @db.Decimal(8, 1) // 补助天数
+  allowanceRate Decimal     @default(0) @db.Decimal(18, 2) // 补助标准/天
+  allowance     Decimal     @default(0) @db.Decimal(18, 2) // 补助 = 天数 × 标准
+  otherFee      Decimal     @default(0) @db.Decimal(18, 2)
+  qty           Decimal     @default(1) @db.Decimal(18, 3) // 引擎通用列(恒为 1)
+  price         Decimal     @default(0) @db.Decimal(18, 4) // 引擎通用列(= 本行合计)
+  amount        Decimal     @db.Decimal(18, 2) // 本行合计
+  remark        String?
+
+  @@index([docId])
+}
+
+/// 主数据对照:本系统主数据 ↔ 外部财务系统编码(客户/供应商/部门/项目/员工/帐套),推送凭证时转换辅助核算编码
+model ExternalMapping {
+  id           String   @id @default(cuid())
+  system       String   @default("finance") // 外部系统标识,预留多系统
+  kind         String // partner / dept / project / employee
+  localId      String
+  externalCode String
+  updatedAt    DateTime @updatedAt
+
+  @@unique([system, kind, localId])
+}

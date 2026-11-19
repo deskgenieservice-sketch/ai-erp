@@ -1,0 +1,262 @@
+// 通用单据打印页:A4 纵向,不套主框架;数据加载完成后自动调起浏览器打印
+// 版式:抬头 → 表头字段(按分组,4 列) → 明细表 + 合计 → 金额大写 → 审批记录 → 签字栏
+import { CloseOutlined, PrinterOutlined } from '@ant-design/icons';
+import { Alert, Button, Spin } from 'antd';
+import { Fragment, useEffect, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useNavigate, useParams } from 'react-router';
+import { api } from '../api/client';
+import { useTheme } from '../theme/ThemeProvider';
+import { dateTime, money, Named, pickName } from '../utils/format';
+import { Masterdata, refLabel, useMasterdata } from '../utils/masterdata';
+import { toChineseAmount } from '../utils/rmb';
+import { useApi } from '../utils/useApi';
+
+interface FieldMeta {
+  key: string; labelZh: string; labelEn: string; section?: string;
+  type: 'text' | 'textarea' | 'number' | 'money' | 'date' | 'select' | 'ref';
+  ref?: string; options?: { value: string; labelZh: string; labelEn: string }[]; precision?: number;
+}
+interface Meta extends Named {
+  sections: { key: string; titleZh: string; titleEn: string }[];
+  fields: FieldMeta[]; lineColumns: FieldMeta[]; amountFromHeader: boolean;
+}
+type Doc = Record<string, unknown> & {
+  docNo: string; docDate: string; status: string; currency: string; totalAmount: string | number | null;
+  lines?: Record<string, unknown>[]; refDocs?: Record<string, { docType: string; id: string; docNo: string }>;
+};
+interface History {
+  tasks: { id: string; stepNameZh: string; stepNameEn: string; status: string; comment: string | null; actedAt: string | null; assignee?: Named }[];
+}
+
+const DASH = '—';
+const label = (f: FieldMeta) => pickName({ nameZh: f.labelZh, nameEn: f.labelEn });
+
+/** 按字段类型把值转成打印文本;被字段权限隐藏的值(null)显示「—」 */
+function formatValue(f: FieldMeta, v: unknown, md: Masterdata, refDocs?: Doc['refDocs']): string {
+  if (v === null || v === undefined || v === '') return DASH;
+  switch (f.type) {
+    case 'ref':
+      if (f.ref?.startsWith('doc:')) return refDocs?.[f.key]?.docNo ?? String(v);
+      return refLabel(md, f.ref, v) || DASH;
+    case 'select': {
+      const o = f.options?.find((x) => String(x.value) === String(v));
+      return o ? pickName({ nameZh: o.labelZh, nameEn: o.labelEn }) : String(v);
+    }
+    case 'money': return money(v, f.precision ?? 2);
+    case 'number': {
+      const d = f.precision;
+      return Number(v).toLocaleString('en-US', d === undefined ? { maximumFractionDigits: 6 } : { minimumFractionDigits: d, maximumFractionDigits: d });
+    }
+    case 'date': return String(v).slice(0, 10);
+    default: return String(v);
+  }
+}
+
+/** 把字段排成 4 列(标签+值 ×2);textarea 独占一行 */
+function packRows(fields: FieldMeta[]): FieldMeta[][] {
+  const rows: FieldMeta[][] = [];
+  let cur: FieldMeta[] = [];
+  const flush = () => { if (cur.length) rows.push(cur); cur = []; };
+  for (const f of fields) {
+    if (f.type === 'textarea') { flush(); rows.push([f]); continue; }
+    cur.push(f);
+    if (cur.length === 2) flush();
+  }
+  flush();
+  return rows;
+}
+
+const PRINT_CSS = `
+@page { size: A4; margin: 12mm; }
+.print-screen { background: #f0f0f0; min-height: 100vh; }
+.print-paper { width: 186mm; margin: 0 auto; padding: 12mm; box-sizing: content-box; background: #fff; color: #000; font-size: 12px; line-height: 1.5; }
+.print-paper table { width: 100%; border-collapse: collapse; }
+.print-paper th, .print-paper td { border: 1px solid #333; padding: 3px 6px; vertical-align: top; word-break: break-all; }
+.print-paper th { background: #f5f5f5; font-weight: 600; }
+.print-paper tr { page-break-inside: avoid; }
+.print-label { width: 15%; background: #f5f5f5; font-weight: 600; white-space: nowrap; }
+.print-h { font-weight: 700; margin: 12px 0 4px; font-size: 13px; }
+@media print {
+  .print-hide { display: none !important; }
+  .print-screen { background: #fff; }
+  .print-paper { width: auto; margin: 0; padding: 0; }
+}
+`;
+
+export default function PrintPage() {
+  const { t } = useTranslation();
+  const { docType = '', id = '' } = useParams();
+  const navigate = useNavigate();
+  const { companyName } = useTheme();
+  const md = useMasterdata();
+  const meta = useApi(() => api<Meta>(`/biz/${docType}/meta`), [docType]);
+  const doc = useApi(() => api<Doc>(`/biz/${docType}/${id}`), [docType, id]);
+  // 审批记录取不到(如未走流程)时按空处理,不影响打印
+  const history = useApi(() => api<History | null>(`/workflow/history/${docType}/${id}`).catch(() => null), [docType, id]);
+
+  const ready = !!(md && meta.data && doc.data) && !history.loading;
+  const printed = useRef(false);
+  // 数据加载完成后稍等一下让页面渲染完,再自动调起打印
+  useEffect(() => {
+    if (!ready || printed.current) return;
+    printed.current = true;
+    const timer = setTimeout(() => window.print(), 300);
+    return () => { clearTimeout(timer); printed.current = false; };
+  }, [ready]);
+
+  const close = () => {
+    window.close();
+    // 不是脚本打开的窗口无法关闭,回到单据页
+    if (!window.opener) navigate(`/biz/${docType}/${id}`);
+  };
+
+  const error = meta.error ?? doc.error;
+  if (error) return <Alert type="error" showIcon className="m-6" title={error.message} />;
+  if (!ready || !meta.data || !doc.data || !md) return <div className="p-10 text-center"><Spin /></div>;
+
+  const m = meta.data;
+  const d = doc.data;
+  const lines = d.lines ?? [];
+  const tasks = history.data?.tasks ?? [];
+
+  // 内置表头字段放在「基本信息」最前面
+  const builtin: FieldMeta[] = [
+    { key: 'deptId', labelZh: t('biz.dept'), labelEn: t('biz.dept'), type: 'ref', ref: 'dept' },
+    { key: 'ownerId', labelZh: t('biz.owner'), labelEn: t('biz.owner'), type: 'ref', ref: 'user' },
+    { key: 'currency', labelZh: t('biz.currency'), labelEn: t('biz.currency'), type: 'ref', ref: 'currency' },
+    { key: 'rate', labelZh: t('biz.rate'), labelEn: t('biz.rate'), type: 'number', precision: 6 },
+    { key: 'totalAmount', labelZh: t('biz.totalAmount'), labelEn: t('biz.totalAmount'), type: 'money' },
+    { key: 'baseAmount', labelZh: t('biz.baseAmount'), labelEn: t('biz.baseAmount'), type: 'money' },
+    { key: 'remark', labelZh: t('biz.remark'), labelEn: t('biz.remark'), type: 'textarea' },
+  ];
+  const firstSection = m.sections.find((s) => s.key === 'basic')?.key ?? m.sections[0]?.key ?? 'basic';
+  const sections = (m.sections.length ? m.sections : [{ key: 'basic', titleZh: t('doc.basicInfo'), titleEn: t('doc.basicInfo') }]).map((s) => ({
+    ...s,
+    fields: [
+      ...(s.key === firstSection ? builtin.filter((f) => f.key !== 'remark') : []),
+      ...m.fields.filter((f) => (f.section ?? 'basic') === s.key),
+      ...(s.key === firstSection ? builtin.filter((f) => f.key === 'remark') : []),
+    ],
+  }));
+
+  // 明细合计:金额列求和
+  const sums = Object.fromEntries(m.lineColumns.filter((c) => c.type === 'money').map((c) => [c.key, lines.reduce((a, l) => a + Number(l[c.key] ?? 0), 0)]));
+  const total = d.totalAmount === null || d.totalAmount === undefined ? null : Number(d.totalAmount);
+
+  return (
+    <div className="print-screen">
+      <style>{PRINT_CSS}</style>
+      <div className="print-hide flex items-center gap-2 px-4 py-2 bg-white" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #f0f0f0' }}>
+        <Button type="primary" icon={<PrinterOutlined />} onClick={() => window.print()}>{t('print.print')}</Button>
+        <Button icon={<CloseOutlined />} onClick={close}>{t('common.close')}</Button>
+      </div>
+
+      <div className="print-paper">
+        {/* 抬头:公司名居中,编号/日期/状态在右上 */}
+        <div style={{ position: 'relative', minHeight: 64, textAlign: 'center' }}>
+          <div style={{ fontSize: 22, fontWeight: 700 }}>{companyName}</div>
+          <div style={{ fontSize: 16, fontWeight: 600, marginTop: 4 }}>{pickName(m)}</div>
+          <div style={{ position: 'absolute', right: 0, top: 0, textAlign: 'left', fontSize: 12 }}>
+            <div>{t('biz.docNo')}:{d.docNo}</div>
+            <div>{t('biz.docDate')}:{String(d.docDate ?? '').slice(0, 10)}</div>
+            <div>{t('biz.status')}:{t(`doc.status.${d.status}`)}</div>
+          </div>
+        </div>
+
+        {sections.map((s) => (
+          <div key={s.key}>
+            <div className="print-h">{pickName({ nameZh: s.titleZh, nameEn: s.titleEn })}</div>
+            <table>
+              <tbody>
+                {packRows(s.fields).map((row) => (
+                  <tr key={row[0].key}>
+                    {row.map((f) => (
+                      <Fragment key={f.key}>
+                        <td className="print-label">{label(f)}</td>
+                        <td colSpan={f.type === 'textarea' ? 3 : 1} style={{ width: '35%' }}>{formatValue(f, d[f.key], md, d.refDocs)}</td>
+                      </Fragment>
+                    ))}
+                    {/* 最后一行只有一个字段(非独占行)时补空格保持 4 列 */}
+                    {row.length === 1 && row[0].type !== 'textarea' && <><td className="print-label" /><td /></>}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ))}
+
+        {m.lineColumns.length > 0 && (
+          <>
+            <div className="print-h">{t('biz.lines')}</div>
+            <table>
+              <thead>
+                <tr>
+                  <th style={{ width: 32 }}>{t('common.seq')}</th>
+                  {m.lineColumns.map((c) => <th key={c.key}>{label(c)}</th>)}
+                </tr>
+              </thead>
+              <tbody>
+                {lines.map((l, i) => (
+                  <tr key={i}>
+                    <td style={{ textAlign: 'center' }}>{i + 1}</td>
+                    {m.lineColumns.map((c) => (
+                      <td key={c.key} style={{ textAlign: c.type === 'money' || c.type === 'number' ? 'right' : undefined }}>{formatValue(c, l[c.key], md)}</td>
+                    ))}
+                  </tr>
+                ))}
+                <tr style={{ fontWeight: 600 }}>
+                  <td style={{ textAlign: 'center' }}>{t('common.total')}</td>
+                  {m.lineColumns.map((c) => (
+                    <td key={c.key} style={{ textAlign: 'right' }}>{c.key in sums ? money(sums[c.key], c.precision ?? 2) : ''}</td>
+                  ))}
+                </tr>
+              </tbody>
+            </table>
+          </>
+        )}
+
+        {total !== null && Number.isFinite(total) && (
+          <div style={{ marginTop: 8, fontWeight: 600 }}>
+            {t('print.amountCn')}{d.currency} {toChineseAmount(total)}
+          </div>
+        )}
+
+        {tasks.length > 0 && (
+          <>
+            <div className="print-h">{t('print.approvals')}</div>
+            <table>
+              <thead>
+                <tr>
+                  <th style={{ width: '18%' }}>{t('print.step')}</th>
+                  <th style={{ width: '14%' }}>{t('print.approver')}</th>
+                  <th style={{ width: '12%' }}>{t('print.result')}</th>
+                  <th>{t('common.comment')}</th>
+                  <th style={{ width: '22%' }}>{t('common.time')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {tasks.map((k) => (
+                  <tr key={k.id}>
+                    <td>{pickName({ nameZh: k.stepNameZh, nameEn: k.stepNameEn })}</td>
+                    <td>{pickName(k.assignee)}</td>
+                    <td>{t(`print.st.${k.status}`, { defaultValue: k.status })}</td>
+                    <td>{k.comment || ''}</td>
+                    <td>{dateTime(k.actedAt)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </>
+        )}
+
+        {/* 签字栏:留空线手写 */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 36, gap: 16 }}>
+          {[t('print.maker'), t('print.reviewer'), t('print.sigApprove'), t('print.date')].map((x) => (
+            <div key={x} style={{ flex: 1, whiteSpace: 'nowrap' }}>{x}:<span style={{ display: 'inline-block', width: '65%', borderBottom: '1px solid #333' }}>&nbsp;</span></div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}

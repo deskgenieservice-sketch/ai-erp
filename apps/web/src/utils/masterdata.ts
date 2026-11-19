@@ -1,0 +1,92 @@
+// 基础数据缓存:同一会话只拉一次(P1 加"刷新缓存"与按需失效)
+import { useEffect, useState } from 'react';
+import { api } from '../api/client';
+import type { Named } from './format';
+import { pickName } from './format';
+
+export interface Currency extends Named { code: string; symbol: string | null; rateToBase: string; isBase: boolean }
+export interface Subject extends Named { id: string; code: string }
+export interface Project extends Named { id: string; code: string; kind: string }
+export interface Org extends Named { id: string; code: string; type: string; parentId: string | null }
+export interface UserLite extends Named { id: string; username: string; deptId: string | null; position: string | null }
+export interface Partner extends Named { id: string; code: string; kinds: string[]; country: string | null }
+export interface ItemLite extends Named { id: string; code: string; spec: string | null; uom: string; hsCode: string | null }
+export interface Warehouse extends Named { id: string; code: string; location: string | null }
+
+export interface Masterdata {
+  currencies: Currency[]; subjects: Subject[]; projects: Project[]; orgs: Org[]; users: UserLite[];
+  partners: Partner[]; items: ItemLite[]; warehouses: Warehouse[];
+}
+
+let cache: Promise<Masterdata> | null = null;
+
+function load(): Promise<Masterdata> {
+  cache ??= Promise.all([
+    api<Currency[]>('/masterdata/currencies'),
+    api<Subject[]>('/masterdata/expense-subjects'),
+    api<Project[]>('/masterdata/projects'),
+    api<Org[]>('/masterdata/orgs'),
+    api<UserLite[]>('/masterdata/users'),
+    api<Partner[]>('/masterdata/partners'),
+    api<ItemLite[]>('/masterdata/items'),
+    api<Warehouse[]>('/masterdata/warehouses'),
+  ]).then(([currencies, subjects, projects, orgs, users, partners, items, warehouses]) => ({ currencies, subjects, projects, orgs, users, partners, items, warehouses }))
+    .catch((e) => { cache = null; throw e; });
+  return cache;
+}
+
+/** 主数据维护后调用,下次使用时重新拉取 */
+export function invalidateMasterdata() {
+  cache = null;
+}
+
+/** 引用字段 id → 显示名 */
+export function refLabel(md: Masterdata | undefined, ref: string | undefined, id: unknown): string {
+  if (!md || !ref || !id) return '';
+  const key = String(id);
+  const find = <T extends { id: string }>(list: T[]) => list.find((x) => x.id === key);
+  const named = (x?: { nameZh: string; nameEn: string; code?: string }) => (x ? `${x.code ? `${x.code} ` : ''}${pickName(x)}` : key);
+  switch (ref) {
+    case 'partner': return named(find(md.partners));
+    case 'item': return named(find(md.items));
+    case 'project': return named(find(md.projects));
+    case 'warehouse': return named(find(md.warehouses));
+    case 'dept': return pickName(find(md.orgs)) || key;
+    case 'user': return pickName(find(md.users)) || key;
+    case 'currency': { const c = md.currencies.find((x) => x.code === key); return c ? `${c.code}-${pickName(c)}` : key; }
+    default: return key;
+  }
+}
+
+export interface FxRate { code: string; rate: string; source: 'daily' | 'default'; effectiveDate: string | null }
+
+/** 取某日的日期字符串:兼容 dayjs、'YYYY-MM-DD'、ISO 时间;无效时用今天 */
+function toDay(date: unknown): string {
+  const d = date && typeof (date as { format?: unknown }).format === 'function'
+    ? (date as { format: (f: string) => string }).format('YYYY-MM-DD')
+    : String(date ?? '').slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : new Date().toISOString().slice(0, 10);
+}
+
+/**
+ * 某日各币种汇率(日期汇率表,查不到用币种默认汇率),录入时预览本位币金额用;
+ * 保存时服务端按同一规则重算,以服务端为准。
+ */
+export function useFxRates(date: unknown) {
+  const day = toDay(date);
+  const [rates, setRates] = useState<Map<string, FxRate>>();
+  useEffect(() => {
+    let alive = true;
+    api<FxRate[]>('/masterdata/fx-rates', { query: { date: day } })
+      .then((list) => { if (alive) setRates(new Map(list.map((r) => [r.code, r]))); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [day]);
+  return rates;
+}
+
+export function useMasterdata() {
+  const [md, setMd] = useState<Masterdata>();
+  useEffect(() => { load().then(setMd).catch(() => {}); }, []);
+  return md;
+}

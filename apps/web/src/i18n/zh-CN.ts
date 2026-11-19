@@ -1,0 +1,82 @@
+// 中文语言包(作为键的"标准",英文包必须与之同结构,TS 会检查)
+const zhCN = {
+  common: {
+    ok: '确定', cancel: '取消', save: '保存', edit: '编辑', delete: '删除', add: '新增', copy: '复制', close: '关闭',
+    search: '搜索', reset: '重置', submit: '提交', withdraw: '撤回', print: '打印', refresh: '刷新', more: '更多',
+    moveUp: '上移', moveDown: '下移', actions: '操作', confirmDelete: '确定删除吗?', saved: '已保存', deleted: '已删除',
+    networkError: '网络异常,请检查服务是否启动', loading: '加载中…', empty: '暂无数据', all: '全部', yes: '是', no: '否',
+    planned: '规划中', plannedTip: '该功能规划在 {{phase}} 期上线', required: '必填', total: '合计', seq: '序号',
+    viewAll: '显示全部', back: '返回', unsavedLeave: '有未保存的修改,确定离开吗?', logout: '退出登录', profile: '个人信息',
+    language: '语言', amount: '金额', status: '状态', time: '时间', operator: '处理人', comment: '意见', keyword: '关键字',
+    searchApps: '搜索应用', notFound: '页面不存在', forbidden: '无权限访问该页面', backHome: '回到工作台',
+  },
+  app: { workbench: '工作台', appCenter: '应用中心', globalSearch: '请输入单号或关键字搜索', notifications: '待办提醒' },
+  login: {
+    title: '登录', username: '用户名', password: '密码', submit: '登 录', welcome: '欢迎回来',
+    slogan: '工程 + 贸易一体化企业管理平台', demoAccounts: '演示账号(密码 Demo@123)',
+    features: ['统一工作台与流程中心', '单据引擎 + 审批流', '中英文双语、主题可定制', 'AI 原生:智能填单 / 审批助手'],
+  },
+  menu: {
+    workbench: '工作台', flow: '流程中心', todo: '我的待办', done: '我的已办', mine: '我的申请', launch: '业务发起',
+    finance: '财务报账', expenseClaim: '通用报销单', trade: '贸易业务', engineering: '工程项目',
+    system: '系统管理', theme: '主题定制', ai: 'AI 配置',
+    cc: '我的待阅', messages: '消息中心', search: '搜索', changePassword: '修改密码', stock: '库存查询', engDashboard: '项目看板', vouchers: '凭证管理', trialBalance: '科目余额表', financeSettings: '财务设置与对接', codeRules: '编码规则', projectRelations: '项目全景', mdAccount: '会计科目', workflows: '审批流程配置', mdWarehouse: '仓库',
+    masterdata: '基础数据', mdPartner: '往来单位', mdItem: '物料', mdProject: '项目档案', mdCurrency: '币种与汇率', mdFxRate: '日期汇率', mdSubject: '费用科目',
+    analytics: '数据分析', knowledge: '知识中心', kb: '知识库', help: '帮助中心',
+    iam: '权限管理', orgs: '组织架构', users: '用户管理', roles: '角色权限', audit: '审计日志', maintenance: '数据维护台',
+  },
+  workbench: {
+    favorites: '常用应用', manageFav: '管理常用', doneFav: '完成', addFav: '加入常用', removeFav: '移出常用',
+    myDocs: '我的单据', flowStats: '我的事务', todo: '我的待办', done: '我的已办', mine: '我的申请', running: '审批中',
+    noDocs: '还没有单据,去业务发起新建一张吧',
+  },
+  flow: {
+    todo: '我的待办', done: '我的已办', mine: '我的申请', launch: '业务发起', urgency: '紧急程度', normal: '一般',
+    title: '标题', docType: '单据类型', docNo: '单据编号', initiator: '申请人', currentStep: '当前环节',
+    receivedAt: '到达时间', actedAt: '处理时间', createdAt: '申请时间', action: '处理结果',
+    approve: '同意', reject: '驳回', approved: '已同意', rejected: '已驳回', cancelled: '已取消', transferred: '已转办', pending: '待处理',
+    approveTitle: '审批处理', commentPlaceholder: '请输入审批意见(驳回时必填)', viewFlow: '查看流程',
+    started: '发起申请', waiting: '未到达', allFlows: '全部流程', searchFlow: '搜索流程',
+    st: { running: '审批中', approved: '已完成', rejected: '已驳回', withdrawn: '已撤回' },
+    approveOk: '已同意', rejectOk: '已驳回',
+  },
+  doc: {
+    basicInfo: '基本信息', bizInfo: '业务信息', status: {
+      draft: '制单', approving: '审批中', approved: '已完成', rejected: '已驳回', withdrawn: '已撤回',
+    },
+    autoNo: '保存后自动生成', submitConfirm: '提交后将进入审批流程,确定提交吗?', submitted: '已提交审批',
+    withdrawConfirm: '确定撤回该单据吗?撤回后可修改再提交。', withdrawn: '已撤回', lineInvalid: '第 {{row}} 行:{{field}}必填',
+  },
+  expense: {
+    title: '通用报销单', list: '通用报销单', docNo: '单据编号', company: '单位名称', dept: '部门名称', claimant: '报销人',
+    docDate: '单据日期', status: '单据状态', handler: '经办人', source: '来源系统', sourceManual: '手工录入',
+    currency: '本位币币种', totalAmount: '报销金额(本位币)', loanOffset: '核销借款(本位币)', payAmount: '实付金额(本位币)',
+    attachments: '附件张数', reason: '报销事由', remark: '备注',
+    tabs: { lines: '费用明细', payment: '支付信息', flow: '审批记录' },
+    line: { subject: '费用科目', project: '项目名称', costDept: '费用承担部门', occurDate: '发生日期', currency: '原币币种', rate: '汇率', amount: '原币金额', baseAmount: '本位币金额', description: '说明' },
+    payeeName: '收款人', payeeBank: '开户银行', payeeAccount: '银行账号',
+    scopeMine: '我的', scopeAll: '全部',
+  },
+  ai: {
+    assistant: 'AI 助手', placeholder: '问我任何业务问题,如:尼日利亚项目差旅标准怎么报?', send: '发送',
+    notConfigured: 'AI 大模型尚未配置。管理员可在「系统管理 → AI 配置」接入任意兼容 OpenAI 的模型。',
+    fill: 'AI 填单', fillTitle: 'AI 智能填单', fillHint: '粘贴行程、发票文字,或直接描述费用,AI 会拆成明细行。例:11月10日到12日去阿布贾项目现场,机票 450 美元,酒店两晚每晚 85000 奈拉,打车 12000 奈拉',
+    parse: '识别', appendLines: '追加到明细', parsed: '识别出 {{n}} 行', review: 'AI 审批助手', reviewing: 'AI 正在分析单据…',
+    thinking: '思考中…', clear: '清空对话', welcome: '你好,我是 AI 助手。可以问我业务流程、帮你写事由、翻译中英文。',
+  },
+  admin: {
+    themeTitle: '主题与品牌定制', themeDesc: '修改后全员生效。左侧调整时整个系统实时预览,点「保存」才会生效到所有人。',
+    presets: '预设风格', brand: '品牌信息', colors: '颜色', layout: '布局与密度',
+    systemNameZh: '系统名称(中文)', systemNameEn: '系统名称(英文)', companyNameZh: '公司名称(中文)', companyNameEn: '公司名称(英文)',
+    logoText: 'Logo 文字', primaryColor: '主色', headerBg: '顶栏背景', siderBg: '侧栏背景', siderTheme: '侧栏风格',
+    pageBg: '页面底色', borderRadius: '圆角', compact: '紧凑模式', watermark: '页面水印',
+    dark: '深色', light: '浅色', saveTheme: '保存并全员生效', resetTheme: '撤销未保存修改', previewArea: '组件预览',
+    themeSaved: '主题已保存,所有用户刷新后生效',
+    aiTitle: 'AI 大模型配置', aiDesc: '支持任意兼容 OpenAI 接口的模型:OpenAI、DeepSeek、通义千问、智谱、Moonshot、本地 Ollama 等。API Key 出于安全只放服务器环境变量 AI_API_KEY。',
+    aiStatus: '当前状态', configured: '已配置', notConfigured: '未配置', baseUrl: '接口地址(Base URL)', model: '模型名称',
+    temperature: '温度', hasKey: 'API Key', keyInEnv: '已在服务器环境变量中设置', keyMissing: '未设置(本地 Ollama 可不设)',
+    test: '测试连接', testOk: '连接成功,耗时 {{ms}} ms', capabilities: 'AI 能力规划', done: '已实现', plannedCap: '规划中',
+  },
+};
+export default zhCN;
+export type Messages = typeof zhCN;

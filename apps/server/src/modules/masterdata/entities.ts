@@ -1,0 +1,217 @@
+// ============================================================
+// 主数据实体配置
+// 新增一种主数据 = 在 prisma schema 建表 + 在这里加一段配置,
+// 维护界面(列表/搜索/新建/编辑/停用/删除)由前端通用页面根据 fields 自动生成。
+// ============================================================
+import { z } from 'zod';
+
+export type FieldType = 'text' | 'textarea' | 'number' | 'boolean' | 'select' | 'multiselect' | 'date';
+
+export interface FieldDef {
+  key: string;
+  type: FieldType;
+  labelZh: string;
+  labelEn: string;
+  required?: boolean;
+  /** 是否在列表中显示 */
+  list?: boolean;
+  width?: number;
+  options?: { value: string; labelZh: string; labelEn: string }[];
+  /** 中文名称字段,前端提供「AI 翻译」到对应英文字段 */
+  translateTo?: string;
+  /** 新建后不可修改(如编码) */
+  immutable?: boolean;
+  /** 留空则自动生成编码(前端显示提示,不做必填校验) */
+  autoCodeHint?: boolean;
+}
+
+export interface EntityDef {
+  key: string;
+  /** Prisma 模型的 delegate 名 */
+  model: 'currency' | 'exchangeRate' | 'expenseSubject' | 'project' | 'partner' | 'item' | 'warehouse' | 'account';
+  /** 维护权限(默认 masterdata:manage),如会计科目只允许财务维护 */
+  managePerm?: string;
+  idField: 'id' | 'code';
+  nameZh: string;
+  nameEn: string;
+  /** 启用标志字段;status 字段用 'active'/'closed' 表示 */
+  activeField: { key: string; activeValue: unknown; inactiveValue: unknown };
+  searchFields: string[];
+  orderBy: Record<string, 'asc' | 'desc'>;
+  fields: FieldDef[];
+  schema: z.ZodObject<z.ZodRawShape>;
+  /** 新建时编码留空则按此编码规则自动生成(core/code-rules.ts) */
+  autoCode?: string;
+  /** Excel 导入时判断「已存在则更新」的字段组合,默认 ['code'] */
+  matchKey?: string[];
+}
+
+const str = (max: number) => z.string().trim().max(max);
+const opt = (max: number) => str(max).nullish().transform((v) => v || null);
+const dateField = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'YYYY-MM-DD').transform((s) => new Date(`${s}T00:00:00.000Z`));
+const codeField = z.string().trim().min(1).max(40).regex(/^[A-Za-z0-9_.-]+$/, 'letters, digits, _ . -');
+
+const KIND_OPTIONS = [
+  { value: 'customer', labelZh: '客户', labelEn: 'Customer' },
+  { value: 'supplier', labelZh: '供应商', labelEn: 'Supplier' },
+  { value: 'subcontractor', labelZh: '分包商', labelEn: 'Subcontractor' },
+];
+
+export const ENTITIES: EntityDef[] = [
+  {
+    key: 'currency', model: 'currency', idField: 'code', nameZh: '币种与汇率', nameEn: 'Currencies & FX',
+    activeField: { key: 'isActive', activeValue: true, inactiveValue: false },
+    searchFields: ['code', 'nameZh', 'nameEn'], orderBy: { sort: 'asc' },
+    fields: [
+      { key: 'code', type: 'text', labelZh: '币种代码', labelEn: 'Code', required: true, list: true, width: 100, immutable: true },
+      { key: 'nameZh', type: 'text', labelZh: '中文名称', labelEn: 'Name (ZH)', required: true, list: true, translateTo: 'nameEn' },
+      { key: 'nameEn', type: 'text', labelZh: '英文名称', labelEn: 'Name (EN)', required: true, list: true },
+      { key: 'symbol', type: 'text', labelZh: '符号', labelEn: 'Symbol', list: true, width: 80 },
+      { key: 'rateToBase', type: 'number', labelZh: '默认汇率', labelEn: 'Default rate', required: true, list: true, width: 140 },
+      { key: 'sort', type: 'number', labelZh: '排序', labelEn: 'Sort', width: 80 },
+    ],
+    schema: z.object({
+      code: z.string().trim().length(3).regex(/^[A-Z]{3}$/, 'ISO 4217, e.g. USD'),
+      nameZh: str(40).min(1), nameEn: str(60).min(1), symbol: opt(8),
+      rateToBase: z.number().positive().max(1e6), sort: z.number().int().min(0).default(0),
+    }),
+  },
+  {
+    // 单据按日期取汇率:生效日 ≤ 单据日期的最近一条;没有则用币种默认汇率(core/fx.ts)
+    key: 'exchange-rate', model: 'exchangeRate', idField: 'id', nameZh: '日期汇率', nameEn: 'Daily FX Rates', managePerm: 'finance:settings',
+    activeField: { key: 'isActive', activeValue: true, inactiveValue: false },
+    searchFields: ['currency', 'remark'], orderBy: { effectiveDate: 'desc' }, matchKey: ['currency', 'effectiveDate'],
+    fields: [
+      { key: 'currency', type: 'text', labelZh: '币种代码', labelEn: 'Currency', required: true, list: true, width: 100 },
+      { key: 'effectiveDate', type: 'date', labelZh: '生效日期', labelEn: 'Effective date', required: true, list: true, width: 130 },
+      { key: 'rate', type: 'number', labelZh: '对本位币汇率', labelEn: 'Rate to base', required: true, list: true, width: 140 },
+      { key: 'remark', type: 'text', labelZh: '备注', labelEn: 'Remark', list: true },
+    ],
+    schema: z.object({
+      currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/, 'ISO 4217, e.g. USD'),
+      effectiveDate: dateField, rate: z.number().positive().max(1e6), remark: opt(100),
+    }),
+  },
+  {
+    key: 'expense-subject', model: 'expenseSubject', idField: 'id', nameZh: '费用科目', nameEn: 'Expense Types',
+    activeField: { key: 'isActive', activeValue: true, inactiveValue: false },
+    searchFields: ['code', 'nameZh', 'nameEn'], orderBy: { sort: 'asc' },
+    fields: [
+      { key: 'code', type: 'text', labelZh: '科目编码', labelEn: 'Code', required: true, list: true, width: 120 },
+      { key: 'nameZh', type: 'text', labelZh: '中文名称', labelEn: 'Name (ZH)', required: true, list: true, translateTo: 'nameEn' },
+      { key: 'nameEn', type: 'text', labelZh: '英文名称', labelEn: 'Name (EN)', required: true, list: true },
+      { key: 'accountCode', type: 'text', labelZh: '对应会计科目', labelEn: 'GL Account', list: true, width: 130 },
+      { key: 'sort', type: 'number', labelZh: '排序', labelEn: 'Sort', width: 80, list: true },
+    ],
+    schema: z.object({ code: codeField, nameZh: str(40).min(1), nameEn: str(80).min(1), accountCode: opt(40), sort: z.number().int().min(0).default(0) }),
+  },
+  {
+    key: 'project', model: 'project', autoCode: 'project', idField: 'id', nameZh: '项目档案', nameEn: 'Projects',
+    activeField: { key: 'status', activeValue: 'active', inactiveValue: 'closed' },
+    searchFields: ['code', 'nameZh', 'nameEn'], orderBy: { code: 'asc' },
+    fields: [
+      { key: 'code', type: 'text', labelZh: '项目编码', labelEn: 'Code', autoCodeHint: true, list: true, width: 140 },
+      { key: 'nameZh', type: 'text', labelZh: '中文名称', labelEn: 'Name (ZH)', required: true, list: true, translateTo: 'nameEn' },
+      { key: 'nameEn', type: 'text', labelZh: '英文名称', labelEn: 'Name (EN)', required: true, list: true },
+      {
+        key: 'kind', type: 'select', labelZh: '项目类型', labelEn: 'Type', required: true, list: true, width: 110,
+        options: [{ value: 'engineering', labelZh: '工程', labelEn: 'Engineering' }, { value: 'trade', labelZh: '贸易', labelEn: 'Trade' }],
+      },
+    ],
+    schema: z.object({ code: codeField, nameZh: str(80).min(1), nameEn: str(160).min(1), kind: z.enum(['engineering', 'trade']) }),
+  },
+  {
+    key: 'partner', model: 'partner', autoCode: 'partner', idField: 'id', nameZh: '往来单位', nameEn: 'Business Partners',
+    activeField: { key: 'isActive', activeValue: true, inactiveValue: false },
+    searchFields: ['code', 'nameZh', 'nameEn', 'taxNo', 'contact'], orderBy: { code: 'asc' },
+    fields: [
+      { key: 'code', type: 'text', labelZh: '单位编码', labelEn: 'Code', autoCodeHint: true, list: true, width: 120 },
+      { key: 'nameZh', type: 'text', labelZh: '中文名称', labelEn: 'Name (ZH)', required: true, list: true, translateTo: 'nameEn' },
+      { key: 'nameEn', type: 'text', labelZh: '英文名称', labelEn: 'Name (EN)', required: true, list: true },
+      { key: 'kinds', type: 'multiselect', labelZh: '单位类型', labelEn: 'Type', required: true, list: true, width: 160, options: KIND_OPTIONS },
+      { key: 'country', type: 'text', labelZh: '国家/地区', labelEn: 'Country', list: true, width: 110 },
+      { key: 'taxNo', type: 'text', labelZh: '税号', labelEn: 'Tax No.' },
+      { key: 'contact', type: 'text', labelZh: '联系人', labelEn: 'Contact', list: true, width: 100 },
+      { key: 'phone', type: 'text', labelZh: '电话', labelEn: 'Phone' },
+      { key: 'email', type: 'text', labelZh: '邮箱', labelEn: 'Email' },
+      { key: 'address', type: 'textarea', labelZh: '地址', labelEn: 'Address' },
+      { key: 'bankName', type: 'text', labelZh: '开户银行', labelEn: 'Bank' },
+      { key: 'bankAccount', type: 'text', labelZh: '银行账号', labelEn: 'Account No.' },
+      { key: 'remark', type: 'textarea', labelZh: '备注', labelEn: 'Remark' },
+    ],
+    schema: z.object({
+      code: codeField, nameZh: str(100).min(1), nameEn: str(200).min(1),
+      kinds: z.array(z.enum(['customer', 'supplier', 'subcontractor'])).min(1),
+      country: opt(60), taxNo: opt(60), contact: opt(60), phone: opt(40),
+      email: z.union([z.email(), z.literal('')]).nullish().transform((v) => v || null),
+      address: opt(300), bankName: opt(100), bankAccount: opt(64), remark: opt(500),
+    }),
+  },
+  {
+    key: 'item', model: 'item', autoCode: 'item', idField: 'id', nameZh: '物料', nameEn: 'Items',
+    activeField: { key: 'isActive', activeValue: true, inactiveValue: false },
+    searchFields: ['code', 'nameZh', 'nameEn', 'spec', 'hsCode'], orderBy: { code: 'asc' },
+    fields: [
+      { key: 'code', type: 'text', labelZh: '物料编码', labelEn: 'Code', autoCodeHint: true, list: true, width: 130 },
+      { key: 'nameZh', type: 'text', labelZh: '中文名称', labelEn: 'Name (ZH)', required: true, list: true, translateTo: 'nameEn' },
+      { key: 'nameEn', type: 'text', labelZh: '英文名称', labelEn: 'Name (EN)', required: true, list: true },
+      { key: 'spec', type: 'text', labelZh: '规格型号', labelEn: 'Specification', list: true },
+      { key: 'uom', type: 'text', labelZh: '计量单位', labelEn: 'UoM', required: true, list: true, width: 90 },
+      { key: 'category', type: 'text', labelZh: '物料分类', labelEn: 'Category', list: true, width: 110 },
+      { key: 'hsCode', type: 'text', labelZh: 'HS 编码', labelEn: 'HS Code', list: true, width: 120 },
+    ],
+    schema: z.object({
+      code: codeField, nameZh: str(100).min(1), nameEn: str(200).min(1), spec: opt(200), uom: str(20).min(1),
+      category: opt(60), hsCode: z.string().trim().regex(/^[0-9.]{0,14}$/, 'digits only').nullish().transform((v) => v || null),
+    }),
+  },
+  {
+    key: 'warehouse', model: 'warehouse', autoCode: 'warehouse', idField: 'id', nameZh: '仓库', nameEn: 'Warehouses',
+    activeField: { key: 'isActive', activeValue: true, inactiveValue: false },
+    searchFields: ['code', 'nameZh', 'nameEn', 'location'], orderBy: { code: 'asc' },
+    fields: [
+      { key: 'code', type: 'text', labelZh: '仓库编码', labelEn: 'Code', autoCodeHint: true, list: true, width: 120 },
+      { key: 'nameZh', type: 'text', labelZh: '中文名称', labelEn: 'Name (ZH)', required: true, list: true, translateTo: 'nameEn' },
+      { key: 'nameEn', type: 'text', labelZh: '英文名称', labelEn: 'Name (EN)', required: true, list: true },
+      { key: 'location', type: 'text', labelZh: '地址', labelEn: 'Location', list: true },
+    ],
+    schema: z.object({ code: codeField, nameZh: str(60).min(1), nameEn: str(120).min(1), location: opt(200) }),
+  },
+  {
+    key: 'account', model: 'account', idField: 'id', nameZh: '会计科目', nameEn: 'Chart of Accounts', managePerm: 'finance:settings',
+    activeField: { key: 'isActive', activeValue: true, inactiveValue: false },
+    searchFields: ['code', 'nameZh', 'nameEn', 'externalCode'], orderBy: { code: 'asc' },
+    fields: [
+      { key: 'code', type: 'text', labelZh: '科目编码', labelEn: 'Code', required: true, list: true, width: 110, immutable: true },
+      { key: 'nameZh', type: 'text', labelZh: '中文名称', labelEn: 'Name (ZH)', required: true, list: true, translateTo: 'nameEn' },
+      { key: 'nameEn', type: 'text', labelZh: '英文名称', labelEn: 'Name (EN)', required: true },
+      { key: 'parentCode', type: 'text', labelZh: '上级科目', labelEn: 'Parent', list: true, width: 90 },
+      {
+        key: 'category', type: 'select', labelZh: '类别', labelEn: 'Category', required: true, list: true, width: 90,
+        options: [
+          { value: 'asset', labelZh: '资产', labelEn: 'Asset' }, { value: 'liability', labelZh: '负债', labelEn: 'Liability' },
+          { value: 'equity', labelZh: '权益', labelEn: 'Equity' }, { value: 'cost', labelZh: '成本', labelEn: 'Cost' },
+          { value: 'income', labelZh: '损益-收入', labelEn: 'Income' }, { value: 'expense', labelZh: '损益-费用', labelEn: 'Expense' },
+        ],
+      },
+      { key: 'direction', type: 'select', labelZh: '余额方向', labelEn: 'Balance', required: true, list: true, width: 80, options: [{ value: 'debit', labelZh: '借', labelEn: 'Dr' }, { value: 'credit', labelZh: '贷', labelEn: 'Cr' }] },
+      { key: 'isLeaf', type: 'boolean', labelZh: '末级', labelEn: 'Leaf', list: true, width: 60 },
+      { key: 'auxDept', type: 'boolean', labelZh: '部门核算', labelEn: 'Dept' },
+      { key: 'auxProject', type: 'boolean', labelZh: '项目核算', labelEn: 'Project', list: true, width: 70 },
+      { key: 'auxPartner', type: 'boolean', labelZh: '往来核算', labelEn: 'Partner', list: true, width: 70 },
+      { key: 'auxEmployee', type: 'boolean', labelZh: '员工核算', labelEn: 'Employee' },
+      { key: 'auxContract', type: 'boolean', labelZh: '合同核算', labelEn: 'Contract', list: true, width: 70 },
+      { key: 'externalCode', type: 'text', labelZh: '外部财务系统科目编码', labelEn: 'External Code', list: true, width: 140 },
+    ],
+    schema: z.object({
+      code: z.string().trim().min(1).max(40).regex(/^[0-9.]+$/, 'digits and dots'), nameZh: str(60).min(1), nameEn: str(120).min(1),
+      parentCode: opt(40), category: z.enum(['asset', 'liability', 'equity', 'cost', 'income', 'expense']), direction: z.enum(['debit', 'credit']),
+      isLeaf: z.boolean().default(true), auxDept: z.boolean().default(false), auxProject: z.boolean().default(false), auxPartner: z.boolean().default(false),
+      auxEmployee: z.boolean().default(false), auxContract: z.boolean().default(false), externalCode: opt(40),
+    }),
+  },
+];
+
+export function entityByKey(key: string) {
+  return ENTITIES.find((e) => e.key === key);
+}

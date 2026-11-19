@@ -1,0 +1,151 @@
+// ============================================================
+// AI 业务能力(都基于 LlmService,新能力照此加端点即可)
+//  - 通用助手:自动检索知识库作答并标注出处(RAG)
+//  - 报销智能填单、审批助手、中英互译
+// 权限边界:AI 只能读到当前用户有权看到的数据(审批助手先校验单据查看权,知识库按可见范围过滤)
+// ============================================================
+import { Body, Controller, Get, Headers, Module, Post, Put } from '@nestjs/common';
+import { z } from 'zod';
+import { AuthUser, CurrentUser, hasPerm, RequirePerm } from '../../common/auth';
+import { langFromHeader } from '../../common/i18n';
+import { BizException, ZodPipe } from '../../common/http';
+import { PrismaService } from '../../common/prisma';
+import { DocAccessService } from '../../core/doc-access';
+import { Registry } from '../../core/registry';
+import { KbModule } from '../kb/kb.module';
+import { KbService } from '../kb/kb.service';
+import { SettingsService, SystemModule } from '../system/system.module';
+import { LlmService } from './llm.service';
+
+const chatSchema = z.object({
+  messages: z.array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().max(8000) })).min(1).max(40),
+  page: z.string().max(200).optional(),
+});
+const parseSchema = z.object({ text: z.string().trim().min(1).max(4000) });
+const reviewSchema = z.object({ docType: z.string().max(64), docId: z.string().max(64) });
+const translateSchema = z.object({ text: z.string().trim().min(1).max(4000), to: z.enum(['zh-CN', 'en-US']) });
+const overrideSchema = z.object({
+  baseUrl: z.union([z.url(), z.literal('')]).optional(),
+  model: z.string().max(100).optional(),
+  temperature: z.number().min(0).max(2).optional(),
+});
+
+@Controller('ai')
+class AiController {
+  constructor(
+    private readonly llm: LlmService,
+    private readonly prisma: PrismaService,
+    private readonly registry: Registry,
+    private readonly settings: SettingsService,
+    private readonly access: DocAccessService,
+    private readonly kb: KbService,
+  ) {}
+
+  @Get('status')
+  status() {
+    return this.llm.status();
+  }
+
+  @Put('settings')
+  @RequirePerm('system:ai')
+  async saveSettings(@CurrentUser() u: AuthUser, @Body(new ZodPipe(overrideSchema)) dto: z.infer<typeof overrideSchema>) {
+    await this.settings.set('ai', dto, u.id);
+    return this.llm.status();
+  }
+
+  @Post('test')
+  @RequirePerm('system:ai')
+  async test() {
+    const started = Date.now();
+    const reply = await this.llm.chat([{ role: 'user', content: 'Reply with exactly: OK' }], { temperature: 0 });
+    return { reply: reply.slice(0, 100), ms: Date.now() - started };
+  }
+
+  /** 通用助手:带用户/页面/语言上下文,并自动检索知识库(有权限才检索) */
+  @Post('chat')
+  async chat(@CurrentUser() u: AuthUser, @Headers('accept-language') al: string, @Body(new ZodPipe(chatSchema)) dto: z.infer<typeof chatSchema>) {
+    const lang = langFromHeader(al);
+    const question = dto.messages[dto.messages.length - 1].content;
+    const sources = hasPerm(u, 'kb:view') ? await this.kb.retrieve(u, question, 4) : [];
+    // 关键词兜底时分数偏低的结果不给模型,避免答非所问
+    const useful = sources.filter((s) => s.score >= 0.15);
+    const system = [
+      '你是企业内部 ERP 系统(工程 + 贸易行业)的 AI 助手,熟悉报销、合同、采购、工程计量、国际贸易、外汇与报关业务。',
+      `当前用户:${u.nameZh}(${u.nameEn});当前页面:${dto.page ?? '-'};今天:${new Date().toISOString().slice(0, 10)}。`,
+      lang === 'en-US' ? 'Always answer in English.' : '请用简体中文回答。',
+      '回答简洁、可执行;涉及公司制度或数据时,如无依据要明确说明"系统中暂无该信息",不要编造。',
+      ...(useful.length
+        ? ['以下是从知识库检索到的资料,优先依据资料回答,并在引用处标注 [编号]:', ...useful.map((s) => `[${s.n}] ${s.heading}\n${s.snippet}`)]
+        : []),
+    ].join('\n');
+    const reply = await this.llm.chat([{ role: 'system', content: system }, ...dto.messages]);
+    return { reply, sources: useful };
+  }
+
+  /** 报销智能填单:一段口语/行程/发票文字 → 费用明细行 */
+  @Post('expense/parse')
+  async parseExpense(@Body(new ZodPipe(parseSchema)) dto: z.infer<typeof parseSchema>) {
+    const [subjects, currencies, projects] = await Promise.all([
+      this.prisma.expenseSubject.findMany({ where: { isActive: true } }),
+      this.prisma.currency.findMany(),
+      this.prisma.project.findMany({ where: { status: 'active' } }),
+    ]);
+    const prompt = [
+      '把用户描述的费用拆成报销明细行,只输出 JSON:{"reason":"简短报销事由(≤30字)","lines":[{"subjectCode":"","projectCode":"或null","occurDate":"YYYY-MM-DD或null","currency":"ISO币种","amount":数字,"description":"≤30字说明"}]}',
+      `可选费用科目(code=名称):${subjects.map((s) => `${s.code}=${s.nameZh}`).join(';')}`,
+      `可选币种:${currencies.map((c) => `${c.code}=${c.nameZh}`).join(';')}`,
+      `可选项目(code=名称):${projects.map((p) => `${p.code}=${p.nameZh}`).join(';')}`,
+      `今天是 ${new Date().toISOString().slice(0, 10)}。金额不确定时不要编造,跳过该行。`,
+    ].join('\n');
+    const out = await this.llm.chatJson<{ reason?: string; lines?: { subjectCode?: string; projectCode?: string | null; occurDate?: string | null; currency?: string; amount?: number; description?: string }[] }>([
+      { role: 'system', content: prompt },
+      { role: 'user', content: dto.text },
+    ]);
+    // 模型输出一律按白名单回填,不认识的科目/币种丢弃,避免脏数据进单据
+    const lines = (out.lines ?? [])
+      .map((l) => ({
+        subjectId: subjects.find((s) => s.code === l.subjectCode)?.id,
+        projectId: projects.find((p) => p.code === l.projectCode)?.id ?? null,
+        occurDate: l.occurDate && /^\d{4}-\d{2}-\d{2}$/.test(l.occurDate) ? l.occurDate : null,
+        currency: currencies.find((c) => c.code === l.currency)?.code ?? 'CNY',
+        amount: Number(l.amount),
+        description: (l.description ?? '').slice(0, 200),
+      }))
+      .filter((l) => l.subjectId && Number.isFinite(l.amount) && l.amount > 0);
+    return { reason: (out.reason ?? '').slice(0, 100), lines };
+  }
+
+  /** 审批助手:摘要 + 风险提示 + 建议 */
+  @Post('review')
+  async review(@CurrentUser() u: AuthUser, @Headers('accept-language') al: string, @Body(new ZodPipe(reviewSchema)) dto: z.infer<typeof reviewSchema>) {
+    const lang = langFromHeader(al);
+    await this.access.assertCanView(u, dto.docType, dto.docId);
+    const dt = this.registry.docType(dto.docType);
+    if (!dt?.describeForAi) throw new BizException('common.notFound', 404);
+    const doc = await dt.describeForAi(dto.docId, lang);
+    const reply = await this.llm.chat([
+      {
+        role: 'system',
+        content: (lang === 'en-US'
+          ? 'You are an approval assistant for an engineering & trading company. Given a document, output in Markdown: 1) one-line summary 2) risk points (amount anomalies, missing attachments, vague reason, date issues, duplicated lines) 3) suggestion: approve / ask for more info / reject, with reason. Be concise.'
+          : '你是工程与贸易企业的审批助手。根据单据内容用 Markdown 输出:1) 一句话摘要 2) 风险点(金额异常、附件不足、事由不清、日期异常、明细重复等)3) 建议:同意/补充材料/驳回,并给理由。简洁。'),
+      },
+      { role: 'user', content: doc },
+    ]);
+    return { reply };
+  }
+
+  /** 中英互译:主数据双语字段、单据事由等 */
+  @Post('translate')
+  async translate(@Body(new ZodPipe(translateSchema)) dto: z.infer<typeof translateSchema>) {
+    const target = dto.to === 'en-US' ? 'English' : 'Simplified Chinese';
+    const reply = await this.llm.chat([
+      { role: 'system', content: `Translate the user text into ${target}. Use formal business terminology for engineering & international trade. Output the translation only.` },
+      { role: 'user', content: dto.text },
+    ], { temperature: 0 });
+    return { text: reply };
+  }
+}
+
+@Module({ imports: [KbModule, SystemModule], controllers: [AiController] })
+export class AiModule {}

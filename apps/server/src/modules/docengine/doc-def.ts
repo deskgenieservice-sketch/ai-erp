@@ -1,0 +1,115 @@
+// ============================================================
+// 通用单据引擎:单据定义(DocDef)
+// 一种业务单据 = 表头表 + 明细表(真实关系表)+ 一份 DocDef 配置。
+// 引擎根据配置提供:增删改查、编号、金额重算、数据权限、字段权限、审批、检索、下推、导出;
+// 前端通用页面根据 meta 渲染表单与列表,无需为每种单据写页面。
+// ============================================================
+import type { Prisma } from '@prisma/client';
+import type { z } from 'zod';
+import type { AuthUser } from '../../common/auth';
+
+export type FieldType = 'text' | 'textarea' | 'number' | 'money' | 'date' | 'select' | 'ref' | 'boolean';
+
+/** 引用类型:主数据或上游单据;'doc:@字段名' 表示单据类型取自该字段(如收付款单的 sourceType) */
+export type RefType = 'partner' | 'item' | 'project' | 'warehouse' | 'dept' | 'user' | 'currency' | `doc:${string}`;
+
+export interface FieldMeta {
+  key: string;
+  labelZh: string;
+  labelEn: string;
+  type: FieldType;
+  ref?: RefType;
+  /** 引用过滤,如往来单位只选客户 { kind: 'customer' } */
+  refFilter?: Record<string, string>;
+  options?: { value: string; labelZh: string; labelEn: string }[];
+  required?: boolean;
+  /** 系统计算或回写的字段,界面只读 */
+  readonly?: boolean;
+  /** 表单栅格宽度(24 栅格),默认 6 */
+  span?: number;
+  section?: string;
+  /** 列表页显示 */
+  list?: boolean;
+  width?: number;
+  /** 数字精度(明细列) */
+  precision?: number;
+}
+
+export interface SectionMeta {
+  key: string;
+  titleZh: string;
+  titleEn: string;
+}
+
+/** 带明细的单据数据(读库后) */
+export type DocRecord = Record<string, unknown> & {
+  id: string;
+  docNo: string;
+  status: string;
+  lines?: (Record<string, unknown> & { id: string })[];
+};
+
+export interface PushTarget {
+  target: string;
+  labelZh: string;
+  labelEn: string;
+  /** 由上游生成下游草稿的表头与明细(明细里可带 sourceLine 记录来源行);可查库补充信息 */
+  map: (src: DocRecord, db: Prisma.TransactionClient) =>
+    | { header: Record<string, unknown>; lines: Record<string, unknown>[] }
+    | Promise<{ header: Record<string, unknown>; lines: Record<string, unknown>[] }>;
+}
+
+export interface ProgressItem {
+  labelZh: string;
+  labelEn: string;
+  done: number;
+  total: number;
+}
+
+export interface DocDef {
+  code: string;
+  nameZh: string;
+  nameEn: string;
+  /** 编号前缀,如 SC → SC202611190001 */
+  prefix: string;
+  /** 权限点前缀,如 trade:sc → trade:sc:view / trade:sc:create */
+  perm: string;
+  /** Prisma delegate 名 */
+  model: string;
+  lineModel?: string;
+  /** 同表多单据类型时的固定值(如收付款单共用一张表) */
+  fixed?: Record<string, string>;
+  sections: SectionMeta[];
+  /** 业务字段(引擎内置字段:docNo/docDate/status/deptId/ownerId/currency/rate/totalAmount/baseAmount/remark 不必重复声明) */
+  fields: FieldMeta[];
+  lineColumns?: FieldMeta[];
+  /** 业务字段校验(表头,不含内置字段) */
+  headerSchema: z.ZodObject<z.ZodRawShape>;
+  /** 明细校验(不含 amount,amount = qty × price 由引擎计算) */
+  lineSchema?: z.ZodObject<z.ZodRawShape>;
+  /** 无明细的单据(如收付款)金额直接取表头 totalAmount */
+  amountFromHeader?: boolean;
+  /** 明细派生计算:返回要覆盖的字段(须含 qty 与 price,金额 = qty × price),如差旅行合计 = 各项费用之和 */
+  computeLine?: (line: Record<string, unknown>) => Record<string, unknown>;
+  /** 保存时剔除数量为 0 的明细(计量/结算下推会带出全部清单行,只保留本期有量的) */
+  dropZeroQty?: boolean;
+  /** 表头派生字段计算(如按合同质保金比例算扣款与净额),保存时在服务端执行 */
+  computeHeader?: (db: Prisma.TransactionClient, header: Record<string, unknown>, total: Prisma.Decimal) => Promise<Record<string, unknown>>;
+  /** 标题(审批、检索、消息里显示) */
+  title: (doc: Record<string, unknown>) => string;
+  /** 提交/审批前的业务校验(如库存是否足够),在事务内执行 */
+  validate?: (db: Prisma.TransactionClient, doc: DocRecord) => Promise<void>;
+  /** 审批通过后的过账(库存、执行量回写),在审批事务内执行 */
+  onApproved?: (db: Prisma.TransactionClient, doc: DocRecord) => Promise<void>;
+  pushTo?: PushTarget[];
+  progress?: (doc: DocRecord) => ProgressItem[];
+  /** 新建默认值 */
+  defaults?: (user: AuthUser) => Record<string, unknown>;
+  /** 工作台与业务发起 */
+  app: { category: string; icon: string; color: string; sort: number };
+  launchGroup?: { code: string; nameZh: string; nameEn: string; color: string };
+  conditionFields?: { key: string; nameZh: string; nameEn: string }[];
+}
+
+/** 引擎内置的表头字段(所有单据都有) */
+export const BUILTIN_FIELDS = ['docNo', 'docDate', 'status', 'deptId', 'ownerId', 'currency', 'rate', 'totalAmount', 'baseAmount', 'remark'] as const;

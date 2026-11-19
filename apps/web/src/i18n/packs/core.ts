@@ -1,0 +1,106 @@
+// P1 公共模块词条:账号、权限管理(用户/角色)、协同、检索、消息、知识库、分析
+const pack = {
+  'zh-CN': {
+    account: {
+      title: '修改密码', mustChange: '为了账号安全,请先修改初始密码后再使用系统。', oldPassword: '原密码', newPassword: '新密码',
+      confirmPassword: '确认新密码', policy: '至少 8 位,同时包含字母和数字', mismatch: '两次输入的密码不一致', changed: '密码已修改,其他设备上的登录已失效',
+    },
+    iam: {
+      userTitle: '用户管理', roleTitle: '角色权限', username: '账号', name: '姓名', nameZh: '中文名', nameEn: '英文名', dept: '部门', position: '职务',
+      email: '邮箱', phone: '电话', roles: '角色', status: '状态', lastLogin: '最近登录', active: '正常', inactive: '已停用', locked: '已锁定',
+      newUser: '新建用户', editUser: '编辑用户', resetPwd: '重置密码', unlock: '解锁', enable: '启用', disable: '停用', assignRoles: '分配角色',
+      tempPwdTitle: '临时密码(只显示一次)', tempPwdTip: '请通过安全渠道告知用户,首次登录将强制修改密码。', initialPwd: '初始密码(留空则自动生成)',
+      confirmDisable: '停用后该用户将立即退出且无法登录,确定吗?', confirmReset: '重置后该用户需用临时密码登录并修改,确定吗?',
+      allDepts: '全部部门', keywordPh: '账号 / 姓名',
+      newRole: '新建角色', editRole: '编辑角色', code: '编码', description: '说明', members: '成员', builtIn: '内置', userCount: '人数',
+      funcPerms: '功能权限', dataPerms: '数据权限', defaultScope: '默认数据范围', resourceScope: '按资源单独设置', customDepts: '指定部门(含下级)',
+      inherit: '沿用默认', checkAll: '全选', permHint: '勾选的权限点决定能进哪些菜单、点哪些按钮;后端接口同步校验。',
+      scopeHint: '数据范围决定能看到哪些人的数据;用户有多个角色时取最宽的范围,本人数据始终可见。',
+      separationTip: '三员分立:系统管理员维护组织与用户,安全管理员定义并分配角色,审计管理员只读审计日志,三者互相制约。',
+      scope: { self: '仅本人', dept: '本部门', deptTree: '本部门及下级', company: '本公司', all: '全部', custom: '指定部门' },
+      noAssignPerm: '分配角色需要安全管理员权限', superAll: '超级管理员(*)拥有全部权限,权限点不可单独调整',
+      fieldPerms: '字段权限', field: '字段', access: '访问', fVisible: '可见(默认)', fReadonly: '只读', fHidden: '隐藏',
+      fieldHint: '对敏感字段(如采购单价、银行账号)单独限制。多个角色时取最宽松的设置;服务端读写都会校验。',
+    },
+    collab: {
+      attachments: '附件', comments: '沟通记录', links: '关联单据', upload: '上传附件', uploadHint: '支持 PDF、图片、Office、压缩包、CAD 等,单个不超过 20MB',
+      uploader: '上传人', size: '大小', commentPh: '输入沟通内容,可 @ 同事(被 @ 的人会收到消息并可查看本单据)', mention: '@ 提及', send: '发送',
+      noComments: '暂无沟通记录', upstream: '来源单据', downstream: '后续单据', noLinks: '暂无关联单据(采购、合同等单据上线后,下推生成的单据会自动关联在这里)',
+      relation: { push: '下推', reference: '引用', offset: '核销' }, ccTitle: '提交审批', ccLabel: '抄送(知会)', ccHint: '被抄送人会收到「待阅」消息并可查看本单据',
+    },
+    msg: {
+      title: '消息中心', all: '全部', unread: '未读', read: '已读', readAll: '全部已读', markRead: '标为已读', empty: '暂无消息', viewAll: '查看全部消息',
+      kind: { todo: '待办', result: '审批结果', cc: '抄送', mention: '@我', system: '系统' },
+    },
+    search: {
+      placeholder: '搜索单据号、事由、应用、知识库…', docs: '单据', apps: '应用', kb: '知识库', empty: '没有找到相关内容', resultTitle: '“{{q}}” 的搜索结果',
+      scopeTip: '只显示你有权查看的数据',
+    },
+    kb: {
+      title: '知识库', ask: '向知识库提问', askPh: '例如:海外出差住宿标准是多少?报销单驳回后怎么处理?', answer: 'AI 回答', sources: '参考来源',
+      noLlm: 'AI 大模型未配置,下面是检索到的相关段落:', newDoc: '新建文档', editDoc: '编辑文档', upload: '上传 Markdown/文本', importManual: '重新导入使用说明',
+      category: { manual: '系统使用说明', policy: '规章制度', spec: '技术规范', faq: '常见问题' }, visibility: '可见范围', categoryLabel: '分类',
+      vis: { all: '全员', roles: '指定角色', depts: '指定部门' }, chunks: '切块', updatedAt: '更新时间', titleLabel: '标题', content: '正文(Markdown)',
+      status: '共 {{docs}} 篇文档、{{chunks}} 个切块;向量检索:{{emb}}', embOn: '已启用', embOff: '未启用(使用关键词检索)', lang: '语言', preview: '预览',
+      helpTitle: '帮助中心', helpAskPh: '直接问:怎么提交报销单?怎么修改密码?', toc: '目录',
+    },
+    analytics: {
+      title: '费用分析看板', range: '期间', dept: '部门', project: '项目', totalAmount: '报销总额(已完成)', count: '单据数', avgAmount: '单均金额',
+      pending: '审批中', avgHours: '平均审批时长', hours: '小时', trend: '月度报销趋势', byDept: '按部门', bySubject: '按费用科目', byProject: '按项目',
+      topClaimants: '报销金额前列', workflow: '审批效率(各环节平均耗时)', byStatus: '单据状态分布', insight: 'AI 解读', insightTitle: 'AI 分析解读',
+      scopeTip: '统计范围遵循你的数据权限', amount: '金额', unit: '元',
+    },
+  },
+  'en-US': {
+    account: {
+      title: 'Change Password', mustChange: 'For security, please change your initial password before using the system.', oldPassword: 'Current password', newPassword: 'New password',
+      confirmPassword: 'Confirm new password', policy: 'At least 8 characters with letters and digits', mismatch: 'Passwords do not match', changed: 'Password changed. Sessions on other devices have been signed out.',
+    },
+    iam: {
+      userTitle: 'Users', roleTitle: 'Roles & Permissions', username: 'Username', name: 'Name', nameZh: 'Name (ZH)', nameEn: 'Name (EN)', dept: 'Department', position: 'Position',
+      email: 'Email', phone: 'Phone', roles: 'Roles', status: 'Status', lastLogin: 'Last login', active: 'Active', inactive: 'Disabled', locked: 'Locked',
+      newUser: 'New User', editUser: 'Edit User', resetPwd: 'Reset password', unlock: 'Unlock', enable: 'Enable', disable: 'Disable', assignRoles: 'Assign roles',
+      tempPwdTitle: 'Temporary password (shown once)', tempPwdTip: 'Share it through a secure channel. The user must change it at first sign-in.', initialPwd: 'Initial password (auto-generated if empty)',
+      confirmDisable: 'The user will be signed out immediately and cannot sign in. Continue?', confirmReset: 'The user must sign in with a temporary password and change it. Continue?',
+      allDepts: 'All departments', keywordPh: 'Username / name',
+      newRole: 'New Role', editRole: 'Edit Role', code: 'Code', description: 'Description', members: 'Members', builtIn: 'Built-in', userCount: 'Users',
+      funcPerms: 'Functional permissions', dataPerms: 'Data permissions', defaultScope: 'Default data scope', resourceScope: 'Per-resource override', customDepts: 'Selected departments (incl. sub-units)',
+      inherit: 'Use default', checkAll: 'Select all', permHint: 'Checked permissions decide which menus and buttons are available; the server enforces the same rules.',
+      scopeHint: 'Data scope decides whose data a user can see. With multiple roles the widest scope applies; own data is always visible.',
+      separationTip: 'Separation of duties: the system admin manages org & users, the security admin defines and assigns roles, the auditor only reads the audit log.',
+      scope: { self: 'Own only', dept: 'Own department', deptTree: 'Department & sub-units', company: 'Own company', all: 'All', custom: 'Selected departments' },
+      noAssignPerm: 'Assigning roles requires the security administrator permission', superAll: 'Super administrator (*) has all permissions; individual points cannot be adjusted',
+      fieldPerms: 'Field permissions', field: 'Field', access: 'Access', fVisible: 'Visible (default)', fReadonly: 'Read-only', fHidden: 'Hidden',
+      fieldHint: 'Restrict sensitive fields (e.g. purchase price, bank account). With multiple roles the most permissive setting applies; the server enforces it on read and write.',
+    },
+    collab: {
+      attachments: 'Attachments', comments: 'Discussion', links: 'Related Docs', upload: 'Upload', uploadHint: 'PDF, images, Office, archives, CAD etc. Max 20 MB each',
+      uploader: 'Uploaded by', size: 'Size', commentPh: 'Write a message, @ colleagues (they will be notified and can view this document)', mention: '@ Mention', send: 'Send',
+      noComments: 'No discussion yet', upstream: 'Source documents', downstream: 'Follow-up documents', noLinks: 'No related documents yet (documents generated from this one will appear here once purchasing and contracts go live)',
+      relation: { push: 'Generated', reference: 'Referenced', offset: 'Offset' }, ccTitle: 'Submit for Approval', ccLabel: 'CC (for information)', ccHint: 'CC recipients get a notification and can view this document',
+    },
+    msg: {
+      title: 'Messages', all: 'All', unread: 'Unread', read: 'Read', readAll: 'Mark all read', markRead: 'Mark read', empty: 'No messages', viewAll: 'View all messages',
+      kind: { todo: 'To-do', result: 'Result', cc: 'CC', mention: 'Mention', system: 'System' },
+    },
+    search: {
+      placeholder: 'Search documents, apps, knowledge…', docs: 'Documents', apps: 'Apps', kb: 'Knowledge', empty: 'Nothing found', resultTitle: 'Results for “{{q}}”',
+      scopeTip: 'Only data you are allowed to see is shown',
+    },
+    kb: {
+      title: 'Knowledge Base', ask: 'Ask the knowledge base', askPh: 'e.g. What is the hotel allowance for overseas trips? What to do when a claim is rejected?', answer: 'AI answer', sources: 'Sources',
+      noLlm: 'The AI model is not configured. Relevant passages found:', newDoc: 'New Document', editDoc: 'Edit Document', upload: 'Upload Markdown/Text', importManual: 'Re-import user manual',
+      category: { manual: 'User Manual', policy: 'Policies', spec: 'Technical Specs', faq: 'FAQ' }, visibility: 'Visibility', categoryLabel: 'Category',
+      vis: { all: 'Everyone', roles: 'Selected roles', depts: 'Selected departments' }, chunks: 'Chunks', updatedAt: 'Updated', titleLabel: 'Title', content: 'Content (Markdown)',
+      status: '{{docs}} documents, {{chunks}} chunks; vector search: {{emb}}', embOn: 'enabled', embOff: 'off (keyword search)', lang: 'Language', preview: 'Preview',
+      helpTitle: 'Help Center', helpAskPh: 'Ask: how do I submit an expense claim? How do I change my password?', toc: 'Contents',
+    },
+    analytics: {
+      title: 'Expense Analytics', range: 'Period', dept: 'Department', project: 'Project', totalAmount: 'Total claimed (completed)', count: 'Documents', avgAmount: 'Average per claim',
+      pending: 'In approval', avgHours: 'Avg. approval time', hours: 'h', trend: 'Monthly trend', byDept: 'By department', bySubject: 'By expense type', byProject: 'By project',
+      topClaimants: 'Top claimants', workflow: 'Approval efficiency (avg. time per step)', byStatus: 'Status distribution', insight: 'AI Insight', insightTitle: 'AI Analysis',
+      scopeTip: 'Figures follow your data permissions', amount: 'Amount', unit: 'CNY',
+    },
+  },
+};
+export default pack;

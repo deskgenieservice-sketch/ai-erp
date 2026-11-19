@@ -1,0 +1,136 @@
+// ============================================================
+// 扩展核心:模块注册表 + 单据类型注册表
+// 新增一个业务模块 = 写一个 Nest 模块,在 onModuleInit 里:
+//   registry.registerModule({...})   声明工作台应用、权限点
+//   registry.registerDocType({...})  声明单据类型(编号前缀、审批回调)
+// 框架本身无需修改。
+// ============================================================
+import { Injectable } from '@nestjs/common';
+import type { AuthUser } from '../common/auth';
+import type { Db } from '../common/prisma';
+
+export interface AppCategory {
+  code: string;
+  nameZh: string;
+  nameEn: string;
+  sort: number;
+}
+
+export interface AppEntry {
+  code: string;
+  category: string;
+  nameZh: string;
+  nameEn: string;
+  /** 前端图标名(@ant-design/icons 组件名) */
+  icon: string;
+  /** 图标底色 */
+  color: string;
+  /** 前端路由;未上线的应用没有 route */
+  route?: string;
+  status: 'ready' | 'planned';
+  /** 规划期次,如 P2 */
+  phase?: string;
+  /** 需要的权限点;不填 = 所有登录用户可见 */
+  perm?: string;
+  sort?: number;
+}
+
+export interface ModuleManifest {
+  code: string;
+  nameZh: string;
+  nameEn: string;
+  categories?: AppCategory[];
+  apps?: AppEntry[];
+  permissions?: PermissionDef[];
+}
+
+export interface PermissionDef {
+  code: string; // 模块:资源:动作
+  nameZh: string;
+  nameEn: string;
+}
+
+/** 进入全局检索的内容 */
+export interface SearchDoc {
+  docNo?: string | null;
+  title: string;
+  content?: string;
+  amount?: unknown;
+  currency?: string | null;
+  status?: string | null;
+  ownerIds: string[];
+  deptId?: string | null;
+  docDate?: Date | null;
+}
+
+export type WfResult = 'approved' | 'rejected' | 'withdrawn';
+
+export interface DocTypeDef {
+  code: string; // 如 expense_claim
+  nameZh: string;
+  nameEn: string;
+  /** 单据编号前缀,如 BX → BX202611190001 */
+  prefix: string;
+  /** 业务部门分组(流程中心「业务发起」按此分组) */
+  launchGroup?: { code: string; nameZh: string; nameEn: string; color: string };
+  /** 新建页路由(业务发起入口) */
+  createRoute?: string;
+  /** 审批流结束时回调,在审批流的同一个事务里执行 */
+  onWorkflowFinished?: (db: Db, docId: string, result: WfResult) => Promise<void>;
+  /** 给 AI 审批助手用:把单据转成可读文本 */
+  describeForAi?: (docId: string, lang: 'zh-CN' | 'en-US') => Promise<string>;
+  /** 数据权限判断(本人 + 数据范围);流程参与人、被抄送/被@ 的授权由框架统一补充 */
+  canViewByScope: (user: AuthUser, docId: string) => Promise<boolean>;
+  /** 检索索引内容;返回 null 表示从索引中移除 */
+  indexDoc?: (docId: string) => Promise<SearchDoc | null>;
+  /** 详情页路由(消息、检索、关联单据跳转) */
+  route: (docId: string) => string;
+  /** 全部单据 id(维护台重建检索索引用) */
+  listIds?: () => Promise<string[]>;
+  /** 审批条件可用字段(流程配置页用),默认只有本位币金额 */
+  conditionFields?: { key: string; nameZh: string; nameEn: string }[];
+}
+
+@Injectable()
+export class Registry {
+  private readonly modules = new Map<string, ModuleManifest>();
+  private readonly docTypes = new Map<string, DocTypeDef>();
+
+  registerModule(m: ModuleManifest) {
+    this.modules.set(m.code, m);
+  }
+
+  registerDocType(d: DocTypeDef) {
+    this.docTypes.set(d.code, d);
+  }
+
+  listModules() {
+    return [...this.modules.values()];
+  }
+
+  docType(code: string) {
+    return this.docTypes.get(code);
+  }
+
+  listDocTypes() {
+    return [...this.docTypes.values()];
+  }
+
+  /** 汇总所有模块的应用分类与应用 */
+  catalog() {
+    const categories = new Map<string, AppCategory>();
+    const apps: AppEntry[] = [];
+    for (const m of this.modules.values()) {
+      m.categories?.forEach((c) => categories.set(c.code, c));
+      if (m.apps) apps.push(...m.apps);
+    }
+    return {
+      categories: [...categories.values()].sort((a, b) => a.sort - b.sort),
+      apps: apps.sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0)),
+    };
+  }
+
+  allPermissions() {
+    return this.listModules().flatMap((m) => m.permissions ?? []);
+  }
+}
