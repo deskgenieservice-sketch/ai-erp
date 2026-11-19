@@ -6,7 +6,7 @@ import {
   FileSearchOutlined, FileTextOutlined, FlagOutlined, FundOutlined, GlobalOutlined, InboxOutlined, LineChartOutlined,
   NotificationOutlined, PartitionOutlined, PayCircleOutlined, PrinterOutlined, ProjectOutlined, QuestionCircleOutlined,
   ReadOutlined, ReconciliationOutlined, RobotOutlined, SafetyCertificateOutlined, ScanOutlined, ScheduleOutlined, SendOutlined,
-  ShopOutlined, ShoppingCartOutlined, TeamOutlined, TransactionOutlined, TrophyOutlined, UserOutlined, WalletOutlined,
+  ShopOutlined, ShoppingCartOutlined, ShoppingOutlined, SolutionOutlined, TeamOutlined, TransactionOutlined, TrophyOutlined, UserOutlined, WalletOutlined,
 } from '@ant-design/icons';
 import type { ComponentType, CSSProperties } from 'react';
 
@@ -16,7 +16,7 @@ const ICONS: Record<string, ComponentType<{ style?: CSSProperties }>> = {
   FileSearchOutlined, FileTextOutlined, FlagOutlined, FundOutlined, GlobalOutlined, InboxOutlined, LineChartOutlined,
   NotificationOutlined, PartitionOutlined, PayCircleOutlined, PrinterOutlined, ProjectOutlined, QuestionCircleOutlined,
   ReadOutlined, ReconciliationOutlined, RobotOutlined, SafetyCertificateOutlined, ScanOutlined, ScheduleOutlined, SendOutlined,
-  ShopOutlined, ShoppingCartOutlined, TeamOutlined, TransactionOutlined, TrophyOutlined, UserOutlined, WalletOutlined,
+  ShopOutlined, ShoppingCartOutlined, ShoppingOutlined, SolutionOutlined, TeamOutlined, TransactionOutlined, TrophyOutlined, UserOutlined, WalletOutlined,
 };
 
 /** 彩色圆角方块图标(对应样例工作台的应用图标) */

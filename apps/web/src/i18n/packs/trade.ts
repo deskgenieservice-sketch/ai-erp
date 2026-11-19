@@ -2,9 +2,11 @@
 const pack = {
   'zh-CN': {
     doctype: {
-      quotation: '销售报价单', sales_contract: '销售合同', purchase_inquiry: '采购询价单', purchase_order: '采购订单', goods_receipt: '入库单', delivery_note: '发货单', receipt: '收款单', payment: '付款单',
+      quotation: '销售报价单', sales_contract: '销售合同', purchase_requisition: '采购申请', purchase_inquiry: '采购询价单', purchase_order: '采购订单', goods_receipt: '入库单', delivery_note: '发货单', receipt: '收款单', payment: '付款单',
       expense_claim: '通用报销单',
-      travel_claim: '差旅费报销单', loan_bill: '借款单',
+      travel_claim: '差旅费报销单', loan_bill: '借款单', payment_request: '业务支付申请', deposit_payment: '保证金付款单',
+      seal_request: '用印申请', supplies_request: '办公用品申领', asset_request: '固定资产管理', leave_request: '请假审批', overseas_trip: '因公出国(境)审批',
+      hiring_request: '用工审批', contract_approval: '合同审批单', poa_request: '授权委托审批',
       project_setup: '项目立项', bid: '投标报价', main_contract: '主合同', variation_order: '变更签证单', owner_measurement: '业主计量单', sub_contract: '分包合同', sub_variation: '分包变更签证', sub_settlement: '对下结算单', material_issue: '工程领料单', schedule_plan: '进度计划', progress_report: '进度填报',
     },
     eng: {
@@ -25,9 +27,11 @@ const pack = {
   },
   'en-US': {
     doctype: {
-      quotation: 'Sales Quotation', sales_contract: 'Sales Contract', purchase_inquiry: 'Purchase RFQ', purchase_order: 'Purchase Order', goods_receipt: 'Goods Receipt', delivery_note: 'Delivery Note', receipt: 'Receipt', payment: 'Payment',
+      quotation: 'Sales Quotation', sales_contract: 'Sales Contract', purchase_requisition: 'Purchase Requisition', purchase_inquiry: 'Purchase RFQ', purchase_order: 'Purchase Order', goods_receipt: 'Goods Receipt', delivery_note: 'Delivery Note', receipt: 'Receipt', payment: 'Payment',
       expense_claim: 'Expense Claim',
-      travel_claim: 'Travel Expense Claim', loan_bill: 'Loan Request',
+      travel_claim: 'Travel Expense Claim', loan_bill: 'Loan Request', payment_request: 'Payment Request', deposit_payment: 'Deposit Payment',
+      seal_request: 'Seal Usage Request', supplies_request: 'Office Supplies Request', asset_request: 'Fixed Asset Request', leave_request: 'Leave Request', overseas_trip: 'Overseas Business Trip',
+      hiring_request: 'Hiring Request', contract_approval: 'Contract Approval', poa_request: 'Power of Attorney',
       project_setup: 'Project Initiation', bid: 'Bid', main_contract: 'Main Contract', variation_order: 'Variation Order', owner_measurement: 'Owner Measurement', sub_contract: 'Subcontract', sub_variation: 'Subcontract Variation', sub_settlement: 'Subcontract Settlement', material_issue: 'Material Issue', schedule_plan: 'Schedule Plan', progress_report: 'Progress Report',
     },
     eng: {

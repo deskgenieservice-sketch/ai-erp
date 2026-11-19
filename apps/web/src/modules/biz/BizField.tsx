@@ -18,6 +18,7 @@ export function refOptions(md: Masterdata | undefined, f: FieldMeta) {
     case 'dept': return md.orgs.filter((o) => o.type === 'dept').map((o) => ({ value: o.id, label: pickName(o) }));
     case 'user': return md.users.map((u) => ({ value: u.id, label: pickName(u) }));
     case 'currency': return md.currencies.map((c) => ({ value: c.code, label: `${c.code}-${pickName(c)}` }));
+    case 'subject': return md.subjects.map((s) => ({ value: s.id, label: `${s.code} ${pickName(s)}` }));
     default: return [];
   }
 }

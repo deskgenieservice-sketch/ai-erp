@@ -1512,3 +1512,336 @@ model ProgressReportLine {
 
   @@index([docId])
 }
+
+// ============ 行政 / 人事 / 法务申请(通用单据引擎)============
+
+/// 用印申请
+model SealRequest {
+  id           String    @id @default(cuid())
+  docNo        String    @unique
+  docDate      DateTime  @db.Date
+  status       String    @default("draft")
+  deptId       String
+  ownerId      String
+  createdById  String
+  wfInstanceId String?
+  sealType     String // company 公章 / contract 合同专用章 / finance 财务专用章 / legal 法人章 / project 项目章
+  docName      String // 用印文件名称
+  copies       Int       @default(1)
+  purpose      String
+  useDate      DateTime? @db.Date
+  takeOut      Boolean   @default(false) // 印章外带
+  returnDate   DateTime? @db.Date
+  currency     String
+  rate         Decimal   @db.Decimal(18, 6)
+  totalAmount  Decimal   @default(0) @db.Decimal(18, 2)
+  baseAmount   Decimal   @default(0) @db.Decimal(18, 2)
+  remark       String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([deptId, docDate])
+}
+
+/// 办公用品申领
+model SuppliesRequest {
+  id           String                @id @default(cuid())
+  docNo        String                @unique
+  docDate      DateTime              @db.Date
+  status       String                @default("draft")
+  deptId       String
+  ownerId      String
+  createdById  String
+  wfInstanceId String?
+  purpose      String
+  currency     String
+  rate         Decimal               @db.Decimal(18, 6)
+  totalAmount  Decimal               @default(0) @db.Decimal(18, 2)
+  baseAmount   Decimal               @default(0) @db.Decimal(18, 2)
+  remark       String?
+  createdAt    DateTime              @default(now())
+  updatedAt    DateTime              @updatedAt
+  lines        SuppliesRequestLine[]
+
+  @@index([deptId, docDate])
+}
+
+model SuppliesRequestLine {
+  id     String          @id @default(cuid())
+  docId  String
+  doc    SuppliesRequest @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq    Int
+  name   String
+  spec   String?
+  unit   String
+  qty    Decimal         @db.Decimal(18, 3)
+  price  Decimal         @db.Decimal(18, 4) // 预估单价
+  amount Decimal         @db.Decimal(18, 2)
+  remark String?
+
+  @@index([docId])
+}
+
+/// 固定资产申请(申购 / 调拨 / 归还 / 报废)
+model AssetRequest {
+  id           String   @id @default(cuid())
+  docNo        String   @unique
+  docDate      DateTime @db.Date
+  status       String   @default("draft")
+  deptId       String
+  ownerId      String
+  createdById  String
+  wfInstanceId String?
+  actionType   String // purchase 申购 / transfer 调拨 / return 归还 / dispose 报废
+  assetName    String
+  assetCode    String? // 资产编号(调拨 / 归还 / 报废必填)
+  spec         String?
+  qty          Int      @default(1)
+  estimate     Decimal? @db.Decimal(18, 2) // 申购预估金额 / 报废残值
+  toDeptId     String? // 调入部门
+  reason       String
+  currency     String
+  rate         Decimal  @db.Decimal(18, 6)
+  totalAmount  Decimal  @default(0) @db.Decimal(18, 2)
+  baseAmount   Decimal  @default(0) @db.Decimal(18, 2)
+  remark       String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([deptId, docDate])
+}
+
+/// 请假申请
+model LeaveRequest {
+  id           String   @id @default(cuid())
+  docNo        String   @unique
+  docDate      DateTime @db.Date
+  status       String   @default("draft")
+  deptId       String
+  ownerId      String
+  createdById  String
+  wfInstanceId String?
+  leaveType    String // annual 年假 / personal 事假 / sick 病假 / marriage 婚假 / maternity 产假 / bereavement 丧假 / compensatory 调休 / home 探亲假
+  startDate    DateTime @db.Date
+  endDate      DateTime @db.Date
+  leaveDays    Decimal  @db.Decimal(5, 1)
+  handoverId   String? // 工作交接人
+  reason       String
+  currency     String
+  rate         Decimal  @db.Decimal(18, 6)
+  totalAmount  Decimal  @default(0) @db.Decimal(18, 2)
+  baseAmount   Decimal  @default(0) @db.Decimal(18, 2)
+  remark       String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([deptId, docDate])
+}
+
+/// 因公出国(境)审批;金额 = 预算
+model OverseasTrip {
+  id           String   @id @default(cuid())
+  docNo        String   @unique
+  docDate      DateTime @db.Date
+  status       String   @default("draft")
+  deptId       String
+  ownerId      String
+  createdById  String
+  wfInstanceId String?
+  countries    String
+  startDate    DateTime @db.Date
+  endDate      DateTime @db.Date
+  tripDays     Int      @default(0)
+  purpose      String
+  companions   String? // 随行人员
+  inviter      String? // 邀请单位
+  currency     String
+  rate         Decimal  @db.Decimal(18, 6)
+  totalAmount  Decimal  @default(0) @db.Decimal(18, 2)
+  baseAmount   Decimal  @default(0) @db.Decimal(18, 2)
+  remark       String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([deptId, docDate])
+}
+
+/// 用工审批
+model HiringRequest {
+  id             String    @id @default(cuid())
+  docNo          String    @unique
+  docDate        DateTime  @db.Date
+  status         String    @default("draft")
+  deptId         String
+  ownerId        String
+  createdById    String
+  wfInstanceId   String?
+  position       String
+  headcount      Int       @default(1)
+  employmentType String // regular 正式 / dispatch 劳务派遣 / local 当地雇员 / intern 实习
+  nationality    String // cn 中方 / expat 外籍 / local 当地
+  salaryRange    String?
+  startDate      DateTime? @db.Date
+  projectId      String?
+  reason         String
+  currency       String
+  rate           Decimal   @db.Decimal(18, 6)
+  totalAmount    Decimal   @default(0) @db.Decimal(18, 2)
+  baseAmount     Decimal   @default(0) @db.Decimal(18, 2)
+  remark         String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([deptId, docDate])
+}
+
+/// 合同审批单(非业务主链合同:租赁、服务、咨询、采购框架等);金额 = 合同额
+model ContractApproval {
+  id             String    @id @default(cuid())
+  docNo          String    @unique
+  docDate        DateTime  @db.Date
+  status         String    @default("draft")
+  deptId         String
+  ownerId        String
+  createdById    String
+  wfInstanceId   String?
+  contractName   String
+  contractType   String // lease 租赁 / service 服务 / consulting 咨询 / framework 框架协议 / other 其他
+  counterpartyId String
+  projectId      String?
+  signDate       DateTime? @db.Date
+  termMonths     Int?
+  keyTerms       String // 主要条款 / 风险点
+  currency       String
+  rate           Decimal   @db.Decimal(18, 6)
+  totalAmount    Decimal   @default(0) @db.Decimal(18, 2)
+  baseAmount     Decimal   @default(0) @db.Decimal(18, 2)
+  remark         String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([deptId, docDate])
+}
+
+/// 授权委托审批
+model PoaRequest {
+  id           String   @id @default(cuid())
+  docNo        String   @unique
+  docDate      DateTime @db.Date
+  status       String   @default("draft")
+  deptId       String
+  ownerId      String
+  createdById  String
+  wfInstanceId String?
+  agentId      String // 被授权人
+  matter       String // 授权事项
+  scope        String // 授权范围与权限
+  startDate    DateTime @db.Date
+  endDate      DateTime @db.Date
+  currency     String
+  rate         Decimal  @db.Decimal(18, 6)
+  totalAmount  Decimal  @default(0) @db.Decimal(18, 2)
+  baseAmount   Decimal  @default(0) @db.Decimal(18, 2)
+  remark       String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([deptId, docDate])
+}
+
+// ============ 采购申请 / 业务支付 / 保证金 ============
+
+/// 采购申请(需求部门提出,审批后转询价或采购订单)
+model PurchaseRequisition {
+  id           String                    @id @default(cuid())
+  docNo        String                    @unique
+  docDate      DateTime                  @db.Date
+  status       String                    @default("draft")
+  deptId       String
+  ownerId      String
+  createdById  String
+  wfInstanceId String?
+  projectId    String
+  needDate     DateTime?                 @db.Date
+  reason       String
+  sourceId     String? // 来源材料需用计划
+  currency     String
+  rate         Decimal                   @db.Decimal(18, 6)
+  totalAmount  Decimal                   @default(0) @db.Decimal(18, 2)
+  baseAmount   Decimal                   @default(0) @db.Decimal(18, 2)
+  remark       String?
+  createdAt    DateTime                  @default(now())
+  updatedAt    DateTime                  @updatedAt
+  lines        PurchaseRequisitionLine[]
+
+  @@index([deptId, docDate])
+}
+
+model PurchaseRequisitionLine {
+  id     String              @id @default(cuid())
+  docId  String
+  doc    PurchaseRequisition @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq    Int
+  itemId String
+  qty    Decimal             @db.Decimal(18, 3)
+  price  Decimal             @db.Decimal(18, 4) // 预估单价
+  amount Decimal             @db.Decimal(18, 2)
+  remark String?
+
+  @@index([docId])
+}
+
+/// 业务支付申请(无合同的费用、预付、税费支付)
+model PaymentRequest {
+  id           String   @id @default(cuid())
+  docNo        String   @unique
+  docDate      DateTime @db.Date
+  status       String   @default("draft")
+  deptId       String
+  ownerId      String
+  createdById  String
+  wfInstanceId String?
+  payType      String // expense 费用 / prepay 预付款 / tax 税费
+  payeeId      String
+  projectId    String?
+  subjectId    String? // 费用科目(费用类必填)
+  purpose      String
+  bankAccount  String?
+  currency     String
+  rate         Decimal  @db.Decimal(18, 6)
+  totalAmount  Decimal  @default(0) @db.Decimal(18, 2)
+  baseAmount   Decimal  @default(0) @db.Decimal(18, 2)
+  remark       String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([deptId, docDate])
+}
+
+/// 保证金付款单(投标 / 履约 / 质量保证金等);退回走收款单
+model DepositPayment {
+  id             String    @id @default(cuid())
+  docNo          String    @unique
+  docDate        DateTime  @db.Date
+  status         String    @default("draft")
+  deptId         String
+  ownerId        String
+  createdById    String
+  wfInstanceId   String?
+  depositType    String // bid 投标 / performance 履约 / quality 质量 / other 其他
+  payeeId        String
+  projectId      String?
+  bidId          String? // 关联投标报价
+  refundDue      DateTime? @db.Date // 预计退回日期
+  refundedAmount Decimal   @default(0) @db.Decimal(18, 2) // 已退回(收款单审批后回写)
+  purpose        String
+  currency       String
+  rate           Decimal   @db.Decimal(18, 6)
+  totalAmount    Decimal   @default(0) @db.Decimal(18, 2)
+  baseAmount     Decimal   @default(0) @db.Decimal(18, 2)
+  remark         String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([deptId, docDate])
+}

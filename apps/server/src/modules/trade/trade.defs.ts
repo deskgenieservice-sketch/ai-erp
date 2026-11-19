@@ -214,6 +214,44 @@ export const salesContract: DocDef = {
   launchGroup: { code: 'trade', nameZh: '国际贸易部', nameEn: 'International Trade', color: '#1677ff' },
 };
 
+// ---------------- 采购申请 ----------------
+
+export const purchaseRequisition: DocDef = {
+  code: 'purchase_requisition', nameZh: '采购申请', nameEn: 'Purchase Requisition', prefix: 'PQ', perm: 'trade:pq',
+  model: 'purchaseRequisition', lineModel: 'purchaseRequisitionLine', sections: SECTIONS,
+  fields: [
+    { key: 'projectId', labelZh: '所属项目(PJ)', labelEn: 'Project (PJ)', type: 'ref', ref: 'project', required: true, section: 'basic', list: true },
+    { key: 'needDate', labelZh: '需求日期', labelEn: 'Need Date', type: 'date', section: 'basic', list: true },
+    { key: 'sourceId', labelZh: '来源需用计划', labelEn: 'Source Plan', type: 'ref', ref: 'doc:material_plan', readonly: true, section: 'basic' },
+    { key: 'reason', labelZh: '申请理由', labelEn: 'Reason', type: 'textarea', required: true, section: 'biz', span: 24 },
+  ],
+  lineColumns: itemLines(),
+  headerSchema: z.object({ projectId: z.string().min(1).max(40), needDate: optDate, sourceId: optId, reason: z.string().trim().min(1).max(1000) }),
+  lineSchema,
+  title: (d) => `采购申请 ${String(d.reason).slice(0, 30)}`,
+  defaults: () => ({ currency: 'CNY' }),
+  validate: (db, d) => assertProjectActive(db, d.projectId),
+  pushTo: [
+    {
+      target: 'purchase_inquiry', labelZh: '询价比价', labelEn: 'Create Purchase RFQ',
+      map: (d) => ({
+        header: { projectId: d.projectId, currency: d.currency, purpose: d.reason },
+        lines: (d.lines ?? []).map((l) => ({ itemId: l.itemId, qty: num(l.qty), price: num(l.price), supplierId: null, awarded: false })),
+      }),
+    },
+    {
+      target: 'purchase_order', labelZh: '直接生成采购订单', labelEn: 'Create Purchase Order',
+      map: (d) => ({
+        header: { projectId: d.projectId, currency: d.currency, supplierId: null, deliveryDate: d.needDate },
+        lines: (d.lines ?? []).map((l) => ({ itemId: l.itemId, qty: num(l.qty), price: num(l.price), remark: l.remark })),
+      }),
+    },
+  ],
+  conditionFields: [{ key: 'baseAmount', nameZh: '本位币金额', nameEn: 'Base amount' }],
+  app: { category: 'trade', icon: 'ShoppingOutlined', color: '#13c2c2', sort: 3 },
+  launchGroup: { code: 'trade', nameZh: '国际贸易部', nameEn: 'International Trade', color: '#1677ff' },
+};
+
 // ---------------- 采购询价单(比价)----------------
 
 /**
@@ -426,11 +464,13 @@ export const deliveryNote: DocDef = {
  * 收付款单可关联的来源单据:金额上限字段 / 已执行字段
  * 销售合同按合同额收款;业主计量单、对下结算单按扣质保金后的净额收付
  */
-const FUND_SOURCES: Record<string, { model: 'salesContract' | 'purchaseOrder' | 'ownerMeasurement' | 'subSettlement'; cap: string; done: string }> = {
+const FUND_SOURCES: Record<string, { model: 'salesContract' | 'purchaseOrder' | 'ownerMeasurement' | 'subSettlement' | 'depositPayment'; cap: string; done: string; kind?: 'receipt' | 'payment' }> = {
   sales_contract: { model: 'salesContract', cap: 'totalAmount', done: 'receivedAmount' },
   owner_measurement: { model: 'ownerMeasurement', cap: 'netAmount', done: 'receivedAmount' },
   purchase_order: { model: 'purchaseOrder', cap: 'totalAmount', done: 'paidAmount' },
   sub_settlement: { model: 'subSettlement', cap: 'netAmount', done: 'paidAmount' },
+  // 保证金退回:只能做收款
+  deposit_payment: { model: 'depositPayment', cap: 'totalAmount', done: 'refundedAmount', kind: 'receipt' },
 };
 
 type Finder = { findUnique(a: object): Promise<Record<string, unknown> | null>; update(a: object): Promise<unknown> };
@@ -456,6 +496,7 @@ function fundBill(kind: 'receipt' | 'payment'): DocDef {
     validate: async (db, d) => {
       const cfg = d.sourceType ? FUND_SOURCES[String(d.sourceType)] : undefined;
       if (!cfg || !d.sourceId) return;
+      if (cfg.kind && cfg.kind !== kind) throw new BizException('trade.fundSourceKind');
       const src = await (db[cfg.model] as unknown as Finder).findUnique({ where: { id: String(d.sourceId) } });
       if (!src) return;
       if (src.currency !== d.currency) throw new BizException('trade.currencyMismatch', 400, { currency: src.currency });
@@ -475,4 +516,4 @@ function fundBill(kind: 'receipt' | 'payment'): DocDef {
 export const receipt = fundBill('receipt');
 export const payment = fundBill('payment');
 
-export const TRADE_DEFS = [quotation, salesContract, purchaseInquiry, purchaseOrder, goodsReceipt, deliveryNote, receipt, payment];
+export const TRADE_DEFS = [quotation, salesContract, purchaseRequisition, purchaseInquiry, purchaseOrder, goodsReceipt, deliveryNote, receipt, payment];

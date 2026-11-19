@@ -98,8 +98,6 @@ export class ExpenseModule implements OnModuleInit {
       ],
       apps: [
         { code: 'expense-claim', category: 'finance', nameZh: '通用报销单', nameEn: 'Expense Claim', icon: 'AccountBookOutlined', color: '#ff7a45', route: '/expense/claims', status: 'ready', perm: 'expense:claim:view', sort: 1 },
-        { code: 'payment', category: 'finance', nameZh: '业务支付申请', nameEn: 'Payment Request', icon: 'PayCircleOutlined', color: '#1677ff', status: 'planned', phase: 'P4', sort: 4 },
-        { code: 'deposit', category: 'finance', nameZh: '保证金付款单', nameEn: 'Deposit Payment', icon: 'SafetyCertificateOutlined', color: '#faad14', status: 'planned', phase: 'P4', sort: 5 },
         { code: 'invoice-ocr', category: 'finance', nameZh: '电子影像/发票识别', nameEn: 'Invoice OCR', icon: 'ScanOutlined', color: '#13c2c2', status: 'planned', phase: 'P4', sort: 6 },
       ],
     });

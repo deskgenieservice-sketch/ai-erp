@@ -5,7 +5,7 @@
 // ============================================================
 import {
   AccountBookOutlined, AppstoreOutlined, BuildOutlined, DatabaseOutlined, FundOutlined, GlobalOutlined, HomeOutlined,
-  ReadOutlined, SafetyCertificateOutlined, SettingOutlined,
+  ReadOutlined, SafetyCertificateOutlined, SettingOutlined, SolutionOutlined,
 } from '@ant-design/icons';
 import { lazy, ReactNode } from 'react';
 
@@ -108,6 +108,8 @@ const expense: FrontModule = {
       { key: 'expense-claims', labelKey: 'menu.expenseClaim', path: '/expense/claims', perm: 'expense:claim:view' },
       { key: 'biz-travel_claim', labelKey: 'doctype.travel_claim', path: '/biz/travel_claim', perm: 'finance:travel:view' },
       { key: 'biz-loan_bill', labelKey: 'doctype.loan_bill', path: '/biz/loan_bill', perm: 'finance:loan:view' },
+      { key: 'biz-payment_request', labelKey: 'doctype.payment_request', path: '/biz/payment_request', perm: 'finance:payreq:view' },
+      { key: 'biz-deposit_payment', labelKey: 'doctype.deposit_payment', path: '/biz/deposit_payment', perm: 'finance:deposit:view' },
       { key: 'fin-vouchers', labelKey: 'menu.vouchers', path: '/finance/vouchers', perm: 'finance:voucher:view' },
       { key: 'fin-tb', labelKey: 'menu.trialBalance', path: '/finance/trial-balance', perm: 'finance:voucher:view' },
       { key: 'fin-settings', labelKey: 'menu.financeSettings', path: '/finance/settings', perm: 'finance:settings' },
@@ -121,7 +123,7 @@ const expense: FrontModule = {
     { path: '/finance/trial-balance', element: <TrialBalancePage />, titleKey: 'menu.trialBalance', perm: 'finance:voucher:view' },
     { path: '/finance/settings', element: <FinanceSettingsPage />, titleKey: 'menu.financeSettings', perm: 'finance:settings' },
   ],
-  docRoutes: { expense_claim: (id) => `/expense/claims/${id}`, travel_claim: (id) => `/biz/travel_claim/${id}`, loan_bill: (id) => `/biz/loan_bill/${id}` },
+  docRoutes: Object.fromEntries([['expense_claim', (id: string) => `/expense/claims/${id}`], ...['travel_claim', 'loan_bill', 'payment_request', 'deposit_payment'].map((c) => [c, (id: string) => `/biz/${c}/${id}`])]),
 };
 
 /** 规划中的业务域:先占位,让菜单呈现完整蓝图 */
@@ -129,6 +131,7 @@ const expense: FrontModule = {
 const TRADE_DOCS = [
   { code: 'quotation', perm: 'trade:qt' },
   { code: 'sales_contract', perm: 'trade:sc' },
+  { code: 'purchase_requisition', perm: 'trade:pq' },
   { code: 'purchase_inquiry', perm: 'trade:rq' },
   { code: 'purchase_order', perm: 'trade:po' },
   { code: 'goods_receipt', perm: 'trade:gr' },
@@ -183,6 +186,27 @@ const engineering: FrontModule = {
     { path: '/eng/relations', element: <ProjectRelationsPage />, titleKey: 'menu.projectRelations' },
   ],
   docRoutes: Object.fromEntries(ENG_DOCS.map((d) => [d.code, (id: string) => `/biz/${d.code}/${id}`])),
+};
+
+/** 行政 / 人事 / 法务申请(通用单据引擎驱动) */
+const OA_DOCS = [
+  { code: 'seal_request', perm: 'oa:seal' },
+  { code: 'supplies_request', perm: 'oa:supplies' },
+  { code: 'asset_request', perm: 'oa:asset' },
+  { code: 'leave_request', perm: 'hr:leave' },
+  { code: 'overseas_trip', perm: 'hr:trip' },
+  { code: 'hiring_request', perm: 'hr:hiring' },
+  { code: 'contract_approval', perm: 'legal:contract' },
+  { code: 'poa_request', perm: 'legal:poa' },
+];
+
+const office: FrontModule = {
+  code: 'office',
+  menus: [{
+    key: 'office', labelKey: 'menu.office', icon: <SolutionOutlined />,
+    children: OA_DOCS.map((d) => ({ key: `biz-${d.code}`, labelKey: `doctype.${d.code}`, path: `/biz/${d.code}`, perm: `${d.perm}:view` })),
+  }],
+  docRoutes: Object.fromEntries(OA_DOCS.map((d) => [d.code, (id: string) => `/biz/${d.code}/${id}`])),
 };
 
 const roadmap: FrontModule = {
@@ -262,7 +286,7 @@ const admin: FrontModule = {
   ],
 };
 
-export const MODULES: FrontModule[] = [workbench, flow, common, expense, trade, engineering, masterdata, roadmap, knowledge, admin];
+export const MODULES: FrontModule[] = [workbench, flow, common, expense, office, trade, engineering, masterdata, roadmap, knowledge, admin];
 
 export const ALL_ROUTES = MODULES.flatMap((m) => m.routes ?? []);
 export const ALL_MENUS = MODULES.flatMap((m) => m.menus ?? []);

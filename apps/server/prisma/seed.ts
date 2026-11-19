@@ -13,9 +13,10 @@ const prisma = new PrismaClient();
 const D = (n: number) => new Prisma.Decimal(n);
 
 // ---------------- 角色 ----------------
-const EMP = ['expense:claim:view', 'expense:claim:create', 'finance:travel:view', 'finance:travel:create', 'finance:loan:view', 'finance:loan:create', 'kb:view'];
+// 员工可发起的申请:报销、差旅、借款、业务支付、保证金,以及行政 / 人事 / 法务申请
+const EMP = ['expense:claim:view', 'expense:claim:create', 'kb:view', ...['finance:travel', 'finance:loan', 'finance:payreq', 'finance:deposit', 'oa:seal', 'oa:supplies', 'oa:asset', 'hr:leave', 'hr:trip', 'hr:hiring', 'legal:contract', 'legal:poa'].flatMap((p) => [`${p}:view`, `${p}:create`])];
 const FIN_ALL = ['finance:voucher:view', 'finance:voucher:manage', 'finance:settings'];
-const TRADE_DOCS = ['qt', 'sc', 'rq', 'po', 'gr', 'dn', 'receipt', 'payment'];
+const TRADE_DOCS = ['qt', 'sc', 'pq', 'rq', 'po', 'gr', 'dn', 'receipt', 'payment'];
 const TRADE_VIEW = [...TRADE_DOCS.map((d) => `trade:${d}:view`), 'trade:stock:view'];
 const TRADE_ALL = [...TRADE_VIEW, ...TRADE_DOCS.map((d) => `trade:${d}:create`)];
 const ENG_DOCS = ['ps', 'bid', 'mc', 'vo', 'om', 'sub', 'svo', 'ss', 'mi', 'sp', 'pr'];
@@ -36,13 +37,13 @@ const ROLES = [
   { code: 'auditor', nameZh: '审计管理员', nameEn: 'Auditor', description: '三员之一:只读审计日志', permissions: ['system:audit'], dataScope: 'self', sort: 3 },
   { code: 'employee', nameZh: '普通员工', nameEn: 'Employee', description: '填报本人单据', permissions: EMP, dataScope: 'self', sort: 10 },
   { code: 'dept_manager', nameZh: '部门经理', nameEn: 'Department Manager', description: '审批并查看本部门及下级数据', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, 'eng:member:manage', 'analytics:view'], dataScope: 'deptTree', sort: 11 },
-  { code: 'finance', nameZh: '财务人员', nameEn: 'Finance Staff', description: '财务审核,收付款,查看全部报销,维护基础数据与知识库', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, 'trade:receipt:create', 'trade:payment:create', ...FIN_ALL, 'analytics:view', 'masterdata:view', 'masterdata:manage', 'kb:manage'], dataScope: 'company', dataScopes: { expense_claim: 'all', travel_claim: 'all', loan_bill: 'all' }, sort: 12 },
+  { code: 'finance', nameZh: '财务人员', nameEn: 'Finance Staff', description: '财务审核,收付款,查看全部报销,维护基础数据与知识库', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, 'trade:receipt:create', 'trade:payment:create', ...FIN_ALL, 'analytics:view', 'masterdata:view', 'masterdata:manage', 'kb:manage'], dataScope: 'company', dataScopes: { expense_claim: 'all', travel_claim: 'all', loan_bill: 'all', payment_request: 'all', deposit_payment: 'all' }, sort: 12 },
   { code: 'executive', nameZh: '公司领导', nameEn: 'Executive', description: '查看全公司数据与分析', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, 'finance:voucher:view', 'analytics:view'], dataScope: 'all', sort: 13 },
   // 工程单据按「参与项目」共享(项目成员互相可见,不论所在部门);其他单据(如报销)仍只看本人
   {
     code: 'eng_staff', nameZh: '工程项目人员', nameEn: 'Project Staff', description: '立项、投标、合同、计量、变更签证、分包结算、领料与进度;工程单据在项目成员间共享',
-    permissions: [...ENG_ALL, 'masterdata:view'], dataScope: 'self',
-    dataScopes: Object.fromEntries(ENG_DOC_TYPES.map((d) => [d, 'project'])), sort: 16,
+    permissions: [...ENG_ALL, 'trade:pq:view', 'trade:pq:create', 'masterdata:view'], dataScope: 'self',
+    dataScopes: Object.fromEntries([...ENG_DOC_TYPES, 'purchase_requisition'].map((d) => [d, 'project'])), sort: 16,
   },
   { code: 'trade_staff', nameZh: '贸易业务员', nameEn: 'Trade Staff', description: '报价、销售合同、采购、出入库、收付款全流程', permissions: [...TRADE_ALL, 'masterdata:view'], dataScope: 'self', sort: 14 },
   { code: 'warehouse_keeper', nameZh: '库管员', nameEn: 'Warehouse Keeper', description: '出入库、工程领料发料确认与库存查询;看不到价格金额(字段权限)', permissions: ['trade:gr:view', 'trade:gr:create', 'trade:dn:view', 'trade:dn:create', 'trade:stock:view', 'eng:mi:view'], dataScope: 'dept', dataScopes: { material_issue: 'all' }, fieldPerms: KEEPER_FIELDS, sort: 15 },
@@ -198,6 +199,17 @@ async function main() {
   const ceo = (amount: number) => ({ key: 'ceo', nameZh: '总经理审批', nameEn: 'General Manager', assignee: { type: 'role', value: 'executive', mode: 'any' }, condition: { field: 'baseAmount', op: '>', value: amount } });
   const tradeFlows: [string, string, string, object[]][] = [
     ['quotation', '报价单审批', 'Quotation Approval', [leader]],
+    ['purchase_requisition', '采购申请审批', 'Purchase Requisition Approval', [leader]],
+    ['payment_request', '业务支付审批', 'Payment Request Approval', [leader, fin, ceo(200_000)]],
+    ['deposit_payment', '保证金付款审批', 'Deposit Payment Approval', [leader, fin, ceo(500_000)]],
+    ['seal_request', '用印审批', 'Seal Usage Approval', [leader, { ...ceo(0), condition: { field: 'sealType', op: '==', value: 'company' } }]],
+    ['supplies_request', '办公用品申领审批', 'Office Supplies Approval', [leader]],
+    ['asset_request', '固定资产审批', 'Fixed Asset Approval', [leader, fin, { ...ceo(0), condition: { field: 'estimate', op: '>', value: 50_000 } }]],
+    ['leave_request', '请假审批', 'Leave Approval', [leader, { ...ceo(0), condition: { field: 'leaveDays', op: '>', value: 3 } }]],
+    ['overseas_trip', '因公出国(境)审批', 'Overseas Trip Approval', [leader, fin, { ...ceo(0), condition: null }]],
+    ['hiring_request', '用工审批', 'Hiring Approval', [leader, { ...ceo(0), condition: null }]],
+    ['contract_approval', '合同审批', 'Contract Approval', [leader, fin, ceo(500_000)]],
+    ['poa_request', '授权委托审批', 'Power of Attorney Approval', [leader, { ...ceo(0), condition: null }]],
     ['purchase_inquiry', '采购询价比价审批', 'Purchase RFQ Approval', [leader, fin]],
     ['sales_contract', '销售合同审批', 'Sales Contract Approval', [leader, ceo(1_000_000)]],
     ['purchase_order', '采购订单审批', 'Purchase Order Approval', [leader, fin, ceo(500_000)]],
@@ -267,6 +279,7 @@ async function seedFinance() {
     ['5401.01', '合同履约成本-分包成本', 'Contract cost - subcontract', 'cost', 'debit', true, 'pc'],
     ['5401.02', '合同履约成本-其他直接费', 'Contract cost - other direct', 'cost', 'debit', true, 'p'],
     ['5401.03', '合同履约成本-材料费', 'Contract cost - materials', 'cost', 'debit', true, 'p'],
+    ['1221.02', '其他应收款-保证金', 'Deposits paid', 'asset', 'debit', true, 'pb'],
     ['6001', '主营业务收入', 'Revenue', 'income', 'credit', false, ''],
     ['6001.01', '主营业务收入-贸易', 'Revenue - trading', 'income', 'credit', true, 'pc'],
     ['6001.02', '主营业务收入-工程', 'Revenue - construction', 'income', 'credit', true, 'pc'],

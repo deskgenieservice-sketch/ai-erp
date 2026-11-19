@@ -2,6 +2,8 @@
 // 财务协同单据(通用单据引擎配置)
 //   借款单:员工备用金 / 出差借款;报销时核销
 //   差旅报销单:与通用报销单分开,明细为行程(交通 / 住宿 / 补助 = 天数 × 标准 / 其他),可核销借款
+//   业务支付申请:无合同的费用 / 预付 / 税费支付
+//   保证金付款单:投标、履约、质量保证金;退回时下推收款单,回写已退回
 // ============================================================
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
@@ -127,4 +129,78 @@ export const travelClaim: DocDef = {
   launchGroup: FIN_GROUP,
 };
 
-export const FINANCE_DEFS = [loanBill, travelClaim];
+// ---------------- 业务支付申请 ----------------
+
+const PAY_TYPES = [
+  { value: 'expense', labelZh: '费用支出', labelEn: 'Expense' },
+  { value: 'prepay', labelZh: '预付款', labelEn: 'Prepayment' },
+  { value: 'tax', labelZh: '税费', labelEn: 'Taxes' },
+];
+
+export const paymentRequest: DocDef = {
+  code: 'payment_request', nameZh: '业务支付申请', nameEn: 'Payment Request', prefix: 'ZF', perm: 'finance:payreq',
+  model: 'paymentRequest', sections: SECTIONS, amountFromHeader: true,
+  fields: [
+    { key: 'payType', labelZh: '支付类型', labelEn: 'Payment Type', type: 'select', options: PAY_TYPES, required: true, section: 'basic', list: true },
+    { key: 'payeeId', labelZh: '收款单位', labelEn: 'Payee', type: 'ref', ref: 'partner', required: true, section: 'basic', list: true },
+    { key: 'subjectId', labelZh: '费用科目', labelEn: 'Expense Type', type: 'ref', ref: 'subject', section: 'basic' },
+    { key: 'projectId', labelZh: '项目(PJ)', labelEn: 'Project (PJ)', type: 'ref', ref: 'project', section: 'biz' },
+    { key: 'bankAccount', labelZh: '收款账户', labelEn: 'Bank Account', type: 'text', section: 'biz', span: 12 },
+    { key: 'purpose', labelZh: '支付事由', labelEn: 'Purpose', type: 'textarea', required: true, section: 'biz', span: 24 },
+  ],
+  headerSchema: z.object({
+    payType: z.enum(['expense', 'prepay', 'tax']), payeeId: z.string().min(1).max(40), subjectId: optId, projectId: optId,
+    bankAccount: optStr(100), purpose: z.string().trim().min(1).max(1000),
+  }),
+  title: (d) => `支付 ${PAY_TYPES.find((t) => t.value === d.payType)?.labelZh ?? ''} ${String(d.purpose).slice(0, 30)}`,
+  validate: async (db, d) => {
+    if (d.payType === 'expense') {
+      const subject = d.subjectId ? await db.expenseSubject.findUnique({ where: { id: String(d.subjectId) } }) : null;
+      if (!subject || !subject.isActive) throw new BizException('finance.payreqSubject');
+    }
+  },
+  conditionFields: [{ key: 'baseAmount', nameZh: '本位币金额', nameEn: 'Base amount' }, { key: 'payType', nameZh: '支付类型', nameEn: 'Payment type' }],
+  app: { category: 'finance', icon: 'PayCircleOutlined', color: '#1677ff', sort: 4 },
+  launchGroup: FIN_GROUP,
+};
+
+// ---------------- 保证金付款单 ----------------
+
+const DEPOSIT_TYPES = [
+  { value: 'bid', labelZh: '投标保证金', labelEn: 'Bid Bond' },
+  { value: 'performance', labelZh: '履约保证金', labelEn: 'Performance Bond' },
+  { value: 'quality', labelZh: '质量保证金', labelEn: 'Quality Bond' },
+  { value: 'other', labelZh: '其他保证金', labelEn: 'Other Deposit' },
+];
+
+export const depositPayment: DocDef = {
+  code: 'deposit_payment', nameZh: '保证金付款单', nameEn: 'Deposit Payment', prefix: 'BZ', perm: 'finance:deposit',
+  model: 'depositPayment', sections: SECTIONS, amountFromHeader: true,
+  fields: [
+    { key: 'depositType', labelZh: '保证金类型', labelEn: 'Deposit Type', type: 'select', options: DEPOSIT_TYPES, required: true, section: 'basic', list: true },
+    { key: 'payeeId', labelZh: '收款单位', labelEn: 'Payee', type: 'ref', ref: 'partner', required: true, section: 'basic', list: true },
+    { key: 'projectId', labelZh: '项目(PJ)', labelEn: 'Project (PJ)', type: 'ref', ref: 'project', section: 'basic' },
+    { key: 'bidId', labelZh: '关联投标', labelEn: 'Bid', type: 'ref', ref: 'doc:bid', readonly: true, section: 'basic' },
+    { key: 'refundDue', labelZh: '预计退回日期', labelEn: 'Expected Refund', type: 'date', section: 'biz', list: true },
+    { key: 'refundedAmount', labelZh: '已退回', labelEn: 'Refunded', type: 'money', readonly: true, section: 'biz', list: true },
+    { key: 'purpose', labelZh: '付款事由', labelEn: 'Purpose', type: 'textarea', required: true, section: 'biz', span: 24 },
+  ],
+  headerSchema: z.object({
+    depositType: z.enum(['bid', 'performance', 'quality', 'other']), payeeId: z.string().min(1).max(40), projectId: optId, bidId: optId,
+    refundDue: optDate, purpose: z.string().trim().min(1).max(1000),
+  }),
+  title: (d) => `${DEPOSIT_TYPES.find((t) => t.value === d.depositType)?.labelZh ?? '保证金'} ${String(d.purpose).slice(0, 30)}`,
+  progress: (d) => [{ labelZh: '退回进度', labelEn: 'Refunded', done: num(d.refundedAmount), total: num(d.totalAmount) }],
+  pushTo: [{
+    target: 'receipt', labelZh: '保证金退回(收款)', labelEn: 'Record Refund (Receipt)',
+    map: (d) => ({
+      header: { partnerId: d.payeeId, sourceType: 'deposit_payment', sourceId: d.id, totalAmount: num(d.totalAmount) - num(d.refundedAmount), currency: d.currency },
+      lines: [],
+    }),
+  }],
+  conditionFields: [{ key: 'baseAmount', nameZh: '本位币金额', nameEn: 'Base amount' }, { key: 'depositType', nameZh: '保证金类型', nameEn: 'Deposit type' }],
+  app: { category: 'finance', icon: 'SafetyCertificateOutlined', color: '#faad14', sort: 5 },
+  launchGroup: FIN_GROUP,
+};
+
+export const FINANCE_DEFS = [loanBill, travelClaim, paymentRequest, depositPayment];

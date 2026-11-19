@@ -427,7 +427,6 @@ export class MasterdataModule implements OnModuleInit {
   constructor(private readonly registry: Registry) {}
 
   onModuleInit() {
-    const planned = (phase: string) => ({ status: 'planned' as const, phase });
     const ready = (route: string) => ({ status: 'ready' as const, route, perm: 'masterdata:view' });
     this.registry.registerModule({
       code: 'masterdata',
@@ -443,8 +442,6 @@ export class MasterdataModule implements OnModuleInit {
         { code: 'masterdata:manage', nameZh: '维护基础数据', nameEn: 'Manage master data' },
       ],
       apps: [
-        // —— 贸易(P2)——
-        { code: 'inquiry', category: 'trade', nameZh: '询报价', nameEn: 'Inquiry & Quotation', icon: 'FileSearchOutlined', color: '#1677ff', ...planned('P2+'), sort: 1 },
         // —— 基础数据(P1 已上线)——
         { code: 'partners', category: 'masterdata', nameZh: '往来单位', nameEn: 'Business Partners', icon: 'ShopOutlined', color: '#fa8c16', ...ready('/masterdata/partner'), sort: 1 },
         { code: 'items', category: 'masterdata', nameZh: '物料', nameEn: 'Items', icon: 'AppstoreOutlined', color: '#13c2c2', ...ready('/masterdata/item'), sort: 2 },

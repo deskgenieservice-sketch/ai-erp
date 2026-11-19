@@ -17,6 +17,9 @@ export const DEFAULT_ACCOUNT_KEYS: Record<string, { code: string; nameZh: string
   ar: { code: '1122', nameZh: '应收账款', nameEn: 'Accounts receivable' },
   retentionReceivable: { code: '1125', nameZh: '合同资产-质保金', nameEn: 'Contract asset - retention' },
   employeeLoan: { code: '1221.01', nameZh: '其他应收款-员工借款', nameEn: 'Employee advances' },
+  deposit: { code: '1221.02', nameZh: '其他应收款-保证金', nameEn: 'Deposits paid' },
+  prepayment: { code: '1123', nameZh: '预付账款', nameEn: 'Prepayments' },
+  taxPayable: { code: '2221', nameZh: '应交税费', nameEn: 'Taxes payable' },
   inventory: { code: '1405', nameZh: '库存商品', nameEn: 'Inventory' },
   ap: { code: '2202.01', nameZh: '应付账款-货款及分包款', nameEn: 'AP - trade & subcontract' },
   retentionPayable: { code: '2202.02', nameZh: '应付账款-质保金', nameEn: 'AP - retention' },
@@ -48,7 +51,7 @@ export interface FinanceSettings {
 export const DEFAULT_FINANCE_SETTINGS: FinanceSettings = {
   accounts: Object.fromEntries(Object.entries(DEFAULT_ACCOUNT_KEYS).map(([k, v]) => [k, v.code])),
   projectExpenseToContractCost: true,
-  enabledDocTypes: ['expense_claim', 'travel_claim', 'loan_bill', 'goods_receipt', 'delivery_note', 'receipt', 'payment', 'owner_measurement', 'sub_settlement', 'material_issue'],
+  enabledDocTypes: ['expense_claim', 'travel_claim', 'loan_bill', 'goods_receipt', 'delivery_note', 'receipt', 'payment', 'owner_measurement', 'sub_settlement', 'material_issue', 'payment_request', 'deposit_payment'],
   autoApprove: false,
   autoPush: false,
   connector: 'manual',
@@ -223,6 +226,42 @@ export const POSTING_RULES: Record<string, PostingRule> = {
     return { date: m.docDate, summary: `工程领料 ${m.usage}`, sourceNo: m.docNo, attachments: 0, groups: [{ projectId: m.projectId, lines }] };
   },
 
+  /**
+   * 业务支付申请:费用 → 借 费用科目映射的会计科目(工程项目记合同履约成本-其他直接费);预付 → 借 预付账款;税费 → 借 应交税费
+   *              贷 银行存款
+   */
+  payment_request: async (ctx, id) => {
+    const p = await ctx.db.paymentRequest.findUnique({ where: { id } });
+    if (!p) return null;
+    const cur = { currency: p.currency, rate: p.rate };
+    let account: string;
+    if (p.payType === 'prepay') account = ctx.account('prepayment');
+    else if (p.payType === 'tax') account = ctx.account('taxPayable');
+    else if (await ctx.isEngProject(p.projectId)) account = ctx.account('contractCostOther');
+    else {
+      const subject = p.subjectId ? await ctx.db.expenseSubject.findUnique({ where: { id: p.subjectId } }) : null;
+      if (!subject?.accountCode) throw new BizException('finance.subjectUnmapped', 400, { subject: subject?.nameZh ?? '' });
+      account = subject.accountCode;
+    }
+    const lines = [
+      ctx.dr(`支付 ${p.purpose}`.slice(0, 200), account, p.totalAmount, cur, { deptId: p.deptId, projectId: p.projectId, partnerId: p.payeeId }),
+      ctx.cr(`支付 ${p.purpose}`.slice(0, 200), ctx.account('bank'), p.totalAmount, cur, { projectId: p.projectId }),
+    ];
+    return { date: p.docDate, summary: `业务支付 ${p.purpose}`.slice(0, 200), sourceNo: p.docNo, attachments: 0, groups: [{ projectId: p.projectId, lines }] };
+  },
+
+  /** 保证金付款:借 其他应收款-保证金(往来单位、项目)  贷 银行存款 */
+  deposit_payment: async (ctx, id) => {
+    const p = await ctx.db.depositPayment.findUnique({ where: { id } });
+    if (!p) return null;
+    const cur = { currency: p.currency, rate: p.rate };
+    const lines = [
+      ctx.dr(`支付保证金 ${p.purpose}`.slice(0, 200), ctx.account('deposit'), p.totalAmount, cur, { projectId: p.projectId, partnerId: p.payeeId }),
+      ctx.cr(`支付保证金 ${p.purpose}`.slice(0, 200), ctx.account('bank'), p.totalAmount, cur, { projectId: p.projectId }),
+    ];
+    return { date: p.docDate, summary: `保证金 ${p.purpose}`.slice(0, 200), sourceNo: p.docNo, attachments: 0, groups: [{ projectId: p.projectId, lines }] };
+  },
+
   /** 收款:借 银行存款  贷 应收账款(按来源归到项目与合同) */
   receipt: async (ctx, id) => fundRule(ctx, id, 'receipt'),
   /** 付款:借 应付账款  贷 银行存款 */
@@ -271,6 +310,13 @@ async function fundRule(ctx: PostingContext, id: string, kind: 'receipt' | 'paym
     const m = f.sourceId ? await ctx.db.ownerMeasurement.findUnique({ where: { id: f.sourceId } }) : null;
     projectId = m?.projectId ?? null;
     contractCode = (await ctOf(ctx.db, 'mainContract', m?.contractId))?.contractCode ?? null;
+  } else if (f.sourceType === 'deposit_payment') {
+    // 保证金退回:贷 其他应收款-保证金
+    const dp = f.sourceId ? await ctx.db.depositPayment.findUnique({ where: { id: f.sourceId } }) : null;
+    const cur = { currency: f.currency, rate: f.rate };
+    const aux = { projectId: dp?.projectId ?? null, partnerId: f.partnerId };
+    const lines = [ctx.dr('保证金退回', ctx.account('bank'), f.totalAmount, cur, { projectId: aux.projectId }), ctx.cr('保证金退回', ctx.account('deposit'), f.totalAmount, cur, aux)];
+    return { date: f.docDate, summary: `保证金退回 ${f.docNo}`, sourceNo: f.docNo, attachments: 0, groups: [{ projectId: aux.projectId, lines }] };
   } else if (f.sourceType === 'sub_settlement') {
     const s = f.sourceId ? await ctx.db.subSettlement.findUnique({ where: { id: f.sourceId } }) : null;
     projectId = s?.projectId ?? null;

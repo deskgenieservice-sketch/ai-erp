@@ -518,15 +518,16 @@ export class DocEngineService {
     const ids = new Set<string>();
     for (const r of rows) for (const f of [...def.fields, ...(def.lineColumns ?? [])]) if (f.ref && r[f.key]) ids.add(String(r[f.key]));
     const list = [...ids];
-    const [partners, items, projects, warehouses, orgs, users] = await Promise.all([
+    const [partners, items, projects, warehouses, orgs, users, subjects] = await Promise.all([
       this.prisma.partner.findMany({ where: { id: { in: list } }, select: { id: true, nameZh: true } }),
       this.prisma.item.findMany({ where: { id: { in: list } }, select: { id: true, nameZh: true } }),
       this.prisma.project.findMany({ where: { id: { in: list } }, select: { id: true, nameZh: true } }),
       this.prisma.warehouse.findMany({ where: { id: { in: list } }, select: { id: true, nameZh: true } }),
       this.prisma.org.findMany({ where: { id: { in: list } }, select: { id: true, nameZh: true } }),
       this.prisma.user.findMany({ where: { id: { in: list } }, select: { id: true, nameZh: true } }),
+      this.prisma.expenseSubject.findMany({ where: { id: { in: list } }, select: { id: true, nameZh: true } }),
     ]);
-    return new Map([...partners, ...items, ...projects, ...warehouses, ...orgs, ...users].map((x) => [x.id, x.nameZh]));
+    return new Map([...partners, ...items, ...projects, ...warehouses, ...orgs, ...users, ...subjects].map((x) => [x.id, x.nameZh]));
   }
 
   // ---------------- 检索 / AI / 审批条件 ----------------

@@ -33,35 +33,16 @@ const definitionSchema = z.object({
   steps: z.array(stepSchema).min(1).max(20),
 });
 
-/** 尚未上线、但在「业务发起」里展示的流程(让用户看到全貌;上线后由对应模块注册,自动替换) */
-const PLANNED_LAUNCH = [
-  { code: 'finance', nameZh: '财务部', nameEn: 'Finance', color: '#13c2c2', items: [
-    { nameZh: '差旅费报销单', nameEn: 'Travel Expense Claim', phase: 'P4' },
-    { nameZh: '借款单', nameEn: 'Loan Request', phase: 'P4' },
-    { nameZh: '业务支付申请', nameEn: 'Payment Request', phase: 'P4' },
-  ] },
-  { code: 'office', nameZh: '综合办公室', nameEn: 'General Office', color: '#722ed1', items: [
-    { nameZh: '用印申请', nameEn: 'Seal Usage Request', phase: 'P1' },
-    { nameZh: '办公用品申领', nameEn: 'Office Supplies Request', phase: 'P1' },
-    { nameZh: '固定资产管理', nameEn: 'Fixed Asset Request', phase: 'P1' },
-  ] },
-  { code: 'hr', nameZh: '人力资源部', nameEn: 'Human Resources', color: '#f5222d', items: [
-    { nameZh: '请假审批', nameEn: 'Leave Request', phase: 'P1' },
-    { nameZh: '因公出国(境)审批', nameEn: 'Overseas Business Trip', phase: 'P1' },
-    { nameZh: '用工审批', nameEn: 'Hiring Request', phase: 'P1' },
-  ] },
-  { code: 'market', nameZh: '市场开发部', nameEn: 'Business Development', color: '#fa8c16', items: [
-    { nameZh: '项目立项审批', nameEn: 'Project Initiation', phase: 'P3' },
-    { nameZh: '投标报价审批', nameEn: 'Bid Pricing Approval', phase: 'P3' },
-  ] },
-  { code: 'trade', nameZh: '国际贸易部', nameEn: 'International Trade', color: '#1677ff', items: [
-    { nameZh: '销售合同评审', nameEn: 'Sales Contract Review', phase: 'P2' },
-    { nameZh: '采购申请', nameEn: 'Purchase Requisition', phase: 'P2' },
-  ] },
-  { code: 'legal', nameZh: '商法合规部', nameEn: 'Legal & Compliance', color: '#52c41a', items: [
-    { nameZh: '合同审批单', nameEn: 'Contract Approval', phase: 'P2' },
-    { nameZh: '授权委托审批', nameEn: 'Power of Attorney', phase: 'P2' },
-  ] },
+/** 「业务发起」的分组与顺序;尚未上线的流程可在 items 里占位展示(上线后由对应模块注册,自动替换) */
+const PLANNED_LAUNCH: { code: string; nameZh: string; nameEn: string; color: string; items: { nameZh: string; nameEn: string; phase: string }[] }[] = [
+  // 全部流程已上线;保留分组顺序(各模块注册的发起项按分组归入)
+  { code: 'finance', nameZh: '财务部', nameEn: 'Finance', color: '#13c2c2', items: [] },
+  { code: 'office', nameZh: '综合办公室', nameEn: 'General Office', color: '#722ed1', items: [] },
+  { code: 'hr', nameZh: '人力资源部', nameEn: 'Human Resources', color: '#f5222d', items: [] },
+  { code: 'market', nameZh: '市场开发部', nameEn: 'Business Development', color: '#fa8c16', items: [] },
+  { code: 'trade', nameZh: '国际贸易部', nameEn: 'International Trade', color: '#1677ff', items: [] },
+  { code: 'engineering', nameZh: '海外工程部', nameEn: 'Overseas Engineering', color: '#fa8c16', items: [] },
+  { code: 'legal', nameZh: '商法合规部', nameEn: 'Legal & Compliance', color: '#52c41a', items: [] },
 ];
 
 @Controller('workflow')
