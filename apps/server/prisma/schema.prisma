@@ -1156,6 +1156,7 @@ model Account {
   auxEmployee  Boolean  @default(false) // 辅助核算:员工
   auxContract  Boolean  @default(false) // 辅助核算:合同(CT)
   externalCode String? // 外部财务系统科目编码(未填时推送用本系统编码)
+  fxRevalue    Boolean  @default(false) // 期末调汇:外币原币余额按期末汇率重估(银行、往来等货币性科目)
   isActive     Boolean  @default(true)
   sort         Int      @default(0)
   createdAt    DateTime @default(now())

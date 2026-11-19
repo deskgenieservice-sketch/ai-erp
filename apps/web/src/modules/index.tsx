@@ -38,6 +38,7 @@ const ProjectRelationsPage = lazy(() => import('./engineering/ProjectRelationsPa
 const GanttPage = lazy(() => import('./engineering/GanttPage'));
 const VoucherPage = lazy(() => import('./finance/VoucherPage'));
 const TrialBalancePage = lazy(() => import('./finance/TrialBalancePage'));
+const FxRevaluationPage = lazy(() => import('./finance/FxRevaluationPage'));
 const FinanceSettingsPage = lazy(() => import('./finance/FinanceSettingsPage'));
 const CodeRulesPage = lazy(() => import('./admin/CodeRulesPage'));
 const PrintTemplatesPage = lazy(() => import('./admin/PrintTemplatesPage'));
@@ -114,6 +115,7 @@ const expense: FrontModule = {
       { key: 'biz-deposit_payment', labelKey: 'doctype.deposit_payment', path: '/biz/deposit_payment', perm: 'finance:deposit:view' },
       { key: 'fin-vouchers', labelKey: 'menu.vouchers', path: '/finance/vouchers', perm: 'finance:voucher:view' },
       { key: 'fin-tb', labelKey: 'menu.trialBalance', path: '/finance/trial-balance', perm: 'finance:voucher:view' },
+      { key: 'fin-fx', labelKey: 'menu.fxRevaluation', path: '/finance/fx-revaluation', perm: 'finance:voucher:view' },
       { key: 'fin-settings', labelKey: 'menu.financeSettings', path: '/finance/settings', perm: 'finance:settings' },
     ],
   }],
@@ -123,6 +125,7 @@ const expense: FrontModule = {
     { path: '/expense/claims/:id', element: <ExpenseFormPage />, titleKey: 'expense.title' },
     { path: '/finance/vouchers', element: <VoucherPage />, titleKey: 'menu.vouchers', perm: 'finance:voucher:view' },
     { path: '/finance/trial-balance', element: <TrialBalancePage />, titleKey: 'menu.trialBalance', perm: 'finance:voucher:view' },
+    { path: '/finance/fx-revaluation', element: <FxRevaluationPage />, titleKey: 'menu.fxRevaluation', perm: 'finance:voucher:view' },
     { path: '/finance/settings', element: <FinanceSettingsPage />, titleKey: 'menu.financeSettings', perm: 'finance:settings' },
   ],
   docRoutes: Object.fromEntries([['expense_claim', (id: string) => `/expense/claims/${id}`], ...['travel_claim', 'loan_bill', 'payment_request', 'deposit_payment'].map((c) => [c, (id: string) => `/biz/${c}/${id}`])]),

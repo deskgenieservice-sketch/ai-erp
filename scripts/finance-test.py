@@ -6,9 +6,14 @@
 覆盖:借款 → 差旅报销核销借款;凭证自动生成与分录;独立核算项目单独帐套、一张报销按帐套拆凭证;
       审核校验;Webhook 推送(成功 / 失败重推 / 外部编码与上级帐套号);关账期间顺延;
       科目余额表(含下级帐套归集)平衡;编码规则与主数据自动编码;项目全景;权限;
-      凭证红冲(红字取负、不可重复冲销、推送、抵消、红冲后重新生成蓝字、作废红字恢复原凭证)。
+      凭证红冲(红字取负、不可重复冲销、推送、抵消、红冲后重新生成蓝字、作废红字恢复原凭证);
+      期末调汇(按科目 + 币种 + 辅助核算重估、汇兑损益、调后余额与期末汇率一致、不重复调汇);
+      金蝶 / 用友 / SAP 连接器(本地模拟各家接口:登录 / 令牌 / 报文格式 / 返回凭证号 / 错误处理)。
+      连接器用例需要服务端设置环境变量 KINGDEE_PASSWORD=kd-test YONYOU_APP_SECRET=yy-test SAP_PASSWORD=sap-test,未设置时跳过。
 """
+import base64
 import json
+import re
 import sys
 import threading
 import urllib.error
@@ -115,6 +120,58 @@ class FakeFinance(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
 
+
+class VendorMock(BaseHTTPRequestHandler):
+    """模拟金蝶云星空 / 用友 U8+ OpenAPI / SAP S4 凭证接口"""
+    calls = []
+    sap_fail = False
+
+    def _send(self, code, body, ctype="application/json", headers=()):
+        data = body.encode() if isinstance(body, str) else json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        for k, v in headers:
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):  # noqa: N802
+        VendorMock.calls.append(("GET", self.path, None, dict(self.headers)))
+        if self.path.startswith("/yy/system/token"):
+            ok_ = "app_secret=yy-test" in self.path
+            return self._send(200, {"errcode": "0", "token": {"id": "TK1", "expiresIn": 7200}} if ok_ else {"errcode": "40001", "errmsg": "bad secret"})
+        if self.path.startswith("/yy/system/tradeid"):
+            return self._send(200, {"errcode": "0", "trade": {"id": "TR1"}})
+        return self._send(404, {})
+
+    def do_POST(self):  # noqa: N802
+        body = self.rfile.read(int(self.headers["Content-Length"])).decode()
+        VendorMock.calls.append(("POST", self.path, body, dict(self.headers)))
+        if self.path.endswith("AuthService.ValidateUser.common.kdsvc"):
+            ok_ = json.loads(body).get("password") == "kd-test"
+            return self._send(200, {"LoginResultType": 1 if ok_ else 0, "Message": "" if ok_ else "密码错误"}, headers=[("Set-Cookie", "kdservice-sessionid=S1; Path=/")])
+        if self.path.endswith("DynamicFormService.Save.common.kdsvc"):
+            if "kdservice-sessionid=S1" not in self.headers.get("Cookie", ""):
+                return self._send(200, {"Result": {"ResponseStatus": {"IsSuccess": False, "Errors": [{"Message": "会话失效"}]}}})
+            return self._send(200, {"Result": {"ResponseStatus": {"IsSuccess": True, "Errors": []}, "Id": 100231, "Number": "记-KD-0231"}})
+        if self.path.startswith("/yy/api/voucher/add"):
+            return self._send(200, {"errcode": "0", "errmsg": "", "id": "77", "voucher_no": "记-0077"})
+        if self.path.startswith("/sap/journal"):
+            if self.headers.get("Authorization") != "Basic " + base64.b64encode(b"COMM_USER:sap-test").decode():
+                return self._send(401, "unauthorized", "text/plain")
+            if VendorMock.sap_fail:
+                return self._send(200, "<Log><MaximumSeverityCode>3</MaximumSeverityCode><Item><Note>Account 1002 requires profit center</Note></Item></Log>", "text/xml")
+            return self._send(200, "<JournalEntryCreateConfirmation><AccountingDocument>100000123</AccountingDocument><CompanyCode>HQ</CompanyCode>"
+                                   "<FiscalYear>2026</FiscalYear></JournalEntryCreateConfirmation><Log><MaximumSeverityCode>1</MaximumSeverityCode></Log>", "text/xml")
+        return self._send(404, {})
+
+    def log_message(self, *_):
+        pass
+
+
+vendor = HTTPServer(("127.0.0.1", 0), VendorMock)
+threading.Thread(target=vendor.serve_forever, daemon=True).start()
+VENDOR = f"http://127.0.0.1:{vendor.server_address[1]}"
 
 server = HTTPServer(("127.0.0.1", 0), FakeFinance)
 threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -305,11 +362,93 @@ try:
     red2 = ok(call("POST", f"/finance/vouchers/{hv['id']}/reverse", T["wangwu"], {"reason": "作废测试"}))
     ok(call("POST", f"/finance/vouchers/{red2['id']}/void", T["wangwu"]))
     check("待审核红字凭证作废后,原凭证恢复为未红冲", voucher(hv["id"])["reversal"] is None and voucher(red2["id"])["status"] == "void")
+    print("⑨ 期末调汇")
+    # 用 2001-03 期间和本次新开的项目帐套,不受其他数据影响
+    subj = {x["code"]: x["id"] for x in ok(call("GET", "/masterdata/expense-subjects", T["zhangsan"]))}
+    dp = create("deposit_payment", "zhangsan", {"docDate": "2001-03-10", "currency": "NGN", "totalAmount": 1_000_000, "depositType": "bid",
+                                                "payeeId": ok(call("GET", "/masterdata/partners?kind=customer", T["zhangsan"]))[0]["id"], "projectId": ps["projectId"], "purpose": "调汇测试保证金"})
+    pr = create("payment_request", "zhangsan", {"docDate": "2001-03-12", "currency": "NGN", "totalAmount": 200_000, "payType": "expense", "subjectId": subj["6603"],
+                                                "payeeId": ok(call("GET", "/masterdata/partners?kind=supplier", T["zhangsan"]))[0]["id"], "projectId": ps["projectId"], "purpose": "调汇测试费用"})
+    for dt, did in [("deposit_payment", dp), ("payment_request", pr)]:
+        ok(call("POST", f"/biz/{dt}/{did}/submit", T["zhangsan"], {}))
+        approve_all(dt, did)
+    vids = [x["id"] for dt, did in [("deposit_payment", dp), ("payment_request", pr)] for x in vouchers_of(ok(call("GET", f"/biz/{dt}/{did}", T["zhangsan"]))["docNo"])]
+    ok(call("PUT", "/finance/settings", T["wangwu"], {**orig_settings, "connector": "manual"}))
+    ok(call("POST", "/finance/vouchers/approve-batch", T["wangwu"], {"ids": vids}))
+    st, res = call("POST", "/masterdata/admin/exchange-rate", T["wangwu"], {"currency": "NGN", "effectiveDate": "2001-03-31", "rate": 0.005, "remark": "调汇测试"})
+    if st in (200, 201):
+        fx_ids.append(res["data"]["id"])
+    pv1 = ok(call("GET", f"/finance/fx-revaluation/preview?bookId={pbook['id']}&period=2001-03", T["wangwu"]))
+    rows = {r["accountCode"]: r for r in pv1["rows"]}
+    check("预览:保证金原币 +1,000,000、银行 −1,200,000 NGN", rows.get("1221.02", {}).get("orig") == 1_000_000 and rows.get("1002", {}).get("orig") == -1_200_000, rows)
+    check("期末汇率取该月最后一天的日期汇率 0.005", all(r["rate"] == 0.005 for r in pv1["rows"]))
+    check("调整额 = 原币 × 期末汇率 − 账面本位币", all(abs(r["diff"] - (round(r["orig"] * 0.005, 2) - r["base"])) < 0.01 for r in pv1["rows"]))
+    check("员工不能生成调汇凭证", call("POST", "/finance/fx-revaluation", T["zhangsan"], {"bookId": pbook["id"], "period": "2001-03"})[0] == 403)
+    gen = ok(call("POST", "/finance/fx-revaluation", T["wangwu"], {"bookId": pbook["id"], "period": "2001-03"}))
+    fv = voucher(gen["ids"][0]) if gen["ids"] else {"lines": [], "totalDebit": "0", "totalCredit": "1"}
+    gl = sum(float(l["debit"]) - float(l["credit"]) for l in fv["lines"] if l["accountCode"] == "6603.01")
+    check("生成调汇凭证:借贷平衡、差额记汇兑损益", fv["totalDebit"] == fv["totalCredit"] and abs(gl + pv1["totalDiff"]) < 0.01, (fv["totalDebit"], fv["totalCredit"], gl, pv1["totalDiff"]))
+    check("同期重复调汇被拒绝", call("POST", "/finance/fx-revaluation", T["wangwu"], {"bookId": pbook["id"], "period": "2001-03"})[0] == 400)
+    ok(call("POST", f"/finance/vouchers/{gen['ids'][0]}/approve", T["wangwu"]))
+    pv2 = ok(call("GET", f"/finance/fx-revaluation/preview?bookId={pbook['id']}&period=2001-03", T["wangwu"]))
+    check("调汇凭证审核后再预览:各行调整额为 0(本位币余额 = 原币 × 期末汇率)", all(abs(r["diff"]) < 0.01 for r in pv2["rows"]) and pv2["existing"], [r["diff"] for r in pv2["rows"]])
+
+    print("⑩ 金蝶 / 用友 / SAP 连接器")
+    secrets = ok(call("GET", "/finance/settings", T["wangwu"]))["secrets"]
+    if not all(secrets[k]["set"] for k in ("kingdee", "yonyou", "sap")):
+        print("  - 跳过:服务端未设置 KINGDEE_PASSWORD / YONYOU_APP_SECRET / SAP_PASSWORD")
+    else:
+        def loan_voucher(amount):
+            lid = create("loan_bill", "zhangsan", {"currency": "CNY", "totalAmount": amount, "purpose": "连接器测试"})
+            ok(call("POST", f"/biz/loan_bill/{lid}/submit", T["zhangsan"], {}))
+            approve_all("loan_bill", lid)
+            vid = vouchers_of(ok(call("GET", f"/biz/loan_bill/{lid}", T["zhangsan"]))["docNo"])[0]["id"]
+            ok(call("POST", f"/finance/vouchers/{vid}/approve", T["wangwu"]))
+            return vid
+
+        def use(connector, cfg):
+            ok(call("PUT", "/finance/settings", T["wangwu"], {**orig_settings, "connector": connector, "connectorConfig": cfg}))
+
+        use("kingdee", {"serverUrl": f"{VENDOR}/k3cloud", "acctId": "62a1", "username": "erp", "voucherGroup": "PRE001", "flexEmployee": "FFLEX7"})
+        t = ok(call("POST", "/finance/connector/test", T["wangwu"]))
+        check("金蝶:测试连接(ValidateUser 登录)成功", t["ok"], t)
+        VendorMock.calls.clear()
+        r = ok(call("POST", "/finance/vouchers/push", T["wangwu"], {"ids": [loan_voucher(800)]}))[0]
+        save = next((c for c in VendorMock.calls if c[1].endswith("DynamicFormService.Save.common.kdsvc")), None)
+        model = json.loads(json.loads(save[2])["data"])["Model"] if save else {}
+        check("金蝶:带会话 Cookie 调 Save(GL_VOUCHER),返回凭证号", r["ok"] and r["externalId"] == "记-KD-0231" and json.loads(save[2])["formid"] == "GL_VOUCHER", r)
+        check("金蝶:报文含帐套、凭证字、分录借贷与员工维度", model.get("FVOUCHERGROUPID", {}).get("FNumber") == "PRE001" and len(model.get("FEntity", [])) == 2
+              and sum(e["FDEBIT"] for e in model["FEntity"]) == 800 and any("FDETAILID__FFLEX7" in e["FDetailID"] for e in model["FEntity"]), model)
+        use("kingdee", {"serverUrl": f"{VENDOR}/k3cloud", "username": "erp"})
+        r = ok(call("POST", "/finance/vouchers/push", T["wangwu"], {"ids": [loan_voucher(100)]}))[0]
+        check("金蝶:缺少必填参数时推送失败并记录原因", not r["ok"] and "acctId" in r["message"], r)
+
+        use("yonyou", {"baseUrl": f"{VENDOR}/yy", "fromAccount": "dev01", "toAccount": "ent01", "appKey": "ak", "enter": "王五"})
+        VendorMock.calls.clear()
+        r = ok(call("POST", "/finance/vouchers/push", T["wangwu"], {"ids": [loan_voucher(500)]}))[0]
+        add = next((c for c in VendorMock.calls if c[1].startswith("/yy/api/voucher/add")), None)
+        vch = json.loads(add[2])["voucher"] if add else {}
+        check("用友:取令牌 → 交易号 → 新增凭证,返回凭证号", r["ok"] and r["externalId"] == "记-0077" and "token=TK1" in add[1] and "tradeid=TR1" in add[1], r)
+        check("用友:报文含会计期间、本币借贷、制单人", vch.get("accounting_period") == str(int(PERIOD[5:])) and vch.get("enter") == "王五"
+              and sum(e["natural_debit_currency"] for e in vch.get("entry", [])) == 500, vch)
+
+        use("sap", {"endpointUrl": f"{VENDOR}/sap/journal", "username": "COMM_USER", "baseCurrency": "CNY"})
+        VendorMock.calls.clear()
+        r = ok(call("POST", "/finance/vouchers/push", T["wangwu"], {"ids": [loan_voucher(300)]}))[0]
+        soap = next((c for c in VendorMock.calls if c[1].startswith("/sap/journal")), (None, None, "", {}))[2]
+        amounts = [float(x) for x in re.findall(r'<AmountInCompanyCodeCurrency currencyCode="CNY">([-0-9.]+)<', soap)]
+        check("SAP:Basic 认证 SOAP 过账,返回会计凭证号/年度", r["ok"] and r["externalId"] == "100000123/2026", r)
+        check("SAP:借方为正、贷方为负,合计为 0,借贷标识 S/H", sorted(amounts) == [-300.0, 300.0] and "<DebitCreditCode>S</DebitCreditCode>" in soap and "<DebitCreditCode>H</DebitCreditCode>" in soap, amounts)
+        VendorMock.sap_fail = True
+        r = ok(call("POST", "/finance/vouchers/push", T["wangwu"], {"ids": [loan_voucher(50)]}))[0]
+        check("SAP:返回错误日志时推送失败并带出原因", not r["ok"] and "profit center" in r["message"], r)
+        VendorMock.sap_fail = False
 finally:
     for i in fx_ids:
         call("DELETE", f"/masterdata/admin/exchange-rate/{i}", T["wangwu"])
     ok(call("PUT", "/finance/settings", T["wangwu"], orig_settings))
     server.shutdown()
+    vendor.shutdown()
 
 print(f"\n结果:{passed} 通过,{failed} 失败")
 sys.exit(1 if failed else 0)

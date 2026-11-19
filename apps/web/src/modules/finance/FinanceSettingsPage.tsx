@@ -14,9 +14,12 @@ import { useApi } from '../../utils/useApi';
 type Connector = 'manual' | 'webhook' | 'kingdee' | 'yonyou' | 'sap';
 interface Settings {
   accounts: Record<string, string>; projectExpenseToContractCost: boolean; enabledDocTypes: string[];
-  autoApprove: boolean; autoPush: boolean; connector: Connector; webhookUrl: string; voucherWord: string;
+  autoApprove: boolean; autoPush: boolean; connector: Connector; webhookUrl: string; voucherWord: string; connectorConfig: Record<string, string>;
 }
-interface SettingsResult { settings: Settings; accountKeys: (Named & { key: string; defaultCode: string })[]; docTypes: (Named & { code: string })[] }
+interface SettingsResult {
+  settings: Settings; accountKeys: (Named & { key: string; defaultCode: string })[]; docTypes: (Named & { code: string })[];
+  secrets: Record<string, { env: string; set: boolean }>;
+}
 interface BookRow extends Named {
   id: string; code: string; type: 'company' | 'project'; parentId: string | null; isDefault: boolean; externalCode: string | null;
   startPeriod: string; closedPeriod: string | null; projectCode: string | null; voucherCount: number; isActive?: boolean;
@@ -26,10 +29,27 @@ type MapKind = 'partner' | 'dept' | 'project' | 'employee';
 interface MapRow { kind: MapKind; localId: string; externalCode: string }
 
 const PERIOD_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
-const CONNECTORS: { value: Connector; key: string; pending?: boolean }[] = [
+const CONNECTORS: { value: Connector; key: string }[] = [
   { value: 'manual', key: 'cManual' }, { value: 'webhook', key: 'cWebhook' },
-  { value: 'kingdee', key: 'cKingdee', pending: true }, { value: 'yonyou', key: 'cYonyou', pending: true }, { value: 'sap', key: 'cSap', pending: true },
+  { value: 'kingdee', key: 'cKingdee' }, { value: 'yonyou', key: 'cYonyou' }, { value: 'sap', key: 'cSap' },
 ];
+/** 各连接器的参数(非敏感;密码 / 密钥配在服务器环境变量) */
+const CONNECTOR_FIELDS: Partial<Record<Connector, { key: string; required?: boolean; placeholder?: string }[]>> = {
+  kingdee: [
+    { key: 'serverUrl', required: true, placeholder: 'https://xxx.ik3cloud.com/k3cloud/' }, { key: 'acctId', required: true }, { key: 'username', required: true },
+    { key: 'voucherGroup', placeholder: 'PRE001' }, { key: 'flexDept', placeholder: 'FFLEX5' }, { key: 'flexProject', placeholder: 'FFLEX9' },
+    { key: 'flexPartner', placeholder: 'FFLEX6' }, { key: 'flexEmployee', placeholder: 'FFLEX7' },
+  ],
+  yonyou: [
+    { key: 'baseUrl', placeholder: 'https://api.yonyouup.com' }, { key: 'fromAccount', required: true }, { key: 'toAccount', required: true },
+    { key: 'appKey', required: true }, { key: 'enter', placeholder: 'ERP' }, { key: 'itemClass', placeholder: '00' }, { key: 'customerAccounts', placeholder: '1122,2203' },
+  ],
+  sap: [
+    { key: 'endpointUrl', required: true, placeholder: 'https://my000000-api.s4hana.cloud.sap/sap/bc/srt/scs_ext/sap/journalentrycreaterequestconfi' },
+    { key: 'username', required: true }, { key: 'baseCurrency', placeholder: 'CNY' }, { key: 'documentType', placeholder: 'SA' },
+    { key: 'debtorAccounts', placeholder: '1122' }, { key: 'creditorAccounts', placeholder: '2202.01,2202.02' }, { key: 'logicalSystem', placeholder: 'AIERP' },
+  ],
+};
 // 推送报文示例(与后端 webhook 连接器保持一致)
 const SAMPLE_PAYLOAD = JSON.stringify({
   book: 'HQ', voucherNo: '记-HQ-202611-0001', date: '2026-11-19', period: '2026-11',
@@ -57,6 +77,15 @@ export default function FinanceSettingsPage() {
     [accounts.data],
   );
   const patch = (p: Partial<Settings>) => setSettings((s) => (s ? { ...s, ...p } : s));
+  const [testing, setTesting] = useState(false);
+  /** 连接测试用的是已保存的设置,改动后先保存 */
+  const testConnector = async () => {
+    setTesting(true);
+    try {
+      const r = await api<{ ok: boolean; message: string }>('/finance/connector/test', { method: 'POST' });
+      if (r.ok) message.success(`${t('fin.testOk')}:${r.message}`); else message.error(`${t('fin.testFail')}:${r.message}`);
+    } catch (e) { message.error(e instanceof ApiError ? e.message : String(e)); } finally { setTesting(false); }
+  };
 
   const saveSettings = async () => {
     if (!settings) return;
@@ -168,7 +197,7 @@ export default function FinanceSettingsPage() {
           <Radio.Group value={settings.connector} onChange={(e) => patch({ connector: e.target.value })}>
             <Space orientation="vertical">
               {CONNECTORS.map((c) => (
-                <Radio key={c.value} value={c.value}>{t(`fin.${c.key}`)}{c.pending && <Tag className="ml-2">{t('fin.pending')}</Tag>}</Radio>
+                <Radio key={c.value} value={c.value}>{t(`fin.${c.key}`)}</Radio>
               ))}
             </Space>
           </Radio.Group>
@@ -176,6 +205,23 @@ export default function FinanceSettingsPage() {
         <Form.Item label={t('fin.webhookUrl')}>
           <Input value={settings.webhookUrl} placeholder="https://" disabled={settings.connector !== 'webhook'} onChange={(e) => patch({ webhookUrl: e.target.value })} />
         </Form.Item>
+        {(CONNECTOR_FIELDS[settings.connector] ?? []).map((f) => (
+          <Form.Item key={f.key} label={t(`fin.cfg.${f.key}`)} required={f.required}>
+            <Input
+              value={settings.connectorConfig?.[f.key] ?? ''} placeholder={f.placeholder} maxLength={500}
+              onChange={(e) => patch({ connectorConfig: { ...settings.connectorConfig, [f.key]: e.target.value } })}
+            />
+          </Form.Item>
+        ))}
+        {settingsApi.data?.secrets[settings.connector] && (
+          <Form.Item label={t('fin.secret')}>
+            <Space wrap>
+              <Typography.Text code>{settingsApi.data.secrets[settings.connector].env}</Typography.Text>
+              {settingsApi.data.secrets[settings.connector].set ? <Tag color="green">{t('fin.secretSet')}</Tag> : <Tag color="orange">{t('fin.secretMissing')}</Tag>}
+              {settings.connector !== 'webhook' && <Button size="small" loading={testing} onClick={testConnector}>{t('fin.testConnector')}</Button>}
+            </Space>
+          </Form.Item>
+        )}
         <Form.Item label={t('fin.autoApprove')}>
           <Switch checked={settings.autoApprove} onChange={(v) => patch(v ? { autoApprove: v } : { autoApprove: false, autoPush: false })} />
         </Form.Item>

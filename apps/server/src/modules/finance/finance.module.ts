@@ -12,6 +12,8 @@ import { DomainEvents } from '../../core/events';
 import { Registry } from '../../core/registry';
 import { DocEngineService } from '../docengine/doc-engine.service';
 import { FINANCE_DEFS } from './finance.defs';
+import { CONNECTOR_SECRETS } from './connectors';
+import { revaluationRows } from './fx-revaluation';
 import { DEFAULT_ACCOUNT_KEYS, FinanceSettings } from './posting';
 import { VoucherService } from './voucher.service';
 
@@ -25,6 +27,7 @@ const settingsSchema = z.object({
   autoPush: z.boolean(),
   connector: z.enum(['manual', 'webhook', 'kingdee', 'yonyou', 'sap']),
   webhookUrl: z.union([z.url(), z.literal('')]),
+  connectorConfig: z.record(z.string().max(40), z.string().trim().max(500)).default({}),
   voucherWord: z.string().trim().min(1).max(4),
 });
 
@@ -56,6 +59,7 @@ const linesSchema = z.object({
 });
 const idsSchema = z.object({ ids: z.array(z.string().max(40)).min(1).max(500) });
 const markSchema = z.object({ items: z.array(z.object({ id: z.string().max(40), externalId: z.string().max(60).optional() })).min(1).max(500) });
+const fxQuery = z.object({ bookId: z.string().min(1).max(40), period: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/) });
 const reverseSchema = z.object({
   reason: z.string().trim().min(1).max(200),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
@@ -99,7 +103,15 @@ class FinanceController {
       settings: s,
       accountKeys: Object.entries(DEFAULT_ACCOUNT_KEYS).map(([key, v]) => ({ key, nameZh: v.nameZh, nameEn: v.nameEn, defaultCode: v.code })),
       docTypes: this.registry.listDocTypes().map((d) => ({ code: d.code, nameZh: d.nameZh, nameEn: d.nameEn })),
+      // 密钥只显示是否已在环境变量里配置,不回传内容
+      secrets: Object.fromEntries(Object.entries(CONNECTOR_SECRETS).map(([k, env]) => [k, { env, set: !!process.env[env] }])),
     };
+  }
+
+  @Post('connector/test')
+  @RequirePerm('finance:settings')
+  testConnector() {
+    return this.vouchers.testConnector();
   }
 
   @Put('settings')
@@ -243,6 +255,41 @@ class FinanceController {
   async markPushed(@CurrentUser() u: AuthUser, @Body(new ZodPipe(markSchema)) dto: z.infer<typeof markSchema>) {
     await this.vouchers.markPushed(dto.items, u);
     return true;
+  }
+
+  // ---------------- 期末调汇 ----------------
+
+  /** 预览:各外币货币性科目的原币余额、期末汇率、账面本位币余额与调整额 */
+  @Get('fx-revaluation/preview')
+  @RequirePerm('finance:voucher:view')
+  async fxPreview(@Query(new ZodPipe(fxQuery)) q: z.infer<typeof fxQuery>) {
+    const rows = await revaluationRows(this.prisma, q.bookId, q.period);
+    const existing = await this.prisma.voucher.findFirst({
+      where: { sourceType: 'fx_revaluation', sourceId: `${q.bookId}|${q.period}`, status: { not: 'void' }, reversalOfId: null, reversal: { is: null } },
+      select: { id: true, voucherNo: true, status: true },
+    });
+    const n = (d: Prisma.Decimal) => Number(d);
+    return {
+      existing,
+      rows: rows.map((r) => ({ ...r, orig: n(r.orig), base: n(r.base), rate: n(r.rate), target: n(r.target), diff: n(r.diff) })),
+      totalDiff: rows.reduce((s, r) => s + n(r.diff), 0),
+    };
+  }
+
+  /** 生成调汇凭证(待审核);同一帐套同一期间只能有一张有效调汇凭证,以前期间的调汇凭证须先审核 */
+  @Post('fx-revaluation')
+  @RequirePerm('finance:voucher:manage')
+  async fxRevalue(@CurrentUser() u: AuthUser, @Body(new ZodPipe(fxQuery)) dto: z.infer<typeof fxQuery>) {
+    const book = await this.prisma.accountBook.findUnique({ where: { id: dto.bookId } });
+    if (!book) throw new BizException('common.notFound', 404);
+    const pendingEarlier = await this.prisma.voucher.findFirst({ where: { bookId: book.id, sourceType: 'fx_revaluation', status: 'pending', period: { lt: dto.period } } });
+    if (pendingEarlier) throw new BizException('finance.fxPendingEarlier', 400, { no: pendingEarlier.voucherNo });
+    const sourceId = `${book.id}|${dto.period}`;
+    const exists = await this.prisma.voucher.findFirst({ where: { sourceType: 'fx_revaluation', sourceId, status: { not: 'void' }, reversalOfId: null, reversal: { is: null } } });
+    if (exists) throw new BizException('finance.fxDone', 400, { no: exists.voucherNo });
+    const ids = await this.vouchers.generate('fx_revaluation', sourceId);
+    await this.audit.log(u.id, 'finance.fx_revaluation', `book:${book.id}`, { period: dto.period, vouchers: ids });
+    return { ids };
   }
 
   @Post('vouchers/backfill')

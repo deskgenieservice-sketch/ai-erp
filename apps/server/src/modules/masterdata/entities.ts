@@ -201,13 +201,14 @@ export const ENTITIES: EntityDef[] = [
       { key: 'auxPartner', type: 'boolean', labelZh: '往来核算', labelEn: 'Partner', list: true, width: 70 },
       { key: 'auxEmployee', type: 'boolean', labelZh: '员工核算', labelEn: 'Employee' },
       { key: 'auxContract', type: 'boolean', labelZh: '合同核算', labelEn: 'Contract', list: true, width: 70 },
+      { key: 'fxRevalue', type: 'boolean', labelZh: '期末调汇', labelEn: 'FX Revaluation', list: true, width: 80 },
       { key: 'externalCode', type: 'text', labelZh: '外部财务系统科目编码', labelEn: 'External Code', list: true, width: 140 },
     ],
     schema: z.object({
       code: z.string().trim().min(1).max(40).regex(/^[0-9.]+$/, 'digits and dots'), nameZh: str(60).min(1), nameEn: str(120).min(1),
       parentCode: opt(40), category: z.enum(['asset', 'liability', 'equity', 'cost', 'income', 'expense']), direction: z.enum(['debit', 'credit']),
       isLeaf: z.boolean().default(true), auxDept: z.boolean().default(false), auxProject: z.boolean().default(false), auxPartner: z.boolean().default(false),
-      auxEmployee: z.boolean().default(false), auxContract: z.boolean().default(false), externalCode: opt(40),
+      auxEmployee: z.boolean().default(false), auxContract: z.boolean().default(false), fxRevalue: z.boolean().default(false), externalCode: opt(40),
     }),
   },
 ];

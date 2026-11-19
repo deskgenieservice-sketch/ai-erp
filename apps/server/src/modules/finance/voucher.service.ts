@@ -17,7 +17,7 @@ import { PrismaService } from '../../common/prisma';
 import { generateCode } from '../../core/code-rules';
 import { AuditService } from '../../core/core.module';
 import { createConnector, VoucherPayload } from './connectors';
-import { DEFAULT_FINANCE_SETTINGS, DraftLine, FinanceSettings, POSTING_RULES, PostingContext } from './posting';
+import { DEFAULT_FINANCE_SETTINGS, DraftLine, FinanceSettings, MANUAL_RULES, POSTING_RULES, PostingContext } from './posting';
 
 const ZERO = new Prisma.Decimal(0);
 /** knownDocTypes 出现之前已有的凭证规则 */
@@ -46,8 +46,20 @@ export class VoucherService {
     return merged;
   }
 
+  /** 连接测试:金蝶登录 / 用友取令牌 / SAP 服务可达 */
+  async testConnector() {
+    const s = await this.settings();
+    const c = createConnector(s.connector, s.webhookUrl, s.connectorConfig);
+    if (!c.test) return { ok: true, message: 'no test for this connector' };
+    try {
+      return { ok: true, message: await c.test() };
+    } catch (e) {
+      return { ok: false, message: e instanceof BizException ? `${e.key} ${JSON.stringify(e.params ?? {})}` : String(e) };
+    }
+  }
+
   async saveSettings(input: FinanceSettings, userId: string) {
-    const s = { ...input, knownDocTypes: Object.keys(POSTING_RULES) };
+    const s = { ...input, knownDocTypes: Object.keys(POSTING_RULES).filter((k) => !MANUAL_RULES.has(k)) };
     await this.prisma.setting.upsert({
       where: { key: 'finance' },
       create: { key: 'finance', value: s as unknown as Prisma.InputJsonValue, updatedBy: userId },
@@ -113,7 +125,7 @@ export class VoucherService {
   async generate(docType: string, docId: string): Promise<string[]> {
     const settings = await this.settings();
     const rule = POSTING_RULES[docType];
-    if (!rule || !settings.enabledDocTypes.includes(docType)) return [];
+    if (!rule || (!settings.enabledDocTypes.includes(docType) && !MANUAL_RULES.has(docType))) return [];
 
     const created: string[] = [];
     await this.prisma.$transaction(async (tx) => {
@@ -355,7 +367,7 @@ export class VoucherService {
 
   async push(ids: string[], user: AuthUser | null) {
     const settings = await this.settings();
-    const connector = createConnector(settings.connector, settings.webhookUrl);
+    const connector = createConnector(settings.connector, settings.webhookUrl, settings.connectorConfig);
     const results: { id: string; voucherNo: string; ok: boolean; externalId?: string | null; message?: string }[] = [];
     for (const id of ids) {
       const v = await this.load(id);

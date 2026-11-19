@@ -260,7 +260,7 @@ async function seedFinance() {
   // [编码, 名称, 英文, 类别, 方向, 末级, 辅助核算(d 部门 p 项目 b 往来 e 员工 c 合同)]
   const A: [string, string, string, string, string, boolean, string][] = [
     ['1001', '库存现金', 'Cash on hand', 'asset', 'debit', true, ''],
-    ['1002', '银行存款', 'Bank deposits', 'asset', 'debit', true, 'p'],
+    ['1002', '银行存款', 'Bank deposits', 'asset', 'debit', true, ''],
     ['1122', '应收账款', 'Accounts receivable', 'asset', 'debit', true, 'pbc'],
     ['1123', '预付账款', 'Prepayments', 'asset', 'debit', true, 'pbc'],
     ['1125', '合同资产-质保金', 'Contract asset - retention', 'asset', 'debit', true, 'pbc'],
@@ -296,6 +296,8 @@ async function seedFinance() {
     ['6602.07', '管理费用-培训费', 'Training', 'expense', 'debit', true, 'd'],
     ['6602.08', '管理费用-签证及外事费', 'Visa & foreign affairs', 'expense', 'debit', true, 'd'],
     ['6602.09', '管理费用-快递物流费', 'Courier & logistics', 'expense', 'debit', true, 'd'],
+    ['6603', '财务费用', 'Finance costs', 'expense', 'debit', false, ''],
+    ['6603.01', '财务费用-汇兑损益', 'Exchange gains and losses', 'expense', 'debit', true, 'p'],
   ];
   for (const [i, [code, nameZh, nameEn, category, direction, isLeaf, aux]] of A.entries()) {
     const data = {
@@ -304,6 +306,10 @@ async function seedFinance() {
     };
     await prisma.account.upsert({ where: { code }, update: {}, create: { code, ...data } });
   }
+  // 银行存款不强制项目辅助核算(公司级收付款没有项目;有项目的分录仍会带上项目)
+  await prisma.account.update({ where: { code: '1002' }, data: { auxProject: false } });
+  // 期末调汇的货币性科目(外币原币余额按期末汇率重估)
+  await prisma.account.updateMany({ where: { code: { in: ['1002', '1122', '1123', '1221.02', '2202.01', '2202.02', '2203'] } }, data: { fxRevalue: true } });
   // 费用科目 → 会计科目(项目现场费用记合同履约成本)
   const subjectMap: Record<string, string> = {
     '6601': '6602.01', '6602': '6602.02', '6603': '6602.03', '6604': '6602.04', '6605': '6602.05',
