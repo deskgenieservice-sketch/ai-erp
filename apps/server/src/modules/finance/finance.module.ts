@@ -56,6 +56,15 @@ const linesSchema = z.object({
 });
 const idsSchema = z.object({ ids: z.array(z.string().max(40)).min(1).max(500) });
 const markSchema = z.object({ items: z.array(z.object({ id: z.string().max(40), externalId: z.string().max(60).optional() })).min(1).max(500) });
+const reverseSchema = z.object({
+  reason: z.string().trim().min(1).max(200),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
+});
+/** 列表与详情带出红冲关系(原凭证 ↔ 红字凭证) */
+const REVERSAL_REFS = {
+  reversal: { select: { id: true, voucherNo: true, status: true } },
+  reversalOf: { select: { id: true, voucherNo: true } },
+} as const;
 const mappingSchema = z.object({
   kind: z.enum(['partner', 'dept', 'project', 'employee']),
   items: z.array(z.object({ localId: z.string().max(40), externalCode: z.string().trim().max(60) })).max(2000),
@@ -145,7 +154,7 @@ class FinanceController {
     const where = voucherWhere(q);
     const [total, items, byStatus] = await Promise.all([
       this.prisma.voucher.count({ where }),
-      this.prisma.voucher.findMany({ where, orderBy: [{ period: 'desc' }, { voucherNo: 'desc' }], skip: (q.page - 1) * q.pageSize, take: q.pageSize, include: { book: { select: { code: true, nameZh: true, nameEn: true } } } }),
+      this.prisma.voucher.findMany({ where, orderBy: [{ period: 'desc' }, { voucherNo: 'desc' }], skip: (q.page - 1) * q.pageSize, take: q.pageSize, include: { book: { select: { code: true, nameZh: true, nameEn: true } }, ...REVERSAL_REFS } }),
       this.prisma.voucher.groupBy({ by: ['status'], where: { ...where, status: undefined }, _count: true }),
     ]);
     return { total, items, byStatus: Object.fromEntries(byStatus.map((s) => [s.status, s._count])) };
@@ -166,7 +175,7 @@ class FinanceController {
   @Get('vouchers/:id')
   @RequirePerm('finance:voucher:view')
   async detail(@Param('id') id: string) {
-    const v = await this.prisma.voucher.findUnique({ where: { id }, include: { lines: { orderBy: { seq: 'asc' } }, book: true } });
+    const v = await this.prisma.voucher.findUnique({ where: { id }, include: { lines: { orderBy: { seq: 'asc' } }, book: true, ...REVERSAL_REFS } });
     if (!v) throw new BizException('common.notFound', 404);
     const accounts = await this.prisma.account.findMany({ where: { code: { in: v.lines.map((l) => l.accountCode) } } });
     const route = this.registry.docType(v.sourceType)?.route(v.sourceId);
@@ -209,6 +218,12 @@ class FinanceController {
   async voidVoucher(@CurrentUser() u: AuthUser, @Param('id') id: string) {
     await this.vouchers.void(id, u);
     return true;
+  }
+
+  @Post('vouchers/:id/reverse')
+  @RequirePerm('finance:voucher:manage')
+  reverse(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body(new ZodPipe(reverseSchema)) dto: z.infer<typeof reverseSchema>) {
+    return this.vouchers.reverse(id, u, dto.reason, dto.date ?? undefined);
   }
 
   @Post('vouchers/:id/regenerate')

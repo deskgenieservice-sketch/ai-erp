@@ -5,7 +5,8 @@
 前提:已执行 pnpm db:seed,server 已启动。测试会临时修改财务设置(对接方式、关账期间),结束时还原。
 覆盖:借款 → 差旅报销核销借款;凭证自动生成与分录;独立核算项目单独帐套、一张报销按帐套拆凭证;
       审核校验;Webhook 推送(成功 / 失败重推 / 外部编码与上级帐套号);关账期间顺延;
-      科目余额表(含下级帐套归集)平衡;编码规则与主数据自动编码;项目全景;权限。
+      科目余额表(含下级帐套归集)平衡;编码规则与主数据自动编码;项目全景;权限;
+      凭证红冲(红字取负、不可重复冲销、推送、抵消、红冲后重新生成蓝字、作废红字恢复原凭证)。
 """
 import json
 import sys
@@ -270,6 +271,40 @@ try:
     cd = ok(call("GET", f"/expense/claims/{claim['id']}", T["zhangsan"]))
     check("报销单按报销日期取汇率", float(cd["lines"][0]["rate"]) == 6.9 and float(cd["totalAmount"]) == 690, (cd["lines"][0]["rate"], cd["totalAmount"]))
     ok(call("DELETE", f"/expense/claims/{claim['id']}", T["zhangsan"]))
+
+    print("⑧ 凭证红冲")
+    status, res = call("POST", f"/finance/vouchers/{pv['id']}/regenerate", T["wangwu"])
+    check("已推送凭证不能直接重新生成", status == 400, res.get("message"))
+    status, res = call("POST", f"/finance/vouchers/{pv['id']}/reverse", T["wangwu"], {"reason": ""})
+    check("红冲必须填写原因", status == 400)
+    red = ok(call("POST", f"/finance/vouchers/{pv['id']}/reverse", T["wangwu"], {"reason": "费用科目映射错误"}))
+    rv = voucher(red["id"])
+    check("生成红字凭证:同帐套、待审核、金额取负、摘要注明原凭证",
+          rv["status"] == "pending" and rv["book"]["code"] == ps["projectCode"] and rv["totalDebit"] == "-800" and rv["totalCredit"] == "-800"
+          and pv["voucherNo"] in rv["summary"] and rv["reversalOf"]["id"] == pv["id"], (rv["status"], rv["totalDebit"], rv["summary"]))
+    check("红字分录与原凭证科目、辅助核算一致", [(l["accountCode"], l["projectId"], -float(l["debit"]), -float(l["credit"])) for l in rv["lines"]]
+          == [(l["accountCode"], l["projectId"], float(l["debit"]), float(l["credit"])) for l in pv["lines"]])
+    check("原凭证标记已被红冲", voucher(pv["id"])["reversal"]["id"] == red["id"])
+    status, res = call("POST", f"/finance/vouchers/{pv['id']}/reverse", T["wangwu"], {"reason": "重复红冲"})
+    check("同一凭证不能重复红冲", status == 400 and "红冲" in str(res.get("message")), res.get("message"))
+    status, res = call("POST", f"/finance/vouchers/{red['id']}/reverse", T["wangwu"], {"reason": "冲红字"})
+    check("红字凭证不能再红冲", status == 400, res.get("message"))
+    status, res = call("POST", f"/finance/vouchers/{pv['id']}/regenerate", T["wangwu"])
+    check("红字凭证未审核时不能重新生成蓝字", status == 400 and "审核" in str(res.get("message")), res.get("message"))
+    ok(call("POST", f"/finance/vouchers/{red['id']}/approve", T["wangwu"]))
+    before = len(received)
+    res = ok(call("POST", "/finance/vouchers/push", T["wangwu"], {"ids": [red["id"]]}))
+    red_payload = received[before]["body"] if len(received) > before else {}
+    check("红字凭证推送到财务系统(负数金额)", res[0]["ok"] and any(l["debit"] < 0 for l in red_payload.get("lines", [])), res)
+    tb_pj2 = ok(call("GET", f"/finance/trial-balance?bookId={pbook['id']}&period={PERIOD}&includeChildren=0", T["wangwu"]))
+    check("红冲后项目帐套本期发生额抵消为 0", tb_pj2["total"]["debit"] == 0 and tb_pj2["total"]["credit"] == 0, tb_pj2["total"])
+    new_ids = ok(call("POST", f"/finance/vouchers/{pv['id']}/regenerate", T["wangwu"]))
+    check("红冲后重新生成:只为项目帐套补一张新的蓝字凭证(公司帐套凭证仍有效不重复)", len(new_ids) == 1 and voucher(new_ids[0])["book"]["code"] == ps["projectCode"], new_ids)
+    check("原凭证、红字、新蓝字都保留(共 4 张)", len(vouchers_of(pv["sourceNo"])) == 4, len(vouchers_of(pv["sourceNo"])))
+    hv = by_book["HQ"]
+    red2 = ok(call("POST", f"/finance/vouchers/{hv['id']}/reverse", T["wangwu"], {"reason": "作废测试"}))
+    ok(call("POST", f"/finance/vouchers/{red2['id']}/void", T["wangwu"]))
+    check("待审核红字凭证作废后,原凭证恢复为未红冲", voucher(hv["id"])["reversal"] is None and voucher(red2["id"])["status"] == "void")
 finally:
     for i in fx_ids:
         call("DELETE", f"/masterdata/admin/exchange-rate/{i}", T["wangwu"])

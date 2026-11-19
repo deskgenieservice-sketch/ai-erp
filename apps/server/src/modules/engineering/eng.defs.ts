@@ -5,13 +5,14 @@
 //   投标报价 ──下推──▶ 主合同(工程量清单 BOQ)──下推──▶ 业主计量单 ──下推──▶ 收款单(按应收净额)
 //                          └──下推──▶ 变更签证单(审批通过回写主合同清单与合同额)
 //   分包合同 ──下推──▶ 对下结算单 ──下推──▶ 付款单(按应付净额)
+//      └──下推──▶ 分包变更签证(审批通过回写分包合同清单与合同额)
 // 过账:业主计量单审批 → 主合同清单「累计已计量」+;对下结算单审批 → 分包清单「累计已结算」+
 // ============================================================
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { BizException } from '../../common/http';
 import { generateCode } from '../../core/code-rules';
-import { DocDef, DocRecord, FieldMeta, SectionMeta } from '../docengine/doc-def';
+import { DocDef, DocRecord, FieldMeta, PushTarget, SectionMeta } from '../docengine/doc-def';
 import { assertProjectActive, assignContractCode, CONTRACT_CODE_FIELD } from './contract-code';
 
 const D = (v: unknown) => new Prisma.Decimal(String(v ?? 0));
@@ -213,14 +214,7 @@ export const mainContract: DocDef = {
   pushTo: [{
     target: 'owner_measurement', labelZh: '生成业主计量单', labelEn: 'Create Owner Measurement',
     map: (d) => ({ header: { contractId: d.id, projectId: d.projectId, period: new Date().toISOString().slice(0, 7) }, lines: periodLines(d.lines, 'measuredQty') }),
-  }, {
-    // 带出全部清单行(变更量默认 0,保存时只保留填了变更量的行);新增清单项在明细里直接加行
-    target: 'variation_order', labelZh: '生成变更签证', labelEn: 'Create Variation Order',
-    map: (d) => ({
-      header: { contractId: d.id, projectId: d.projectId, voType: 'design_change' },
-      lines: (d.lines ?? []).map((l) => ({ sourceLine: l.id, boqCode: l.boqCode, name: l.name, unit: l.unit, contractQty: num(l.qty), qty: 0, price: num(l.price) })),
-    }),
-  }],
+  }, pushVariation('variation_order', '生成变更签证', 'Create Variation Order')],
   app: app('AuditOutlined', '#1677ff', 3),
   launchGroup: ENG_GROUP,
 };
@@ -282,75 +276,124 @@ const voLineSchema = boqLineSchema.extend({
   qty: z.coerce.number().min(-1e10).max(1e10),
 });
 
-type McLine = { id: string; docId: string; qty: Prisma.Decimal; price: Prisma.Decimal; measuredQty: Prisma.Decimal };
+type BoqLine = { id: string; docId: string; seq: number; qty: Prisma.Decimal; price: Prisma.Decimal; measuredQty?: Prisma.Decimal; settledQty?: Prisma.Decimal };
+type ContractRow = { id: string; status: string; projectId: string; currency: string; rate: Prisma.Decimal };
+interface LineDelegate {
+  findUnique(a: object): Promise<BoqLine | null>;
+  findMany(a: object): Promise<BoqLine[]>;
+  update(a: object): Promise<unknown>;
+  create(a: object): Promise<unknown>;
+  aggregate(a: object): Promise<{ _sum: { amount: Prisma.Decimal | null } }>;
+}
 
-/** 变更签证校验:主合同已审批、币种一致;调整原清单行须同价且调整后不低于累计已计量;新增项变更量须为正 */
-async function checkVariation(db: Prisma.TransactionClient, d: DocRecord) {
-  const mc = await db.mainContract.findUnique({ where: { id: String(d.contractId) } });
-  if (!mc || mc.status !== 'approved' || mc.projectId !== d.projectId) throw new BizException('eng.voContract');
-  if (mc.currency !== d.currency) throw new BizException('eng.voCurrency', 400, { currency: mc.currency });
+/** 变更签证按合同类别区分:主合同(对业主,受累计已计量约束)/ 分包合同(对分包商,受累计已结算约束) */
+const VO_KINDS = {
+  main: { contract: 'mainContract', line: 'mainContractLine', done: 'measuredQty', doneZh: '累计已计量' },
+  sub: { contract: 'subContract', line: 'subContractLine', done: 'settledQty', doneZh: '累计已结算' },
+} as const;
+type VoKind = keyof typeof VO_KINDS;
+
+const voDb = (db: Prisma.TransactionClient, kind: VoKind) => ({
+  contract: db[VO_KINDS[kind].contract] as unknown as { findUnique(a: object): Promise<ContractRow | null>; update(a: object): Promise<unknown> },
+  line: db[VO_KINDS[kind].line] as unknown as LineDelegate,
+});
+
+/** 变更签证校验:合同已审批、币种一致;调整原清单行须同价且调整后不低于累计已计量/已结算;新增项变更量须为正 */
+async function checkVariation(db: Prisma.TransactionClient, d: DocRecord, kind: VoKind) {
+  const { contract, line } = voDb(db, kind);
+  const c = await contract.findUnique({ where: { id: String(d.contractId) } });
+  if (!c || c.status !== 'approved' || c.projectId !== d.projectId) throw new BizException('eng.voContract');
+  if (c.currency !== d.currency) throw new BizException('eng.voCurrency', 400, { currency: c.currency });
+  const doneField = VO_KINDS[kind].done;
   for (const l of d.lines ?? []) {
     if (!l.sourceLine) {
       if (D(l.qty).lte(0)) throw new BizException('eng.voNewItemQty', 400, { item: String(l.name) });
       continue;
     }
-    const src = (await db.mainContractLine.findUnique({ where: { id: String(l.sourceLine) } })) as McLine | null;
-    if (!src || src.docId !== mc.id) throw new BizException('eng.voContract');
+    const src = await line.findUnique({ where: { id: String(l.sourceLine) } });
+    if (!src || src.docId !== c.id) throw new BizException('eng.voContract');
     if (!D(l.price).equals(src.price)) throw new BizException('eng.voPrice', 400, { item: String(l.name), price: src.price.toString() });
-    if (src.qty.add(D(l.qty)).lt(src.measuredQty)) throw new BizException('eng.voBelowMeasured', 400, { item: String(l.name), measured: src.measuredQty.toString() });
+    const done = src[doneField] ?? D(0);
+    if (src.qty.add(D(l.qty)).lt(done)) throw new BizException('eng.voBelowMeasured', 400, { item: String(l.name), measured: done.toString(), what: VO_KINDS[kind].doneZh });
   }
 }
 
-// ponytail: 目前只做主合同(对业主)的变更;对分包的变更签证待做,届时按同一模式回写分包合同清单
-export const variationOrder: DocDef = {
-  code: 'variation_order', nameZh: '变更签证单', nameEn: 'Variation Order', prefix: 'VO', perm: 'eng:vo',
-  model: 'variationOrder', lineModel: 'variationOrderLine', sections: SECTIONS, dropZeroQty: true,
-  fields: [
-    { key: 'contractId', labelZh: '主合同', labelEn: 'Main Contract', type: 'ref', ref: 'doc:main_contract', readonly: true, section: 'basic' },
-    { key: 'projectId', labelZh: '项目', labelEn: 'Project', type: 'ref', ref: 'project', required: true, readonly: true, section: 'basic', list: true },
-    { key: 'voType', labelZh: '变更类型', labelEn: 'Type', type: 'select', options: VO_TYPES, required: true, section: 'basic', list: true },
-    { key: 'clientRef', labelZh: '业主批复文号', labelEn: 'Client Approval Ref.', type: 'text', section: 'basic', list: true },
-    { key: 'reason', labelZh: '变更原因', labelEn: 'Reason', type: 'textarea', required: true, section: 'biz', span: 24 },
-  ],
-  lineColumns: boqColumns([
-    { key: 'contractQty', labelZh: '变更前合同量', labelEn: 'Contract Qty', type: 'number', readonly: true, width: 110, precision: 3 },
-    ...qtyPriceAmount(['变更量(减项为负)', 'Change Qty (− = omit)']),
-  ]),
-  headerSchema: z.object({
-    contractId: z.string().min(1).max(40), projectId: z.string().min(1).max(40),
-    voType: z.enum(VO_TYPES.map((t) => t.value) as [string, ...string[]]), clientRef: optStr(60), reason: z.string().trim().min(1).max(1000),
-  }),
-  lineSchema: voLineSchema,
-  title: (d) => `变更签证 ${VO_TYPES.find((t) => t.value === d.voType)?.labelZh ?? ''} ${d.clientRef ?? ''}`.trim(),
-  validate: checkVariation,
-  onApproved: async (db, d) => {
-    const mc = await db.mainContract.findUnique({ where: { id: String(d.contractId) }, include: { lines: { select: { seq: true } } } });
-    if (!mc) throw new BizException('eng.voContract');
-    let seq = Math.max(0, ...mc.lines.map((l) => l.seq));
-    for (const l of d.lines ?? []) {
-      if (l.sourceLine) {
-        const src = await db.mainContractLine.findUnique({ where: { id: String(l.sourceLine) } });
-        if (!src) continue;
-        const qty = src.qty.add(D(l.qty));
-        await db.mainContractLine.update({ where: { id: src.id }, data: { qty, amount: qty.mul(src.price).toDecimalPlaces(2) } });
-        // 记下审批时的实际变更前合同量(草稿里的值只是下推时的快照)
-        await db.variationOrderLine.update({ where: { id: l.id }, data: { contractQty: src.qty } });
-      } else {
-        await db.mainContractLine.create({
-          data: {
-            docId: mc.id, seq: ++seq, boqCode: (l.boqCode as string | null) ?? null, name: String(l.name), unit: String(l.unit),
-            qty: D(l.qty), price: D(l.price), amount: D(l.amount), remark: `${d.docNo} 新增`,
-          },
-        });
-      }
+/** 审批通过:回写合同清单(调整量 / 新增项)并重算合同额,本位币按合同签订时的汇率 */
+async function applyVariation(db: Prisma.TransactionClient, d: DocRecord, kind: VoKind) {
+  const { contract, line } = voDb(db, kind);
+  const c = await contract.findUnique({ where: { id: String(d.contractId) } });
+  if (!c) throw new BizException('eng.voContract');
+  const existing = await line.findMany({ where: { docId: c.id }, select: { seq: true } });
+  let seq = Math.max(0, ...existing.map((l) => l.seq));
+  for (const l of d.lines ?? []) {
+    if (l.sourceLine) {
+      const src = await line.findUnique({ where: { id: String(l.sourceLine) } });
+      if (!src) continue;
+      const qty = src.qty.add(D(l.qty));
+      await line.update({ where: { id: src.id }, data: { qty, amount: qty.mul(src.price).toDecimalPlaces(2) } });
+      // 记下审批时的实际变更前合同量(草稿里的值只是下推时的快照)
+      await db.variationOrderLine.update({ where: { id: l.id }, data: { contractQty: src.qty } });
+    } else {
+      await line.create({
+        data: {
+          docId: c.id, seq: ++seq, boqCode: (l.boqCode as string | null) ?? null, name: String(l.name), unit: String(l.unit),
+          qty: D(l.qty), price: D(l.price), amount: D(l.amount), remark: `${d.docNo} 新增`,
+        },
+      });
     }
-    // 合同额 = 清单合价之和;本位币按合同签订时的汇率
-    const total = (await db.mainContractLine.aggregate({ where: { docId: mc.id }, _sum: { amount: true } }))._sum.amount ?? D(0);
-    await db.mainContract.update({ where: { id: mc.id }, data: { totalAmount: total, baseAmount: total.mul(mc.rate).toDecimalPlaces(2) } });
-  },
-  app: app('DiffOutlined', '#eb2f96', 4),
-  launchGroup: ENG_GROUP,
-};
+  }
+  const total = (await line.aggregate({ where: { docId: c.id }, _sum: { amount: true } }))._sum.amount ?? D(0);
+  await contract.update({ where: { id: c.id }, data: { totalAmount: total, baseAmount: total.mul(c.rate).toDecimalPlaces(2) } });
+}
+
+/** 合同下推变更签证:带出全部清单行(变更量默认 0,保存时只保留填了变更量的行);新增清单项在明细里直接加行 */
+function pushVariation(target: string, labelZh: string, labelEn: string): PushTarget {
+  return {
+    target, labelZh, labelEn,
+    map: (d) => ({
+      header: { contractId: d.id, projectId: d.projectId, voType: 'design_change', currency: d.currency },
+      lines: (d.lines ?? []).map((l) => ({ sourceLine: l.id, boqCode: l.boqCode, name: l.name, unit: l.unit, contractQty: num(l.qty), qty: 0, price: num(l.price) })),
+    }),
+  };
+}
+
+function variationDef(kind: VoKind): DocDef {
+  const isMain = kind === 'main';
+  return {
+    code: isMain ? 'variation_order' : 'sub_variation',
+    nameZh: isMain ? '变更签证单' : '分包变更签证', nameEn: isMain ? 'Variation Order' : 'Subcontract Variation',
+    prefix: isMain ? 'VO' : 'SV', perm: isMain ? 'eng:vo' : 'eng:svo',
+    model: 'variationOrder', lineModel: 'variationOrderLine', fixed: { contractKind: kind }, sections: SECTIONS, dropZeroQty: true,
+    fields: [
+      isMain
+        ? { key: 'contractId', labelZh: '主合同', labelEn: 'Main Contract', type: 'ref', ref: 'doc:main_contract', readonly: true, section: 'basic' }
+        : { key: 'contractId', labelZh: '分包合同', labelEn: 'Subcontract', type: 'ref', ref: 'doc:sub_contract', readonly: true, section: 'basic' },
+      { key: 'projectId', labelZh: '项目', labelEn: 'Project', type: 'ref', ref: 'project', required: true, readonly: true, section: 'basic', list: true },
+      { key: 'voType', labelZh: '变更类型', labelEn: 'Type', type: 'select', options: VO_TYPES, required: true, section: 'basic', list: true },
+      isMain
+        ? { key: 'clientRef', labelZh: '业主批复文号', labelEn: 'Client Approval Ref.', type: 'text', section: 'basic', list: true }
+        : { key: 'clientRef', labelZh: '变更确认文号', labelEn: 'Confirmation Ref.', type: 'text', section: 'basic', list: true },
+      { key: 'reason', labelZh: '变更原因', labelEn: 'Reason', type: 'textarea', required: true, section: 'biz', span: 24 },
+    ],
+    lineColumns: boqColumns([
+      { key: 'contractQty', labelZh: '变更前合同量', labelEn: 'Contract Qty', type: 'number', readonly: true, width: 110, precision: 3 },
+      ...qtyPriceAmount(['变更量(减项为负)', 'Change Qty (− = omit)']),
+    ]),
+    headerSchema: z.object({
+      contractId: z.string().min(1).max(40), projectId: z.string().min(1).max(40),
+      voType: z.enum(VO_TYPES.map((t) => t.value) as [string, ...string[]]), clientRef: optStr(60), reason: z.string().trim().min(1).max(1000),
+    }),
+    lineSchema: voLineSchema,
+    title: (d) => `${isMain ? '变更签证' : '分包变更'} ${VO_TYPES.find((t) => t.value === d.voType)?.labelZh ?? ''} ${d.clientRef ?? ''}`.trim(),
+    validate: (db, d) => checkVariation(db, d, kind),
+    onApproved: (db, d) => applyVariation(db, d, kind),
+    app: app('DiffOutlined', isMain ? '#eb2f96' : '#9254de', isMain ? 4 : 7),
+    launchGroup: ENG_GROUP,
+  };
+}
+
+export const variationOrder = variationDef('main');
+export const subVariation = variationDef('sub');
 
 // ---------------- 分包合同 ----------------
 
@@ -383,7 +426,7 @@ export const subContract: DocDef = {
       header: { contractId: d.id, projectId: d.projectId, subcontractorId: d.subcontractorId, period: new Date().toISOString().slice(0, 7) },
       lines: periodLines(d.lines, 'settledQty'),
     }),
-  }],
+  }, pushVariation('sub_variation', '生成分包变更签证', 'Create Subcontract Variation')],
   app: app('ReconciliationOutlined', '#13c2c2', 4),
   launchGroup: ENG_GROUP,
 };
@@ -430,4 +473,4 @@ export const subSettlement: DocDef = {
   launchGroup: ENG_GROUP,
 };
 
-export const ENG_DEFS = [projectSetup, bid, mainContract, variationOrder, ownerMeasurement, subContract, subSettlement];
+export const ENG_DEFS = [projectSetup, bid, mainContract, variationOrder, ownerMeasurement, subContract, subVariation, subSettlement];

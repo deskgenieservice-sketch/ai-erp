@@ -93,8 +93,8 @@ export interface DocDef {
   computeLine?: (line: Record<string, unknown>) => Record<string, unknown>;
   /** 保存时剔除数量为 0 的明细(计量/结算下推会带出全部清单行,只保留本期有量的) */
   dropZeroQty?: boolean;
-  /** 表头派生字段计算(如按合同质保金比例算扣款与净额),保存时在服务端执行 */
-  computeHeader?: (db: Prisma.TransactionClient, header: Record<string, unknown>, total: Prisma.Decimal) => Promise<Record<string, unknown>>;
+  /** 表头派生字段计算(如按合同质保金比例算扣款与净额、按明细成本算毛利),保存时在服务端执行;lines 为已校验并算好金额的明细 */
+  computeHeader?: (db: Prisma.TransactionClient, header: Record<string, unknown>, total: Prisma.Decimal, lines: Record<string, unknown>[]) => Promise<Record<string, unknown>>;
   /** 标题(审批、检索、消息里显示) */
   title: (doc: Record<string, unknown>) => string;
   /** 提交/审批前的业务校验(如库存是否足够),在事务内执行 */

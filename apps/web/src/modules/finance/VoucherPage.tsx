@@ -1,4 +1,4 @@
-// 凭证管理:按帐套/期间/状态查询凭证,详情抽屉内可改科目与辅助核算,支持审核、推送、作废、重新生成
+// 凭证管理:按帐套/期间/状态查询凭证,详情抽屉内可改科目与辅助核算,支持审核、推送、作废、重新生成、红冲
 import { CheckOutlined, DownloadOutlined, SearchOutlined, SendOutlined, SyncOutlined } from '@ant-design/icons';
 import {
   App, Button, Card, DatePicker, Descriptions, Drawer, Input, Modal, Popconfirm, Select, Space, Table, Tabs, Tag, Tooltip, Typography,
@@ -20,6 +20,9 @@ interface VoucherRow {
   id: string; voucherNo: string; voucherDate: string; period: string; word: string; summary: string; sourceType: string; sourceId: string;
   sourceNo: string; status: Status; totalDebit: string; totalCredit: string; attachments: number; externalId: string | null;
   pushError: string | null; pushedAt: string | null; book: Named & { code: string };
+  /** 冲销本凭证的红字凭证 / 本凭证冲销的原凭证 */
+  reversal: { id: string; voucherNo: string; status: Status } | null;
+  reversalOf: { id: string; voucherNo: string } | null;
 }
 interface Account extends Named {
   code: string; auxDept: boolean; auxProject: boolean; auxPartner: boolean; auxEmployee: boolean; auxContract: boolean;
@@ -56,6 +59,8 @@ export default function VoucherPage() {
   const [busy, setBusy] = useState(false);
   const [markOpen, setMarkOpen] = useState(false);
   const [markIds, setMarkIds] = useState<Record<string, string>>({});
+  const [reverseOpen, setReverseOpen] = useState(false);
+  const [reverseForm, setReverseForm] = useState({ reason: '', date: dayjs().format('YYYY-MM-DD') });
 
   const books = useApi(() => api<BookRow[]>('/finance/books'), []);
   const accounts = useApi(() => api<{ items: AccountOption[] }>('/masterdata/admin/account', { query: { pageSize: 200, status: 'active' } }), []);
@@ -147,6 +152,21 @@ export default function VoucherPage() {
     } catch (e) { fail(e); } finally { setBusy(false); }
   };
 
+  /** 红冲:生成红字凭证后跳到红字凭证详情,方便直接审核 */
+  const reverse = async () => {
+    if (!dv) return;
+    if (!reverseForm.reason.trim()) { message.warning(t('vch.reverseReasonRequired')); return; }
+    setBusy(true);
+    try {
+      const r = await api<{ id: string; voucherNo: string }>(`/finance/vouchers/${dv.id}/reverse`, { method: 'POST', body: reverseForm });
+      message.success(t('vch.reverseDone', { no: r.voucherNo }));
+      setReverseOpen(false);
+      setReverseForm({ reason: '', date: dayjs().format('YYYY-MM-DD') });
+      await list.reload();
+      setDetailId(r.id);
+    } catch (e) { fail(e); } finally { setBusy(false); }
+  };
+
   const pushOne = async () => {
     if (!dv) return;
     setBusy(true);
@@ -179,8 +199,12 @@ export default function VoucherPage() {
 
   const statusTag = (r: VoucherRow) => {
     const tag = <Tag color={STATUS_COLOR[r.status]}>{t(`vch.${r.status}`)}</Tag>;
-    if (r.status === 'failed' && r.pushError) return <Tooltip title={r.pushError}>{tag}</Tooltip>;
-    return tag;
+    const main = r.status === 'failed' && r.pushError ? <Tooltip title={r.pushError}>{tag}</Tooltip> : tag;
+    // 红冲关系:原凭证标「已红冲」,红字凭证标「红字」
+    const extra = r.reversal
+      ? <Tooltip title={r.reversal.voucherNo}><Tag color="volcano">{t('vch.reversedTag')}</Tag></Tooltip>
+      : r.reversalOf ? <Tooltip title={r.reversalOf.voucherNo}><Tag color="red">{t('vch.redTag')}</Tag></Tooltip> : null;
+    return <>{main}{extra}</>;
   };
 
   const columns: ColumnsType<VoucherRow> = [
@@ -276,6 +300,10 @@ export default function VoucherPage() {
   const sumLines = (k: 'debit' | 'credit') => (dv?.lines ?? []).reduce((s, l) => s + Number(l[k] || 0), 0);
   const dirty = Object.keys(edits).length > 0;
   const st = dv?.status;
+  // 可红冲:已审核 / 已推送、本身不是红字凭证、尚未被红冲
+  const canReverse = !!dv && (st === 'approved' || st === 'pushed') && !dv.reversalOf && !dv.reversal;
+  // 重新生成:未推送且未被红冲的直接替换;已被红冲(红字已审核)的按来源单据生成新的蓝字凭证
+  const canRegen = !!dv && !dv.reversalOf && (dv.reversal ? dv.reversal.status !== 'pending' && dv.reversal.status !== 'void' : st !== 'pushed' && st !== 'void');
 
   const tabItems = [{ key: 'all', label: `${t('vch.all')}(${Object.values(list.data?.byStatus ?? {}).reduce((s, n) => s + (n ?? 0), 0)})` }]
     .concat(STATUSES.map((s) => ({ key: s, label: `${t(`vch.${s}`)}(${list.data?.byStatus?.[s] ?? 0})` })));
@@ -355,6 +383,26 @@ export default function VoucherPage() {
         />
       </Modal>
 
+      <Modal
+        open={reverseOpen} title={`${t('vch.reverse')} ${dv?.voucherNo ?? ''}`} destroyOnHidden confirmLoading={busy}
+        okButtonProps={{ danger: true }} onCancel={() => setReverseOpen(false)} onOk={reverse}
+      >
+        <Typography.Paragraph type="secondary">{t('vch.reverseHint')}</Typography.Paragraph>
+        <Space orientation="vertical" style={{ width: '100%' }}>
+          <Input.TextArea
+            rows={3} maxLength={200} showCount placeholder={t('vch.reverseReason')} value={reverseForm.reason}
+            onChange={(e) => setReverseForm({ ...reverseForm, reason: e.target.value })}
+          />
+          <Space>
+            <span>{t('vch.reverseDate')}</span>
+            <DatePicker
+              allowClear={false} value={dayjs(reverseForm.date)}
+              onChange={(d) => setReverseForm({ ...reverseForm, date: (d ?? dayjs()).format('YYYY-MM-DD') })}
+            />
+          </Space>
+        </Space>
+      </Modal>
+
       <Drawer
         open={!!detailId} size={1100} destroyOnHidden onClose={() => setDetailId(null)}
         title={`${t('vch.detail')} ${dv?.voucherNo ?? ''}`} loading={detail.loading && !dv}
@@ -364,10 +412,11 @@ export default function VoucherPage() {
             {st === 'pending' && <Button disabled={dirty} loading={busy} onClick={() => act('approve')}>{t('vch.approve')}</Button>}
             {(st === 'approved' || st === 'failed') && <Button loading={busy} onClick={() => act('unapprove')}>{t('vch.unapprove')}</Button>}
             {(st === 'approved' || st === 'failed') && <Button type="primary" loading={busy} onClick={pushOne}>{t('vch.push')}</Button>}
-            {st && st !== 'pushed' && st !== 'void' && (
-              <Popconfirm title={t('vch.regenConfirm')} onConfirm={() => act('regenerate')}><Button loading={busy}>{t('vch.regenerate')}</Button></Popconfirm>
+            {canReverse && <Button danger loading={busy} onClick={() => setReverseOpen(true)}>{t('vch.reverse')}</Button>}
+            {canRegen && (
+              <Popconfirm title={dv.reversal ? t('vch.regenAfterReverse') : t('vch.regenConfirm')} onConfirm={() => act('regenerate')}><Button loading={busy}>{t('vch.regenerate')}</Button></Popconfirm>
             )}
-            {st && st !== 'pushed' && st !== 'void' && (
+            {st && st !== 'pushed' && st !== 'void' && !dv.reversal && (
               <Popconfirm title={t('vch.voidConfirm')} okButtonProps={{ danger: true }} onConfirm={() => act('void')}><Button danger loading={busy}>{t('vch.voidIt')}</Button></Popconfirm>
             )}
           </Space>
@@ -389,6 +438,17 @@ export default function VoucherPage() {
               </Descriptions.Item>
               <Descriptions.Item label={t('vch.externalId')}>{dv.externalId || '-'}</Descriptions.Item>
               <Descriptions.Item label={t('vch.summary')}>{dv.summary}</Descriptions.Item>
+              {dv.reversal && (
+                <Descriptions.Item label={t('vch.reversedBy')} span={3}>
+                  <Typography.Link onClick={() => setDetailId(dv.reversal!.id)}>{dv.reversal.voucherNo}</Typography.Link>
+                  <Tag className="ml-2" color={STATUS_COLOR[dv.reversal.status]}>{t(`vch.${dv.reversal.status}`)}</Tag>
+                </Descriptions.Item>
+              )}
+              {dv.reversalOf && (
+                <Descriptions.Item label={t('vch.reversalOf')} span={3}>
+                  <Typography.Link onClick={() => setDetailId(dv.reversalOf!.id)}>{dv.reversalOf.voucherNo}</Typography.Link>
+                </Descriptions.Item>
+              )}
               {dv.pushError && <Descriptions.Item label={t('vch.failed')} span={3}><span style={{ color: RED }}>{dv.pushError}</span></Descriptions.Item>}
             </Descriptions>
             {editable && <Typography.Text type="secondary" className="block mb-2">{t('vch.editHint')}</Typography.Text>}

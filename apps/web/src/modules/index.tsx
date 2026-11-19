@@ -127,6 +127,7 @@ const expense: FrontModule = {
 /** 规划中的业务域:先占位,让菜单呈现完整蓝图 */
 /** 贸易业务(通用单据引擎驱动):单据页面统一走 /biz/:docType */
 const TRADE_DOCS = [
+  { code: 'quotation', perm: 'trade:qt' },
   { code: 'sales_contract', perm: 'trade:sc' },
   { code: 'purchase_order', perm: 'trade:po' },
   { code: 'goods_receipt', perm: 'trade:gr' },
@@ -160,6 +161,7 @@ const ENG_DOCS = [
   { code: 'variation_order', perm: 'eng:vo' },
   { code: 'owner_measurement', perm: 'eng:om' },
   { code: 'sub_contract', perm: 'eng:sub' },
+  { code: 'sub_variation', perm: 'eng:svo' },
   { code: 'sub_settlement', perm: 'eng:ss' },
 ];
 

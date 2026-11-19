@@ -146,12 +146,21 @@ Statuses: Pending review / Reviewed / Pushed / Push failed / Voided.
 
 1. Open a voucher; you may adjust accounts and dimensions (**amounts follow the business document and cannot be changed**);
 2. Click "Review". The system checks debit/credit balance, leaf accounts and complete dimensions;
-3. Use "Un-review", "Void" and "Regenerate" when needed;
+3. Use "Un-review", "Void", "Regenerate" and "Reverse" when needed;
 4. Batch review and batch push are supported;
 5. "Export Excel" uses a general import format;
 6. "Generate historical vouchers" creates vouchers for already approved historical documents.
 
-A pushed voucher cannot be voided here; reverse it in the finance system.
+A pushed voucher cannot be voided here; use "Reverse" instead.
+
+### Reversal (red voucher)
+
+1. Open the original voucher, click "Reverse", enter a reason and the reversal date (defaults to today; a closed period rolls forward);
+2. A pending red voucher is created in the same ledger with the same accounts and dimensions and negative amounts; its summary names the original voucher;
+3. Review the red voucher; if the original was pushed, push the red voucher too;
+4. Back on the original voucher, click "Regenerate" to create a new voucher from the source document with the current mappings.
+
+A voucher can be reversed only once; a red voucher cannot be reversed; regenerate only after the red voucher is reviewed; voiding a pending red voucher restores the original. The list tags originals as "Reversed" and red vouchers as "Reversal".
 
 ## Trial Balance
 

@@ -5,6 +5,7 @@
 //   期间:落在已关账期间的凭证顺延到下一开放期间(摘要注明)
 //   审核:借贷平衡、科目为在用末级、辅助核算齐全
 //   推送:按连接器推送标准凭证报文;失败可重推;manual 方式导出 Excel 后标记已推送
+//   红冲:已审核 / 已推送的凭证生成红字冲销凭证(金额取负),冲销后可按来源单据重新生成蓝字凭证
 //   科目余额表:按帐套 + 期间;公司帐套可含下级项目帐套(归集到公司总账,内部往来自动抵消)
 // ============================================================
 import { Injectable, Logger } from '@nestjs/common';
@@ -21,7 +22,7 @@ import { DEFAULT_FINANCE_SETTINGS, DraftLine, FinanceSettings, POSTING_RULES, Po
 const ZERO = new Prisma.Decimal(0);
 const num = (v: Prisma.Decimal | null | undefined) => Number(v ?? 0);
 
-type VoucherWithLines = Prisma.VoucherGetPayload<{ include: { lines: true; book: { include: { parent: true } } } }>;
+type VoucherWithLines = Prisma.VoucherGetPayload<{ include: { lines: true; book: { include: { parent: true } }; reversal: true } }>;
 
 @Injectable()
 export class VoucherService {
@@ -82,8 +83,22 @@ export class VoucherService {
     if (last) last.credit = last.credit.add(diff);
   }
 
+  /** 某单据在某帐套的有效蓝字凭证(未作废、未被红冲、本身不是红字凭证) */
+  private activeVoucher(db: Prisma.TransactionClient, sourceType: string, sourceId: string, bookId: string) {
+    return db.voucher.findFirst({ where: { sourceType, sourceId, bookId, status: { not: 'void' }, reversalOfId: null, reversal: { is: null } } });
+  }
+
+  /** 下一个凭证号与会计期间(已关账期间顺延) */
+  private async numberFor(tx: Prisma.TransactionClient, book: { code: string; closedPeriod: string | null }, date: Date, word: string) {
+    const p = this.periodFor(date, book.closedPeriod);
+    const voucherNo = await generateCode(tx, `voucher:${book.code}:${p.period}`, p.date, {
+      key: `voucher:${book.code}:${p.period}`, nameZh: '凭证号', nameEn: 'Voucher No.', prefix: `${word}-${book.code}-${p.period.replace('-', '')}-`, datePart: 'none', seqWidth: 4,
+    });
+    return { ...p, voucherNo };
+  }
+
   /**
-   * 为单据生成凭证(幂等:同一单据在同一帐套只生成一次)。
+   * 为单据生成凭证(幂等:同一单据在同一帐套只有一张有效蓝字凭证)。
    * 返回生成的凭证 id;单据类型未启用或无规则时返回空数组。
    */
   async generate(docType: string, docId: string): Promise<string[]> {
@@ -93,6 +108,8 @@ export class VoucherService {
 
     const created: string[] = [];
     await this.prisma.$transaction(async (tx) => {
+      // 同一单据的生成串行执行(审批回调与补生成可能并发),保证幂等
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`voucher:${docType}:${docId}`}))`;
       const draft = await rule(new PostingContext(tx, settings), docId);
       if (!draft) return;
       // 按帐套合并分组
@@ -105,14 +122,10 @@ export class VoucherService {
       }
       for (const { book, lines } of byBook.values()) {
         if (!lines.length) continue;
-        const exists = await tx.voucher.findUnique({ where: { sourceType_sourceId_bookId: { sourceType: docType, sourceId: docId, bookId: book.id } } });
-        if (exists) continue;
+        if (await this.activeVoucher(tx, docType, docId, book.id)) continue;
         this.balance(lines);
-        const { date, period, shifted } = this.periodFor(draft.date, book.closedPeriod);
         const word = settings.voucherWord || '记';
-        const voucherNo = await generateCode(tx, `voucher:${book.code}:${period}`, date, {
-          key: `voucher:${book.code}:${period}`, nameZh: '凭证号', nameEn: 'Voucher No.', prefix: `${word}-${book.code}-${period.replace('-', '')}-`, datePart: 'none', seqWidth: 4,
-        });
+        const { date, period, shifted, voucherNo } = await this.numberFor(tx, book, draft.date, word);
         const totalDebit = lines.reduce((s, l) => s.add(l.debit), ZERO);
         const totalCredit = lines.reduce((s, l) => s.add(l.credit), ZERO);
         const v = await tx.voucher.create({
@@ -143,7 +156,7 @@ export class VoucherService {
   // ---------------- 审核 / 修改 / 作废 ----------------
 
   private async load(id: string): Promise<VoucherWithLines> {
-    const v = await this.prisma.voucher.findUnique({ where: { id }, include: { lines: { orderBy: { seq: 'asc' } }, book: { include: { parent: true } } } });
+    const v = await this.prisma.voucher.findUnique({ where: { id }, include: { lines: { orderBy: { seq: 'asc' } }, book: { include: { parent: true } }, reversal: true } });
     if (!v) throw new BizException('common.notFound', 404);
     return v;
   }
@@ -177,6 +190,7 @@ export class VoucherService {
   async unapprove(id: string, user: AuthUser) {
     const v = await this.load(id);
     if (v.status !== 'approved' && v.status !== 'failed') throw new BizException('finance.voucherState');
+    if (v.reversal) throw new BizException('finance.voucherReversed', 400, { no: v.reversal.voucherNo });
     await this.prisma.voucher.update({ where: { id }, data: { status: 'pending', reviewerId: null, reviewedAt: null } });
     await this.audit.log(user.id, 'finance.voucher.unapprove', `voucher:${id}`);
   }
@@ -196,18 +210,67 @@ export class VoucherService {
   async void(id: string, user: AuthUser) {
     const v = await this.load(id);
     if (v.status === 'pushed' || v.status === 'void') throw new BizException('finance.voucherState');
-    await this.prisma.voucher.update({ where: { id }, data: { status: 'void' } });
+    if (v.reversal) throw new BizException('finance.voucherReversed', 400, { no: v.reversal.voucherNo });
+    // 红字凭证作废后解除与原凭证的冲销关系,原凭证恢复有效,可再次红冲
+    await this.prisma.voucher.update({ where: { id }, data: { status: 'void', reversalOfId: null } });
     await this.audit.log(user.id, 'finance.voucher.void', `voucher:${id}`, { voucherNo: v.voucherNo });
   }
 
   /** 重新生成:删除未推送凭证后按当前规则与映射重新生成(科目映射调整后使用) */
+  /**
+   * 重新生成:
+   *  - 未推送、未被红冲的凭证:删除后按当前规则与映射重新生成(科目映射调整后使用)
+   *  - 已被红冲的凭证(含已推送):保留原凭证与红字凭证,按来源单据生成新的蓝字凭证
+   */
   async regenerate(id: string, user: AuthUser) {
     const v = await this.load(id);
-    if (v.status === 'pushed') throw new BizException('finance.voucherState');
-    await this.prisma.voucher.delete({ where: { id } });
+    if (v.reversalOfId) throw new BizException('finance.voucherState');
+    if (v.reversal) {
+      if (v.reversal.status === 'pending') throw new BizException('finance.reversalPending', 400, { no: v.reversal.voucherNo });
+    } else {
+      if (v.status === 'pushed') throw new BizException('finance.voucherState');
+      await this.prisma.voucher.delete({ where: { id } });
+    }
     const ids = await this.generate(v.sourceType, v.sourceId);
     await this.audit.log(user.id, 'finance.voucher.regenerate', `voucher:${id}`, { newIds: ids });
     return ids;
+  }
+
+  /**
+   * 红冲:为已审核 / 已推送的凭证生成一张红字冲销凭证(同帐套、同科目与辅助核算,金额取负),状态为待审核。
+   * 冲销日期默认今天,落在已关账期间的顺延到下一开放期间。已推送凭证的红字凭证审核后同样推送到财务系统。
+   */
+  async reverse(id: string, user: AuthUser, reason: string, date?: string) {
+    const v = await this.load(id);
+    if (v.reversalOfId) throw new BizException('finance.reverseReversal');
+    if (v.status !== 'approved' && v.status !== 'pushed') throw new BizException('finance.voucherState');
+    if (v.reversal) throw new BizException('finance.voucherReversed', 400, { no: v.reversal.voucherNo });
+    const settings = await this.settings();
+    const neg = (d: Prisma.Decimal) => d.neg();
+    const created = await this.prisma.$transaction(async (tx) => {
+      const { date: vDate, period, shifted, voucherNo } = await this.numberFor(tx, v.book, date ? new Date(date) : new Date(new Date().toISOString().slice(0, 10)), v.word || settings.voucherWord || '记');
+      const summary = `冲销 ${v.voucherNo}:${reason}`.slice(0, 480);
+      return tx.voucher.create({
+        data: {
+          bookId: v.bookId, voucherNo, voucherDate: vDate, period, word: v.word, sourceType: v.sourceType, sourceId: v.sourceId, sourceNo: v.sourceNo,
+          summary: shifted ? `${summary}(原期间已关账,顺延至 ${period})` : summary,
+          totalDebit: neg(v.totalDebit), totalCredit: neg(v.totalCredit), attachments: 0, reversalOfId: v.id,
+          lines: {
+            create: v.lines.map((l) => ({
+              seq: l.seq, summary: `冲销 ${l.summary}`.slice(0, 480), accountCode: l.accountCode, debit: neg(l.debit), credit: neg(l.credit),
+              currency: l.currency, rate: l.rate, origAmount: neg(l.origAmount),
+              deptId: l.deptId, projectId: l.projectId, partnerId: l.partnerId, employeeId: l.employeeId, contractCode: l.contractCode,
+            })),
+          },
+        },
+      });
+    }).catch((e: unknown) => {
+      // 并发红冲同一凭证:reversalOfId 唯一约束兜底
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') throw new BizException('finance.voucherReversed', 400, { no: '' });
+      throw e;
+    });
+    await this.audit.log(user.id, 'finance.voucher.reverse', `voucher:${id}`, { voucherNo: v.voucherNo, reversalNo: created.voucherNo, reason });
+    return { id: created.id, voucherNo: created.voucherNo };
   }
 
   /** 补生成:为已审批但还没有凭证的单据生成(上线前的历史单据、规则启用后的补录) */
@@ -243,7 +306,7 @@ export class VoucherService {
   // ---------------- 推送 ----------------
 
   /** 组装标准凭证报文:科目、辅助核算转换为外部系统编码(有对照用对照,没有用本系统编码) */
-  private async payload(v: VoucherWithLines): Promise<VoucherPayload> {
+  private async payload(v: Omit<VoucherWithLines, 'reversal'>): Promise<VoucherPayload> {
     const lines = v.lines;
     const ids = (k: 'deptId' | 'projectId' | 'partnerId' | 'employeeId') => [...new Set(lines.map((l) => l[k]).filter(Boolean) as string[])];
     const [accounts, orgs, projects, partners, users, maps] = await Promise.all([

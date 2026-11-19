@@ -5,7 +5,8 @@
 前提:已执行 pnpm db:seed,server 已启动。每次运行会新建一组单据(同时作为演示数据)。
 覆盖:销售合同 → 采购订单(条件审批:超 50 万经总经理)→ 部分入库 → 发货(库存不足拦截)→ 收款(超额拦截)
       → 付款;执行量回写、库存台账、字段权限(库管看不到价格)、转办、Excel 导出、全局检索;
-      出库成本移动加权平均(含外币入库、出清无尾差、发货凭证结转成本)。
+      出库成本移动加权平均(含外币入库、出清无尾差、发货凭证结转成本);
+      报价单(有效期校验、预估毛利率、转销售合同、合同审批后报价标记已成交)。
 """
 import json
 import sys
@@ -240,6 +241,37 @@ check("发货凭证结转成本:借 主营业务成本 / 贷 库存商品", vs a
 check("发货凭证整体借贷平衡", vs and vs[0]["totalDebit"] == vs[0]["totalCredit"], vs and (vs[0]["totalDebit"], vs[0]["totalCredit"]))
 kb = bal("zhengshiyi")
 check("库管员看得到数量、看不到结存单价与金额", kb.get("qty") is not None and kb.get("avgCost") is None and kb.get("amount") is None, kb)
+
+print("⑨ 报价 → 销售合同")
+qd = ok(call("GET", "/biz/quotation/defaults", T["sunjiu"]))
+check("报价默认有效期 30 天、FOB、USD", qd.get("validUntil") and qd.get("incoterm") == "FOB" and qd.get("currency") == "USD", qd)
+qd.update({
+    "docDate": "2026-11-19", "customerId": partner["C-NG-001"], "inquiryRef": "RFQ-NG-0921", "validUntil": "2026-11-01", "incoterm": "CIF",
+    "destPort": "Lagos Apapa", "leadTime": "收到预付款后 45 天", "paymentTerm": "30% T/T 预付,70% 见提单副本",
+    "lines": [{"itemId": REBAR, "qty": 50, "price": 660, "costPrice": 560}, {"itemId": CEMENT, "qty": 1000, "price": 9.8, "costPrice": 7.6}],
+})
+qt_id = ok(call("POST", "/biz/quotation", T["sunjiu"], qd))["id"]
+q = ok(call("GET", f"/biz/quotation/{qt_id}", T["sunjiu"]))
+check("报价 42,800 / 预估成本 35,600 / 毛利率 16.82%", q["totalAmount"] == "42800" and q["costAmount"] == "35600" and float(q["marginRate"]) == 16.82,
+      (q["totalAmount"], q["costAmount"], q["marginRate"]))
+status, res = call("POST", f"/biz/quotation/{qt_id}/submit", T["sunjiu"], {})
+check("有效期早于报价日期被拒绝", status == 400 and "有效期" in str(res.get("message")), res.get("message"))
+save("quotation", qt_id, T["sunjiu"], {"validUntil": "2026-12-19"})
+ok(call("POST", f"/biz/quotation/{qt_id}/submit", T["sunjiu"], {}))
+approve_all("quotation", qt_id, ["zhaoliu"])
+q = ok(call("GET", f"/biz/quotation/{qt_id}", T["sunjiu"]))
+check("报价经部门负责人审批,结果待客户确认", q["status"] == "approved" and q["quoteResult"] == "pending", (q["status"], q["quoteResult"]))
+check("库管员、工程人员看不到报价单", call("GET", "/biz/quotation", T["zhengshiyi"])[0] == 403 and call("GET", "/biz/quotation", T["zhangsan"])[0] == 403)
+draft, sc2_id = push("quotation", qt_id, "sales_contract", T["sunjiu"], {"projectId": TRADE_PJ, "deliveryDate": "2027-01-15"})
+check("转合同带出客户、术语、目的港、询价单号与报价明细", draft["customerId"] == partner["C-NG-001"] and draft["incoterm"] == "CIF"
+      and draft["contractNo"] == "RFQ-NG-0921" and len(draft["lines"]) == 2 and float(draft["lines"][0]["price"]) == 660)
+sc2 = ok(call("GET", f"/biz/sales_contract/{sc2_id}", T["sunjiu"]))
+check("销售合同金额与报价一致 42,800", sc2["totalAmount"] == "42800", sc2["totalAmount"])
+check("报价单与销售合同互相关联", any(x["docType"] == "sales_contract" and x["docId"] == sc2_id for x in ok(call("GET", f"/links/quotation/{qt_id}", T["sunjiu"]))))
+check("合同审批前报价仍为待确认", ok(call("GET", f"/biz/quotation/{qt_id}", T["sunjiu"]))["quoteResult"] == "pending")
+ok(call("POST", f"/biz/sales_contract/{sc2_id}/submit", T["sunjiu"], {}))
+approve_all("sales_contract", sc2_id, ["zhaoliu", "zhoushi"])
+check("销售合同审批通过后报价标记已成交", ok(call("GET", f"/biz/quotation/{qt_id}", T["sunjiu"]))["quoteResult"] == "won")
 
 print(f"\n结果:{passed} 通过,{failed} 失败")
 sys.exit(1 if failed else 0)

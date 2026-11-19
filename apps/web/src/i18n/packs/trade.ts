@@ -2,10 +2,10 @@
 const pack = {
   'zh-CN': {
     doctype: {
-      sales_contract: '销售合同', purchase_order: '采购订单', goods_receipt: '入库单', delivery_note: '发货单', receipt: '收款单', payment: '付款单',
+      quotation: '销售报价单', sales_contract: '销售合同', purchase_order: '采购订单', goods_receipt: '入库单', delivery_note: '发货单', receipt: '收款单', payment: '付款单',
       expense_claim: '通用报销单',
       travel_claim: '差旅费报销单', loan_bill: '借款单',
-      project_setup: '项目立项', bid: '投标报价', main_contract: '主合同', variation_order: '变更签证单', owner_measurement: '业主计量单', sub_contract: '分包合同', sub_settlement: '对下结算单',
+      project_setup: '项目立项', bid: '投标报价', main_contract: '主合同', variation_order: '变更签证单', owner_measurement: '业主计量单', sub_contract: '分包合同', sub_variation: '分包变更签证', sub_settlement: '对下结算单',
     },
     eng: {
       title: '项目看板', contract: '合同额', measured: '产值(已计量)', progress: '产值进度', received: '业主已收', subSettled: '对下结算',
@@ -23,10 +23,10 @@ const pack = {
   },
   'en-US': {
     doctype: {
-      sales_contract: 'Sales Contract', purchase_order: 'Purchase Order', goods_receipt: 'Goods Receipt', delivery_note: 'Delivery Note', receipt: 'Receipt', payment: 'Payment',
+      quotation: 'Sales Quotation', sales_contract: 'Sales Contract', purchase_order: 'Purchase Order', goods_receipt: 'Goods Receipt', delivery_note: 'Delivery Note', receipt: 'Receipt', payment: 'Payment',
       expense_claim: 'Expense Claim',
       travel_claim: 'Travel Expense Claim', loan_bill: 'Loan Request',
-      project_setup: 'Project Initiation', bid: 'Bid', main_contract: 'Main Contract', variation_order: 'Variation Order', owner_measurement: 'Owner Measurement', sub_contract: 'Subcontract', sub_settlement: 'Subcontract Settlement',
+      project_setup: 'Project Initiation', bid: 'Bid', main_contract: 'Main Contract', variation_order: 'Variation Order', owner_measurement: 'Owner Measurement', sub_contract: 'Subcontract', sub_variation: 'Subcontract Variation', sub_settlement: 'Subcontract Settlement',
     },
     eng: {
       title: 'Project Dashboard', contract: 'Contract', measured: 'Measured value', progress: 'Progress', received: 'Collected', subSettled: 'Subcontract settled',

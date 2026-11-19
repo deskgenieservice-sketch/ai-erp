@@ -15,10 +15,10 @@ const D = (n: number) => new Prisma.Decimal(n);
 // ---------------- 角色 ----------------
 const EMP = ['expense:claim:view', 'expense:claim:create', 'finance:travel:view', 'finance:travel:create', 'finance:loan:view', 'finance:loan:create', 'kb:view'];
 const FIN_ALL = ['finance:voucher:view', 'finance:voucher:manage', 'finance:settings'];
-const TRADE_DOCS = ['sc', 'po', 'gr', 'dn', 'receipt', 'payment'];
+const TRADE_DOCS = ['qt', 'sc', 'po', 'gr', 'dn', 'receipt', 'payment'];
 const TRADE_VIEW = [...TRADE_DOCS.map((d) => `trade:${d}:view`), 'trade:stock:view'];
 const TRADE_ALL = [...TRADE_VIEW, ...TRADE_DOCS.map((d) => `trade:${d}:create`)];
-const ENG_DOCS = ['ps', 'bid', 'mc', 'vo', 'om', 'sub', 'ss'];
+const ENG_DOCS = ['ps', 'bid', 'mc', 'vo', 'om', 'sub', 'svo', 'ss'];
 const ENG_VIEW = [...ENG_DOCS.map((d) => `eng:${d}:view`), 'eng:dashboard:view'];
 // 项目人员不含项目看板(含毛利等经营数据,只给部门经理、财务、领导)
 const ENG_ALL = [...ENG_DOCS.map((d) => `eng:${d}:view`), ...ENG_DOCS.map((d) => `eng:${d}:create`)];
@@ -38,11 +38,11 @@ const ROLES = [
   { code: 'executive', nameZh: '公司领导', nameEn: 'Executive', description: '查看全公司数据与分析', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, 'finance:voucher:view', 'analytics:view'], dataScope: 'all', sort: 13 },
   // 工程单据按「本部门及下级」共享(同一项目部的人互相可见);其他单据(如报销)仍只看本人
   {
-    code: 'eng_staff', nameZh: '工程项目人员', nameEn: 'Project Staff', description: '立项、投标、主合同、计量、分包与结算;工程单据部门内共享',
+    code: 'eng_staff', nameZh: '工程项目人员', nameEn: 'Project Staff', description: '立项、投标、主合同、计量、变更签证、分包与结算;工程单据部门内共享',
     permissions: [...ENG_ALL, 'masterdata:view'], dataScope: 'self',
-    dataScopes: Object.fromEntries(['project_setup', 'bid', 'main_contract', 'variation_order', 'owner_measurement', 'sub_contract', 'sub_settlement'].map((d) => [d, 'deptTree'])), sort: 16,
+    dataScopes: Object.fromEntries(['project_setup', 'bid', 'main_contract', 'variation_order', 'owner_measurement', 'sub_contract', 'sub_variation', 'sub_settlement'].map((d) => [d, 'deptTree'])), sort: 16,
   },
-  { code: 'trade_staff', nameZh: '贸易业务员', nameEn: 'Trade Staff', description: '销售合同、采购、出入库、收付款全流程', permissions: [...TRADE_ALL, 'masterdata:view'], dataScope: 'self', sort: 14 },
+  { code: 'trade_staff', nameZh: '贸易业务员', nameEn: 'Trade Staff', description: '报价、销售合同、采购、出入库、收付款全流程', permissions: [...TRADE_ALL, 'masterdata:view'], dataScope: 'self', sort: 14 },
   { code: 'warehouse_keeper', nameZh: '库管员', nameEn: 'Warehouse Keeper', description: '出入库与库存查询;看不到价格金额(字段权限)', permissions: ['trade:gr:view', 'trade:gr:create', 'trade:dn:view', 'trade:dn:create', 'trade:stock:view'], dataScope: 'dept', fieldPerms: KEEPER_FIELDS, sort: 15 },
 ];
 
@@ -181,6 +181,7 @@ async function main() {
   const fin = { key: 'finance', nameZh: '财务审核', nameEn: 'Finance Review', assignee: { type: 'role', value: 'finance', mode: 'any' } };
   const ceo = (amount: number) => ({ key: 'ceo', nameZh: '总经理审批', nameEn: 'General Manager', assignee: { type: 'role', value: 'executive', mode: 'any' }, condition: { field: 'baseAmount', op: '>', value: amount } });
   const tradeFlows: [string, string, string, object[]][] = [
+    ['quotation', '报价单审批', 'Quotation Approval', [leader]],
     ['sales_contract', '销售合同审批', 'Sales Contract Approval', [leader, ceo(1_000_000)]],
     ['purchase_order', '采购订单审批', 'Purchase Order Approval', [leader, fin, ceo(500_000)]],
     ['goods_receipt', '入库审批', 'Goods Receipt Approval', [leader]],
@@ -193,6 +194,7 @@ async function main() {
     ['variation_order', '变更签证审批', 'Variation Order Approval', [leader, fin, ceo(200_000)]],
     ['owner_measurement', '业主计量审批', 'Owner Measurement Approval', [leader, fin]],
     ['sub_contract', '分包合同审批', 'Subcontract Approval', [leader, fin, ceo(1_000_000)]],
+    ['sub_variation', '分包变更签证审批', 'Subcontract Variation Approval', [leader, fin, ceo(200_000)]],
     ['sub_settlement', '对下结算审批', 'Settlement Approval', [leader, fin]],
     ['loan_bill', '借款审批', 'Loan Approval', [leader, fin]],
     ['travel_claim', '差旅报销审批', 'Travel Claim Approval', [leader, fin]],

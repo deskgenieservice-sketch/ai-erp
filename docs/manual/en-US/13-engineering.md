@@ -5,7 +5,7 @@ order: 13
 
 # Engineering Projects
 
-The engineering module covers "Project Initiation → Bid → Main Contract → Owner Measurement → Receipt" and "Subcontract → Subcontractor Settlement → Payment", plus a project dashboard that summarises revenue, cost and gross profit. Open it from the left menu "Engineering"; the submenus are: Project Initiation, Bid Quotation, Main Contract, Variation Order, Owner Measurement, Subcontract, Subcontractor Settlement and Project Dashboard. All engineering documents work like trading documents: add, save, submit, generate, print, export, attachments, discussion and related documents.
+The engineering module covers "Project Initiation → Bid → Main Contract → Owner Measurement → Receipt" and "Subcontract → Subcontractor Settlement → Payment", plus a project dashboard that summarises revenue, cost and gross profit. Open it from the left menu "Engineering"; the submenus are: Project Initiation, Bid Quotation, Main Contract, Variation Order, Owner Measurement, Subcontract, Subcontract Variation, Subcontractor Settlement and Project Dashboard. All engineering documents work like trading documents: add, save, submit, generate, print, export, attachments, discussion and related documents.
 
 ## Document chain and "Generate"
 
@@ -65,6 +65,17 @@ Approval: Department Head → General Manager. When the bid is won, click "Gener
 The lines are the Bill of Quantities (BOQ): item code, item name, unit, quantity, composite unit price, amount and cumulative measured. "Cumulative measured" is updated when owner measurements are approved and cannot be edited.
 
 Approval: Department Head → Finance → General Manager. The contract header shows "Output progress (measured amount)".
+
+## Subcontract Variation
+
+Quantity changes and new work items for a subcontractor are made with a "Subcontract Variation", which works like the main-contract Variation Order:
+
+1. On an approved subcontract, click "Generate" → "Create Subcontract Variation";
+2. Fill in the type, confirmation reference and reason; enter change quantities per line (negative to omit) and add new lines for new work;
+3. Approval follows the main-contract variation flow (Department Head → Finance → General Manager above 200,000 base currency);
+4. On approval the subcontract BOQ and value are updated; later settlements are capped by the revised quantities.
+
+A reduced quantity cannot fall below the quantity already settled. Subcontract variations (SV) are listed and numbered separately from main-contract variations (VO).
 
 ## Variation Order
 
@@ -130,4 +141,4 @@ Basis: revenue = owner-measured output; cost = subcontractor settlements + purch
 
 ## Planned
 
-Planned for P3+: progress schedule, engineering materials, variation orders on subcontracts.
+Planned for P3+: progress schedule, engineering materials, project-member data access.

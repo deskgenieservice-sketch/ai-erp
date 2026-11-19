@@ -1,6 +1,6 @@
 // ============================================================
 // 贸易业务单据定义(通用单据引擎配置)
-// 业务链:销售合同 → 采购订单 → 入库单;销售合同 → 发货单(含报关);合同 → 收款单;订单 → 付款单
+// 业务链:报价单 → 销售合同 → 采购订单 → 入库单;销售合同 → 发货单(含报关);合同 → 收款单;订单 → 付款单
 // 过账规则(审批通过时、在审批事务内执行,失败整体回滚):
 //   入库单:库存 +,采购订单行已入库 +
 //   发货单:校验库存 → 库存 −,销售合同行已发货 +
@@ -86,13 +86,79 @@ async function stockOf(db: Prisma.TransactionClient, itemId: string, warehouseId
   return (await stockBalance(db, itemId, warehouseId)).qty;
 }
 
+// ---------------- 销售报价单 ----------------
+
+const QUOTE_RESULTS = [
+  { value: 'pending', labelZh: '待客户确认', labelEn: 'Pending' },
+  { value: 'won', labelZh: '已成交', labelEn: 'Won' },
+];
+
+/** 报价明细:多一列成本单价(报价币种),用于估算毛利 */
+const quoteLineSchema = lineSchema.extend({ costPrice: z.coerce.number().min(0).max(1e9).default(0) });
+
+export const quotation: DocDef = {
+  code: 'quotation', nameZh: '销售报价单', nameEn: 'Sales Quotation', prefix: 'QT', perm: 'trade:qt',
+  model: 'quotation', lineModel: 'quotationLine', sections: SECTIONS,
+  fields: [
+    { key: 'customerId', labelZh: '客户', labelEn: 'Customer', type: 'ref', ref: 'partner', refFilter: { kind: 'customer' }, required: true, section: 'basic', list: true },
+    { key: 'inquiryRef', labelZh: '客户询价单号', labelEn: 'Inquiry Ref.', type: 'text', section: 'basic', list: true },
+    { key: 'projectId', labelZh: '所属项目(PJ)', labelEn: 'Project (PJ)', type: 'ref', ref: 'project', section: 'basic' },
+    { key: 'validUntil', labelZh: '报价有效期至', labelEn: 'Valid Until', type: 'date', required: true, section: 'basic', list: true },
+    { key: 'incoterm', labelZh: '贸易术语', labelEn: 'Incoterm', type: 'select', options: INCOTERMS, section: 'biz' },
+    { key: 'destPort', labelZh: '目的港', labelEn: 'Destination Port', type: 'text', section: 'biz' },
+    { key: 'leadTime', labelZh: '交货期', labelEn: 'Lead Time', type: 'text', section: 'biz', span: 12 },
+    { key: 'paymentTerm', labelZh: '付款条件', labelEn: 'Payment Terms', type: 'text', section: 'biz', span: 12 },
+    { key: 'costAmount', labelZh: '预估成本', labelEn: 'Estimated Cost', type: 'money', readonly: true, section: 'biz' },
+    { key: 'marginRate', labelZh: '预估毛利率(%)', labelEn: 'Est. Margin (%)', type: 'number', readonly: true, precision: 2, section: 'biz', list: true },
+    { key: 'quoteResult', labelZh: '报价结果', labelEn: 'Result', type: 'select', options: QUOTE_RESULTS, readonly: true, section: 'biz', list: true },
+  ],
+  lineColumns: itemLines([{ key: 'costPrice', labelZh: '成本单价', labelEn: 'Unit Cost', type: 'number', width: 110, precision: 4 }]),
+  headerSchema: z.object({
+    customerId: z.string().min(1).max(40), inquiryRef: optStr(100), projectId: optId,
+    validUntil: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), incoterm: optStr(10), destPort: optStr(100), leadTime: optStr(100), paymentTerm: optStr(200),
+  }),
+  lineSchema: quoteLineSchema,
+  // 毛利率 = (报价金额 − Σ数量×成本单价)/ 报价金额
+  computeHeader: async (_db, _h, total, lines) => {
+    const cost = lines.reduce((s, l) => s.add(D(l.qty).mul(D(l.costPrice)).toDecimalPlaces(2)), D(0));
+    const marginRate = total.gt(0) ? total.sub(cost).div(total).mul(100).toDecimalPlaces(2) : D(0);
+    return { costAmount: cost, marginRate };
+  },
+  validate: async (_db, d) => {
+    if (d.validUntil && (d.validUntil as Date) < (d.docDate as Date)) throw new BizException('trade.quoteValidity');
+  },
+  title: (d) => `报价 ${d.inquiryRef ?? ''} ${d.destPort ? `→ ${d.destPort}` : ''}`.trim(),
+  defaults: () => ({ currency: 'USD', incoterm: 'FOB', validUntil: new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10) }),
+  pushTo: [{
+    target: 'sales_contract', labelZh: '客户确认,转销售合同', labelEn: 'Convert to Sales Contract',
+    map: (d) => ({
+      header: {
+        customerId: d.customerId, projectId: d.projectId, incoterm: d.incoterm, paymentTerm: d.paymentTerm, destPort: d.destPort,
+        currency: d.currency, contractNo: d.inquiryRef,
+      },
+      lines: (d.lines ?? []).map((l) => ({ itemId: l.itemId, qty: num(l.qty), price: num(l.price), remark: l.remark })),
+    }),
+  }],
+  app: { category: 'trade', icon: 'FileSearchOutlined', color: '#2f54eb', sort: 1 },
+  launchGroup: { code: 'trade', nameZh: '国际贸易部', nameEn: 'International Trade', color: '#1677ff' },
+};
+
+/** 销售合同审批通过:来源报价单标记为已成交 */
+async function markQuotationWon(db: Prisma.TransactionClient, contractId: string) {
+  const links = await db.docLink.findMany({ where: { fromType: 'quotation', toType: 'sales_contract', toId: contractId }, select: { fromId: true } });
+  if (links.length) await db.quotation.updateMany({ where: { id: { in: links.map((l) => l.fromId) } }, data: { quoteResult: 'won' } });
+}
+
 // ---------------- 销售合同 ----------------
 
 export const salesContract: DocDef = {
   code: 'sales_contract', nameZh: '销售合同', nameEn: 'Sales Contract', prefix: 'SC', perm: 'trade:sc',
   model: 'salesContract', lineModel: 'salesContractLine', sections: SECTIONS,
   validate: (db, d) => assertProjectActive(db, d.projectId),
-  onApproved: (db, d) => assignContractCode(db, 'salesContract', d),
+  onApproved: async (db, d) => {
+    await assignContractCode(db, 'salesContract', d);
+    await markQuotationWon(db, d.id);
+  },
   fields: [
     CONTRACT_CODE_FIELD,
     { key: 'customerId', labelZh: '客户', labelEn: 'Customer', type: 'ref', ref: 'partner', refFilter: { kind: 'customer' }, required: true, section: 'basic', list: true },
@@ -327,4 +393,4 @@ function fundBill(kind: 'receipt' | 'payment'): DocDef {
 export const receipt = fundBill('receipt');
 export const payment = fundBill('payment');
 
-export const TRADE_DEFS = [salesContract, purchaseOrder, goodsReceipt, deliveryNote, receipt, payment];
+export const TRADE_DEFS = [quotation, salesContract, purchaseOrder, goodsReceipt, deliveryNote, receipt, payment];

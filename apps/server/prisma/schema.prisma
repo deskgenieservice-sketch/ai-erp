@@ -35,6 +35,7 @@ model Org {
   // 被业务单据引用(外键 Restrict:有单据引用的组织不能删)
   claimsAsCompany ExpenseClaim[]     @relation("ClaimCompany")
   scs             SalesContract[]    @relation("ScDept")
+  qts             Quotation[]        @relation("QtDept")
   pos             PurchaseOrder[]    @relation("PoDept")
   grs             GoodsReceipt[]     @relation("GrDept")
   dns             DeliveryNote[]     @relation("DnDept")
@@ -189,6 +190,7 @@ model Project {
 
   claimLines ExpenseClaimLine[]
   scs        SalesContract[]    @relation("ScProject")
+  qts        Quotation[]        @relation("QtProject")
   pos        PurchaseOrder[]    @relation("PoProject")
   bds        Bid[]              @relation("BdProject")
   mcs        MainContract[]     @relation("McProject")
@@ -467,6 +469,7 @@ model Partner {
   updatedAt   DateTime @updatedAt
 
   scs SalesContract[] @relation("ScCustomer")
+  qts Quotation[]     @relation("QtCustomer")
   pos PurchaseOrder[] @relation("PoSupplier")
   grs GoodsReceipt[]  @relation("GrSupplier")
   dns DeliveryNote[]  @relation("DnCustomer")
@@ -491,6 +494,7 @@ model Item {
   updatedAt DateTime @updatedAt
 
   scLines SalesContractLine[] @relation("ScLineItem")
+  qtLines QuotationLine[]     @relation("QtLineItem")
   poLines PurchaseOrderLine[] @relation("PoLineItem")
   grLines GoodsReceiptLine[]  @relation("GrLineItem")
   dnLines DeliveryNoteLine[]  @relation("DnLineItem")
@@ -519,6 +523,59 @@ model Warehouse {
 // 明细通用列:docId / seq / itemId / qty / price / amount / remark
 
 /// 销售合同
+/// 销售报价单(客户询价 → 报价 → 中标转销售合同)
+model Quotation {
+  id           String          @id @default(cuid())
+  docNo        String          @unique
+  docDate      DateTime        @db.Date
+  status       String          @default("draft")
+  deptId       String
+  ownerId      String
+  createdById  String
+  wfInstanceId String?
+  customerId   String
+  projectId    String?
+  inquiryRef   String? // 客户询价单号 / 邮件主题
+  validUntil   DateTime?       @db.Date // 报价有效期
+  incoterm     String?
+  paymentTerm  String?
+  destPort     String?
+  leadTime     String? // 交货期描述,如「收到预付款后 45 天」
+  costAmount   Decimal         @default(0) @db.Decimal(18, 2) // 预估成本(报价币种,明细成本单价 × 数量)
+  marginRate   Decimal         @default(0) @db.Decimal(7, 2) // 预估毛利率 %
+  quoteResult  String          @default("pending") // pending 待客户确认 / won 已成交(转合同审批通过)
+  currency     String
+  rate         Decimal         @db.Decimal(18, 6)
+  totalAmount  Decimal         @default(0) @db.Decimal(18, 2)
+  baseAmount   Decimal         @default(0) @db.Decimal(18, 2)
+  remark       String?
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  lines        QuotationLine[]
+
+  customer Partner  @relation("QtCustomer", fields: [customerId], references: [id])
+  project  Project? @relation("QtProject", fields: [projectId], references: [id])
+  dept     Org      @relation("QtDept", fields: [deptId], references: [id])
+
+  @@index([deptId, docDate])
+}
+
+model QuotationLine {
+  id        String    @id @default(cuid())
+  docId     String
+  doc       Quotation @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq       Int
+  itemId    String
+  item      Item      @relation("QtLineItem", fields: [itemId], references: [id])
+  qty       Decimal   @db.Decimal(18, 3)
+  price     Decimal   @db.Decimal(18, 4)
+  amount    Decimal   @db.Decimal(18, 2)
+  costPrice Decimal   @default(0) @db.Decimal(18, 4) // 成本单价(报价币种,参考采购询价)
+  remark    String?
+
+  @@index([docId])
+}
+
 model SalesContract {
   id             String              @id @default(cuid())
   docNo          String              @unique
@@ -933,7 +990,8 @@ model VariationOrder {
   ownerId      String
   createdById  String
   wfInstanceId String?
-  contractId   String // 主合同
+  contractKind String               @default("main") // main 主合同(对业主) / sub 分包合同(对分包商)
+  contractId   String // 主合同或分包合同
   projectId    String
   voType       String // design_change 设计变更 / site_instruction 现场签证 / qty_adjust 工程量调整
   clientRef    String? // 业主批复文号
@@ -956,7 +1014,7 @@ model VariationOrderLine {
   docId       String
   doc         VariationOrder @relation(fields: [docId], references: [id], onDelete: Cascade)
   seq         Int
-  sourceLine  String? // 调整的主合同清单行;为空表示新增清单项
+  sourceLine  String? // 调整的合同清单行(主合同或分包合同);为空表示新增清单项
   boqCode     String?
   name        String
   unit        String
@@ -1114,32 +1172,36 @@ model AccountBook {
 /// 记账凭证:业务单据审批通过后自动生成,会计审核后推送到外部财务系统
 /// 一张单据的明细分属不同帐套时(如报销分摊到多个独立核算项目),按帐套拆成多张凭证
 model Voucher {
-  id          String        @id @default(cuid())
-  bookId      String
-  book        AccountBook   @relation(fields: [bookId], references: [id])
-  voucherNo   String        @unique // 如 记-HQ-202611-0001
-  voucherDate DateTime      @db.Date
-  period      String // 会计期间 YYYY-MM
-  word        String        @default("记") // 凭证字
-  summary     String
-  sourceType  String
-  sourceId    String
-  sourceNo    String
-  status      String        @default("pending") // pending 待审核 / approved 已审核 / pushed 已推送 / failed 推送失败 / void 已作废
-  totalDebit  Decimal       @default(0) @db.Decimal(18, 2)
-  totalCredit Decimal       @default(0) @db.Decimal(18, 2)
-  attachments Int           @default(0)
-  reviewerId  String?
-  reviewedAt  DateTime?
-  pushedAt    DateTime?
-  externalId  String? // 外部财务系统返回的凭证号
-  pushError   String?
-  pushCount   Int           @default(0)
-  createdAt   DateTime      @default(now())
-  updatedAt   DateTime      @updatedAt
-  lines       VoucherLine[]
+  id           String        @id @default(cuid())
+  bookId       String
+  book         AccountBook   @relation(fields: [bookId], references: [id])
+  voucherNo    String        @unique // 如 记-HQ-202611-0001
+  voucherDate  DateTime      @db.Date
+  period       String // 会计期间 YYYY-MM
+  word         String        @default("记") // 凭证字
+  summary      String
+  sourceType   String
+  sourceId     String
+  sourceNo     String
+  status       String        @default("pending") // pending 待审核 / approved 已审核 / pushed 已推送 / failed 推送失败 / void 已作废
+  totalDebit   Decimal       @default(0) @db.Decimal(18, 2)
+  totalCredit  Decimal       @default(0) @db.Decimal(18, 2)
+  attachments  Int           @default(0)
+  reviewerId   String?
+  reviewedAt   DateTime?
+  pushedAt     DateTime?
+  externalId   String? // 外部财务系统返回的凭证号
+  pushError    String?
+  pushCount    Int           @default(0)
+  reversalOfId String?       @unique // 红字冲销凭证:被冲销的原凭证(一张凭证只能被冲销一次;红字凭证作废后解除)
+  reversalOf   Voucher?      @relation("VoucherReversal", fields: [reversalOfId], references: [id])
+  reversal     Voucher?      @relation("VoucherReversal")
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  lines        VoucherLine[]
 
-  @@unique([sourceType, sourceId, bookId])
+  // 同一单据同一帐套只有一张有效蓝字凭证(在生成逻辑中保证;红冲后可重新生成)
+  @@index([sourceType, sourceId, bookId])
   @@index([bookId, status, period])
 }
 

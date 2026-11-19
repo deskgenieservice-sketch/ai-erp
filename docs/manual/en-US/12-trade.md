@@ -5,11 +5,12 @@ order: 12
 
 # Trading
 
-The trading module covers the full chain "Sales Contract → Purchasing → Goods Receipt → Delivery & Customs → Receipts & Payments". Open it from the left menu "Trading" or the "Trading" category on the Workbench. All trading documents work the same way.
+The trading module covers the full chain "Quotation → Sales Contract → Purchasing → Goods Receipt → Delivery & Customs → Receipts & Payments". Open it from the left menu "Trading" or the "Trading" category on the Workbench. All trading documents work the same way.
 
 ## Document chain and "Generate"
 
 ```
+Sales Quotation ─generate→ Sales Contract
 Sales Contract ─generate→ Purchase Order ─generate→ Goods Receipt
       │                          └─generate→ Payment
       ├─generate→ Delivery Note (incl. customs)
@@ -22,6 +23,21 @@ Sales Contract ─generate→ Purchase Order ─generate→ Goods Receipt
 4. Use the "Related Docs" tab on any document to trace sources and follow-up documents.
 
 A contract can be used several times for partial shipments and partial receipts; pre-filled values always reflect what is still open.
+
+## Sales Quotation
+
+Quote the customer's inquiry first; once the customer accepts, convert it to a sales contract in one click.
+
+| Field | Description |
+|---|---|
+| Customer, Inquiry Ref. | The inquiry reference becomes the customer contract no. on conversion |
+| Valid Until | Required; defaults to 30 days and cannot be earlier than the quotation date |
+| Incoterm, destination port, lead time, payment terms | Carried to the contract |
+| Unit Cost (lines) | Estimated unit cost in the quotation currency |
+| Estimated Cost, Est. Margin (%) | Calculated on save: (quoted amount − Σ qty × unit cost) ÷ quoted amount |
+| Result | Pending; becomes "Won" when the converted sales contract is approved |
+
+Approval: Department Head. Once approved, click "Generate" → "Convert to Sales Contract", choose the project (PJ) and save.
 
 ## Sales Contract
 

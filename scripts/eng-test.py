@@ -5,7 +5,8 @@
 前提:已执行 pnpm db:seed,server 已启动。每次运行新建一个项目及全套单据(同时作为演示数据)。
 覆盖:立项 → 生成项目档案;投标 → 下推主合同(BOQ);业主计量(只保留有量行、质保金、超量拦截)
       → 收款(按净额);分包合同 → 对下结算 → 付款;部门负责人自己发起时逐级上溯审批;项目看板汇总;
-      变更签证(核减不低于已计量、改价须新增项、币种一致、回写清单与合同额、计量按新清单量控制)。
+      变更签证(核减不低于已计量、改价须新增项、币种一致、回写清单与合同额、计量按新清单量控制);
+      分包变更签证(核减不低于已结算、回写分包清单与合同额、结算按新清单量控制、与主合同变更分开列示)。
 """
 import json
 import sys
@@ -217,6 +218,36 @@ check("币种与主合同不一致被拒绝", status == 400 and "币种" in str(
 ok(call("DELETE", f"/biz/variation_order/{vo2}", T["zhangsan"]))
 p = next(r for r in ok(call("GET", "/eng/projects", T["zhoushi"])) if r["id"] == project_id)
 check("项目看板合同额随变更更新(951,800 × 合同汇率)", abs(p["contract"] - 951_800 * float(mc["rate"])) < 1, p["contract"])
+
+print("⑧ 分包变更签证")
+draft, sv_id = push_save("sub_contract", sb_id, "sub_variation", "zhangsan",
+                         lambda d: {"voType": "site_instruction", "clientRef": "SV-001", "reason": "现场增加砌体劳务并核减土方", "lines": vo_lines(d, [-8000, 0])})
+check("从分包合同下推,带出分包清单与变更前合同量", len(draft["lines"]) == 2 and float(draft["lines"][0]["contractQty"]) == 12000)
+status, res = submit("sub_variation", sv_id, "zhangsan")
+check("核减后低于累计已结算(5000)被拒绝", status == 400 and "已结算" in str(res.get("message")), res.get("message"))
+d = get("sub_variation", sv_id)
+d["lines"] = vo_lines(draft, [-1000, 0], [{"boqCode": "SB-03", "name": "砌体劳务", "unit": "m3", "qty": 1500, "price": 3000}])
+ok(call("PUT", f"/biz/sub_variation/{sv_id}", T["zhangsan"], d))
+sv = get("sub_variation", sv_id)
+check("分包变更金额 = −1,800,000 + 4,500,000 = 2,700,000 NGN", sv["totalAmount"] == "2700000" and len(sv["lines"]) == 2, (sv["totalAmount"], len(sv["lines"])))
+ok(submit("sub_variation", sv_id, "zhangsan"))
+who = run_approvals("sub_variation", sv_id, APPROVERS)
+check("未超 20 万本位币,不经总经理", get("sub_variation", sv_id)["status"] == "approved" and "zhoushi" not in who, who)
+sb = get("sub_contract", sb_id)
+ln = {l["boqCode"]: l for l in sb["lines"]}
+check("回写分包清单:土方 12000→11000,新增砌体 1500", float(ln["SB-01"]["qty"]) == 11000 and "SB-03" in ln and float(ln["SB-03"]["qty"]) == 1500)
+check("分包合同金额 45,000,000 + 2,700,000 = 47,700,000", sb["totalAmount"] == "47700000", sb["totalAmount"])
+mc_after = get("main_contract", mc_id, "lisi")
+check("主合同不受分包变更影响", mc_after["totalAmount"] == "951800", mc_after["totalAmount"])
+vo_list = ok(call("GET", "/biz/variation_order?pageSize=200", T["zhangsan"]))
+sv_list = ok(call("GET", "/biz/sub_variation?pageSize=200", T["zhangsan"]))
+check("主合同变更与分包变更分开列示", all(x["id"] != sv_id for x in vo_list["items"]) and any(x["id"] == sv_id for x in sv_list["items"]))
+check("分包变更不能当主合同变更打开", call("GET", f"/biz/variation_order/{sv_id}", T["zhangsan"])[0] == 404)
+check("分包变更出现在分包合同关联单据中", any(x["docType"] == "sub_variation" for x in ok(call("GET", f"/links/sub_contract/{sb_id}", T["lisi"]))))
+_, ss2 = push_save("sub_contract", sb_id, "sub_settlement", "zhangsan", lambda d: {"period": "2026-12", "lines": [dict(d["lines"][0], qty=6001)]})
+status, res = submit("sub_settlement", ss2, "zhangsan")
+check("结算按变更后分包清单量控制(土方剩 6000)", status == 400 and "6000" in str(res.get("message")), res.get("message"))
+ok(call("DELETE", f"/biz/sub_settlement/{ss2}", T["zhangsan"]))
 
 print(f"\n结果:{passed} 通过,{failed} 失败")
 sys.exit(1 if failed else 0)

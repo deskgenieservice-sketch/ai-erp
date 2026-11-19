@@ -287,7 +287,7 @@ export class DocEngineService {
     for (const f of def.fields) {
       if (f.type === 'date' && f.key in biz) (biz as Record<string, unknown>)[f.key] = biz[f.key] ? new Date(String(biz[f.key])) : null;
     }
-    const derived = def.computeHeader ? await def.computeHeader(db as Prisma.TransactionClient, { ...biz, ...base }, total) : {};
+    const derived = def.computeHeader ? await def.computeHeader(db as Prisma.TransactionClient, { ...biz, ...base }, total, lines) : {};
     return {
       header: { ...biz, ...base, ...derived, docDate: new Date(base.docDate), rate, totalAmount: total, baseAmount: total.mul(rate).toDecimalPlaces(2), ...def.fixed },
       lines,
