@@ -35,6 +35,7 @@ const StockPage = lazy(() => import('./trade/StockPage'));
 const WorkflowConfigPage = lazy(() => import('./admin/WorkflowConfigPage'));
 const EngDashboard = lazy(() => import('./engineering/EngDashboard'));
 const ProjectRelationsPage = lazy(() => import('./engineering/ProjectRelationsPage'));
+const GanttPage = lazy(() => import('./engineering/GanttPage'));
 const VoucherPage = lazy(() => import('./finance/VoucherPage'));
 const TrialBalancePage = lazy(() => import('./finance/TrialBalancePage'));
 const FinanceSettingsPage = lazy(() => import('./finance/FinanceSettingsPage'));
@@ -168,7 +169,9 @@ const ENG_DOCS = [
   { code: 'sub_contract', perm: 'eng:sub' },
   { code: 'sub_variation', perm: 'eng:svo' },
   { code: 'sub_settlement', perm: 'eng:ss' },
+  { code: 'material_plan', perm: 'eng:mp' },
   { code: 'material_issue', perm: 'eng:mi' },
+  { code: 'material_return', perm: 'eng:mr' },
   { code: 'schedule_plan', perm: 'eng:sp' },
   { code: 'progress_report', perm: 'eng:pr' },
 ];
@@ -180,11 +183,13 @@ const engineering: FrontModule = {
       ...ENG_DOCS.map((d) => ({ key: `biz-${d.code}`, labelKey: `doctype.${d.code}`, path: `/biz/${d.code}`, perm: `${d.perm}:view` })),
       { key: 'eng-dashboard', labelKey: 'menu.engDashboard', path: '/eng/dashboard', perm: 'eng:dashboard:view' },
       { key: 'eng-relations', labelKey: 'menu.projectRelations', path: '/eng/relations', perm: 'eng:dashboard:view' },
+      { key: 'eng-gantt', labelKey: 'menu.gantt', path: '/eng/gantt', perm: 'eng:sp:view' },
     ],
   }],
   routes: [
     { path: '/eng/dashboard', element: <EngDashboard />, titleKey: 'menu.engDashboard', perm: 'eng:dashboard:view' },
     { path: '/eng/relations', element: <ProjectRelationsPage />, titleKey: 'menu.projectRelations' },
+    { path: '/eng/gantt', element: <GanttPage />, titleKey: 'menu.gantt', perm: 'eng:sp:view' },
   ],
   docRoutes: Object.fromEntries(ENG_DOCS.map((d) => [d.code, (id: string) => `/biz/${d.code}/${id}`])),
 };

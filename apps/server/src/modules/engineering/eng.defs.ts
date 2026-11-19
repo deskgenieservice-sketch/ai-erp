@@ -6,7 +6,8 @@
 //                          └──下推──▶ 变更签证单(审批通过回写主合同清单与合同额)
 //   分包合同 ──下推──▶ 对下结算单 ──下推──▶ 付款单(按应付净额)
 //      └──下推──▶ 分包变更签证(审批通过回写分包合同清单与合同额)
-//   工程领料单 ──审批通过──▶ 仓库出库(移动加权平均),成本计入项目
+//   材料需用计划(限额)──下推──▶ 采购申请;领料累计不得超过已审批计划量
+//   工程领料单 ──审批通过──▶ 仓库出库(移动加权平均),成本计入项目 ──下推──▶ 退料单(按原出库单价退回,冲减成本)
 //   进度计划 ──审批通过成为当前计划──下推──▶ 进度填报(回写任务累计完成 %)
 // 过账:业主计量单审批 → 主合同清单「累计已计量」+;对下结算单审批 → 分包清单「累计已结算」+
 // ============================================================
@@ -503,6 +504,31 @@ async function checkStock(db: Prisma.TransactionClient, d: DocRecord) {
   }
 }
 
+/**
+ * 限额领料:项目有已审批的材料需用计划时,每种物料累计领用(扣除退料)不得超过计划量之和;
+ * 计划里没有的物料不能领。项目没有任何计划时不限额(兼容未编计划的项目)。
+ * ponytail: 按「项目 + 物料」汇总,不细分到计划行与施工部位;需要分部位限额时给计划行加部位并在领料行引用
+ */
+async function checkPlanLimit(db: Prisma.TransactionClient, d: DocRecord) {
+  const projectId = String(d.projectId);
+  const plans = await db.materialPlanLine.groupBy({ by: ['itemId'], where: { doc: { projectId, status: 'approved' } }, _sum: { qty: true } });
+  if (!plans.length) return;
+  const issued = await db.materialIssueLine.groupBy({
+    by: ['itemId'], where: { doc: { projectId, status: 'approved' }, docId: { not: d.id } }, _sum: { qty: true, returnedQty: true },
+  });
+  const want = new Map<string, Prisma.Decimal>();
+  for (const l of d.lines ?? []) want.set(String(l.itemId), (want.get(String(l.itemId)) ?? D(0)).add(D(l.qty)));
+  for (const [itemId, qty] of want) {
+    const planned = plans.find((p) => p.itemId === itemId)?._sum.qty ?? D(0);
+    const used = issued.find((x) => x.itemId === itemId);
+    const left = planned.sub(used?._sum.qty ?? 0).add(used?._sum.returnedQty ?? 0);
+    if (qty.gt(left)) {
+      const item = await db.item.findUnique({ where: { id: itemId } });
+      throw new BizException('eng.miOverPlan', 400, { item: item?.nameZh ?? itemId, left: left.toString() });
+    }
+  }
+}
+
 export const materialIssue: DocDef = {
   code: 'material_issue', nameZh: '工程领料单', nameEn: 'Material Issue', prefix: 'MI', perm: 'eng:mi',
   model: 'materialIssue', lineModel: 'materialIssueLine', sections: MI_SECTIONS,
@@ -517,6 +543,7 @@ export const materialIssue: DocDef = {
     { key: 'qty', labelZh: '领用数量', labelEn: 'Qty', type: 'number', required: true, width: 110, precision: 3 },
     { key: 'price', labelZh: '出库单价(审批后)', labelEn: 'Unit Cost (on approval)', type: 'number', readonly: true, width: 130, precision: 4 },
     { key: 'amount', labelZh: '出库成本', labelEn: 'Cost', type: 'money', readonly: true, width: 130 },
+    { key: 'returnedQty', labelZh: '已退料', labelEn: 'Returned', type: 'number', readonly: true, width: 100, precision: 3 },
     { key: 'remark', labelZh: '说明', labelEn: 'Remark', type: 'text', width: 200 },
   ],
   headerSchema: z.object({
@@ -529,6 +556,7 @@ export const materialIssue: DocDef = {
     await assertProjectActive(db, d.projectId);
     const base = await db.currency.findFirst({ where: { isBase: true } });
     if (base && d.currency !== base.code) throw new BizException('eng.miCurrency', 400, { currency: base.code });
+    await checkPlanLimit(db, d);
     await checkStock(db, d);
   },
   /** 审批通过:逐行按移动加权平均出库,回写单价、成本与单据金额(本位币) */
@@ -552,7 +580,109 @@ export const materialIssue: DocDef = {
     await db.materialIssue.update({ where: { id: d.id }, data: { totalAmount: total, baseAmount: total } });
   },
   defaults: (u) => ({ receiverId: u.id }),
+  pushTo: [{
+    target: 'material_return', labelZh: '生成退料单', labelEn: 'Create Material Return',
+    map: (d) => ({
+      header: { projectId: d.projectId, warehouseId: d.warehouseId, issueId: d.id, currency: d.currency },
+      lines: (d.lines ?? [])
+        .map((l) => ({ sourceLine: l.id, itemId: l.itemId, qty: num(l.qty) - num(l.returnedQty), price: num(l.price) }))
+        .filter((l) => l.qty > 0),
+    }),
+  }],
   app: app('InboxOutlined', '#faad14', 9),
+  launchGroup: ENG_GROUP,
+};
+
+// ---------------- 材料需用计划 ----------------
+
+export const materialPlan: DocDef = {
+  code: 'material_plan', nameZh: '材料需用计划', nameEn: 'Material Plan', prefix: 'MP', perm: 'eng:mp',
+  model: 'materialPlan', lineModel: 'materialPlanLine', sections: MI_SECTIONS,
+  fields: [
+    { key: 'projectId', labelZh: '项目', labelEn: 'Project', type: 'ref', ref: 'project', required: true, section: 'basic', list: true },
+    { key: 'planName', labelZh: '计划名称', labelEn: 'Plan Name', type: 'text', required: true, section: 'basic', span: 12, list: true },
+    { key: 'needDate', labelZh: '需用日期', labelEn: 'Need Date', type: 'date', section: 'basic', list: true },
+  ],
+  lineColumns: [
+    { key: 'itemId', labelZh: '物料', labelEn: 'Item', type: 'ref', ref: 'item', required: true, width: 220 },
+    { key: 'qty', labelZh: '计划需用量', labelEn: 'Planned Qty', type: 'number', required: true, width: 120, precision: 3 },
+    { key: 'price', labelZh: '预算单价', labelEn: 'Budget Price', type: 'number', required: true, width: 120, precision: 4 },
+    { key: 'amount', labelZh: '预算金额', labelEn: 'Budget', type: 'money', readonly: true, width: 130 },
+    { key: 'remark', labelZh: '使用部位 / 说明', labelEn: 'Usage / Remark', type: 'text', width: 200 },
+  ],
+  headerSchema: z.object({ projectId: z.string().min(1).max(40), planName: z.string().trim().min(1).max(100), needDate: optDate }),
+  lineSchema: z.object({ itemId: z.string().min(1).max(40), qty: z.coerce.number().positive().max(1e9), price: z.coerce.number().min(0).max(1e9).default(0), remark: optStr(200) }),
+  title: (d) => `材料计划 ${d.planName}`,
+  validate: (db, d) => assertProjectActive(db, d.projectId),
+  pushTo: [{
+    target: 'purchase_requisition', labelZh: '生成采购申请', labelEn: 'Create Purchase Requisition',
+    map: (d) => ({
+      header: { projectId: d.projectId, needDate: d.needDate, sourceId: d.id, reason: `按材料需用计划「${d.planName}」采购`, currency: d.currency },
+      lines: (d.lines ?? []).map((l) => ({ itemId: l.itemId, qty: num(l.qty), price: num(l.price), remark: l.remark })),
+    }),
+  }],
+  defaults: () => ({ currency: 'CNY' }),
+  app: app('ProfileOutlined', '#faad14', 8),
+  launchGroup: ENG_GROUP,
+};
+
+// ---------------- 退料单 ----------------
+
+export const materialReturn: DocDef = {
+  code: 'material_return', nameZh: '退料单', nameEn: 'Material Return', prefix: 'MR', perm: 'eng:mr',
+  model: 'materialReturn', lineModel: 'materialReturnLine', sections: MI_SECTIONS,
+  fields: [
+    { key: 'issueId', labelZh: '来源领料单', labelEn: 'Source Issue', type: 'ref', ref: 'doc:material_issue', readonly: true, section: 'basic' },
+    { key: 'projectId', labelZh: '项目', labelEn: 'Project', type: 'ref', ref: 'project', required: true, readonly: true, section: 'basic', list: true },
+    { key: 'warehouseId', labelZh: '退回仓库', labelEn: 'Warehouse', type: 'ref', ref: 'warehouse', required: true, readonly: true, section: 'basic', list: true },
+    { key: 'reason', labelZh: '退料原因', labelEn: 'Reason', type: 'text', required: true, section: 'biz', span: 12, list: true },
+  ],
+  lineColumns: [
+    { key: 'itemId', labelZh: '物料', labelEn: 'Item', type: 'ref', ref: 'item', required: true, readonly: true, width: 220 },
+    { key: 'qty', labelZh: '退料数量', labelEn: 'Qty', type: 'number', required: true, width: 110, precision: 3 },
+    { key: 'price', labelZh: '原出库单价', labelEn: 'Issue Cost', type: 'number', readonly: true, width: 130, precision: 4 },
+    { key: 'amount', labelZh: '冲减成本', labelEn: 'Cost Reversed', type: 'money', readonly: true, width: 130 },
+    { key: 'remark', labelZh: '说明', labelEn: 'Remark', type: 'text', width: 180 },
+  ],
+  headerSchema: z.object({
+    projectId: z.string().min(1).max(40), warehouseId: z.string().min(1).max(40), issueId: z.string().min(1).max(40), reason: z.string().trim().min(1).max(200),
+  }),
+  lineSchema: z.object({
+    sourceLine: z.string().min(1).max(40), itemId: z.string().min(1).max(40), qty: z.coerce.number().positive().max(1e9),
+    price: z.coerce.number().min(0).max(1e9), remark: optStr(200),
+  }),
+  title: (d) => `退料 ${d.reason ?? ''}`.trim(),
+  /** 来源领料单须已审批、同项目同仓库;退料不超过未退数量;单价必须等于原出库单价 */
+  validate: async (db, d) => {
+    const mi = await db.materialIssue.findUnique({ where: { id: String(d.issueId) }, include: { lines: true } });
+    if (!mi || mi.status !== 'approved' || mi.projectId !== d.projectId || mi.warehouseId !== d.warehouseId) throw new BizException('eng.mrSource');
+    const want = new Map<string, Prisma.Decimal>();
+    for (const l of d.lines ?? []) {
+      const src = mi.lines.find((x) => x.id === l.sourceLine);
+      if (!src || src.itemId !== l.itemId || !src.price.equals(D(l.price))) throw new BizException('eng.mrSource');
+      want.set(src.id, (want.get(src.id) ?? D(0)).add(D(l.qty)));
+    }
+    for (const [lineId, qty] of want) {
+      const src = mi.lines.find((x) => x.id === lineId)!;
+      const left = src.qty.sub(src.returnedQty);
+      if (qty.gt(left)) throw new BizException('trade.overQty', 400, { item: (await db.item.findUnique({ where: { id: src.itemId } }))?.nameZh ?? src.itemId, left: left.toString() });
+    }
+  },
+  /** 审批通过:按原出库单价入库(库存 +),回写领料单已退数量 */
+  onApproved: async (db, d) => {
+    const warehouseId = String(d.warehouseId);
+    await lockStock(db, (d.lines ?? []).map((l) => ({ itemId: String(l.itemId), warehouseId })));
+    for (const l of d.lines ?? []) {
+      await db.stockMove.create({
+        data: {
+          itemId: String(l.itemId), warehouseId, qty: D(l.qty), amount: D(l.amount), unitCost: D(l.price),
+          docType: 'material_return', docId: d.id, docNo: d.docNo, moveDate: d.docDate as Date,
+        },
+      });
+      await db.materialIssueLine.update({ where: { id: String(l.sourceLine) }, data: { returnedQty: { increment: D(l.qty) } } });
+    }
+  },
+  app: app('RollbackOutlined', '#faad14', 10),
   launchGroup: ENG_GROUP,
 };
 
@@ -719,4 +849,4 @@ export const progressReport: DocDef = {
   launchGroup: ENG_GROUP,
 };
 
-export const ENG_DEFS = [projectSetup, bid, mainContract, variationOrder, ownerMeasurement, subContract, subVariation, subSettlement, materialIssue, schedulePlan, progressReport];
+export const ENG_DEFS = [projectSetup, bid, mainContract, variationOrder, ownerMeasurement, subContract, subVariation, subSettlement, materialPlan, materialIssue, materialReturn, schedulePlan, progressReport];

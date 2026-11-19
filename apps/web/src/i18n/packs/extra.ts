@@ -21,6 +21,10 @@ const pack = {
       maker: '制单人', reviewer: '审核', sigApprove: '批准', date: '日期',
       st: { approved: '同意', rejected: '驳回', pending: '待处理', cancelled: '已取消', transferred: '已转办' },
     },
+    gantt: {
+      task: '任务', plan: '计划', actual: '实际完成', done: '完成', shouldBe: '按计划应完成', today: '今天', noPlan: '该项目还没有审批通过的进度计划',
+      plannedToDate: '截至今天计划', legend: '灰条为计划工期,绿色为实际完成比例(落后计划 10 个百分点以上显示红色),红色竖线为今天。悬停任务条查看计划与实际日期。',
+    },
     ptpl: {
       customized: '已定制', reset: '恢复默认', resetConfirm: '恢复为系统默认版式?', resetDone: '已恢复默认',
       hint: '按单据类型调整打印版式,对所有人生效。表头字段与明细列可隐藏(如对外打印时隐藏成本);字段权限隐藏的内容始终不打印。',
@@ -54,6 +58,10 @@ const pack = {
       print: 'Print', amountCn: 'Amount in words (CN): ', approvals: 'Approval Records', step: 'Step', approver: 'Approver', result: 'Result',
       maker: 'Prepared by', reviewer: 'Reviewed by', sigApprove: 'Approved by', date: 'Date',
       st: { approved: 'Approved', rejected: 'Rejected', pending: 'Pending', cancelled: 'Cancelled', transferred: 'Transferred' },
+    },
+    gantt: {
+      task: 'Task', plan: 'Plan', actual: 'Actual', done: 'Done', shouldBe: 'should be', today: 'Today', noPlan: 'This project has no approved schedule plan yet',
+      plannedToDate: 'Planned to date', legend: 'Grey bars are planned durations; green is actual progress (red when more than 10 points behind plan); the red line is today. Hover a bar for dates.',
     },
     ptpl: {
       customized: 'Customized', reset: 'Reset to default', resetConfirm: 'Reset to the default layout?', resetDone: 'Reset to default',

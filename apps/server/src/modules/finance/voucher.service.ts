@@ -296,6 +296,7 @@ export class VoucherService {
       owner_measurement: () => this.prisma.ownerMeasurement.findMany({ where: { status: 'approved' }, select: { id: true } }),
       sub_settlement: () => this.prisma.subSettlement.findMany({ where: { status: 'approved' }, select: { id: true } }),
       material_issue: () => this.prisma.materialIssue.findMany({ where: { status: 'approved' }, select: { id: true } }),
+      material_return: () => this.prisma.materialReturn.findMany({ where: { status: 'approved' }, select: { id: true } }),
       payment_request: () => this.prisma.paymentRequest.findMany({ where: { status: 'approved' }, select: { id: true } }),
       deposit_payment: () => this.prisma.depositPayment.findMany({ where: { status: 'approved' }, select: { id: true } }),
     };

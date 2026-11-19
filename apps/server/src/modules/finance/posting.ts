@@ -51,7 +51,7 @@ export interface FinanceSettings {
 export const DEFAULT_FINANCE_SETTINGS: FinanceSettings = {
   accounts: Object.fromEntries(Object.entries(DEFAULT_ACCOUNT_KEYS).map(([k, v]) => [k, v.code])),
   projectExpenseToContractCost: true,
-  enabledDocTypes: ['expense_claim', 'travel_claim', 'loan_bill', 'goods_receipt', 'delivery_note', 'receipt', 'payment', 'owner_measurement', 'sub_settlement', 'material_issue', 'payment_request', 'deposit_payment'],
+  enabledDocTypes: ['expense_claim', 'travel_claim', 'loan_bill', 'goods_receipt', 'delivery_note', 'receipt', 'payment', 'owner_measurement', 'sub_settlement', 'material_issue', 'material_return', 'payment_request', 'deposit_payment'],
   autoApprove: false,
   autoPush: false,
   connector: 'manual',
@@ -260,6 +260,19 @@ export const POSTING_RULES: Record<string, PostingRule> = {
       ctx.cr(`支付保证金 ${p.purpose}`.slice(0, 200), ctx.account('bank'), p.totalAmount, cur, { projectId: p.projectId }),
     ];
     return { date: p.docDate, summary: `保证金 ${p.purpose}`.slice(0, 200), sourceNo: p.docNo, attachments: 0, groups: [{ projectId: p.projectId, lines }] };
+  },
+
+  /** 退料:借 库存商品  贷 合同履约成本-材料费(按原出库单价冲减) */
+  material_return: async (ctx, id) => {
+    const m = await ctx.db.materialReturn.findUnique({ where: { id } });
+    if (!m || m.totalAmount.lte(0)) return null;
+    const cur = { currency: m.currency, rate: m.rate };
+    const aux = { projectId: m.projectId };
+    const lines = [
+      ctx.dr(`退料 ${m.reason}`, ctx.account('inventory'), m.totalAmount, cur, aux),
+      ctx.cr(`退料 ${m.reason}`, ctx.account('contractCostMaterial'), m.totalAmount, cur, aux),
+    ];
+    return { date: m.docDate, summary: `退料 ${m.reason}`, sourceNo: m.docNo, attachments: 0, groups: [{ projectId: m.projectId, lines }] };
   },
 
   /** 收款:借 银行存款  贷 应收账款(按来源归到项目与合同) */

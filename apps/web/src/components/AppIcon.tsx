@@ -5,7 +5,7 @@ import {
   CalculatorOutlined, CarOutlined, CheckSquareOutlined, DatabaseOutlined, DiffOutlined, DollarOutlined, EyeOutlined, FileDoneOutlined, FileProtectOutlined,
   FileSearchOutlined, FileTextOutlined, FlagOutlined, FundOutlined, GlobalOutlined, InboxOutlined, LineChartOutlined,
   NotificationOutlined, PartitionOutlined, PayCircleOutlined, PrinterOutlined, ProjectOutlined, QuestionCircleOutlined,
-  ReadOutlined, ReconciliationOutlined, RobotOutlined, SafetyCertificateOutlined, ScanOutlined, ScheduleOutlined, SendOutlined,
+  ProfileOutlined, ReadOutlined, ReconciliationOutlined, RobotOutlined, RollbackOutlined, SafetyCertificateOutlined, ScanOutlined, ScheduleOutlined, SendOutlined,
   ShopOutlined, ShoppingCartOutlined, ShoppingOutlined, SolutionOutlined, TeamOutlined, TransactionOutlined, TrophyOutlined, UserOutlined, WalletOutlined,
 } from '@ant-design/icons';
 import type { ComponentType, CSSProperties } from 'react';
@@ -15,7 +15,7 @@ const ICONS: Record<string, ComponentType<{ style?: CSSProperties }>> = {
   CalculatorOutlined, CarOutlined, CheckSquareOutlined, DatabaseOutlined, DiffOutlined, DollarOutlined, EyeOutlined, FileDoneOutlined, FileProtectOutlined,
   FileSearchOutlined, FileTextOutlined, FlagOutlined, FundOutlined, GlobalOutlined, InboxOutlined, LineChartOutlined,
   NotificationOutlined, PartitionOutlined, PayCircleOutlined, PrinterOutlined, ProjectOutlined, QuestionCircleOutlined,
-  ReadOutlined, ReconciliationOutlined, RobotOutlined, SafetyCertificateOutlined, ScanOutlined, ScheduleOutlined, SendOutlined,
+  ProfileOutlined, ReadOutlined, ReconciliationOutlined, RobotOutlined, RollbackOutlined, SafetyCertificateOutlined, ScanOutlined, ScheduleOutlined, SendOutlined,
   ShopOutlined, ShoppingCartOutlined, ShoppingOutlined, SolutionOutlined, TeamOutlined, TransactionOutlined, TrophyOutlined, UserOutlined, WalletOutlined,
 };
 

@@ -107,7 +107,7 @@ class EngController {
     const ids = projects.map((p) => p.id);
     const approved = { status: 'approved', projectId: { in: ids } };
 
-    const [mc, om, ss, po, expense, omRows, ssRows, mi, plans] = await Promise.all([
+    const [mc, om, ss, po, expense, omRows, ssRows, mi, plans, mr] = await Promise.all([
       this.prisma.mainContract.groupBy({ by: ['projectId'], where: approved, _sum: { baseAmount: true } }),
       this.prisma.ownerMeasurement.groupBy({ by: ['projectId'], where: approved, _sum: { baseAmount: true } }),
       this.prisma.subSettlement.groupBy({ by: ['projectId'], where: approved, _sum: { baseAmount: true } }),
@@ -117,6 +117,7 @@ class EngController {
       this.prisma.subSettlement.findMany({ where: approved, select: { id: true, projectId: true } }),
       this.prisma.materialIssue.groupBy({ by: ['projectId'], where: approved, _sum: { baseAmount: true } }),
       this.prisma.schedulePlan.findMany({ where: { projectId: { in: ids }, isActive: true }, include: { lines: true } }),
+      this.prisma.materialReturn.groupBy({ by: ['projectId'], where: approved, _sum: { baseAmount: true } }),
     ]);
     // 收付款通过来源单据归到项目
     const [receipts, payments] = await Promise.all([
@@ -134,7 +135,8 @@ class EngController {
       const measured = sumBy(om, p.id);
       const subSettled = sumBy(ss, p.id);
       const purchase = sumBy(po, p.id);
-      const material = sumBy(mi, p.id);
+      // 材料成本 = 领料 − 退料
+      const material = sumBy(mi, p.id) - sumBy(mr, p.id);
       const exp = sumBy(expense, p.id);
       const cost = subSettled + material + exp;
       const plan = plans.find((x) => x.projectId === p.id);
@@ -151,6 +153,25 @@ class EngController {
     });
   }
 
+  /** 甘特图:项目当前执行的进度计划(任务计划起止 / 实际起止 / 完成 %);按单据访问权限控制 */
+  @Get('projects/:id/schedule')
+  async schedule(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    const plan = await this.prisma.schedulePlan.findFirst({ where: { projectId: id, isActive: true }, include: { lines: { orderBy: { seq: 'asc' } } } });
+    if (!plan) return null;
+    if (!(await this.access.canView(u, 'schedule_plan', plan.id))) throw new BizException('common.forbidden', 403);
+    const iso = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
+    return {
+      planId: plan.id, docNo: plan.docNo, version: plan.version, planStart: iso(plan.planStart), planEnd: iso(plan.planEnd),
+      planned: plannedPct(plan.lines, new Date()), actual: num(plan.actualPct),
+      tasks: plan.lines.map((l) => ({
+        id: l.id, wbsCode: l.wbsCode, name: l.name, planStart: iso(l.planStart), planEnd: iso(l.planEnd), weight: num(l.weight),
+        actualPct: num(l.actualPct), actualStart: iso(l.actualStart), actualEnd: iso(l.actualEnd),
+        // 截至今天这项任务按计划应完成的 %
+        plannedPct: Math.round(plannedPct([{ ...l, weight: 100 }], new Date()) * 100) / 100,
+      })),
+    };
+  }
+
   /** 单个项目:月度产值与成本趋势 */
   @Get('projects/:id/trend')
   @RequirePerm('eng:dashboard:view')
@@ -158,11 +179,12 @@ class EngController {
     const project = await this.prisma.project.findUnique({ where: { id } });
     if (!project) throw new BizException('common.notFound', 404);
     const approved = { status: 'approved', projectId: id };
-    const [om, ss, mi, claims] = await Promise.all([
+    const [om, ss, mi, claims, mr] = await Promise.all([
       this.prisma.ownerMeasurement.findMany({ where: approved, select: { docDate: true, baseAmount: true } }),
       this.prisma.subSettlement.findMany({ where: approved, select: { docDate: true, baseAmount: true } }),
       this.prisma.materialIssue.findMany({ where: approved, select: { docDate: true, baseAmount: true } }),
       this.prisma.expenseClaimLine.findMany({ where: { projectId: id, claim: { status: 'approved' } }, select: { baseAmount: true, claim: { select: { docDate: true } } } }),
+      this.prisma.materialReturn.findMany({ where: approved, select: { docDate: true, baseAmount: true } }),
     ]);
     const months = new Map<string, { measured: number; cost: number }>();
     const add = (d: Date, field: 'measured' | 'cost', v: Prisma.Decimal) => {
@@ -174,6 +196,7 @@ class EngController {
     om.forEach((r) => add(r.docDate, 'measured', r.baseAmount));
     [...ss, ...mi].forEach((r) => add(r.docDate, 'cost', r.baseAmount));
     claims.forEach((r) => add(r.claim.docDate, 'cost', r.baseAmount));
+    mr.forEach((r) => add(r.docDate, 'cost', r.baseAmount.neg()));
     return [...months.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([month, v]) => ({ month, ...v }));
   }
 }

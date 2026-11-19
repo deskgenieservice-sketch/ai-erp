@@ -61,6 +61,8 @@ const messages: Dict = {
   'oa.poaTerm': { zh: '授权期限不能超过一年,到期请重新授权', en: 'An authorisation cannot exceed one year; renew it when it expires' },
   'finance.payreqSubject': { zh: '费用类支付须选择在用的费用科目', en: 'Select an active expense type for an expense payment' },
   'trade.fundSourceKind': { zh: '该来源单据不能做此类收付款(保证金退回只能做收款)', en: 'This source cannot be used for this kind of fund bill (deposit refunds are receipts only)' },
+  'eng.miOverPlan': { zh: '物料「{item}」超出材料需用计划,剩余可领 {left}', en: 'Item "{item}" exceeds the material plan; {left} left' },
+  'eng.mrSource': { zh: '退料单须从已审批的领料单下推,物料、仓库与原出库单价须与领料单一致', en: 'A material return must come from an approved issue with the same items, warehouse and issue cost' },
   'eng.miCurrency': { zh: '领料单按本位币({currency})核算成本', en: 'Material issues are costed in the base currency ({currency})' },
   'eng.spDates': { zh: '任务「{task}」的计划完成日期不能早于开始日期', en: 'Task "{task}": the finish date cannot be earlier than the start date' },
   'eng.spWeight': { zh: '任务权重合计须为 100%(当前 {sum}%)', en: 'Task weights must total 100% (currently {sum}%)' },

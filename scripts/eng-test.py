@@ -9,7 +9,8 @@
       分包变更签证(核减不低于已结算、回写分包清单与合同额、结算按新清单量控制、与主合同变更分开列示);
       项目成员数据权限(非成员看不到、加入后可见、只有项目经理/管理权限可维护);
       工程领料(库存校验、库管发料确认、移动加权平均出库成本、领料凭证、看板材料成本);
-      进度计划与填报(权重合计 100、计划/实际 %、累计不倒退、新计划继承完成情况)。
+      进度计划与填报(权重合计 100、计划/实际 %、累计不倒退、新计划继承完成情况);
+      材料需用计划(限额领料、计划外物料拦截、下推采购申请)、退料(按原出库单价冲减成本、不超未退数量)、甘特图数据。
 """
 import json
 import sys
@@ -344,6 +345,57 @@ sp2, sp1 = get("schedule_plan", sp2_id), get("schedule_plan", sp_id)
 check("新计划生效、旧计划失效,完成情况按任务带入新计划", sp2["isActive"] and not sp1["isActive"] and float(sp2["actualPct"]) == 40, (sp2["isActive"], sp1["isActive"], sp2["actualPct"]))
 status, _ = call("POST", f"/biz/schedule_plan/{sp_id}/push/progress_report", T["zhangsan"])
 check("失效的旧计划不能再填报", status == 400)
+
+print("⑫ 材料需用计划 / 退料 / 甘特图")
+REBAR = md_items["M-STL-001"]
+mp_id = create("material_plan", "zhangsan", {"projectId": project_id, "planName": "主体结构阶段水泥", "lines": [{"itemId": CEMENT, "qty": 200, "price": 50}]})
+ok(submit("material_plan", mp_id, "zhangsan"))
+run_approvals("material_plan", mp_id, APPROVERS)
+check("材料计划审批完成,预算 10,000", get("material_plan", mp_id)["status"] == "approved" and get("material_plan", mp_id)["totalAmount"] == "10000")
+mi3 = create("material_issue", "zhangsan", {"projectId": project_id, "warehouseId": WH, "usage": "2# 楼", "lines": [{"itemId": CEMENT, "qty": 100}]})
+status, res = submit("material_issue", mi3, "zhangsan")
+check("超计划领料被拒绝(已领 120,剩 80)", status == 400 and "80" in str(res.get("message")), res.get("message"))
+d = get("material_issue", mi3)
+d["lines"] = [{"itemId": REBAR, "qty": 1}]
+ok(call("PUT", f"/biz/material_issue/{mi3}", T["zhangsan"], d))
+status, res = submit("material_issue", mi3, "zhangsan")
+check("计划外物料不能领", status == 400 and "计划" in str(res.get("message")), res.get("message"))
+d = get("material_issue", mi3)
+d["lines"] = [{"itemId": CEMENT, "qty": 50}]
+ok(call("PUT", f"/biz/material_issue/{mi3}", T["zhangsan"], d))
+ok(submit("material_issue", mi3, "zhangsan"))
+run_approvals("material_issue", mi3, ["lisi", "zhengshiyi"])
+check("计划内领料 50 通过", get("material_issue", mi3)["status"] == "approved")
+p0 = next(r for r in ok(call("GET", "/eng/projects", T["zhoushi"])) if r["id"] == project_id)["material"]
+stock0 = stock()
+draft = ok(call("POST", f"/biz/material_issue/{mi_id}/push/material_return", T["zhangsan"]))
+check("退料单带出未退数量与原出库单价", float(draft["lines"][0]["qty"]) == 120 and float(draft["lines"][0]["price"]) == float(mi["lines"][0]["price"]), draft["lines"])
+draft.update({"reason": "垫层完工剩余退库", "lines": [dict(draft["lines"][0], qty=121)]})
+mr_id = ok(call("POST", "/biz/material_return", T["zhangsan"], draft))["id"]
+status, res = submit("material_return", mr_id, "zhangsan")
+check("退料超过未退数量被拒绝", status == 400, res.get("message"))
+d = get("material_return", mr_id)
+d["lines"] = [dict(d["lines"][0], qty=30)]
+ok(call("PUT", f"/biz/material_return/{mr_id}", T["zhangsan"], d))
+ok(submit("material_return", mr_id, "zhangsan"))
+who = run_approvals("material_return", mr_id, ["lisi", "zhengshiyi"])
+mr = get("material_return", mr_id)
+check("退料经负责人 → 库管员收料确认", who == ["lisi", "zhengshiyi"], who)
+check("回写领料单已退 30、库存 +30", float(get("material_issue", mi_id)["lines"][0]["returnedQty"]) == 30 and abs(float(stock()["qty"]) - float(stock0["qty"]) - 30) < 1e-6)
+p1 = next(r for r in ok(call("GET", "/eng/projects", T["zhoushi"])) if r["id"] == project_id)["material"]
+check("项目材料成本冲减退料金额", abs((p0 - p1) - float(mr["totalAmount"])) < 0.01, (p0, p1, mr["totalAmount"]))
+vs = ok(call("GET", f"/finance/vouchers?keyword={mr['docNo']}&pageSize=10", T["wangwu"]))["items"]
+vl = ok(call("GET", f"/finance/vouchers/{vs[0]['id']}", T["wangwu"]))["lines"] if vs else []
+check("退料凭证:借 库存商品 / 贷 合同履约成本-材料费", any(l["accountCode"] == "1405" and float(l["debit"]) > 0 for l in vl) and any(l["accountCode"] == "5401.03" and float(l["credit"]) > 0 for l in vl))
+mi4 = create("material_issue", "zhangsan", {"projectId": project_id, "warehouseId": WH, "usage": "3# 楼", "lines": [{"itemId": CEMENT, "qty": 61}]})
+status, res = submit("material_issue", mi4, "zhangsan")
+check("退料后计划余量恢复:200 − 170 + 30 = 60", status == 400 and "60" in str(res.get("message")), res.get("message"))
+ok(call("DELETE", f"/biz/material_issue/{mi4}", T["zhangsan"]))
+pq = ok(call("POST", f"/biz/material_plan/{mp_id}/push/purchase_requisition", T["zhangsan"]))
+check("材料计划下推采购申请(带来源计划与物料)", pq["sourceId"] == mp_id and pq["lines"][0]["itemId"] == CEMENT and float(pq["lines"][0]["qty"]) == 200)
+g = ok(call("GET", f"/eng/projects/{project_id}/schedule", T["zhangsan"]))
+check("甘特图数据:当前计划 3 个任务,含每项计划 / 实际 %", g and len(g["tasks"]) == 3 and g["tasks"][0]["actualPct"] == 100 and "plannedPct" in g["tasks"][1], g and g["tasks"][0])
+check("非项目成员看不到甘特图", call("GET", f"/eng/projects/{project_id}/schedule", T["chenba"])[0] == 403)
 
 print(f"\n结果:{passed} 通过,{failed} 失败")
 sys.exit(1 if failed else 0)
