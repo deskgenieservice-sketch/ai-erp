@@ -2,7 +2,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
-import { AuthUser } from '../../common/auth';
+import { AuthUser, hasPerm } from '../../common/auth';
 import { BizException } from '../../common/http';
 import { Db, PrismaService } from '../../common/prisma';
 import { AuditService, NumberingService } from '../../core/core.module';
@@ -71,10 +71,22 @@ export class ExpenseService {
     private readonly search: SearchService,
   ) {}
 
+  /**
+   * 员工收款账户(选收款人时带出):本人、财务人员、人员管理员可见;其他人只返回姓名,银行信息手填。
+   */
+  async payeeBank(user: AuthUser, userId: string) {
+    const u = await this.prisma.user.findUnique({ where: { id: userId }, select: { id: true, nameZh: true, nameEn: true, bankName: true, bankAccount: true } });
+    if (!u) throw new BizException('common.notFound', 404);
+    const visible = u.id === user.id || hasPerm(user, 'finance:voucher:view') || hasPerm(user, 'system:user:manage');
+    return { nameZh: u.nameZh, nameEn: u.nameEn, bankName: visible ? u.bankName : null, bankAccount: visible ? u.bankAccount : null, visible };
+  }
+
   /** 新建页默认值 */
   async defaults(user: AuthUser) {
     const u = await this.prisma.user.findUniqueOrThrow({ where: { id: user.id }, include: { dept: true } });
     return {
+      // 收款人默认是报销人本人(带出本人的收款账户)
+      payeeName: u.nameZh, payeeBank: u.bankName, payeeAccount: u.bankAccount,
       docDate: new Date().toISOString().slice(0, 10),
       companyId: u.dept?.parentId ?? null,
       deptId: u.deptId,

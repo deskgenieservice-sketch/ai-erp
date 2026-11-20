@@ -81,7 +81,7 @@ print("③ 单据越权访问")
 # 挑张三无权查看的下级部门单据(之前被 @ 过的单据张三已有查看权,跳过,保证脚本可重复执行)
 candidates = [c for c in ls["data"]["items"] if c["deptId"] == orgs["ENG-ABJ"] and call("GET", f"/expense/claims/{c['id']}", T["zhangsan"])[0] == 403]
 # 每次运行都会把一张单据 @ 给张三(授予查看权);演示单据用完时由陈八补建草稿
-subject_id = call("GET", "/masterdata/expense-accounts", T["chenba"])[1]["data"][0]["code"]
+subject_id = next(a["code"] for a in call("GET", "/masterdata/expense-accounts", T["chenba"])[1]["data"] if a["isLeaf"])
 while len(candidates) < 2:
     dflt = call("GET", "/expense/claims/defaults", T["chenba"])[1]["data"]
     _, res = call("POST", "/expense/claims", T["chenba"], {
@@ -131,6 +131,15 @@ temp = res["data"]["tempPassword"]
 t2 = login("sunjiu", temp)
 check("重置密码后必须先改密", call("GET", "/expense/claims", t2)[0] == 403 and call("GET", "/auth/me", t2)[0] == 200)
 call("POST", "/auth/change-password", t2, {"oldPassword": temp, "newPassword": PWD})  # 还原
+
+print("⑨ 员工收款账户(敏感信息)")
+pb = lambda who, whom: call("GET", f"/expense/claims/payee-bank/{users[whom]['id']}", T[who])[1]["data"]
+check("员工能带出自己的收款账户", pb("zhangsan", "zhangsan")["bankAccount"] is not None)
+check("员工看不到别人的收款账户(只返回姓名)", pb("zhangsan", "lisi")["bankAccount"] is None and pb("zhangsan", "lisi")["nameZh"] == "李四")
+check("财务能带出员工的收款账户", pb("wangwu", "zhangsan")["bankAccount"] is not None)
+check("公共人员下拉不含银行信息", all("bankAccount" not in u for u in users.values()))
+d = call("GET", "/expense/claims/defaults", T["zhangsan"])[1]["data"]
+check("新建报销单默认收款人是本人并带出账户", d["payeeName"] == "张三" and d["payeeAccount"])
 
 print(f"\n结果:{passed} 通过,{failed} 失败")
 sys.exit(1 if failed else 0)

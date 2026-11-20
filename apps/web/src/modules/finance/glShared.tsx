@@ -1,8 +1,11 @@
 // 总账页面共用:帐套、会计科目、辅助核算选择
 import { Input, Select } from 'antd';
+import i18n from '../../i18n';
 import { useEffect, useMemo } from 'react';
 import { api } from '../../api/client';
 import { Named, pickName } from '../../utils/format';
+import { CatalogPicker } from '../../components/CatalogPicker';
+import { accountItems, partnerItems, projectItems } from '../../utils/catalog';
 import { Masterdata } from '../../utils/masterdata';
 import { useApi } from '../../utils/useApi';
 
@@ -39,7 +42,10 @@ export function useAccounts() {
     [list],
   );
   const allOptions = useMemo(() => list.map((a) => ({ value: a.code, label: `${a.code} ${pickName(a)}` })), [list]);
-  return { list, byCode, leafOptions, allOptions, loading: res.loading };
+  /** 目录弹窗用:可记账的末级科目(上级科目作目录)/ 全部科目都可选(账簿查询) */
+  const leafItems = useMemo(() => accountItems(list, (a) => a.isLeaf && a.isActive), [list]);
+  const allItems = useMemo(() => accountItems(list, () => true), [list]);
+  return { list, byCode, leafOptions, allOptions, leafItems, allItems, loading: res.loading };
 }
 
 export function BookSelect({ books, value, onChange, width = 260 }: { books?: BookRow[]; value?: string; onChange: (v: string) => void; width?: number }) {
@@ -68,6 +74,15 @@ export function AuxInput({ md, k, value, onChange, required }: {
 }) {
   const status = required && !value ? 'error' as const : undefined;
   if (!k.ref) return <Input size="small" style={{ width: 120 }} status={status} value={value ?? ''} onChange={(e) => onChange(e.target.value || null)} />;
+  // 往来单位、项目数量多,用目录弹窗
+  if (k.ref === 'partner' || k.ref === 'project') {
+    return (
+      <CatalogPicker
+        size="small" style={{ width: 170 }} status={status} value={value ?? null} onChange={onChange}
+        items={k.ref === 'partner' ? partnerItems(md) : projectItems(md)} title={i18n.t(k.ref === 'partner' ? 'catalog.partner' : 'catalog.project')}
+      />
+    );
+  }
   return (
     <Select
       allowClear showSearch optionFilterProp="label" size="small" style={{ width: 150 }} status={status}

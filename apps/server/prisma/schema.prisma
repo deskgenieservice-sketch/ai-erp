@@ -65,6 +65,8 @@ model User {
   deptId        String?
   dept          Org?       @relation("UserDept", fields: [deptId], references: [id])
   phone         String?
+  bankName      String? // 收款开户银行(报销付款用,敏感:只有本人、财务、人员管理员可见)
+  bankAccount   String?
   locale        String     @default("zh-CN")
   isActive      Boolean    @default(true)
   // 账号安全

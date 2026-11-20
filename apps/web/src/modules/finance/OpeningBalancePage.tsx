@@ -2,8 +2,10 @@
 import { DeleteOutlined, PlusOutlined, SaveOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Card, InputNumber, Select, Space, Table, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { CatalogPicker } from '../../components/CatalogPicker';
+import { accountItems } from '../../utils/catalog';
 import { api, ApiError } from '../../api/client';
 import { useAuth } from '../../auth/AuthProvider';
 import { money } from '../../utils/format';
@@ -46,7 +48,7 @@ export default function OpeningBalancePage() {
   const dr = rows.reduce((s, r) => s + side(r).d, 0);
   const cr = rows.reduce((s, r) => s + side(r).c, 0);
   // 期初只录资产、负债、权益、成本类科目
-  const options = acc.leafOptions.filter((o) => !['income', 'expense'].includes(acc.byCode.get(o.value)?.category ?? ''));
+  const items = useMemo(() => accountItems(acc.list, (a) => a.isLeaf && a.isActive && !['income', 'expense'].includes(a.category)), [acc.list]);
 
   const save = async () => {
     if (rows.some((r) => !r.accountCode || !Number(r.amount))) { message.warning(t('gl.lineInvalid')); return; }
@@ -65,7 +67,7 @@ export default function OpeningBalancePage() {
     {
       title: t('vch.account'), width: 260,
       render: (_, r) => (ro ? `${r.accountCode} ${acc.byCode.get(r.accountCode ?? '')?.nameZh ?? ''}`
-        : <Select showSearch optionFilterProp="label" size="small" style={{ width: 250 }} value={r.accountCode} options={options} onChange={(v) => patch(r.key, { accountCode: v })} />),
+        : <CatalogPicker size="small" style={{ width: 250 }} title={t('catalog.account')} items={items} value={r.accountCode ?? null} onChange={(v) => patch(r.key, { accountCode: v ?? undefined })} />),
     },
     {
       title: t('gl.direction'), width: 70,

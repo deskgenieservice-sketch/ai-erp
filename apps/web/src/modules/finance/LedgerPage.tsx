@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import { api } from '../../api/client';
+import { CatalogPicker } from '../../components/CatalogPicker';
 import { money, pickName } from '../../utils/format';
 import { refLabel, useMasterdata } from '../../utils/masterdata';
 import { useApi } from '../../utils/useApi';
@@ -74,7 +75,7 @@ export default function LedgerPage() {
     { title: t('gl.closing'), dataIndex: 'closing', align: 'right', width: 140, render: amt },
   ];
   const accountPicker = (
-    <Select showSearch optionFilterProp="label" style={{ width: 280 }} placeholder={t('vch.account')} value={account} onChange={setAccount} options={acc.allOptions} />
+    <CatalogPicker style={{ width: 280 }} placeholder={t('vch.account')} title={t('catalog.account')} items={acc.allItems} value={account ?? null} onChange={(v) => setAccount(v ?? undefined)} />
   );
 
   return (

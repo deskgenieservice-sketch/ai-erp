@@ -224,7 +224,7 @@ try:
     pbook = next((b for b in books if b["projectId"] == ps["projectId"]), None)
     check("立项生成 PJ 编码并开设项目帐套(挂在公司帐套下)", pbook is not None and pbook["code"] == ps["projectCode"] and pbook["parentId"] == hq["id"], pbook)
 
-    subjects = {s["code"]: s["code"] for s in ok(call("GET", "/masterdata/expense-accounts", T["zhangsan"]))}
+    subjects = {s["code"]: s["code"] for s in ok(call("GET", "/masterdata/expense-accounts", T["zhangsan"])) if s["isLeaf"]}
     projects = {p["code"]: p["id"] for p in ok(call("GET", "/masterdata/projects", T["zhangsan"]))}
     defaults = ok(call("GET", "/expense/claims/defaults", T["zhangsan"]))
     claim = ok(call("POST", "/expense/claims", T["zhangsan"], {
@@ -379,7 +379,7 @@ try:
     check("待审核红字凭证作废后,原凭证恢复为未红冲", voucher(hv["id"])["reversal"] is None and voucher(red2["id"])["status"] == "void")
     print("⑨ 期末调汇")
     # 用 2001-03 期间和本次新开的项目帐套,不受其他数据影响
-    subj = {x["code"]: x["code"] for x in ok(call("GET", "/masterdata/expense-accounts", T["zhangsan"]))}
+    subj = {x["code"]: x["code"] for x in ok(call("GET", "/masterdata/expense-accounts", T["zhangsan"])) if x["isLeaf"]}
     dp = create("deposit_payment", "zhangsan", {"docDate": "2001-03-10", "currency": "NGN", "totalAmount": 1_000_000, "depositType": "bid",
                                                 "payeeId": ok(call("GET", "/masterdata/partners?kind=customer", T["zhangsan"]))[0]["id"], "projectId": ps["projectId"], "purpose": "调汇测试保证金"})
     pr = create("payment_request", "zhangsan", {"docDate": "2001-03-12", "currency": "NGN", "totalAmount": 200_000, "payType": "expense", "accountCode": subj["6602.03"],

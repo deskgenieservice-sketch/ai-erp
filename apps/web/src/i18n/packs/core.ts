@@ -7,7 +7,7 @@ const pack = {
     },
     iam: {
       userTitle: '用户管理', roleTitle: '角色权限', username: '账号', name: '姓名', nameZh: '中文名', nameEn: '英文名', dept: '部门', position: '职务',
-      email: '邮箱', phone: '电话', roles: '角色', status: '状态', lastLogin: '最近登录', active: '正常', inactive: '已停用', locked: '已锁定',
+      email: '邮箱', phone: '电话', bankName: '收款开户银行', bankAccount: '收款银行账号', bankAccountInvalid: '账号只能含数字、字母、空格和横线', roles: '角色', status: '状态', lastLogin: '最近登录', active: '正常', inactive: '已停用', locked: '已锁定',
       newUser: '新建用户', editUser: '编辑用户', resetPwd: '重置密码', unlock: '解锁', enable: '启用', disable: '停用', assignRoles: '分配角色',
       tempPwdTitle: '临时密码(只显示一次)', tempPwdTip: '请通过安全渠道告知用户,首次登录将强制修改密码。', initialPwd: '初始密码(留空则自动生成)',
       confirmDisable: '停用后该用户将立即退出且无法登录,确定吗?', confirmReset: '重置后该用户需用临时密码登录并修改,确定吗?',
@@ -58,7 +58,7 @@ const pack = {
     },
     iam: {
       userTitle: 'Users', roleTitle: 'Roles & Permissions', username: 'Username', name: 'Name', nameZh: 'Name (ZH)', nameEn: 'Name (EN)', dept: 'Department', position: 'Position',
-      email: 'Email', phone: 'Phone', roles: 'Roles', status: 'Status', lastLogin: 'Last login', active: 'Active', inactive: 'Disabled', locked: 'Locked',
+      email: 'Email', phone: 'Phone', bankName: 'Bank (for reimbursements)', bankAccount: 'Bank account no.', bankAccountInvalid: 'Digits, letters, spaces and dashes only', roles: 'Roles', status: 'Status', lastLogin: 'Last login', active: 'Active', inactive: 'Disabled', locked: 'Locked',
       newUser: 'New User', editUser: 'Edit User', resetPwd: 'Reset password', unlock: 'Unlock', enable: 'Enable', disable: 'Disable', assignRoles: 'Assign roles',
       tempPwdTitle: 'Temporary password (shown once)', tempPwdTip: 'Share it through a secure channel. The user must change it at first sign-in.', initialPwd: 'Initial password (auto-generated if empty)',
       confirmDisable: 'The user will be signed out immediately and cannot sign in. Continue?', confirmReset: 'The user must sign in with a temporary password and change it. Continue?',

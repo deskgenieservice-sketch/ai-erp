@@ -6,6 +6,8 @@ import {
 import type { ColumnsType } from 'antd/es/table';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { CatalogPicker } from '../../components/CatalogPicker';
+import { accountItems } from '../../utils/catalog';
 import { api, ApiError, download } from '../../api/client';
 import { Named, pickName } from '../../utils/format';
 import { useMasterdata } from '../../utils/masterdata';
@@ -72,10 +74,7 @@ export default function FinanceSettingsPage() {
   const [saving, setSaving] = useState(false);
   useEffect(() => { if (settingsApi.data) setSettings(settingsApi.data.settings); }, [settingsApi.data]);
 
-  const leafOptions = useMemo(
-    () => (accounts.data?.items ?? []).filter((a) => a.isLeaf).map((a) => ({ value: a.code, label: `${a.code} ${pickName(a)}` })),
-    [accounts.data],
-  );
+  const leafItems = useMemo(() => accountItems(accounts.data?.items ?? [], (a) => a.isLeaf), [accounts.data]);
   const patch = (p: Partial<Settings>) => setSettings((s) => (s ? { ...s, ...p } : s));
   const [testing, setTesting] = useState(false);
   /** 连接测试用的是已保存的设置,改动后先保存 */
@@ -115,9 +114,9 @@ export default function FinanceSettingsPage() {
           {
             title: t('fin.mappedAccount'),
             render: (_, r) => (
-              <Select
-                showSearch optionFilterProp="label" style={{ width: 340 }} options={leafOptions}
-                value={settings.accounts[r.key] ?? r.defaultCode} onChange={(v) => patch({ accounts: { ...settings.accounts, [r.key]: v } })}
+              <CatalogPicker
+                style={{ width: 340 }} allowClear={false} title={t('catalog.account')} items={leafItems}
+                value={settings.accounts[r.key] ?? r.defaultCode} onChange={(v) => v && patch({ accounts: { ...settings.accounts, [r.key]: v } })}
               />
             ),
           },

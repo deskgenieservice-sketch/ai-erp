@@ -7,6 +7,7 @@ login() { curl -sf "$API/auth/login" -H 'content-type: application/json' -d "{\"
 call() { local tok=$1; shift; curl -s -H "Authorization: Bearer $tok" -H 'content-type: application/json' "$@"; }
 
 ZS=$(login zhangsan); LS=$(login lisi); WW=$(login wangwu)
+# 可报销科目列表末级在前、上级科目(目录节点)在后
 SUBJ=$(call "$ZS" "$API/masterdata/expense-accounts" | j "['data'][0]['code']")
 DEPT=$(call "$ZS" "$API/expense/claims/defaults" | j "['data']['deptId']")
 ME=$(call "$ZS" "$API/expense/claims/defaults" | j "['data']['claimantId']")

@@ -4,7 +4,17 @@ import i18n from '../../i18n';
 import dayjs from 'dayjs';
 import { money, pickName } from '../../utils/format';
 import { Masterdata, refLabel } from '../../utils/masterdata';
+import { CatalogPicker, CatalogItem } from '../../components/CatalogPicker';
+import { expenseAccountItems, itemItems, partnerItems, projectItems } from '../../utils/catalog';
 import type { FieldMeta } from './types';
+
+/** 选项多的引用改用目录弹窗(会计科目、往来单位、物料、项目) */
+const CATALOG_REFS: Record<string, { title: string; items: (md: Masterdata | undefined, f: FieldMeta) => CatalogItem[] }> = {
+  expenseAccount: { title: 'catalog.expenseAccount', items: (md) => expenseAccountItems(md) },
+  partner: { title: 'catalog.partner', items: (md, f) => partnerItems(md, f.refFilter?.kind) },
+  item: { title: 'catalog.item', items: (md) => itemItems(md) },
+  project: { title: 'catalog.project', items: (md) => projectItems(md) },
+};
 
 /** 引用字段的下拉选项(按 refFilter 过滤,如只列客户) */
 export function refOptions(md: Masterdata | undefined, f: FieldMeta) {
@@ -20,7 +30,7 @@ export function refOptions(md: Masterdata | undefined, f: FieldMeta) {
     case 'dept': return md.orgs.filter((o) => o.type === 'dept').map((o) => ({ value: o.id, label: pickName(o) }));
     case 'user': return md.users.map((u) => ({ value: u.id, label: pickName(u) }));
     case 'currency': return md.currencies.map((c) => ({ value: c.code, label: `${c.code}-${pickName(c)}` }));
-    case 'expenseAccount': return md.expenseAccounts.map((a) => ({ value: a.code, label: `${a.code} ${pickName(a)}` }));
+    case 'expenseAccount': return md.expenseAccounts.filter((a) => a.isLeaf).map((a) => ({ value: a.code, label: `${a.code} ${pickName(a)}` }));
     default: return [];
   }
 }
@@ -48,6 +58,15 @@ export function FieldInput({ f, md, value, onChange, disabled, size, status }: {
   const common = { disabled: disabled || f.readonly ? true : undefined, size, status, className: 'w-full' };
   switch (f.type) {
     case 'ref':
+      if (f.ref && CATALOG_REFS[f.ref]) {
+        const c = CATALOG_REFS[f.ref];
+        return (
+          <CatalogPicker
+            items={c.items(md, f)} title={i18n.t(c.title)} value={(value as string) ?? null} onChange={(v) => onChange?.(v)}
+            size={size} status={status} disabled={common.disabled}
+          />
+        );
+      }
       return <Select {...common} showSearch allowClear={!f.required} optionFilterProp="label" value={value ?? undefined} onChange={(v) => onChange?.(v ?? null)} options={refOptions(md, f)} />;
     case 'select':
       return <Select {...common} allowClear={!f.required} value={value ?? undefined} onChange={(v) => onChange?.(v ?? null)} options={f.options?.map((o) => ({ value: o.value, label: pickName({ nameZh: o.labelZh, nameEn: o.labelEn }) }))} />;

@@ -108,6 +108,11 @@ async function main() {
       create: { username: u.username, passwordHash: pwd, nameZh: u.nameZh, nameEn: u.nameEn, position: u.position, deptId: org[u.dept] },
     });
     uid[u.username] = row.id;
+    // 演示收款账户(只补空的,不覆盖已维护的)
+    if (!row.bankAccount && !['admin', 'sysadmin', 'secadmin', 'auditor'].includes(u.username)) {
+      const n = String(Object.keys(uid).length).padStart(2, '0');
+      await prisma.user.update({ where: { id: row.id }, data: { bankName: '中国工商银行天津分行', bankAccount: `6222 0203 1000 00${n}` } });
+    }
     const roleRows = await prisma.role.findMany({ where: { code: { in: u.roles } } });
     await prisma.userRole.deleteMany({ where: { userId: row.id } });
     await prisma.userRole.createMany({ data: roleRows.map((r) => ({ userId: row.id, roleId: r.id })) });

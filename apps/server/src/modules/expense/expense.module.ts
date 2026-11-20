@@ -24,6 +24,12 @@ class ExpenseController {
     return this.svc.defaults(u);
   }
 
+  @Get('payee-bank/:userId')
+  @RequirePerm('expense:claim:create')
+  payeeBank(@CurrentUser() u: AuthUser, @Param('userId') userId: string) {
+    return this.svc.payeeBank(u, userId);
+  }
+
   @Get(':id')
   detail(@CurrentUser() u: AuthUser, @Param('id') id: string) {
     return this.svc.detail(id, u);

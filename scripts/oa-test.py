@@ -109,7 +109,7 @@ md = lambda p: ok(call("GET", f"/masterdata/{p}", T["zhangsan"]))
 users = {u["username"]: u["id"] for u in md("users")}
 partners = {p["code"]: p["id"] for p in md("partners")}
 projects = {p["code"]: p for p in md("projects")}
-subjects = {s["code"]: s["code"] for s in md("expense-accounts")}
+subjects = {s["code"]: s["code"] for s in md("expense-accounts") if s["isLeaf"]}
 orgs = {o["code"]: o["id"] for o in ok(call("GET", "/masterdata/orgs", T["zhangsan"]))} if call("GET", "/masterdata/orgs", T["zhangsan"])[0] == 200 else {}
 
 print("① 用印 / 办公用品 / 固定资产")

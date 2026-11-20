@@ -14,7 +14,7 @@ import { buildOrgTree, OrgRow } from '../../utils/org';
 import { useApi } from '../../utils/useApi';
 
 interface UserRow extends Named {
-  id: string; username: string; email: string | null; phone: string | null; position: string | null; deptId: string | null;
+  id: string; username: string; email: string | null; phone: string | null; bankName?: string | null; bankAccount?: string | null; position: string | null; deptId: string | null;
   locale: string; isActive: boolean; locked: boolean; lastLoginAt: string | null;
   dept: (Named & { id: string }) | null; roles: (Named & { id: string; code: string })[];
 }
@@ -61,7 +61,7 @@ export default function UserPage() {
   const openEdit = (u: UserRow | 'new') => {
     setEditing(u);
     form.resetFields();
-    if (u !== 'new') form.setFieldsValue({ ...u, email: u.email ?? '', phone: u.phone ?? '', position: u.position ?? '' });
+    if (u !== 'new') form.setFieldsValue({ ...u, email: u.email ?? '', phone: u.phone ?? '', position: u.position ?? '', bankName: u.bankName ?? '', bankAccount: u.bankAccount ?? '' });
     else form.setFieldsValue({ locale: 'zh-CN', deptId: query.deptId || undefined });
   };
 
@@ -166,6 +166,11 @@ export default function UserPage() {
           <Row gutter={12}>
             <Col span={12}><Form.Item name="email" label={t('iam.email')} rules={[{ type: 'email' }]}><Input /></Form.Item></Col>
             <Col span={12}><Form.Item name="phone" label={t('iam.phone')}><Input maxLength={30} /></Form.Item></Col>
+          </Row>
+          {/* 报销付款的收款账户:选收款人时自动带出(只有本人、财务、人员管理员可见) */}
+          <Row gutter={12}>
+            <Col span={12}><Form.Item name="bankName" label={t('iam.bankName')}><Input maxLength={100} /></Form.Item></Col>
+            <Col span={12}><Form.Item name="bankAccount" label={t('iam.bankAccount')} rules={[{ pattern: /^[0-9A-Za-z -]{0,40}$/, message: t('iam.bankAccountInvalid') }]}><Input maxLength={40} /></Form.Item></Col>
           </Row>
           <Form.Item name="locale" label={t('common.language')}>
             <Select options={[{ value: 'zh-CN', label: '简体中文' }, { value: 'en-US', label: 'English' }]} />

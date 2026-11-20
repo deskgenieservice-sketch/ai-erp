@@ -6,11 +6,11 @@ import { pickName } from './format';
 
 export interface Currency extends Named { code: string; symbol: string | null; rateToBase: string; isBase: boolean }
 /** 可报销的会计科目(报销 / 业务支付的费用科目) */
-export interface ExpenseAccount extends Named { code: string; auxDept: boolean; auxProject: boolean }
+export interface ExpenseAccount extends Named { code: string; parentCode: string | null; isLeaf: boolean; auxDept: boolean; auxProject: boolean }
 export interface Project extends Named { id: string; code: string; kind: string }
 export interface Org extends Named { id: string; code: string; type: string; parentId: string | null }
 export interface UserLite extends Named { id: string; username: string; deptId: string | null; position: string | null }
-export interface Partner extends Named { id: string; code: string; kinds: string[]; country: string | null }
+export interface Partner extends Named { id: string; code: string; kinds: string[]; country: string | null; bankName?: string | null; bankAccount?: string | null }
 export interface ItemLite extends Named { id: string; code: string; spec: string | null; uom: string; hsCode: string | null }
 export interface Warehouse extends Named { id: string; code: string; location: string | null }
 export interface TaxCodeLite extends Named { id: string; code: string; jurisdiction: string; kind: string; rate: string; glAccountCode: string }

@@ -31,6 +31,10 @@ After signing in, the interface consists of a top bar, a left-hand menu, and a c
 | User menu | Click your avatar or name to choose "Change Password" or "Log Out" |
 | Left menu | Lists menus by function module; click the collapse button to fold it and gain more working space |
 
+## Catalog picker
+
+Fields with many entries (GL accounts, partners, items, projects, payees) use an "input + 🔍 + ×" box instead of a drop-down: click the box or 🔍 to open the catalog and search by code or name. GL accounts are shown as a tree (grey bold rows are parent folders; only leaf accounts can be chosen); others as a list; click once to select. Click × in the box to clear a wrong choice.
+
 ## Multi-Tab Bar and Page Watermark
 
 The system works with multiple tabs. Each page you open creates a tab above the content area, so you can switch easily between several documents.

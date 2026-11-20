@@ -117,6 +117,8 @@ const userSchema = z.object({
   nameEn,
   email: z.union([z.email(), z.literal('')]).nullish(),
   phone: z.string().trim().max(30).nullish(),
+  bankName: z.string().trim().max(100).nullish().transform((v) => v || null),
+  bankAccount: z.string().trim().regex(/^[0-9A-Za-z -]{0,40}$/).nullish().transform((v) => v || null),
   position: z.string().trim().max(60).nullish(),
   deptId: z.string().min(1),
   locale: z.enum(['zh-CN', 'en-US']).default('zh-CN'),

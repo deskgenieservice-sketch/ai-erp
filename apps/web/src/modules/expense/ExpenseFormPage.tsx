@@ -22,10 +22,12 @@ import { ApprovalTimeline } from '../../components/ApprovalTimeline';
 import { ApprovePanel } from '../../components/ApprovePanel';
 import { DocAttachments, DocComments, DocLinks } from '../../components/DocCollab';
 import { DocSection } from '../../components/DocSection';
+import { CatalogPicker, CatalogItem } from '../../components/CatalogPicker';
 import { DocStatusTag } from '../../components/StatusTag';
 import { useTabs, useTabTitle } from '../../layout/tabs';
 import { useTheme } from '../../theme/ThemeProvider';
 import { money, pickName } from '../../utils/format';
+import { expenseAccountItems, projectItems } from '../../utils/catalog';
 import { useFxRates, useMasterdata } from '../../utils/masterdata';
 
 const DOC_TYPE = 'expense_claim';
@@ -263,12 +265,12 @@ export default function ExpenseFormPage() {
     {
       title: <Req>{t('expense.line.subject')}</Req>, width: 210, dataIndex: 'accountCode',
       render: (v, r) => ro ? (v ? `${v} ${pickName(md.expenseAccounts.find((s) => s.code === v))}` : '')
-        : <Select size="small" className="w-full" showSearch optionFilterProp="label" value={v} status={v ? undefined : 'error'} onChange={(x) => patchLine(r.key, { accountCode: x })} options={md.expenseAccounts.map((s) => ({ value: s.code, label: `${s.code} ${pickName(s)}` }))} />,
+        : <CatalogPicker size="small" title={t('catalog.expenseAccount')} items={expenseAccountItems(md)} value={v ?? null} status={v ? undefined : 'error'} onChange={(x) => patchLine(r.key, { accountCode: x ?? undefined })} />,
     },
     {
       title: t('expense.line.project'), width: 200, dataIndex: 'projectId',
       render: (v, r) => ro ? pickName(md.projects.find((p) => p.id === v))
-        : <Select size="small" className="w-full" allowClear showSearch optionFilterProp="label" value={v ?? undefined} onChange={(x) => patchLine(r.key, { projectId: x ?? null })} options={md.projects.map((p) => ({ value: p.id, label: pickName(p) }))} />,
+        : <CatalogPicker size="small" title={t('catalog.project')} items={projectItems(md)} value={v ?? null} onChange={(x) => patchLine(r.key, { projectId: x })} />,
     },
     {
       title: t('expense.line.costDept'), width: 150, dataIndex: 'costDeptId',
@@ -403,7 +405,7 @@ export default function ExpenseFormPage() {
               key: 'payment', label: t('expense.tabs.payment'), forceRender: true,
               children: (
                 <Row gutter={16}>
-                  <Col xs={24} md={8}><Form.Item name="payeeName" label={t('expense.payeeName')}><Input maxLength={100} /></Form.Item></Col>
+                  <Col xs={24} md={8}><Form.Item name="payeeName" label={t('expense.payeeName')}><PayeePicker /></Form.Item></Col>
                   <Col xs={24} md={8}><Form.Item name="payeeBank" label={t('expense.payeeBank')}><Input maxLength={100} /></Form.Item></Col>
                   <Col xs={24} md={8}><Form.Item name="payeeAccount" label={t('expense.payeeAccount')}><Input maxLength={64} /></Form.Item></Col>
                 </Row>
@@ -581,4 +583,36 @@ function InvoiceScanModal({ open, onClose, onApply }: {
       {result && !result.line && <Alert className="mt-3" type="info" showIcon title={t('invoice.noAmount')} />}
     </Modal>
   );
+}
+
+/**
+ * 收款人:目录弹窗选员工或往来单位,自动带出开户银行与账号(仍可手改)。
+ * 员工的收款账户只有本人、财务、人员管理员看得到,其他人只带出姓名。
+ */
+function PayeePicker({ value, onChange }: { value?: string | null; onChange?: (v: string | null) => void }) {
+  const { t } = useTranslation();
+  const { message } = App.useApp();
+  const md = useMasterdata();
+  const form = Form.useFormInstance();
+  const items = useMemo<CatalogItem[]>(() => [
+    { value: 'g:emp', name: t('catalog.employees'), selectable: false },
+    ...(md?.users ?? []).map((u) => ({ value: `u:${u.id}`, code: u.username, name: pickName(u), parent: 'g:emp' })),
+    { value: 'g:ptn', name: t('catalog.partners'), selectable: false },
+    ...(md?.partners ?? []).map((p) => ({ value: `p:${p.id}`, code: p.code, name: pickName(p), parent: 'g:ptn' })),
+  ], [md, t]);
+  const pick = async (v: string | null) => {
+    if (!v) { form.setFieldsValue({ payeeName: null, payeeBank: null, payeeAccount: null }); onChange?.(null); return; }
+    const [kind, id] = v.split(':');
+    if (kind === 'p') {
+      const p = md?.partners.find((x) => x.id === id);
+      form.setFieldsValue({ payeeName: p?.nameZh ?? null, payeeBank: p?.bankName ?? null, payeeAccount: p?.bankAccount ?? null });
+      return;
+    }
+    try {
+      const r = await api<{ nameZh: string; bankName: string | null; bankAccount: string | null; visible: boolean }>(`/expense/claims/payee-bank/${id}`);
+      form.setFieldsValue({ payeeName: r.nameZh, payeeBank: r.bankName, payeeAccount: r.bankAccount });
+      if (!r.visible) message.info(t('catalog.bankHidden'));
+    } catch (e) { message.error(e instanceof ApiError ? e.message : String(e)); }
+  };
+  return <CatalogPicker items={items} title={t('catalog.payee')} value={value ?? null} onChange={(v) => void pick(v)} />;
 }

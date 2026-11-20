@@ -65,7 +65,7 @@ Line operations: add, copy, delete, move up, and move down. Select a line first,
 
 ## Payment Information and Attachments
 
-**Payment information**: enter the payee, bank of deposit, and bank account number. Finance pays according to this information, so check it carefully.
+**Payment information**: the payee defaults to the claimant, with the bank details from their employee record. To change it, click the search button beside the payee box and pick from Employees or Partners; the bank and account number are filled in too (still editable). Click × to clear. Employee bank details are sensitive: only the employee, finance and user administrators get them filled in; others get the name only and must type the bank details. Finance pays according to this information, so check it carefully.
 
 **Attachments tab**: upload supporting materials such as electronic invoices and itineraries. Each file must not exceed 20 MB. After uploading, you can preview or delete the file. For paper receipts, enter the number of pages in the "Attachment Count" header field.
 

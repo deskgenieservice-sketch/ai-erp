@@ -8,6 +8,8 @@ import dayjs from 'dayjs';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
+import { CatalogPicker } from '../../components/CatalogPicker';
+import { accountItems, partnerItems, projectItems } from '../../utils/catalog';
 import { api, ApiError, download } from '../../api/client';
 import { useAuth } from '../../auth/AuthProvider';
 import { money, Named, pickName } from '../../utils/format';
@@ -79,10 +81,7 @@ export default function VoucherPage() {
   useEffect(() => { setEdits({}); }, [detail.data]);
 
   const accMap = useMemo(() => new Map((accounts.data?.items ?? []).map((a) => [a.code, a as unknown as Account])), [accounts.data]);
-  const leafOptions = useMemo(
-    () => (accounts.data?.items ?? []).filter((a) => a.isLeaf).map((a) => ({ value: a.code, label: `${a.code} ${pickName(a)}` })),
-    [accounts.data],
-  );
+  const leafItems = useMemo(() => accountItems(accounts.data?.items ?? [], (a) => a.isLeaf), [accounts.data]);
 
   const search = () => setQuery({ ...query, keyword, page: 1 });
   const fail = (e: unknown) => { message.error(e instanceof ApiError ? e.message : String(e)); };
@@ -250,6 +249,14 @@ export default function VoucherPage() {
   ) => {
     const v = val(l, field);
     const missing = !!accOf(l)?.[need] && !v;
+    if (editable && (ref === 'project' || ref === 'partner')) {
+      return (
+        <CatalogPicker
+          size="small" style={{ width: 150 }} status={missing ? 'error' : undefined} value={v ?? null} onChange={(x) => setEdit(l, { [field]: x })}
+          items={ref === 'project' ? projectItems(md) : partnerItems(md)} title={t(ref === 'project' ? 'catalog.project' : 'catalog.partner')}
+        />
+      );
+    }
     if (editable) {
       return (
         <Select
@@ -269,8 +276,7 @@ export default function VoucherPage() {
       render: (_, l) => {
         if (editable) {
           const code = val(l, 'accountCode');
-          const opts = leafOptions.some((o) => o.value === code) ? leafOptions : [{ value: code, label: `${code} ${pickName(l.account)}` }, ...leafOptions];
-          return <Select showSearch optionFilterProp="label" size="small" style={{ width: 240 }} value={code} options={opts} onChange={(x) => setEdit(l, { accountCode: x })} />;
+          return <CatalogPicker size="small" style={{ width: 240 }} allowClear={false} title={t('catalog.account')} items={leafItems} value={code} onChange={(x) => x && setEdit(l, { accountCode: x })} />;
         }
         return `${l.accountCode} ${pickName(l.account)}`;
       },

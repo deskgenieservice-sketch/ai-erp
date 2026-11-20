@@ -52,11 +52,17 @@ class MasterdataLookupController {
 
   /** 可报销的会计科目(报销单 / 业务支付的费用科目下拉);在「会计科目」上勾选「可报销」维护 */
   @Get('expense-accounts')
-  expenseAccounts() {
-    return this.prisma.account.findMany({
+  async expenseAccounts() {
+    const leaves = await this.prisma.account.findMany({
       where: { reimbursable: true, isLeaf: true, isActive: true }, orderBy: [{ sort: 'asc' }, { code: 'asc' }],
-      select: { code: true, nameZh: true, nameEn: true, auxDept: true, auxProject: true },
+      select: { code: true, nameZh: true, nameEn: true, parentCode: true, isLeaf: true, auxDept: true, auxProject: true },
     });
+    // 带上上级科目(只作目录节点,不可选),前端按科目树展示
+    const parents = await this.prisma.account.findMany({
+      where: { code: { in: [...new Set(leaves.map((a) => a.parentCode).filter((x): x is string => !!x))] } },
+      select: { code: true, nameZh: true, nameEn: true, parentCode: true, isLeaf: true, auxDept: true, auxProject: true },
+    });
+    return [...leaves, ...parents.map((p) => ({ ...p, isLeaf: false }))];
   }
 
   @Get('projects')

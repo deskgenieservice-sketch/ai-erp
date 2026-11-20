@@ -1,11 +1,12 @@
 // 银行对账工作台(导入流水、自动 / 手工勾兑、流水生成凭证、已勾兑记录)与余额调节表
 import { UploadOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Col, Collapse, DatePicker, Descriptions, Form, Input, InputNumber, Modal, Popconfirm, Row, Select, Space, Table, Tag, Typography, Upload } from 'antd';
+import { Alert, App, Button, Col, Collapse, DatePicker, Descriptions, Form, Input, InputNumber, Modal, Popconfirm, Row, Space, Table, Tag, Typography, Upload } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs, { Dayjs } from 'dayjs';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, ApiError, upload } from '../../api/client';
+import { CatalogPicker } from '../../components/CatalogPicker';
 import { money } from '../../utils/format';
 import { useMasterdata } from '../../utils/masterdata';
 import { useApi } from '../../utils/useApi';
@@ -206,7 +207,7 @@ function StatementVoucherModal({ bankId, stmt, onClose }: { bankId: string; stmt
       <Form form={form} layout="vertical" initialValues={{ summary: stmt.summary ?? '' }}>
         <Form.Item label={t('cash.book')} required><BookSelect books={books.data} value={bookId} onChange={setBookId} width={480} /></Form.Item>
         <Form.Item name="accountCode" label={t('cash.counterAccount')} rules={[{ required: true }]}>
-          <Select showSearch optionFilterProp="label" options={acc.leafOptions} />
+          <CatalogPicker title={t('catalog.account')} items={acc.leafItems} />
         </Form.Item>
         <Form.Item name="summary" label={t('cash.summary')} rules={[{ required: true, whitespace: true, max: 200 }]}><Input /></Form.Item>
         <Space wrap>

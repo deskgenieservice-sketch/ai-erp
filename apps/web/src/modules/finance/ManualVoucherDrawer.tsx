@@ -7,6 +7,7 @@ import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, ApiError } from '../../api/client';
+import { CatalogPicker } from '../../components/CatalogPicker';
 import { money, pickName } from '../../utils/format';
 import { useMasterdata } from '../../utils/masterdata';
 import { AUX, AuxInput, AuxKey, BookRow, useAccounts } from './glShared';
@@ -93,9 +94,9 @@ export function ManualVoucherDrawer({ open, voucherId, books, defaultBookId, onC
     {
       title: t('vch.account'), width: 230,
       render: (_, l) => (
-        <Select
-          showSearch optionFilterProp="label" size="small" style={{ width: 220 }} value={l.accountCode} options={acc.leafOptions}
-          status={l.accountCode ? undefined : 'error'} onChange={(v) => patch(l.key, { accountCode: v })}
+        <CatalogPicker
+          size="small" style={{ width: 220 }} title={t('catalog.account')} items={acc.leafItems} value={l.accountCode ?? null}
+          status={l.accountCode ? undefined : 'error'} onChange={(v) => patch(l.key, { accountCode: v ?? undefined })}
         />
       ),
     },
