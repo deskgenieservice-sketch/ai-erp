@@ -485,15 +485,20 @@ function fundBill(kind: 'receipt' | 'payment'): DocDef {
       { key: 'partnerId', labelZh: isReceipt ? '付款方' : '收款方', labelEn: isReceipt ? 'Payer' : 'Payee', type: 'ref', ref: 'partner', refFilter: isReceipt ? { kind: 'customer' } : undefined, required: true, section: 'basic', list: true },
       { key: 'sourceId', labelZh: '来源单据', labelEn: 'Source Document', type: 'ref', ref: 'doc:@sourceType', readonly: true, section: 'basic' },
       { key: 'method', labelZh: '结算方式', labelEn: 'Method', type: 'select', options: PAY_METHODS, section: 'biz', list: true },
-      { key: 'bankAccount', labelZh: '银行账户', labelEn: 'Bank Account', type: 'text', section: 'biz', span: 12 },
+      { key: 'bankAccountId', labelZh: isReceipt ? '收款账户' : '付款账户', labelEn: isReceipt ? 'Receiving Account' : 'Paying Account', type: 'ref', ref: 'bankAccount', section: 'biz', span: 12 },
     ],
     headerSchema: z.object({
       partnerId: z.string().min(1).max(40),
       sourceType: z.enum(Object.keys(FUND_SOURCES) as [string, ...string[]]).nullish().transform((v) => v || null),
-      sourceId: optId, method: optStr(20), bankAccount: optStr(100),
+      sourceId: optId, method: optStr(20), bankAccountId: optId,
     }),
     title: () => (isReceipt ? '收款' : '付款'),
     validate: async (db, d) => {
+      if (d.bankAccountId) {
+        const bank = await db.bankAccount.findUnique({ where: { id: String(d.bankAccountId) } });
+        if (!bank || !bank.isActive) throw new BizException('common.notFound', 404);
+        if (bank.currency !== d.currency) throw new BizException('finance.bankCurrency', 400, { bank: bank.currency, doc: String(d.currency) });
+      }
       const cfg = d.sourceType ? FUND_SOURCES[String(d.sourceType)] : undefined;
       if (!cfg || !d.sourceId) return;
       if (cfg.kind && cfg.kind !== kind) throw new BizException('trade.fundSourceKind');

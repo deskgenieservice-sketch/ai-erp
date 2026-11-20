@@ -28,7 +28,7 @@ export interface FieldDef {
 export interface EntityDef {
   key: string;
   /** Prisma 模型的 delegate 名 */
-  model: 'currency' | 'exchangeRate' | 'expenseSubject' | 'project' | 'partner' | 'item' | 'warehouse' | 'account';
+  model: 'currency' | 'exchangeRate' | 'expenseSubject' | 'project' | 'partner' | 'item' | 'warehouse' | 'account' | 'bankAccount';
   /** 维护权限(默认 masterdata:manage),如会计科目只允许财务维护 */
   managePerm?: string;
   idField: 'id' | 'code';
@@ -209,6 +209,32 @@ export const ENTITIES: EntityDef[] = [
       parentCode: opt(40), category: z.enum(['asset', 'liability', 'equity', 'cost', 'income', 'expense']), direction: z.enum(['debit', 'credit']),
       isLeaf: z.boolean().default(true), auxDept: z.boolean().default(false), auxProject: z.boolean().default(false), auxPartner: z.boolean().default(false),
       auxEmployee: z.boolean().default(false), auxContract: z.boolean().default(false), fxRevalue: z.boolean().default(false), externalCode: opt(40),
+    }),
+  },
+  {
+    key: 'bank-account', model: 'bankAccount', idField: 'id', nameZh: '资金账户', nameEn: 'Bank & Cash Accounts', managePerm: 'finance:settings',
+    activeField: { key: 'isActive', activeValue: true, inactiveValue: false },
+    searchFields: ['code', 'nameZh', 'nameEn', 'bankName', 'accountNo'], orderBy: { sort: 'asc' },
+    fields: [
+      { key: 'code', type: 'text', labelZh: '账户编码', labelEn: 'Code', required: true, list: true, width: 110, immutable: true },
+      { key: 'nameZh', type: 'text', labelZh: '中文名称', labelEn: 'Name (ZH)', required: true, list: true, translateTo: 'nameEn' },
+      { key: 'nameEn', type: 'text', labelZh: '英文名称', labelEn: 'Name (EN)', required: true },
+      { key: 'kind', type: 'select', labelZh: '类型', labelEn: 'Type', required: true, list: true, width: 80, options: [{ value: 'bank', labelZh: '银行', labelEn: 'Bank' }, { value: 'cash', labelZh: '现金', labelEn: 'Cash' }] },
+      { key: 'bankName', type: 'text', labelZh: '开户银行', labelEn: 'Bank', list: true },
+      { key: 'accountNo', type: 'text', labelZh: '银行账号', labelEn: 'Account No.', list: true, width: 180 },
+      { key: 'currency', type: 'text', labelZh: '币种', labelEn: 'Currency', required: true, list: true, width: 80 },
+      { key: 'glAccountCode', type: 'text', labelZh: '对应会计科目', labelEn: 'GL Account', required: true, list: true, width: 120 },
+      { key: 'recStartDate', type: 'date', labelZh: '对账启用日期', labelEn: 'Reconcile from', list: true, width: 120 },
+      { key: 'stmtOpening', type: 'number', labelZh: '启用日银行对账单期初余额', labelEn: 'Statement opening balance' },
+      { key: 'sort', type: 'number', labelZh: '排序(同币种靠前的为默认账户)', labelEn: 'Sort (first per currency is default)', width: 80 },
+      { key: 'remark', type: 'text', labelZh: '备注', labelEn: 'Remark' },
+    ],
+    schema: z.object({
+      code: codeField, nameZh: str(60).min(1), nameEn: str(120).min(1), kind: z.enum(['bank', 'cash']).default('bank'),
+      bankName: opt(100), accountNo: z.string().trim().regex(/^[0-9A-Za-z -]{0,40}$/, 'digits and letters').nullish().transform((v) => v || null),
+      currency: z.string().trim().toUpperCase().length(3), glAccountCode: z.string().trim().min(1).max(40).regex(/^[0-9.]+$/, 'digits and dots'),
+      recStartDate: dateField.nullish(), stmtOpening: z.coerce.number().min(-1e13).max(1e13).default(0), sort: z.coerce.number().int().min(0).max(9999).default(0),
+      remark: opt(200),
     }),
   },
 ];

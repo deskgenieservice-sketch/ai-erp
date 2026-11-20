@@ -12,10 +12,11 @@ export interface UserLite extends Named { id: string; username: string; deptId: 
 export interface Partner extends Named { id: string; code: string; kinds: string[]; country: string | null }
 export interface ItemLite extends Named { id: string; code: string; spec: string | null; uom: string; hsCode: string | null }
 export interface Warehouse extends Named { id: string; code: string; location: string | null }
+export interface BankAccountLite extends Named { id: string; code: string; kind: 'bank' | 'cash'; bankName: string | null; accountNo: string | null; currency: string }
 
 export interface Masterdata {
   currencies: Currency[]; subjects: Subject[]; projects: Project[]; orgs: Org[]; users: UserLite[];
-  partners: Partner[]; items: ItemLite[]; warehouses: Warehouse[];
+  partners: Partner[]; items: ItemLite[]; warehouses: Warehouse[]; bankAccounts: BankAccountLite[];
 }
 
 let cache: Promise<Masterdata> | null = null;
@@ -30,7 +31,8 @@ function load(): Promise<Masterdata> {
     api<Partner[]>('/masterdata/partners'),
     api<ItemLite[]>('/masterdata/items'),
     api<Warehouse[]>('/masterdata/warehouses'),
-  ]).then(([currencies, subjects, projects, orgs, users, partners, items, warehouses]) => ({ currencies, subjects, projects, orgs, users, partners, items, warehouses }))
+    api<BankAccountLite[]>('/masterdata/bank-accounts'),
+  ]).then(([currencies, subjects, projects, orgs, users, partners, items, warehouses, bankAccounts]) => ({ currencies, subjects, projects, orgs, users, partners, items, warehouses, bankAccounts }))
     .catch((e) => { cache = null; throw e; });
   return cache;
 }
@@ -51,6 +53,7 @@ export function refLabel(md: Masterdata | undefined, ref: string | undefined, id
     case 'item': return named(find(md.items));
     case 'project': return named(find(md.projects));
     case 'warehouse': return named(find(md.warehouses));
+    case 'bankAccount': { const b = find(md.bankAccounts); return b ? `${named(b)} · ${b.currency}` : key; }
     case 'dept': return pickName(find(md.orgs)) || key;
     case 'user': return pickName(find(md.users)) || key;
     case 'currency': { const c = md.currencies.find((x) => x.code === key); return c ? `${c.code}-${pickName(c)}` : key; }

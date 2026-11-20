@@ -786,27 +786,28 @@ model DeliveryNoteLine {
 
 /// 收款单 / 付款单(direction 区分),按单据金额回写合同已收 / 订单已付
 model FundBill {
-  id           String   @id @default(cuid())
-  docType      String // receipt | payment
-  docNo        String   @unique
-  docDate      DateTime @db.Date
-  status       String   @default("draft")
-  deptId       String
-  ownerId      String
-  createdById  String
-  wfInstanceId String?
-  partnerId    String
-  sourceType   String? // sales_contract | purchase_order
-  sourceId     String?
-  method       String? // T/T / L/C / 现金 ...
-  bankAccount  String?
-  currency     String
-  rate         Decimal  @db.Decimal(18, 6)
-  totalAmount  Decimal  @default(0) @db.Decimal(18, 2)
-  baseAmount   Decimal  @default(0) @db.Decimal(18, 2)
-  remark       String?
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id            String   @id @default(cuid())
+  docType       String // receipt | payment
+  docNo         String   @unique
+  docDate       DateTime @db.Date
+  status        String   @default("draft")
+  deptId        String
+  ownerId       String
+  createdById   String
+  wfInstanceId  String?
+  partnerId     String
+  sourceType    String? // sales_contract | purchase_order
+  sourceId      String?
+  method        String? // T/T / L/C / 现金 ...
+  bankAccount   String? // 旧版文本字段(已由 bankAccountId 取代,保留历史数据)
+  bankAccountId String? // 本公司收付款账户(资金账户);为空时按币种取默认账户
+  currency      String
+  rate          Decimal  @db.Decimal(18, 6)
+  totalAmount   Decimal  @default(0) @db.Decimal(18, 2)
+  baseAmount    Decimal  @default(0) @db.Decimal(18, 2)
+  remark        String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
   partner Partner @relation("FbPartner", fields: [partnerId], references: [id])
   dept    Org     @relation("FbDept", fields: [deptId], references: [id])
@@ -1226,22 +1227,23 @@ model Voucher {
 }
 
 model VoucherLine {
-  id           String  @id @default(cuid())
+  id           String          @id @default(cuid())
   voucherId    String
-  voucher      Voucher @relation(fields: [voucherId], references: [id], onDelete: Cascade)
+  voucher      Voucher         @relation(fields: [voucherId], references: [id], onDelete: Cascade)
   seq          Int
   summary      String
   accountCode  String
-  debit        Decimal @default(0) @db.Decimal(18, 2) // 本位币
-  credit       Decimal @default(0) @db.Decimal(18, 2)
-  currency     String  @default("CNY") // 原币
-  rate         Decimal @default(1) @db.Decimal(18, 6)
-  origAmount   Decimal @default(0) @db.Decimal(18, 2)
+  debit        Decimal         @default(0) @db.Decimal(18, 2) // 本位币
+  credit       Decimal         @default(0) @db.Decimal(18, 2)
+  currency     String          @default("CNY") // 原币
+  rate         Decimal         @default(1) @db.Decimal(18, 6)
+  origAmount   Decimal         @default(0) @db.Decimal(18, 2)
   deptId       String?
   projectId    String?
   partnerId    String?
   employeeId   String?
   contractCode String? // 合同编码(CT),按合同核算应收应付与收入成本
+  bankRec      BankRecJournal?
 
   @@index([voucherId])
 }
@@ -1929,4 +1931,78 @@ model DepositPayment {
   updatedAt      DateTime  @updatedAt
 
   @@index([deptId, docDate])
+}
+
+// ============ 出纳:资金账户 / 银行流水 / 银行对账 ============
+
+/// 资金账户(银行账户与现金):对应一个会计科目 + 币种,日记账直接取总账已过账分录
+/// 同一科目同一币种只能有一个账户;同币种开多个银行户时请给每户建明细科目(如 1002.01、1002.02)
+model BankAccount {
+  id            String    @id @default(cuid())
+  code          String    @unique
+  nameZh        String
+  nameEn        String
+  kind          String    @default("bank") // bank 银行 / cash 现金
+  bankName      String?
+  accountNo     String?
+  currency      String
+  glAccountCode String // 对应会计科目(末级)
+  recStartDate  DateTime? @db.Date // 银行对账启用日期:此日起的流水与日记账参与对账
+  stmtOpening   Decimal   @default(0) @db.Decimal(18, 2) // 启用日前一天的银行对账单余额
+  isActive      Boolean   @default(true)
+  sort          Int       @default(0)
+  remark        String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  statements BankStatementLine[]
+  matches    BankRecMatch[]
+
+  @@unique([glAccountCode, currency])
+}
+
+/// 银行流水(对账单):从网银导出的 Excel 导入;amount 收入为正、支出为负(原币)
+model BankStatementLine {
+  id            String        @id @default(cuid())
+  bankAccountId String
+  bankAccount   BankAccount   @relation(fields: [bankAccountId], references: [id])
+  txnDate       DateTime      @db.Date
+  amount        Decimal       @db.Decimal(18, 2)
+  summary       String?
+  counterparty  String?
+  refNo         String?
+  balance       Decimal?      @db.Decimal(18, 2)
+  fingerprint   String // 去重:日期|金额|流水号|余额|摘要,重复导入同一份流水不会重复入库
+  batchId       String
+  matchId       String?
+  match         BankRecMatch? @relation(fields: [matchId], references: [id], onDelete: SetNull)
+  createdById   String
+  createdAt     DateTime      @default(now())
+
+  @@unique([bankAccountId, fingerprint])
+  @@index([bankAccountId, txnDate])
+}
+
+/// 对账勾兑:一组银行流水 ↔ 一组日记账分录,两边原币合计相等
+model BankRecMatch {
+  id            String              @id @default(cuid())
+  bankAccountId String
+  bankAccount   BankAccount         @relation(fields: [bankAccountId], references: [id])
+  auto          Boolean             @default(false)
+  createdById   String
+  createdAt     DateTime            @default(now())
+  statements    BankStatementLine[]
+  journal       BankRecJournal[]
+
+  @@index([bankAccountId])
+}
+
+/// 已勾兑的日记账分录(一条分录只能勾兑一次;凭证删除时随之解除)
+model BankRecJournal {
+  voucherLineId String       @id
+  voucherLine   VoucherLine  @relation(fields: [voucherLineId], references: [id], onDelete: Cascade)
+  matchId       String
+  match         BankRecMatch @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  @@index([matchId])
 }

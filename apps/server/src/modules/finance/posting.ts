@@ -113,6 +113,17 @@ export class PostingContext {
     return code;
   }
 
+  /**
+   * 银行存款科目:指定资金账户取其科目;否则按币种取默认银行账户(排序最前);都没有时用「科目设置」的银行科目。
+   * ponytail: 员工发起的借款 / 支付申请没有选付款账户,同币种多个银行户时一律记默认账户,需要时由会计改凭证科目。
+   */
+  async bank(currency: string, bankAccountId?: string | null): Promise<string> {
+    const acc = bankAccountId
+      ? await this.db.bankAccount.findUnique({ where: { id: bankAccountId }, select: { glAccountCode: true } })
+      : await this.db.bankAccount.findFirst({ where: { kind: 'bank', currency, isActive: true }, orderBy: [{ sort: 'asc' }, { code: 'asc' }], select: { glAccountCode: true } });
+    return acc?.glAccountCode ?? this.account('bank');
+  }
+
   /** 原币 → 本位币 */
   base(orig: unknown, rate: unknown) {
     return D(orig).mul(D(rate)).toDecimalPlaces(2);
@@ -196,7 +207,7 @@ export const POSTING_RULES: Record<string, PostingRule> = {
     const aux = { projectId: b.projectId, employeeId: b.ownerId, deptId: b.deptId };
     return {
       date: b.docDate, summary: `员工借款 ${b.purpose}`, sourceNo: b.docNo, attachments: 0,
-      groups: [{ projectId: b.projectId, lines: [ctx.dr(`借款 ${b.purpose}`, ctx.account('employeeLoan'), b.totalAmount, cur, aux), ctx.cr(`借款 ${b.purpose}`, ctx.account('bank'), b.totalAmount, cur, { projectId: b.projectId })] }],
+      groups: [{ projectId: b.projectId, lines: [ctx.dr(`借款 ${b.purpose}`, ctx.account('employeeLoan'), b.totalAmount, cur, aux), ctx.cr(`借款 ${b.purpose}`, await ctx.bank(b.currency), b.totalAmount, cur, { projectId: b.projectId })] }],
     };
   },
 
@@ -266,7 +277,7 @@ export const POSTING_RULES: Record<string, PostingRule> = {
     }
     const lines = [
       ctx.dr(`支付 ${p.purpose}`.slice(0, 200), account, p.totalAmount, cur, { deptId: p.deptId, projectId: p.projectId, partnerId: p.payeeId }),
-      ctx.cr(`支付 ${p.purpose}`.slice(0, 200), ctx.account('bank'), p.totalAmount, cur, { projectId: p.projectId }),
+      ctx.cr(`支付 ${p.purpose}`.slice(0, 200), await ctx.bank(p.currency), p.totalAmount, cur, { projectId: p.projectId }),
     ];
     return { date: p.docDate, summary: `业务支付 ${p.purpose}`.slice(0, 200), sourceNo: p.docNo, attachments: 0, groups: [{ projectId: p.projectId, lines }] };
   },
@@ -278,7 +289,7 @@ export const POSTING_RULES: Record<string, PostingRule> = {
     const cur = { currency: p.currency, rate: p.rate };
     const lines = [
       ctx.dr(`支付保证金 ${p.purpose}`.slice(0, 200), ctx.account('deposit'), p.totalAmount, cur, { projectId: p.projectId, partnerId: p.payeeId }),
-      ctx.cr(`支付保证金 ${p.purpose}`.slice(0, 200), ctx.account('bank'), p.totalAmount, cur, { projectId: p.projectId }),
+      ctx.cr(`支付保证金 ${p.purpose}`.slice(0, 200), await ctx.bank(p.currency), p.totalAmount, cur, { projectId: p.projectId }),
     ];
     return { date: p.docDate, summary: `保证金 ${p.purpose}`.slice(0, 200), sourceNo: p.docNo, attachments: 0, groups: [{ projectId: p.projectId, lines }] };
   },
@@ -349,7 +360,7 @@ async function fundRule(ctx: PostingContext, id: string, kind: 'receipt' | 'paym
     const dp = f.sourceId ? await ctx.db.depositPayment.findUnique({ where: { id: f.sourceId } }) : null;
     const cur = { currency: f.currency, rate: f.rate };
     const aux = { projectId: dp?.projectId ?? null, partnerId: f.partnerId };
-    const lines = [ctx.dr('保证金退回', ctx.account('bank'), f.totalAmount, cur, { projectId: aux.projectId }), ctx.cr('保证金退回', ctx.account('deposit'), f.totalAmount, cur, aux)];
+    const lines = [ctx.dr('保证金退回', await ctx.bank(f.currency, f.bankAccountId), f.totalAmount, cur, { projectId: aux.projectId }), ctx.cr('保证金退回', ctx.account('deposit'), f.totalAmount, cur, aux)];
     return { date: f.docDate, summary: `保证金退回 ${f.docNo}`, sourceNo: f.docNo, attachments: 0, groups: [{ projectId: aux.projectId, lines }] };
   } else if (f.sourceType === 'sub_settlement') {
     const s = f.sourceId ? await ctx.db.subSettlement.findUnique({ where: { id: f.sourceId } }) : null;
@@ -358,8 +369,9 @@ async function fundRule(ctx: PostingContext, id: string, kind: 'receipt' | 'paym
   }
   const cur = { currency: f.currency, rate: f.rate };
   const aux = { projectId, contractCode, partnerId: f.partnerId };
+  const bank = await ctx.bank(f.currency, f.bankAccountId);
   const lines = kind === 'receipt'
-    ? [ctx.dr('收款', ctx.account('bank'), f.totalAmount, cur, { projectId }), ctx.cr('收款 - 冲应收', ctx.account('ar'), f.totalAmount, cur, aux)]
-    : [ctx.dr('付款 - 冲应付', ctx.account('ap'), f.totalAmount, cur, aux), ctx.cr('付款', ctx.account('bank'), f.totalAmount, cur, { projectId })];
+    ? [ctx.dr('收款', bank, f.totalAmount, cur, { projectId }), ctx.cr('收款 - 冲应收', ctx.account('ar'), f.totalAmount, cur, aux)]
+    : [ctx.dr('付款 - 冲应付', ctx.account('ap'), f.totalAmount, cur, aux), ctx.cr('付款', bank, f.totalAmount, cur, { projectId })];
   return { date: f.docDate, summary: `${kind === 'receipt' ? '收款' : '付款'} ${f.docNo}`, sourceNo: f.docNo, attachments: 0, groups: [{ projectId, lines }] };
 }

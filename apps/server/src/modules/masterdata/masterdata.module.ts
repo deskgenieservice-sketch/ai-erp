@@ -77,6 +77,15 @@ class MasterdataLookupController {
     return this.prisma.warehouse.findMany({ where: { isActive: true }, orderBy: { code: 'asc' } });
   }
 
+  /** 资金账户下拉(不含对账参数) */
+  @Get('bank-accounts')
+  bankAccounts() {
+    return this.prisma.bankAccount.findMany({
+      where: { isActive: true }, orderBy: [{ sort: 'asc' }, { code: 'asc' }],
+      select: { id: true, code: true, nameZh: true, nameEn: true, kind: true, bankName: true, accountNo: true, currency: true },
+    });
+  }
+
   @Get('orgs')
   orgs() {
     return this.prisma.org.findMany({ orderBy: [{ type: 'asc' }, { sort: 'asc' }] });

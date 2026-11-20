@@ -45,6 +45,7 @@ const LedgerPage = lazy(() => import('./finance/LedgerPage'));
 const PeriodClosePage = lazy(() => import('./finance/PeriodClosePage'));
 const StatementsPage = lazy(() => import('./finance/StatementsPage'));
 const FinanceSettingsPage = lazy(() => import('./finance/FinanceSettingsPage'));
+const CashierPage = lazy(() => import('./finance/CashierPage'));
 const CodeRulesPage = lazy(() => import('./admin/CodeRulesPage'));
 const PrintTemplatesPage = lazy(() => import('./admin/PrintTemplatesPage'));
 
@@ -118,6 +119,7 @@ const expense: FrontModule = {
       { key: 'biz-loan_bill', labelKey: 'doctype.loan_bill', path: '/biz/loan_bill', perm: 'finance:loan:view' },
       { key: 'biz-payment_request', labelKey: 'doctype.payment_request', path: '/biz/payment_request', perm: 'finance:payreq:view' },
       { key: 'biz-deposit_payment', labelKey: 'doctype.deposit_payment', path: '/biz/deposit_payment', perm: 'finance:deposit:view' },
+      { key: 'fin-cashier', labelKey: 'menu.cashier', path: '/finance/cashier', perm: 'finance:cashier' },
       { key: 'fin-vouchers', labelKey: 'menu.vouchers', path: '/finance/vouchers', perm: 'finance:voucher:view' },
       { key: 'fin-tb', labelKey: 'menu.trialBalance', path: '/finance/trial-balance', perm: 'finance:voucher:view' },
       { key: 'fin-ledger', labelKey: 'menu.ledger', path: '/finance/ledger', perm: 'finance:voucher:view' },
@@ -139,6 +141,7 @@ const expense: FrontModule = {
     { path: '/finance/ledger', element: <LedgerPage />, titleKey: 'menu.ledger', perm: 'finance:voucher:view' },
     { path: '/finance/close', element: <PeriodClosePage />, titleKey: 'menu.periodClose', perm: 'finance:voucher:view' },
     { path: '/finance/statements', element: <StatementsPage />, titleKey: 'menu.statements', perm: 'finance:voucher:view' },
+    { path: '/finance/cashier', element: <CashierPage />, titleKey: 'menu.cashier', perm: 'finance:cashier' },
     { path: '/finance/settings', element: <FinanceSettingsPage />, titleKey: 'menu.financeSettings', perm: 'finance:settings' },
   ],
   docRoutes: Object.fromEntries([['expense_claim', (id: string) => `/expense/claims/${id}`], ...['travel_claim', 'loan_bill', 'payment_request', 'deposit_payment'].map((c) => [c, (id: string) => `/biz/${c}/${id}`])]),
@@ -250,6 +253,7 @@ const masterdata: FrontModule = {
       { key: 'md-currency', labelKey: 'menu.mdCurrency', path: '/masterdata/currency', perm: 'masterdata:view' },
       { key: 'md-fx', labelKey: 'menu.mdFxRate', path: '/masterdata/exchange-rate', perm: 'masterdata:view' },
       { key: 'md-account', labelKey: 'menu.mdAccount', path: '/masterdata/account', perm: 'masterdata:view' },
+      { key: 'md-bank', labelKey: 'menu.mdBankAccount', path: '/masterdata/bank-account', perm: 'masterdata:view' },
       { key: 'md-subject', labelKey: 'menu.mdSubject', path: '/masterdata/expense-subject', perm: 'masterdata:view' },
     ],
   }],

@@ -40,6 +40,7 @@ python3 scripts/permission-test.py    # 权限回归:三员分立、数据范围
 python3 scripts/trade-test.py         # 贸易全链路:条件审批、下推、库存、超量/超额拦截、字段权限、转办、导出、移动加权平均成本 34 项(每次运行新增一组演示单据)
 python3 scripts/eng-test.py          # 工程全链路:立项、BOQ、计量质保金、超量拦截、收付款、上溯审批、项目看板、变更签证 35 项
 python3 scripts/finance-test.py      # 财务:借款核销、凭证规则、项目帐套拆分、推送重推、关账顺延、余额表归集、自动编码、日期汇率 37 项
+python3 scripts/cashier-test.py      # 出纳:资金账户、收款账户过账、流水导入(GBK/表头识别/去重)、自动与手工勾兑、流水生成凭证、余额调节表 34 项
 ```
 
 ## 备份与恢复

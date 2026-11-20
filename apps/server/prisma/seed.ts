@@ -15,7 +15,7 @@ const D = (n: number) => new Prisma.Decimal(n);
 // ---------------- 角色 ----------------
 // 员工可发起的申请:报销、差旅、借款、业务支付、保证金,以及行政 / 人事 / 法务申请
 const EMP = ['expense:claim:view', 'expense:claim:create', 'kb:view', 'ask:use', ...['finance:travel', 'finance:loan', 'finance:payreq', 'finance:deposit', 'oa:seal', 'oa:supplies', 'oa:asset', 'hr:leave', 'hr:trip', 'hr:hiring', 'legal:contract', 'legal:poa'].flatMap((p) => [`${p}:view`, `${p}:create`])];
-const FIN_ALL = ['finance:voucher:view', 'finance:voucher:manage', 'finance:settings'];
+const FIN_ALL = ['finance:voucher:view', 'finance:voucher:manage', 'finance:settings', 'finance:cashier'];
 const TRADE_DOCS = ['qt', 'sc', 'pq', 'rq', 'po', 'gr', 'dn', 'receipt', 'payment'];
 const TRADE_VIEW = [...TRADE_DOCS.map((d) => `trade:${d}:view`), 'trade:stock:view'];
 const TRADE_ALL = [...TRADE_VIEW, ...TRADE_DOCS.map((d) => `trade:${d}:create`)];
@@ -38,6 +38,8 @@ const ROLES = [
   { code: 'employee', nameZh: '普通员工', nameEn: 'Employee', description: '填报本人单据', permissions: EMP, dataScope: 'self', sort: 10 },
   { code: 'dept_manager', nameZh: '部门经理', nameEn: 'Department Manager', description: '审批并查看本部门及下级数据', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, 'eng:member:manage', 'analytics:view'], dataScope: 'deptTree', sort: 11 },
   { code: 'finance', nameZh: '财务人员', nameEn: 'Finance Staff', description: '财务审核,收付款,查看全部报销,维护基础数据与知识库', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, 'trade:receipt:create', 'trade:payment:create', ...FIN_ALL, 'analytics:view', 'masterdata:view', 'masterdata:manage', 'kb:manage'], dataScope: 'company', dataScopes: { expense_claim: 'all', travel_claim: 'all', loan_bill: 'all', payment_request: 'all', deposit_payment: 'all' }, sort: 12 },
+  // 出纳:管钱不管账——日记账、银行对账、收付款,能看凭证但不能审核(不相容岗位分离)
+  { code: 'cashier', nameZh: '出纳', nameEn: 'Cashier', description: '资金日报、日记账、银行流水导入与对账、收付款;不能审核凭证', permissions: [...EMP, 'trade:receipt:view', 'trade:receipt:create', 'trade:payment:view', 'trade:payment:create', 'finance:cashier', 'finance:voucher:view', 'masterdata:view'], dataScope: 'company', sort: 12 },
   { code: 'executive', nameZh: '公司领导', nameEn: 'Executive', description: '查看全公司数据与分析', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, 'finance:voucher:view', 'analytics:view'], dataScope: 'all', sort: 13 },
   // 工程单据按「参与项目」共享(项目成员互相可见,不论所在部门);其他单据(如报销)仍只看本人
   {
@@ -61,6 +63,7 @@ const USERS = [
   { username: 'chenba', nameZh: '陈八', nameEn: 'Chen Ba', dept: 'ENG-ABJ', position: '现场工程师', roles: ['employee', 'eng_staff'] },
   { username: 'wangwu', nameZh: '王五', nameEn: 'Wang Wu', dept: 'FIN', position: '财务主管', roles: ['finance'] },
   { username: 'qianqi', nameZh: '钱七', nameEn: 'Qian Qi', dept: 'FIN', position: '会计', roles: ['finance'] },
+  { username: 'liushier', nameZh: '刘十二', nameEn: 'Liu Shier', dept: 'FIN', position: '出纳', roles: ['cashier'] },
   { username: 'zhaoliu', nameZh: '赵六', nameEn: 'Zhao Liu', dept: 'TRD', position: '贸易经理', roles: ['dept_manager', 'trade_staff'] },
   { username: 'sunjiu', nameZh: '孙九', nameEn: 'Sun Jiu', dept: 'TRD', position: '外贸业务员', roles: ['employee', 'trade_staff'] },
   { username: 'zhengshiyi', nameZh: '郑十一', nameEn: 'Zheng Shiyi', dept: 'TRD', position: '库管员', roles: ['employee', 'warehouse_keeper'] },
@@ -310,6 +313,8 @@ async function seedFinance() {
     ['6801', '所得税费用', 'Income tax expense', 'expense', 'debit', true, ''],
     ['6603', '财务费用', 'Finance costs', 'expense', 'debit', false, ''],
     ['6603.01', '财务费用-汇兑损益', 'Exchange gains and losses', 'expense', 'debit', true, 'p'],
+    ['6603.02', '财务费用-手续费', 'Bank charges', 'expense', 'debit', true, ''],
+    ['6603.03', '财务费用-利息收支', 'Interest income and expense', 'expense', 'debit', true, ''],
   ];
   for (const [i, [code, nameZh, nameEn, category, direction, isLeaf, aux]] of A.entries()) {
     const data = {
@@ -333,6 +338,15 @@ async function seedFinance() {
     where: { code: 'HQ' }, update: {},
     create: { code: 'HQ', nameZh: '公司本部帐套', nameEn: 'Head Office Ledger', type: 'company', isDefault: true, startPeriod: '2026-01' },
   });
+
+  // —— 资金账户:每币种一个银行户对应 1002(同币种多户时请建 1002.xx 明细科目),现金对应 1001 ——
+  const bankAccounts = [
+    { code: 'BOC-CNY', nameZh: '中国银行基本户', nameEn: 'Bank of China - CNY', kind: 'bank', bankName: '中国银行天津分行', accountNo: '1234 5678 9012', currency: 'CNY', glAccountCode: '1002', sort: 1 },
+    { code: 'BOC-USD', nameZh: '中国银行美元户', nameEn: 'Bank of China - USD', kind: 'bank', bankName: '中国银行天津分行', accountNo: '1234 5678 9013', currency: 'USD', glAccountCode: '1002', sort: 2 },
+    { code: 'ZEN-NGN', nameZh: 'Zenith 奈拉户', nameEn: 'Zenith Bank - NGN', kind: 'bank', bankName: 'Zenith Bank Abuja', accountNo: '1012345678', currency: 'NGN', glAccountCode: '1002', sort: 3 },
+    { code: 'CASH-CNY', nameZh: '人民币现金', nameEn: 'Petty Cash - CNY', kind: 'cash', currency: 'CNY', glAccountCode: '1001', sort: 10 },
+  ];
+  for (const b of bankAccounts) await prisma.bankAccount.upsert({ where: { code: b.code }, update: {}, create: b });
 
   // 历史数据:已审批的合同补 CT 编码;无项目的贸易合同归到贸易项目下
   const tradeProject = await prisma.project.findUnique({ where: { code: 'PJ20260003' } });

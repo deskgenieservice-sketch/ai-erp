@@ -243,3 +243,23 @@ The system has its own general ledger: besides auto-generated business vouchers,
 **Financial statements**: balance sheet (closing / start of year) and income statement (period / year to date) in the standard Chinese GAAP format. Unclosed P&L is included in retained earnings, so the balance sheet balances at any time; accounts with balances but no statement line are flagged. Export to Excel.
 
 **Report package (reserved)**: "Download report package" produces a standard JSON (trial balance + balance sheet + income statement + checks). If reporting to a parent or group is ever needed, set the report push URL under Finance Settings → Integration and use "Push report package" (HMAC-signed with the voucher webhook secret).
+
+## Cashier
+
+Open "Finance → Cashier" (permission `finance:cashier`, granted to Finance Staff and the Cashier role). The Cashier role handles money and can view vouchers but **cannot approve them** (segregation of duties).
+
+**Bank & cash accounts** (Master Data → Bank & Cash Accounts, maintained with the finance-settings permission): each bank account or cash box maps to one GL account plus a currency. A GL account + currency pair can belong to only one account; **if you hold several bank accounts in the same currency, give each its own sub-account** (e.g. 1002.01, 1002.02). Receipts and payments let you pick the receiving / paying account and the voucher posts to its GL account; loans, payment requests and deposits raised by staff use the first bank account (by sort order) in the document currency.
+
+**Fund report**: opening, receipts, payments and closing per account in the original currency, plus the closing balance in base currency. Figures come straight from approved vouchers, so cashier and accounting always agree; pending vouchers and deactivated ledgers are excluded.
+
+**Journal**: every receipt and payment of one account with running balance, contra account, partner and match status.
+
+**Bank reconciliation**:
+1. On the account, set "Reconcile from" and the statement balance on the day before that date.
+2. "Import statement": upload the .xlsx / .csv exported from online banking as is. Date, credit / debit (or amount + Dr/Cr flag), balance, narration, counterparty and reference columns are detected automatically; headers below the first row and GBK encoding are fine; total rows and rows before the start date are skipped; re-importing the same file creates no duplicates. If any row cannot be read, nothing is imported and the rows are listed. Save legacy .xls files as .xlsx first.
+3. "Auto match" pairs one statement line with one ledger entry of the same amount within the date tolerance (default 5 days), preferring reference / document number hits.
+4. Match the rest by hand: tick items with equal totals on both sides and click "Match selected" (one-to-many is fine).
+5. For bank charges, interest or taxes not yet in the ledger, select the statement line and click "Create voucher"; after the voucher is approved, run Auto match again.
+6. Voiding, unapproving or deleting a voucher releases its matches automatically. Matched statement lines cannot be deleted until unmatched.
+
+**Reconciliation statement**: for any date, ledger balance ± outstanding items = bank statement balance ± outstanding items, and both adjusted balances should agree. An item matched to something dated after that day still counts as outstanding. A warning appears when the balance shown on the last statement line differs from the computed statement balance (incomplete import or wrong opening balance).
