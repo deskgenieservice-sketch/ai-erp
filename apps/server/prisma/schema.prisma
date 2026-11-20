@@ -48,6 +48,7 @@ model Org {
   sbs             SubContract[]      @relation("SbDept")
   sss             SubSettlement[]    @relation("SsDept")
   lbs             LoanBill[]         @relation("LbDept")
+  fas             FixedAsset[]       @relation("FaDept")
   tcs             TravelClaim[]      @relation("TcDept")
   claimsAsDept    ExpenseClaim[]     @relation("ClaimDept")
   claimLinesCost  ExpenseClaimLine[] @relation("ClaimLineCostDept")
@@ -2035,4 +2036,45 @@ model ArApSettlementLine {
 
   @@index([voucherLineId])
   @@index([settlementId])
+}
+
+// ============ 固定资产 ============
+
+/// 固定资产卡片(通用单据引擎驱动,审批后入账);折旧按年限平均法逐月计提,期间折旧额由卡片参数确定性算出
+/// docDate = 入账日期;totalAmount / baseAmount = 原值(原币 / 本位币);deptId = 使用部门(折旧费用归属)
+model FixedAsset {
+  id               String    @id @default(cuid())
+  docNo            String    @unique
+  docDate          DateTime  @db.Date
+  status           String    @default("draft")
+  deptId           String
+  ownerId          String // 保管人
+  createdById      String
+  wfInstanceId     String?
+  assetName        String
+  category         String // building / machinery / vehicle / electronic / office / other
+  spec             String?
+  location         String?
+  projectId        String? // 工程项目上的设备:折旧进合同履约成本,并记入项目帐套
+  fundingSource    String    @default("bank") // bank 银行付款 / payable 应付(其他应付款) / opening 期初已入账
+  partnerId        String? // 应付时的供应商
+  salvageRate      Decimal   @default(5) @db.Decimal(6, 2) // 预计净残值率 %
+  usefulLifeMonths Int // 预计使用月数
+  depStartPeriod   String? // 开始计提期间 YYYY-MM;空 = 入账次月
+  openingAccumDep  Decimal   @default(0) @db.Decimal(18, 2) // 期初累计折旧(系统启用前已提,本位币)
+  openingMonths    Int       @default(0) // 期初已提月数
+  expenseAccount   String? // 折旧费用科目;空 = 科目设置里的折旧费用科目
+  disposalDate     DateTime? @db.Date // 处置(报废 / 出售)日期:当月照提,次月起停提
+  disposalReason   String?
+  currency         String
+  rate             Decimal   @db.Decimal(18, 6)
+  totalAmount      Decimal   @default(0) @db.Decimal(18, 2)
+  baseAmount       Decimal   @default(0) @db.Decimal(18, 2)
+  remark           String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  dept Org @relation("FaDept", fields: [deptId], references: [id])
+
+  @@index([status])
 }

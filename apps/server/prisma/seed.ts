@@ -15,7 +15,7 @@ const D = (n: number) => new Prisma.Decimal(n);
 // ---------------- 角色 ----------------
 // 员工可发起的申请:报销、差旅、借款、业务支付、保证金,以及行政 / 人事 / 法务申请
 const EMP = ['expense:claim:view', 'expense:claim:create', 'kb:view', 'ask:use', ...['finance:travel', 'finance:loan', 'finance:payreq', 'finance:deposit', 'oa:seal', 'oa:supplies', 'oa:asset', 'hr:leave', 'hr:trip', 'hr:hiring', 'legal:contract', 'legal:poa'].flatMap((p) => [`${p}:view`, `${p}:create`])];
-const FIN_ALL = ['finance:voucher:view', 'finance:voucher:manage', 'finance:settings', 'finance:cashier'];
+const FIN_ALL = ['finance:voucher:view', 'finance:voucher:manage', 'finance:settings', 'finance:cashier', 'finance:asset:view', 'finance:asset:create'];
 const TRADE_DOCS = ['qt', 'sc', 'pq', 'rq', 'po', 'gr', 'dn', 'receipt', 'payment'];
 const TRADE_VIEW = [...TRADE_DOCS.map((d) => `trade:${d}:view`), 'trade:stock:view'];
 const TRADE_ALL = [...TRADE_VIEW, ...TRADE_DOCS.map((d) => `trade:${d}:create`)];
@@ -234,6 +234,7 @@ async function main() {
     ['sub_variation', '分包变更签证审批', 'Subcontract Variation Approval', [leader, fin, ceo(200_000)]],
     ['sub_settlement', '对下结算审批', 'Settlement Approval', [leader, fin]],
     ['loan_bill', '借款审批', 'Loan Approval', [leader, fin]],
+    ['fixed_asset', '固定资产入账审批', 'Fixed Asset Approval', [fin]],
     ['travel_claim', '差旅报销审批', 'Travel Claim Approval', [leader, fin]],
   ];
   for (const [docType, nameZh, nameEn, steps] of tradeFlows) {
@@ -301,6 +302,10 @@ async function seedFinance() {
     ['6602.09', '管理费用-快递物流费', 'Courier & logistics', 'expense', 'debit', true, 'd'],
     ['1601', '固定资产', 'Fixed assets', 'asset', 'debit', true, 'd'],
     ['1602', '累计折旧', 'Accumulated depreciation', 'asset', 'credit', true, 'd'],
+    ['1606', '固定资产清理', 'Fixed assets in disposal', 'asset', 'debit', true, ''],
+    ['6602.10', '管理费用-折旧费', 'Depreciation', 'expense', 'debit', true, 'd'],
+    ['5401.04', '合同履约成本-折旧及机械使用费', 'Contract cost - depreciation & plant', 'cost', 'debit', true, 'p'],
+    ['2241.02', '其他应付款-其他单位', 'Other payables - third parties', 'liability', 'credit', true, 'b'],
     ['2001', '短期借款', 'Short-term borrowings', 'liability', 'credit', true, ''],
     ['4103', '本年利润', 'Current year profit', 'equity', 'credit', true, ''],
     ['4104', '利润分配', 'Profit distribution', 'equity', 'credit', false, ''],

@@ -275,3 +275,17 @@ Open "Finance → AR/AP Settlement & Aging". Receivable / payable accounts are l
 - Manual: tick entries on both sides and adjust the amounts (partial settlement is fine); both totals must match.
 - Undo any settlement from the history. Voiding, unapproving or deleting a voucher releases its settlements automatically.
 - Receipts / payments dated after the as-of date, and their settlements, do not affect aging on that date.
+
+## Fixed assets and depreciation
+
+**Asset cards** ("Finance → Fixed Asset", permission `finance:asset`): acquisition date, department, cost (amount), category, project, funding, useful life in months, salvage rate, etc. After finance approval the asset is capitalised: "Paid by bank" posts Dr fixed assets / Cr bank; "On credit" credits other payables - third parties (supplier required); "Opening asset" posts nothing because the cost and accumulated depreciation are already in the opening balances. Approved cards are locked.
+
+Enter assets bought before go-live as opening assets with their accumulated depreciation and months already depreciated, and set "Depreciate from" to the go-live period.
+
+**Asset register & depreciation** ("Finance → Asset Register & Depreciation"): pick a period to see cost, monthly charge, this period's charge, accumulated depreciation, net book value and status.
+- Straight-line: monthly = cost × (1 − salvage rate) ÷ life; opening assets use remaining depreciable ÷ remaining months; the last month absorbs rounding so the asset ends exactly fully depreciated.
+- Depreciation starts the month after acquisition and includes the disposal month.
+- "Run depreciation" creates pending vouchers: Dr admin expense - depreciation (by department), or Dr contract cost - depreciation & plant for plant on construction projects (posted to the project ledger); Cr accumulated depreciation. A period is never posted twice; reverse or void the voucher to rerun.
+- "Dispose": enter the date and a note to post Dr accumulated depreciation and assets in disposal / Cr fixed assets. Record proceeds, costs and the gain or loss with a separate voucher from "assets in disposal".
+
+Not yet supported: units-of-production or accelerated methods, asset changes (cost or life adjustments), impairment.

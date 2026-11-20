@@ -203,4 +203,64 @@ export const depositPayment: DocDef = {
   launchGroup: FIN_GROUP,
 };
 
-export const FINANCE_DEFS = [loanBill, travelClaim, paymentRequest, depositPayment];
+// ---------------- 固定资产卡片 ----------------
+
+const ASSET_CATEGORIES = [
+  { value: 'building', labelZh: '房屋及建筑物', labelEn: 'Buildings' },
+  { value: 'machinery', labelZh: '机器设备', labelEn: 'Machinery' },
+  { value: 'vehicle', labelZh: '运输设备', labelEn: 'Vehicles' },
+  { value: 'electronic', labelZh: '电子设备', labelEn: 'Electronics' },
+  { value: 'office', labelZh: '办公家具', labelEn: 'Office furniture' },
+  { value: 'other', labelZh: '其他', labelEn: 'Other' },
+];
+const FUNDING = [
+  { value: 'bank', labelZh: '银行付款', labelEn: 'Paid by bank' },
+  { value: 'payable', labelZh: '应付(其他应付款)', labelEn: 'On credit (other payables)' },
+  { value: 'opening', labelZh: '期初资产(已在期初余额中)', labelEn: 'Opening asset (in opening balances)' },
+];
+
+export const fixedAsset: DocDef = {
+  code: 'fixed_asset', nameZh: '固定资产卡片', nameEn: 'Fixed Asset', prefix: 'ZC', perm: 'finance:asset',
+  model: 'fixedAsset', sections: [...SECTIONS, { key: 'dep', titleZh: '折旧', titleEn: 'Depreciation' }], amountFromHeader: true,
+  fields: [
+    { key: 'assetName', labelZh: '资产名称', labelEn: 'Asset Name', type: 'text', required: true, section: 'basic', span: 12, list: true },
+    { key: 'category', labelZh: '资产类别', labelEn: 'Category', type: 'select', options: ASSET_CATEGORIES, required: true, section: 'basic', list: true },
+    { key: 'spec', labelZh: '规格型号', labelEn: 'Spec / Model', type: 'text', section: 'basic' },
+    { key: 'location', labelZh: '存放地点', labelEn: 'Location', type: 'text', section: 'basic' },
+    { key: 'projectId', labelZh: '项目(PJ)', labelEn: 'Project (PJ)', type: 'ref', ref: 'project', section: 'basic', list: true },
+    { key: 'fundingSource', labelZh: '资金来源', labelEn: 'Funding', type: 'select', options: FUNDING, required: true, section: 'biz' },
+    { key: 'partnerId', labelZh: '供应商(应付时必填)', labelEn: 'Supplier (on credit)', type: 'ref', ref: 'partner', section: 'biz' },
+    { key: 'usefulLifeMonths', labelZh: '使用月数', labelEn: 'Useful Life (months)', type: 'number', required: true, section: 'dep', list: true, precision: 0 },
+    { key: 'salvageRate', labelZh: '净残值率 %', labelEn: 'Salvage Rate %', type: 'number', section: 'dep', precision: 2 },
+    { key: 'depStartPeriod', labelZh: '开始计提期间(空 = 入账次月)', labelEn: 'Depreciate From (blank = next month)', type: 'text', section: 'dep' },
+    { key: 'expenseAccount', labelZh: '折旧费用科目(空 = 默认)', labelEn: 'Expense Account (blank = default)', type: 'text', section: 'dep' },
+    { key: 'openingAccumDep', labelZh: '期初累计折旧', labelEn: 'Opening Accum. Depreciation', type: 'money', section: 'dep' },
+    { key: 'openingMonths', labelZh: '期初已提月数', labelEn: 'Months Already Depreciated', type: 'number', section: 'dep', precision: 0 },
+    { key: 'disposalDate', labelZh: '处置日期', labelEn: 'Disposal Date', type: 'date', readonly: true, section: 'dep', list: true },
+    { key: 'disposalReason', labelZh: '处置说明', labelEn: 'Disposal Note', type: 'text', readonly: true, section: 'dep', span: 12 },
+  ],
+  headerSchema: z.object({
+    assetName: z.string().trim().min(1).max(100), category: z.enum(['building', 'machinery', 'vehicle', 'electronic', 'office', 'other']),
+    spec: optStr(100), location: optStr(100), projectId: optId,
+    fundingSource: z.enum(['bank', 'payable', 'opening']).default('bank'), partnerId: optId,
+    usefulLifeMonths: z.coerce.number().int().min(1).max(1200), salvageRate: z.coerce.number().min(0).max(100).default(5),
+    depStartPeriod: z.string().trim().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'YYYY-MM').nullish().transform((v) => v || null),
+    expenseAccount: z.string().trim().regex(/^[0-9.]{1,40}$/).nullish().transform((v) => v || null),
+    openingAccumDep: money, openingMonths: z.coerce.number().int().min(0).max(1200).default(0),
+  }),
+  title: (d) => String(d.assetName),
+  validate: async (db, d) => {
+    if (d.fundingSource === 'payable' && !d.partnerId) throw new BizException('finance.assetPartner');
+    if (num(d.openingMonths) >= num(d.usefulLifeMonths) && num(d.openingMonths) > 0) throw new BizException('finance.assetMonths');
+    if (num(d.openingAccumDep) > num(d.baseAmount) * (1 - num(d.salvageRate) / 100) + 0.005) throw new BizException('finance.assetAccum');
+    if (d.expenseAccount) {
+      const a = await db.account.findUnique({ where: { code: String(d.expenseAccount) } });
+      if (!a || !a.isLeaf || !a.isActive) throw new BizException('finance.accountInvalid', 400, { row: 1, code: String(d.expenseAccount) });
+    }
+  },
+  defaults: () => ({ fundingSource: 'bank', salvageRate: 5, usefulLifeMonths: 60, openingAccumDep: 0, openingMonths: 0 }),
+  app: { category: 'finance', icon: 'BuildOutlined', color: '#2f54eb', sort: 6 },
+  launchGroup: FIN_GROUP,
+};
+
+export const FINANCE_DEFS = [loanBill, travelClaim, paymentRequest, depositPayment, fixedAsset];

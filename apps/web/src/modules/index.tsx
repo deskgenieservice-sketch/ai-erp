@@ -47,6 +47,7 @@ const StatementsPage = lazy(() => import('./finance/StatementsPage'));
 const FinanceSettingsPage = lazy(() => import('./finance/FinanceSettingsPage'));
 const CashierPage = lazy(() => import('./finance/CashierPage'));
 const ArApPage = lazy(() => import('./finance/ArApPage'));
+const AssetRegisterPage = lazy(() => import('./finance/AssetRegisterPage'));
 const CodeRulesPage = lazy(() => import('./admin/CodeRulesPage'));
 const PrintTemplatesPage = lazy(() => import('./admin/PrintTemplatesPage'));
 
@@ -124,6 +125,8 @@ const expense: FrontModule = {
       { key: 'fin-vouchers', labelKey: 'menu.vouchers', path: '/finance/vouchers', perm: 'finance:voucher:view' },
       { key: 'fin-tb', labelKey: 'menu.trialBalance', path: '/finance/trial-balance', perm: 'finance:voucher:view' },
       { key: 'fin-ledger', labelKey: 'menu.ledger', path: '/finance/ledger', perm: 'finance:voucher:view' },
+      { key: 'biz-fixed_asset', labelKey: 'doctype.fixed_asset', path: '/biz/fixed_asset', perm: 'finance:asset:view' },
+      { key: 'fin-assets', labelKey: 'menu.assets', path: '/finance/assets', perm: 'finance:asset:view' },
       { key: 'fin-arap', labelKey: 'menu.arap', path: '/finance/arap', perm: 'finance:voucher:view' },
       { key: 'fin-statements', labelKey: 'menu.statements', path: '/finance/statements', perm: 'finance:voucher:view' },
       { key: 'fin-opening', labelKey: 'menu.openingBalance', path: '/finance/opening', perm: 'finance:voucher:view' },
@@ -143,6 +146,7 @@ const expense: FrontModule = {
     { path: '/finance/ledger', element: <LedgerPage />, titleKey: 'menu.ledger', perm: 'finance:voucher:view' },
     { path: '/finance/close', element: <PeriodClosePage />, titleKey: 'menu.periodClose', perm: 'finance:voucher:view' },
     { path: '/finance/statements', element: <StatementsPage />, titleKey: 'menu.statements', perm: 'finance:voucher:view' },
+    { path: '/finance/assets', element: <AssetRegisterPage />, titleKey: 'menu.assets', perm: 'finance:asset:view' },
     { path: '/finance/arap', element: <ArApPage />, titleKey: 'menu.arap', perm: 'finance:voucher:view' },
     { path: '/finance/cashier', element: <CashierPage />, titleKey: 'menu.cashier', perm: 'finance:cashier' },
     { path: '/finance/settings', element: <FinanceSettingsPage />, titleKey: 'menu.financeSettings', perm: 'finance:settings' },
