@@ -265,7 +265,6 @@ const masterdata: FrontModule = {
       { key: 'md-account', labelKey: 'menu.mdAccount', path: '/masterdata/account', perm: 'masterdata:view' },
       { key: 'md-bank', labelKey: 'menu.mdBankAccount', path: '/masterdata/bank-account', perm: 'masterdata:view' },
       { key: 'md-tax', labelKey: 'menu.mdTaxCode', path: '/masterdata/tax-code', perm: 'masterdata:view' },
-      { key: 'md-subject', labelKey: 'menu.mdSubject', path: '/masterdata/expense-subject', perm: 'masterdata:view' },
     ],
   }],
   routes: [{ path: '/masterdata/:entity', element: <MasterDataPage />, titleKey: 'menu.masterdata', perm: 'masterdata:view' }],

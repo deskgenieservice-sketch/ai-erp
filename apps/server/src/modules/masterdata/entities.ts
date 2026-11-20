@@ -28,7 +28,7 @@ export interface FieldDef {
 export interface EntityDef {
   key: string;
   /** Prisma 模型的 delegate 名 */
-  model: 'currency' | 'exchangeRate' | 'expenseSubject' | 'project' | 'partner' | 'item' | 'warehouse' | 'account' | 'bankAccount' | 'taxCode';
+  model: 'currency' | 'exchangeRate' | 'project' | 'partner' | 'item' | 'warehouse' | 'account' | 'bankAccount' | 'taxCode';
   /** 维护权限(默认 masterdata:manage),如会计科目只允许财务维护 */
   managePerm?: string;
   idField: 'id' | 'code';
@@ -91,19 +91,6 @@ export const ENTITIES: EntityDef[] = [
       currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/, 'ISO 4217, e.g. USD'),
       effectiveDate: dateField, rate: z.number().positive().max(1e6), remark: opt(100),
     }),
-  },
-  {
-    key: 'expense-subject', model: 'expenseSubject', idField: 'id', nameZh: '费用科目', nameEn: 'Expense Types',
-    activeField: { key: 'isActive', activeValue: true, inactiveValue: false },
-    searchFields: ['code', 'nameZh', 'nameEn'], orderBy: { sort: 'asc' },
-    fields: [
-      { key: 'code', type: 'text', labelZh: '科目编码', labelEn: 'Code', required: true, list: true, width: 120 },
-      { key: 'nameZh', type: 'text', labelZh: '中文名称', labelEn: 'Name (ZH)', required: true, list: true, translateTo: 'nameEn' },
-      { key: 'nameEn', type: 'text', labelZh: '英文名称', labelEn: 'Name (EN)', required: true, list: true },
-      { key: 'accountCode', type: 'text', labelZh: '对应会计科目', labelEn: 'GL Account', list: true, width: 130 },
-      { key: 'sort', type: 'number', labelZh: '排序', labelEn: 'Sort', width: 80, list: true },
-    ],
-    schema: z.object({ code: codeField, nameZh: str(40).min(1), nameEn: str(80).min(1), accountCode: opt(40), sort: z.number().int().min(0).default(0) }),
   },
   {
     key: 'project', model: 'project', autoCode: 'project', idField: 'id', nameZh: '项目档案', nameEn: 'Projects',
@@ -201,6 +188,7 @@ export const ENTITIES: EntityDef[] = [
       { key: 'auxPartner', type: 'boolean', labelZh: '往来核算', labelEn: 'Partner', list: true, width: 70 },
       { key: 'auxEmployee', type: 'boolean', labelZh: '员工核算', labelEn: 'Employee' },
       { key: 'auxContract', type: 'boolean', labelZh: '合同核算', labelEn: 'Contract', list: true, width: 70 },
+      { key: 'reimbursable', type: 'boolean', labelZh: '可报销(出现在报销单费用科目里)', labelEn: 'Reimbursable', list: true, width: 80 },
       { key: 'fxRevalue', type: 'boolean', labelZh: '期末调汇', labelEn: 'FX Revaluation', list: true, width: 80 },
       { key: 'externalCode', type: 'text', labelZh: '外部财务系统科目编码', labelEn: 'External Code', list: true, width: 140 },
     ],
@@ -208,7 +196,7 @@ export const ENTITIES: EntityDef[] = [
       code: z.string().trim().min(1).max(40).regex(/^[0-9.]+$/, 'digits and dots'), nameZh: str(60).min(1), nameEn: str(120).min(1),
       parentCode: opt(40), category: z.enum(['asset', 'liability', 'equity', 'cost', 'income', 'expense']), direction: z.enum(['debit', 'credit']),
       isLeaf: z.boolean().default(true), auxDept: z.boolean().default(false), auxProject: z.boolean().default(false), auxPartner: z.boolean().default(false),
-      auxEmployee: z.boolean().default(false), auxContract: z.boolean().default(false), fxRevalue: z.boolean().default(false), externalCode: opt(40),
+      auxEmployee: z.boolean().default(false), auxContract: z.boolean().default(false), reimbursable: z.boolean().default(false), fxRevalue: z.boolean().default(false), externalCode: opt(40),
     }),
   },
   {

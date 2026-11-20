@@ -77,7 +77,7 @@ check("按客户分组:分组列显示编码 + 名称", r["rows"] and all(isinst
 r = ok(run("zhoushi", {"dataset": "owner_measurement", "metrics": [{"field": "baseAmount", "agg": "sum"}], "groupBy": [{"field": "docDate", "granularity": "month"}],
                        "filters": [{"field": "docDate", "op": "between", "value": ["2026-01-01", "2026-12-31"]}]}))
 check("按月分组且按月份升序", r["rows"] and [x["g0"] for x in r["rows"]] == sorted(x["g0"] for x in r["rows"]) and len(r["rows"][0]["g0"]) == 7, r["rows"][:3])
-r = ok(run("zhoushi", {"dataset": "expense_claim_line", "metrics": [{"field": "baseAmount", "agg": "sum"}], "groupBy": [{"field": "subjectId"}], "includeAllStatus": True}))
+r = ok(run("zhoushi", {"dataset": "expense_claim_line", "metrics": [{"field": "baseAmount", "agg": "sum"}], "groupBy": [{"field": "accountCode"}], "includeAllStatus": True}))
 check("报销明细按费用科目汇总", r["rows"] and r["dataset"]["code"] == "expense_claim_line")
 r = ok(run("zhoushi", {"dataset": "main_contract", "metrics": [{"field": "*", "agg": "count"}], "groupBy": [{"field": "status"}], "includeAllStatus": True}))
 check("状态分组显示中文名称", all(x["g0"] in ("草稿", "审批中", "已审批", "已驳回", "已撤回") for x in r["rows"]), r["rows"])
@@ -110,13 +110,13 @@ check("引用字段按名称筛选(客户名含 FCT)", r["rows"][0]["m0"] > 0, r
 
 print("④ 重复报销拦截")
 md = lambda p: ok(call("GET", f"/masterdata/{p}", T["zhangsan"]))
-subject = md("expense-subjects")[0]["id"]
+subject = md("expense-accounts")[0]["code"]
 dflt = ok(call("GET", "/expense/claims/defaults", T["zhangsan"]))
 
 
 def claim(invoice_nos):
     body = {"docDate": dflt["docDate"], "deptId": dflt["deptId"], "claimantId": dflt["claimantId"], "attachmentCount": 1, "reason": "发票查重测试",
-            "lines": [{"subjectId": subject, "currency": "CNY", "amount": 100, "invoiceNo": n} for n in invoice_nos]}
+            "lines": [{"accountCode": subject, "currency": "CNY", "amount": 100, "invoiceNo": n} for n in invoice_nos]}
     return ok(call("POST", "/expense/claims", T["zhangsan"], body))["id"]
 
 

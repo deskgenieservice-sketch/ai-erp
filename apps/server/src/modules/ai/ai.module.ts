@@ -87,33 +87,33 @@ class AiController {
   /** 报销智能填单:一段口语/行程/发票文字 → 费用明细行 */
   @Post('expense/parse')
   async parseExpense(@Body(new ZodPipe(parseSchema)) dto: z.infer<typeof parseSchema>) {
-    const [subjects, currencies, projects] = await Promise.all([
-      this.prisma.expenseSubject.findMany({ where: { isActive: true } }),
+    const [accounts, currencies, projects] = await Promise.all([
+      this.prisma.account.findMany({ where: { reimbursable: true, isLeaf: true, isActive: true } }),
       this.prisma.currency.findMany(),
       this.prisma.project.findMany({ where: { status: 'active' } }),
     ]);
     const prompt = [
-      '把用户描述的费用拆成报销明细行,只输出 JSON:{"reason":"简短报销事由(≤30字)","lines":[{"subjectCode":"","projectCode":"或null","occurDate":"YYYY-MM-DD或null","currency":"ISO币种","amount":数字,"description":"≤30字说明"}]}',
-      `可选费用科目(code=名称):${subjects.map((s) => `${s.code}=${s.nameZh}`).join(';')}`,
+      '把用户描述的费用拆成报销明细行,只输出 JSON:{"reason":"简短报销事由(≤30字)","lines":[{"accountCode":"","projectCode":"或null","occurDate":"YYYY-MM-DD或null","currency":"ISO币种","amount":数字,"description":"≤30字说明"}]}',
+      `可选费用科目(会计科目编码=名称):${accounts.map((a) => `${a.code}=${a.nameZh}`).join(';')}`,
       `可选币种:${currencies.map((c) => `${c.code}=${c.nameZh}`).join(';')}`,
       `可选项目(code=名称):${projects.map((p) => `${p.code}=${p.nameZh}`).join(';')}`,
       `今天是 ${new Date().toISOString().slice(0, 10)}。金额不确定时不要编造,跳过该行。`,
     ].join('\n');
-    const out = await this.llm.chatJson<{ reason?: string; lines?: { subjectCode?: string; projectCode?: string | null; occurDate?: string | null; currency?: string; amount?: number; description?: string }[] }>([
+    const out = await this.llm.chatJson<{ reason?: string; lines?: { accountCode?: string; projectCode?: string | null; occurDate?: string | null; currency?: string; amount?: number; description?: string }[] }>([
       { role: 'system', content: prompt },
       { role: 'user', content: dto.text },
     ]);
     // 模型输出一律按白名单回填,不认识的科目/币种丢弃,避免脏数据进单据
     const lines = (out.lines ?? [])
       .map((l) => ({
-        subjectId: subjects.find((s) => s.code === l.subjectCode)?.id,
+        accountCode: accounts.find((a) => a.code === l.accountCode)?.code,
         projectId: projects.find((p) => p.code === l.projectCode)?.id ?? null,
         occurDate: l.occurDate && /^\d{4}-\d{2}-\d{2}$/.test(l.occurDate) ? l.occurDate : null,
         currency: currencies.find((c) => c.code === l.currency)?.code ?? 'CNY',
         amount: Number(l.amount),
         description: (l.description ?? '').slice(0, 200),
       }))
-      .filter((l) => l.subjectId && Number.isFinite(l.amount) && l.amount > 0);
+      .filter((l) => l.accountCode && Number.isFinite(l.amount) && l.amount > 0);
     return { reason: (out.reason ?? '').slice(0, 100), lines };
   }
 

@@ -32,7 +32,7 @@ const DOC_TYPE = 'expense_claim';
 
 interface LineRow {
   key: string;
-  subjectId?: string;
+  accountCode?: string;
   projectId?: string | null;
   costDeptId?: string | null;
   occurDate?: string | null;
@@ -148,7 +148,7 @@ export default function ExpenseFormPage() {
     const v = form.getFieldsValue(true);
     if (!lines.length) throw new ApiError(t('doc.lineInvalid', { row: 1, field: t('expense.line.subject') }), 400);
     lines.forEach((l, i) => {
-      const missing = !l.subjectId ? 'subject' : !l.currency ? 'currency' : !(Number(l.amount) > 0) ? 'amount' : null;
+      const missing = !l.accountCode ? 'subject' : !l.currency ? 'currency' : !(Number(l.amount) > 0) ? 'amount' : null;
       if (missing) throw new ApiError(t('doc.lineInvalid', { row: i + 1, field: t(`expense.line.${missing}`) }), 400);
     });
     return {
@@ -162,7 +162,7 @@ export default function ExpenseFormPage() {
       payeeBank: v.payeeBank || null,
       payeeAccount: v.payeeAccount || null,
       lines: lines.map((l) => ({
-        subjectId: l.subjectId, projectId: l.projectId || null, costDeptId: l.costDeptId || null,
+        accountCode: l.accountCode, projectId: l.projectId || null, costDeptId: l.costDeptId || null,
         occurDate: l.occurDate || null, currency: l.currency, amount: Number(l.amount), description: l.description || null, invoiceNo: l.invoiceNo || null,
       })),
     };
@@ -261,9 +261,9 @@ export default function ExpenseFormPage() {
   const cols: ColumnsType<LineRow> = [
     { title: t('common.seq'), width: 56, align: 'center', render: (_, __, i) => i + 1 },
     {
-      title: <Req>{t('expense.line.subject')}</Req>, width: 150, dataIndex: 'subjectId',
-      render: (v, r) => ro ? pickName(md.subjects.find((s) => s.id === v))
-        : <Select size="small" className="w-full" showSearch optionFilterProp="label" value={v} status={v ? undefined : 'error'} onChange={(x) => patchLine(r.key, { subjectId: x })} options={md.subjects.map((s) => ({ value: s.id, label: pickName(s) }))} />,
+      title: <Req>{t('expense.line.subject')}</Req>, width: 210, dataIndex: 'accountCode',
+      render: (v, r) => ro ? (v ? `${v} ${pickName(md.expenseAccounts.find((s) => s.code === v))}` : '')
+        : <Select size="small" className="w-full" showSearch optionFilterProp="label" value={v} status={v ? undefined : 'error'} onChange={(x) => patchLine(r.key, { accountCode: x })} options={md.expenseAccounts.map((s) => ({ value: s.code, label: `${s.code} ${pickName(s)}` }))} />,
     },
     {
       title: t('expense.line.project'), width: 200, dataIndex: 'projectId',
@@ -438,7 +438,7 @@ export default function ExpenseFormPage() {
         open={invoiceOpen}
         onClose={() => setInvoiceOpen(false)}
         onApply={(l) => {
-          setLines((ls) => [...ls, { ...l, subjectId: l.subjectId ?? undefined, key: newKey(), costDeptId: form.getFieldValue('deptId') }]);
+          setLines((ls) => [...ls, { ...l, accountCode: l.accountCode ?? undefined, key: newKey(), costDeptId: form.getFieldValue('deptId') }]);
           setInvoiceOpen(false);
         }}
       />
@@ -461,7 +461,7 @@ function Req({ children }: { children: React.ReactNode }) {
   return <span><span style={{ color: '#ff4d4f' }}>*</span>{children}</span>;
 }
 
-interface ParsedLine { subjectId: string; projectId: string | null; occurDate: string | null; currency: string; amount: number; description: string }
+interface ParsedLine { accountCode: string; projectId: string | null; occurDate: string | null; currency: string; amount: number; description: string }
 
 /** AI 智能填单弹窗 */
 function AiFillModal({ open, onClose, onApply }: { open: boolean; onClose: () => void; onApply: (r: { reason: string; lines: ParsedLine[] }) => void }) {
@@ -510,7 +510,7 @@ function AiFillModal({ open, onClose, onApply }: { open: boolean; onClose: () =>
             pagination={false}
             dataSource={result.lines}
             columns={[
-              { title: t('expense.line.subject'), render: (_, l) => pickName(md?.subjects.find((s) => s.id === l.subjectId)) },
+              { title: t('expense.line.subject'), render: (_, l) => pickName(md?.expenseAccounts.find((s) => s.code === l.accountCode)) },
               { title: t('expense.line.occurDate'), dataIndex: 'occurDate' },
               { title: t('expense.line.currency'), dataIndex: 'currency' },
               { title: t('expense.line.amount'), dataIndex: 'amount', align: 'right', render: (v) => money(v) },
@@ -529,7 +529,7 @@ interface InvoiceResult {
     currency: string | null; amount: number | null; taxAmount: number | null; totalAmount: number | null; items: { name: string; amount: number | null }[];
   };
   duplicate: { id: string; docNo: string; status: string } | null;
-  line: { subjectId: string | null; occurDate: string | null; currency: string; amount: number; invoiceNo: string | null; description: string } | null;
+  line: { accountCode: string | null; occurDate: string | null; currency: string; amount: number; invoiceNo: string | null; description: string } | null;
 }
 
 /** 发票识别:上传发票图片 / PDF,核对识别结果后追加为一行明细;发票已被报销过时给出提示 */
@@ -574,7 +574,7 @@ function InvoiceScanModal({ open, onClose, onApply }: {
           <Descriptions.Item label={t('invoice.amount')}>{inv.amount === null ? '—' : money(inv.amount)}</Descriptions.Item>
           <Descriptions.Item label={t('invoice.tax')}>{inv.taxAmount === null ? '—' : money(inv.taxAmount)}</Descriptions.Item>
           <Descriptions.Item label={t('invoice.total')}>{inv.totalAmount === null ? '—' : `${inv.currency ?? ''} ${money(inv.totalAmount)}`}</Descriptions.Item>
-          <Descriptions.Item label={t('expense.line.subject')}>{result?.line?.subjectId ? pickName(md?.subjects.find((s) => s.id === result.line!.subjectId)) : t('invoice.pickSubject')}</Descriptions.Item>
+          <Descriptions.Item label={t('expense.line.subject')}>{result?.line?.accountCode ? pickName(md?.expenseAccounts.find((s) => s.code === result.line!.accountCode)) : t('invoice.pickSubject')}</Descriptions.Item>
           {!!inv.items.length && <Descriptions.Item label={t('invoice.items')} span={2}>{inv.items.map((x) => `${x.name}${x.amount !== null ? ` ${money(x.amount)}` : ''}`).join(';')}</Descriptions.Item>}
         </Descriptions>
       )}

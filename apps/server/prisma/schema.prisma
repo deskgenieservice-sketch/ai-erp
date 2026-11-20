@@ -164,18 +164,6 @@ model ExchangeRate {
   @@index([currency, effectiveDate(sort: Desc)])
 }
 
-model ExpenseSubject {
-  id          String  @id @default(cuid())
-  code        String  @unique
-  nameZh      String
-  nameEn      String
-  accountCode String? // 对应会计科目(末级),生成凭证时使用
-  isActive    Boolean @default(true)
-  sort        Int     @default(0)
-
-  claimLines ExpenseClaimLine[]
-}
-
 model Project {
   id         String   @id @default(cuid())
   code       String   @unique
@@ -309,7 +297,7 @@ model ExpenseClaimLine {
   claimId     String
   claim       ExpenseClaim @relation(fields: [claimId], references: [id], onDelete: Cascade)
   seq         Int
-  subjectId   String
+  accountCode String // 会计科目(可报销的末级费用科目);生成凭证直接用,工程项目上的费用转合同履约成本
   projectId   String?
   costDeptId  String?
   occurDate   DateTime?    @db.Date
@@ -320,9 +308,8 @@ model ExpenseClaimLine {
   description String?
   invoiceNo   String? // 发票号码(提交时查重复报销)
 
-  subject  ExpenseSubject @relation(fields: [subjectId], references: [id])
-  project  Project?       @relation(fields: [projectId], references: [id])
-  costDept Org?           @relation("ClaimLineCostDept", fields: [costDeptId], references: [id])
+  project  Project? @relation(fields: [projectId], references: [id])
+  costDept Org?     @relation("ClaimLineCostDept", fields: [costDeptId], references: [id])
 
   @@index([claimId])
   @@index([invoiceNo])
@@ -1162,6 +1149,7 @@ model Account {
   auxEmployee  Boolean  @default(false) // 辅助核算:员工
   auxContract  Boolean  @default(false) // 辅助核算:合同(CT)
   externalCode String? // 外部财务系统科目编码(未填时推送用本系统编码)
+  reimbursable Boolean  @default(false) // 可报销:出现在报销单 / 业务支付的费用科目下拉里
   fxRevalue    Boolean  @default(false) // 期末调汇:外币原币余额按期末汇率重估(银行、往来等货币性科目)
   isActive     Boolean  @default(true)
   sort         Int      @default(0)
@@ -1897,7 +1885,7 @@ model PaymentRequest {
   payType      String // expense 费用 / prepay 预付款 / tax 税费
   payeeId      String
   projectId    String?
-  subjectId    String? // 费用科目(费用类必填)
+  accountCode  String? // 费用科目 = 会计科目(费用类必填)
   purpose      String
   bankAccount  String?
   currency     String

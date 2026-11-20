@@ -50,9 +50,13 @@ class MasterdataLookupController {
     return [...rates].map(([code, r]) => ({ code, rate: r.rate.toString(), source: r.source, effectiveDate: r.effectiveDate?.toISOString().slice(0, 10) ?? null }));
   }
 
-  @Get('expense-subjects')
-  subjects() {
-    return this.prisma.expenseSubject.findMany({ where: { isActive: true }, orderBy: { sort: 'asc' } });
+  /** 可报销的会计科目(报销单 / 业务支付的费用科目下拉);在「会计科目」上勾选「可报销」维护 */
+  @Get('expense-accounts')
+  expenseAccounts() {
+    return this.prisma.account.findMany({
+      where: { reimbursable: true, isLeaf: true, isActive: true }, orderBy: [{ sort: 'asc' }, { code: 'asc' }],
+      select: { code: true, nameZh: true, nameEn: true, auxDept: true, auxProject: true },
+    });
   }
 
   @Get('projects')
@@ -462,7 +466,6 @@ export class MasterdataModule implements OnModuleInit {
         { code: 'projects', category: 'masterdata', nameZh: '项目档案', nameEn: 'Projects', icon: 'ProjectOutlined', color: '#722ed1', ...ready('/masterdata/project'), sort: 3 },
         { code: 'currency', category: 'masterdata', nameZh: '币种与汇率', nameEn: 'Currencies & FX', icon: 'DollarOutlined', color: '#52c41a', ...ready('/masterdata/currency'), sort: 4 },
         { code: 'warehouses', category: 'masterdata', nameZh: '仓库', nameEn: 'Warehouses', icon: 'InboxOutlined', color: '#faad14', ...ready('/masterdata/warehouse'), sort: 6 },
-        { code: 'subjects', category: 'masterdata', nameZh: '费用科目', nameEn: 'Expense Types', icon: 'AccountBookOutlined', color: '#1677ff', ...ready('/masterdata/expense-subject'), sort: 5 },
       ],
     });
   }

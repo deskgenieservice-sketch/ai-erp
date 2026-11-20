@@ -185,16 +185,16 @@ export const POSTING_RULES: Record<string, PostingRule> = {
 
   /** 通用报销:借 费用(按费用科目映射 / 工程项目进合同履约成本)  贷 其他应付款-员工报销;按项目拆分组 */
   expense_claim: async (ctx, id) => {
-    const c = await ctx.db.expenseClaim.findUnique({ where: { id }, include: { lines: { include: { subject: true } } } });
+    const c = await ctx.db.expenseClaim.findUnique({ where: { id }, include: { lines: true } });
     if (!c) return null;
     const cur = { currency: 'CNY', rate: 1 }; // 报销单明细已折为本位币
     const byProject = new Map<string | null, DraftLine[]>();
     for (const l of c.lines) {
       const projectId = l.projectId ?? null;
-      const account = (await ctx.isEngProject(projectId)) ? ctx.account('contractCostOther') : l.subject.accountCode;
-      if (!account) throw new BizException('finance.subjectUnmapped', 400, { subject: l.subject.nameZh });
+      // 报销明细上就是会计科目;工程项目上的费用按会计政策转合同履约成本
+      const account = (await ctx.isEngProject(projectId)) ? ctx.account('contractCostOther') : l.accountCode;
       const lines = byProject.get(projectId) ?? [];
-      lines.push(ctx.dr(`${c.reason} - ${l.subject.nameZh}`, account, l.baseAmount, cur, { deptId: l.costDeptId ?? c.deptId, projectId, employeeId: c.claimantId }));
+      lines.push(ctx.dr(`${c.reason}${l.description ? ` - ${l.description}` : ''}`.slice(0, 200), account, l.baseAmount, cur, { deptId: l.costDeptId ?? c.deptId, projectId, employeeId: c.claimantId }));
       byProject.set(projectId, lines);
     }
     const groups: DraftGroup[] = [...byProject.entries()].map(([projectId, lines]) => {
@@ -289,9 +289,8 @@ export const POSTING_RULES: Record<string, PostingRule> = {
     else if (p.payType === 'tax') account = ctx.account('taxPayable');
     else if (await ctx.isEngProject(p.projectId)) account = ctx.account('contractCostOther');
     else {
-      const subject = p.subjectId ? await ctx.db.expenseSubject.findUnique({ where: { id: p.subjectId } }) : null;
-      if (!subject?.accountCode) throw new BizException('finance.subjectUnmapped', 400, { subject: subject?.nameZh ?? '' });
-      account = subject.accountCode;
+      if (!p.accountCode) throw new BizException('finance.payreqSubject');
+      account = p.accountCode;
     }
     const lines = [
       ctx.dr(`支付 ${p.purpose}`.slice(0, 200), account, p.totalAmount, cur, { deptId: p.deptId, projectId: p.projectId, partnerId: p.payeeId }),

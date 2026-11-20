@@ -224,13 +224,13 @@ try:
     pbook = next((b for b in books if b["projectId"] == ps["projectId"]), None)
     check("立项生成 PJ 编码并开设项目帐套(挂在公司帐套下)", pbook is not None and pbook["code"] == ps["projectCode"] and pbook["parentId"] == hq["id"], pbook)
 
-    subjects = {s["code"]: s["id"] for s in ok(call("GET", "/masterdata/expense-subjects", T["zhangsan"]))}
+    subjects = {s["code"]: s["code"] for s in ok(call("GET", "/masterdata/expense-accounts", T["zhangsan"]))}
     projects = {p["code"]: p["id"] for p in ok(call("GET", "/masterdata/projects", T["zhangsan"]))}
     defaults = ok(call("GET", "/expense/claims/defaults", T["zhangsan"]))
     claim = ok(call("POST", "/expense/claims", T["zhangsan"], {
         "docDate": TODAY, "deptId": defaults["deptId"], "claimantId": defaults["claimantId"], "attachmentCount": 2, "reason": "两个项目现场费用",
-        "lines": [{"subjectId": subjects["6609"], "projectId": ps["projectId"], "currency": "CNY", "amount": 800},
-                  {"subjectId": subjects["6602"], "projectId": projects["PJ20260002"], "currency": "CNY", "amount": 300}],
+        "lines": [{"accountCode": subjects["5401.02"], "projectId": ps["projectId"], "currency": "CNY", "amount": 800},
+                  {"accountCode": subjects["6602.02"], "projectId": projects["PJ20260002"], "currency": "CNY", "amount": 300}],
     }))
     ok(call("POST", f"/expense/claims/{claim['id']}/submit", T["zhangsan"], {}))
     approve_all("expense_claim", claim["id"], path_prefix="/expense")
@@ -240,6 +240,21 @@ try:
     pv = voucher(by_book[ps["projectCode"]]["id"])
     check("项目帐套凭证借贷平衡且记合同履约成本", pv["totalDebit"] == pv["totalCredit"] == "800" and any(l["accountCode"].startswith("5401") for l in pv["lines"]), (pv["totalDebit"], pv["totalCredit"]))
     check("凭证号按帐套编号", pv["voucherNo"].startswith(f"记-{ps['projectCode']}-"), pv["voucherNo"])
+
+    # 报销费用科目直接就是会计科目:下拉只列可报销的末级科目,凭证直接用所选科目,具体内容进摘要
+    check("费用科目下拉只列可报销的会计科目", "6602.04" in subjects and "1002" not in subjects and "6602" not in subjects, sorted(subjects))
+    bad = call("POST", "/expense/claims", T["zhangsan"], {
+        "docDate": TODAY, "deptId": defaults["deptId"], "claimantId": defaults["claimantId"], "attachmentCount": 1, "reason": "非报销科目",
+        "lines": [{"accountCode": "1002", "currency": "CNY", "amount": 10}]})
+    check("选不可报销的科目被拒绝", bad[0] == 400)
+    ent = ok(call("POST", "/expense/claims", T["zhangsan"], {
+        "docDate": TODAY, "deptId": defaults["deptId"], "claimantId": defaults["claimantId"], "attachmentCount": 1, "reason": "客户来访",
+        "lines": [{"accountCode": "6602.04", "currency": "CNY", "amount": 260, "description": "阿布贾工作午餐"}]}))
+    ok(call("POST", f"/expense/claims/{ent['id']}/submit", T["zhangsan"], {}))
+    approve_all("expense_claim", ent["id"], path_prefix="/expense")
+    ev = voucher(vouchers_of(ent["docNo"])[0]["id"])
+    dl = next(l for l in ev["lines"] if float(l["debit"]) > 0)
+    check("凭证借方直接用报销所选科目,摘要带具体内容", dl["accountCode"] == "6602.04" and "阿布贾工作午餐" in dl["summary"], dl)
 
     print("③ 审核与推送(Webhook 模拟财务系统)")
     ok(call("PUT", "/finance/books/" + hq["id"], T["wangwu"], {**{k: hq[k] for k in ["code", "nameZh", "nameEn", "startPeriod"]}, "parentId": None, "externalCode": "KD-HQ", "closedPeriod": None, "isActive": True}))
@@ -324,7 +339,7 @@ try:
     dflt = ok(call("GET", "/expense/claims/defaults", T["zhangsan"]))
     claim = ok(call("POST", "/expense/claims", T["zhangsan"], {
         "docDate": "2001-06-02", "deptId": dflt["deptId"], "claimantId": dflt["claimantId"], "attachmentCount": 0, "reason": "日期汇率测试",
-        "lines": [{"subjectId": next(iter(subjects.values())), "currency": "USD", "amount": 100, "description": "测试"}]}))
+        "lines": [{"accountCode": next(iter(subjects.values())), "currency": "USD", "amount": 100, "description": "测试"}]}))
     cd = ok(call("GET", f"/expense/claims/{claim['id']}", T["zhangsan"]))
     check("报销单按报销日期取汇率", float(cd["lines"][0]["rate"]) == 6.9 and float(cd["totalAmount"]) == 690, (cd["lines"][0]["rate"], cd["totalAmount"]))
     ok(call("DELETE", f"/expense/claims/{claim['id']}", T["zhangsan"]))
@@ -364,10 +379,10 @@ try:
     check("待审核红字凭证作废后,原凭证恢复为未红冲", voucher(hv["id"])["reversal"] is None and voucher(red2["id"])["status"] == "void")
     print("⑨ 期末调汇")
     # 用 2001-03 期间和本次新开的项目帐套,不受其他数据影响
-    subj = {x["code"]: x["id"] for x in ok(call("GET", "/masterdata/expense-subjects", T["zhangsan"]))}
+    subj = {x["code"]: x["code"] for x in ok(call("GET", "/masterdata/expense-accounts", T["zhangsan"]))}
     dp = create("deposit_payment", "zhangsan", {"docDate": "2001-03-10", "currency": "NGN", "totalAmount": 1_000_000, "depositType": "bid",
                                                 "payeeId": ok(call("GET", "/masterdata/partners?kind=customer", T["zhangsan"]))[0]["id"], "projectId": ps["projectId"], "purpose": "调汇测试保证金"})
-    pr = create("payment_request", "zhangsan", {"docDate": "2001-03-12", "currency": "NGN", "totalAmount": 200_000, "payType": "expense", "subjectId": subj["6603"],
+    pr = create("payment_request", "zhangsan", {"docDate": "2001-03-12", "currency": "NGN", "totalAmount": 200_000, "payType": "expense", "accountCode": subj["6602.03"],
                                                 "payeeId": ok(call("GET", "/masterdata/partners?kind=supplier", T["zhangsan"]))[0]["id"], "projectId": ps["projectId"], "purpose": "调汇测试费用"})
     for dt, did in [("deposit_payment", dp), ("payment_request", pr)]:
         ok(call("POST", f"/biz/{dt}/{did}/submit", T["zhangsan"], {}))

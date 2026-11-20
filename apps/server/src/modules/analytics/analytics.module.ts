@@ -53,12 +53,12 @@ export class AnalyticsService {
       // ponytail: 月度趋势在应用层分桶;数据量超过 10 万张后改成 SQL date_trunc 聚合或物化视图
       this.prisma.expenseClaim.findMany({ where: approved, select: { docDate: true, totalAmount: true } }),
       this.prisma.expenseClaim.groupBy({ by: ['deptId'], where: approved, _sum: { totalAmount: true }, _count: true }),
-      this.prisma.expenseClaimLine.groupBy({ by: ['subjectId'], where: lineWhere, _sum: { baseAmount: true } }),
+      this.prisma.expenseClaimLine.groupBy({ by: ['accountCode'], where: lineWhere, _sum: { baseAmount: true } }),
       this.prisma.expenseClaimLine.groupBy({ by: ['projectId'], where: lineWhere, _sum: { baseAmount: true } }),
       this.prisma.expenseClaim.groupBy({ by: ['claimantId'], where: approved, _sum: { totalAmount: true }, _count: true }),
       this.prisma.expenseClaim.groupBy({ by: ['status'], where: base, _count: true }),
       this.prisma.org.findMany({ select: { id: true, nameZh: true, nameEn: true } }),
-      this.prisma.expenseSubject.findMany({ select: { id: true, nameZh: true, nameEn: true } }),
+      this.prisma.account.findMany({ where: { reimbursable: true }, select: { code: true, nameZh: true, nameEn: true } }).then((l) => l.map((a) => ({ id: a.code, nameZh: a.nameZh, nameEn: a.nameEn }))),
       this.prisma.project.findMany({ select: { id: true, nameZh: true, nameEn: true } }),
     ]);
 
@@ -91,7 +91,7 @@ export class AnalyticsService {
       },
       trend: [...months.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([month, v]) => ({ month, ...v })),
       byDept: byDeptRaw.map((r) => ({ id: r.deptId, ...name(orgs, r.deptId), amount: num(r._sum.totalAmount), count: r._count })).sort((a, b) => b.amount - a.amount),
-      bySubject: bySubjectRaw.map((r) => ({ id: r.subjectId, ...name(subjects, r.subjectId), amount: num(r._sum.baseAmount) })).sort((a, b) => b.amount - a.amount),
+      bySubject: bySubjectRaw.map((r) => ({ id: r.accountCode, ...name(subjects, r.accountCode), amount: num(r._sum.baseAmount) })).sort((a, b) => b.amount - a.amount),
       byProject: byProjectRaw.map((r) => ({ id: r.projectId, ...name(projects, r.projectId), amount: num(r._sum.baseAmount) })).sort((a, b) => b.amount - a.amount),
       topClaimants: byClaimantRaw.map((r) => ({ id: r.claimantId, ...name(users, r.claimantId), amount: num(r._sum.totalAmount), count: r._count })).sort((a, b) => b.amount - a.amount).slice(0, 8),
       byStatus: statusRaw.map((r) => ({ status: r.status, count: r._count })),

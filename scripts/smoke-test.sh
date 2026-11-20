@@ -7,13 +7,13 @@ login() { curl -sf "$API/auth/login" -H 'content-type: application/json' -d "{\"
 call() { local tok=$1; shift; curl -s -H "Authorization: Bearer $tok" -H 'content-type: application/json' "$@"; }
 
 ZS=$(login zhangsan); LS=$(login lisi); WW=$(login wangwu)
-SUBJ=$(call "$ZS" "$API/masterdata/expense-subjects" | j "['data'][0]['id']")
+SUBJ=$(call "$ZS" "$API/masterdata/expense-accounts" | j "['data'][0]['code']")
 DEPT=$(call "$ZS" "$API/expense/claims/defaults" | j "['data']['deptId']")
 ME=$(call "$ZS" "$API/expense/claims/defaults" | j "['data']['claimantId']")
 BODY=$(cat <<JSON
 {"docDate":"$(date +%F)","deptId":"$DEPT","claimantId":"$ME","attachmentCount":2,"reason":"冒烟测试-阿布贾项目现场考察","lines":[
- {"subjectId":"$SUBJ","currency":"USD","amount":120.5,"description":"机场接送"},
- {"subjectId":"$SUBJ","currency":"NGN","amount":50000,"description":"当地交通"}]}
+ {"accountCode":"$SUBJ","currency":"USD","amount":120.5,"description":"机场接送"},
+ {"accountCode":"$SUBJ","currency":"NGN","amount":50000,"description":"当地交通"}]}
 JSON
 )
 ID=$(call "$ZS" "$API/expense/claims" -d "$BODY" | j "['data']['id']")

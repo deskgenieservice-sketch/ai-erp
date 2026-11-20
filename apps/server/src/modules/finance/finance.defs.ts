@@ -143,20 +143,20 @@ export const paymentRequest: DocDef = {
   fields: [
     { key: 'payType', labelZh: '支付类型', labelEn: 'Payment Type', type: 'select', options: PAY_TYPES, required: true, section: 'basic', list: true },
     { key: 'payeeId', labelZh: '收款单位', labelEn: 'Payee', type: 'ref', ref: 'partner', required: true, section: 'basic', list: true },
-    { key: 'subjectId', labelZh: '费用科目', labelEn: 'Expense Type', type: 'ref', ref: 'subject', section: 'basic' },
+    { key: 'accountCode', labelZh: '费用科目', labelEn: 'Expense Account', type: 'ref', ref: 'expenseAccount', section: 'basic' },
     { key: 'projectId', labelZh: '项目(PJ)', labelEn: 'Project (PJ)', type: 'ref', ref: 'project', section: 'biz' },
     { key: 'bankAccount', labelZh: '收款账户', labelEn: 'Bank Account', type: 'text', section: 'biz', span: 12 },
     { key: 'purpose', labelZh: '支付事由', labelEn: 'Purpose', type: 'textarea', required: true, section: 'biz', span: 24 },
   ],
   headerSchema: z.object({
-    payType: z.enum(['expense', 'prepay', 'tax']), payeeId: z.string().min(1).max(40), subjectId: optId, projectId: optId,
+    payType: z.enum(['expense', 'prepay', 'tax']), payeeId: z.string().min(1).max(40), accountCode: optStr(40), projectId: optId,
     bankAccount: optStr(100), purpose: z.string().trim().min(1).max(1000),
   }),
   title: (d) => `支付 ${PAY_TYPES.find((t) => t.value === d.payType)?.labelZh ?? ''} ${String(d.purpose).slice(0, 30)}`,
   validate: async (db, d) => {
     if (d.payType === 'expense') {
-      const subject = d.subjectId ? await db.expenseSubject.findUnique({ where: { id: String(d.subjectId) } }) : null;
-      if (!subject || !subject.isActive) throw new BizException('finance.payreqSubject');
+      const a = d.accountCode ? await db.account.findUnique({ where: { code: String(d.accountCode) } }) : null;
+      if (!a || !a.reimbursable || !a.isLeaf || !a.isActive) throw new BizException('finance.payreqSubject');
     }
   },
   conditionFields: [{ key: 'baseAmount', nameZh: '本位币金额', nameEn: 'Base amount' }, { key: 'payType', nameZh: '支付类型', nameEn: 'Payment type' }],

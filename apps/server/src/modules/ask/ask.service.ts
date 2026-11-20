@@ -36,14 +36,15 @@ interface Dataset {
 }
 
 // label:分组时显示的名称;search:按名称筛选时匹配的文本(编码 + 中英文名)
-const REF_JOIN: Record<string, { table: string; label: string; search: string }> = {
+const REF_JOIN: Record<string, { table: string; label: string; search: string; key?: string }> = {
   partner: { table: 'Partner', label: `{a}."code" || ' ' || {a}."nameZh"`, search: `concat_ws(' ', {a}."code", {a}."nameZh", {a}."nameEn")` },
   project: { table: 'Project', label: `{a}."code" || ' ' || {a}."nameZh"`, search: `concat_ws(' ', {a}."code", {a}."nameZh", {a}."nameEn")` },
   dept: { table: 'Org', label: `{a}."nameZh"`, search: `concat_ws(' ', {a}."code", {a}."nameZh", {a}."nameEn")` },
   user: { table: 'User', label: `{a}."nameZh"`, search: `concat_ws(' ', {a}."username", {a}."nameZh", {a}."nameEn")` },
   item: { table: 'Item', label: `{a}."code" || ' ' || {a}."nameZh"`, search: `concat_ws(' ', {a}."code", {a}."nameZh", {a}."nameEn")` },
   warehouse: { table: 'Warehouse', label: `{a}."nameZh"`, search: `concat_ws(' ', {a}."code", {a}."nameZh", {a}."nameEn")` },
-  subject: { table: 'ExpenseSubject', label: `{a}."code" || ' ' || {a}."nameZh"`, search: `concat_ws(' ', {a}."code", {a}."nameZh", {a}."nameEn")` },
+  // 费用科目 = 会计科目,按科目编码关联
+  expenseAccount: { table: 'Account', key: 'code', label: `{a}."code" || ' ' || {a}."nameZh"`, search: `concat_ws(' ', {a}."code", {a}."nameZh", {a}."nameEn")` },
 };
 
 const q = (ident: string) => `"${ident.replace(/"/g, '')}"`;
@@ -94,7 +95,7 @@ export class AskService {
           const alias = `j_${key}`;
           c.label = {
             expr: REF_JOIN[ref].label.replace(/\{a\}/g, alias), search: REF_JOIN[ref].search.replace(/\{a\}/g, alias),
-            join: `LEFT JOIN ${q(REF_JOIN[ref].table)} ${alias} ON ${alias}."id" = t.${q(key)}`,
+            join: `LEFT JOIN ${q(REF_JOIN[ref].table)} ${alias} ON ${alias}.${q(REF_JOIN[ref].key ?? 'id')} = t.${q(key)}`,
           };
         }
         return c;
@@ -128,7 +129,7 @@ export class AskService {
         const alias = `j_${key}`;
         c.label = {
           expr: REF_JOIN[ref].label.replace(/\{a\}/g, alias), search: REF_JOIN[ref].search.replace(/\{a\}/g, alias),
-          join: `LEFT JOIN ${q(REF_JOIN[ref].table)} ${alias} ON ${alias}."id" = ${c.expr}`,
+          join: `LEFT JOIN ${q(REF_JOIN[ref].table)} ${alias} ON ${alias}.${q(REF_JOIN[ref].key ?? 'id')} = ${c.expr}`,
         };
       }
       return c;
@@ -142,7 +143,7 @@ export class AskService {
         L('status', '状态', 'Status', 'select', undefined, 't."status"'),
         L('claimantId', '报销人', 'Claimant', 'ref', 'user', 't."claimantId"'),
         L('deptId', '部门', 'Department', 'ref', 'dept', 't."deptId"'),
-        L('subjectId', '费用科目', 'Expense Type', 'ref', 'subject'),
+        L('accountCode', '费用科目', 'Expense Account', 'ref', 'expenseAccount'),
         L('projectId', '项目', 'Project', 'ref', 'project'),
         L('costDeptId', '费用承担部门', 'Cost Department', 'ref', 'dept'),
         L('occurDate', '发生日期', 'Occurred', 'date'),

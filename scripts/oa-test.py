@@ -109,7 +109,7 @@ md = lambda p: ok(call("GET", f"/masterdata/{p}", T["zhangsan"]))
 users = {u["username"]: u["id"] for u in md("users")}
 partners = {p["code"]: p["id"] for p in md("partners")}
 projects = {p["code"]: p for p in md("projects")}
-subjects = {s["code"]: s["id"] for s in md("expense-subjects")}
+subjects = {s["code"]: s["code"] for s in md("expense-accounts")}
 orgs = {o["code"]: o["id"] for o in ok(call("GET", "/masterdata/orgs", T["zhangsan"]))} if call("GET", "/masterdata/orgs", T["zhangsan"])[0] == 200 else {}
 
 print("① 用印 / 办公用品 / 固定资产")
@@ -160,7 +160,7 @@ print("④ 业务支付申请")
 pr = create("payment_request", "zhangsan", {"currency": "CNY", "totalAmount": 3500, "payType": "expense", "payeeId": partners["S-CN-001"], "purpose": "营地网络费"})
 status, res = submit("payment_request", pr, "zhangsan")
 check("费用类未选费用科目被拒绝", status == 400 and "费用科目" in str(res.get("message")), res.get("message"))
-update("payment_request", pr, "zhangsan", {"subjectId": subjects["6602"]})
+update("payment_request", pr, "zhangsan", {"accountCode": subjects["6602.02"]})
 ok(submit("payment_request", pr, "zhangsan"))
 who = approve("payment_request", pr)
 p = get("payment_request", pr)

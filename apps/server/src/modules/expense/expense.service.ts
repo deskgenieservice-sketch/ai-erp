@@ -21,7 +21,8 @@ const EDITABLE = ['draft', 'rejected', 'withdrawn'];
 const dateStr = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
 export const lineSchema = z.object({
-  subjectId: z.string().min(1),
+  /** 费用科目 = 可报销的会计科目编码 */
+  accountCode: z.string().trim().min(1).max(40),
   projectId: z.string().min(1).nullish(),
   costDeptId: z.string().min(1).nullish(),
   occurDate: dateStr.nullish(),
@@ -89,15 +90,15 @@ export class ExpenseService {
 
   /** 金额在服务端重算:汇率按报销日期取日期汇率表,本位币金额 = 原币 × 汇率;引用的主数据必须存在且启用 */
   private async buildLines(db: Db, lines: ClaimInput['lines'], docDate: string) {
-    const [fx, subjects, projects] = await Promise.all([
+    const [fx, accounts, projects] = await Promise.all([
       ratesOn(db, docDate),
-      db.expenseSubject.findMany({ where: { isActive: true }, select: { id: true } }),
+      db.account.findMany({ where: { reimbursable: true, isLeaf: true, isActive: true }, select: { code: true } }),
       db.project.findMany({ where: { status: 'active' }, select: { id: true } }),
     ]);
-    const subjectIds = new Set(subjects.map((x) => x.id));
+    const accountCodes = new Set(accounts.map((x) => x.code));
     const projectIds = new Set(projects.map((x) => x.id));
     lines.forEach((l, i) => {
-      if (!subjectIds.has(l.subjectId)) throw new BizException('validation.failed', 400, undefined, [{ path: `lines.${i}.subjectId`, message: 'invalid subject' }]);
+      if (!accountCodes.has(l.accountCode)) throw new BizException('validation.failed', 400, undefined, [{ path: `lines.${i}.accountCode`, message: 'not a reimbursable account' }]);
       if (l.projectId && !projectIds.has(l.projectId)) throw new BizException('validation.failed', 400, undefined, [{ path: `lines.${i}.projectId`, message: 'invalid project' }]);
     });
     let total = new Prisma.Decimal(0);
@@ -109,7 +110,7 @@ export class ExpenseService {
       total = total.add(baseAmount);
       return {
         seq: i + 1,
-        subjectId: l.subjectId,
+        accountCode: l.accountCode,
         projectId: l.projectId ?? null,
         costDeptId: l.costDeptId ?? null,
         occurDate: l.occurDate ? new Date(l.occurDate) : null,
@@ -311,13 +312,13 @@ export class ExpenseService {
   /** 给 AI 审批助手的单据描述 */
   async describeForAi(id: string, lang: 'zh-CN' | 'en-US') {
     const c = await this.prisma.expenseClaim.findUniqueOrThrow({ where: { id }, include: { lines: { orderBy: { seq: 'asc' } } } });
-    const [subjects, projects, users, depts] = await Promise.all([
-      this.prisma.expenseSubject.findMany(), this.prisma.project.findMany(),
+    const [accounts, projects, users, depts] = await Promise.all([
+      this.prisma.account.findMany({ where: { code: { in: c.lines.map((l) => l.accountCode) } } }), this.prisma.project.findMany(),
       this.prisma.user.findMany({ where: { id: { in: [c.claimantId] } } }), this.prisma.org.findMany(),
     ]);
     const n = (o?: { nameZh: string; nameEn: string } | null) => (o ? (lang === 'en-US' ? o.nameEn : o.nameZh) : '-');
     const lines = c.lines.map((l) =>
-      `#${l.seq} ${n(subjects.find((s) => s.id === l.subjectId))} | ${n(projects.find((p) => p.id === l.projectId))} | ${l.occurDate?.toISOString().slice(0, 10) ?? '-'} | ${l.amount} ${l.currency} × ${l.rate} = ${l.baseAmount} CNY | ${l.description ?? ''}`,
+      `#${l.seq} ${l.accountCode} ${n(accounts.find((a) => a.code === l.accountCode))} | ${n(projects.find((p) => p.id === l.projectId))} | ${l.occurDate?.toISOString().slice(0, 10) ?? '-'} | ${l.amount} ${l.currency} × ${l.rate} = ${l.baseAmount} CNY | ${l.description ?? ''}`,
     ).join('\n');
     return [
       `单据/Doc: 通用报销单 ${c.docNo}`,

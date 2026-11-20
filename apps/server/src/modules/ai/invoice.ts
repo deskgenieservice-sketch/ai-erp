@@ -14,7 +14,7 @@ export const INVOICE_MAX = 10 * 1024 * 1024;
 export interface InvoiceFields {
   invoiceNo: string | null; invoiceCode: string | null; date: string | null; sellerName: string | null; sellerTaxNo: string | null;
   buyerName: string | null; currency: string | null; amount: number | null; taxAmount: number | null; totalAmount: number | null;
-  items: { name: string; amount: number | null }[]; subjectCode: string | null;
+  items: { name: string; amount: number | null }[]; accountCode: string | null;
 }
 
 const num = (v: unknown) => {
@@ -37,15 +37,15 @@ async function pdfText(buf: Buffer): Promise<string> {
 
 export async function recognizeInvoice(llm: LlmService, db: Db, file: { buffer: Buffer; mimetype: string }) {
   if (!INVOICE_MIMES.includes(file.mimetype)) throw new BizException('ai.invoiceFile', 400);
-  const [subjects, currencies] = await Promise.all([
-    db.expenseSubject.findMany({ where: { isActive: true }, select: { id: true, code: true, nameZh: true } }),
+  const [accounts, currencies] = await Promise.all([
+    db.account.findMany({ where: { reimbursable: true, isLeaf: true, isActive: true }, select: { code: true, nameZh: true } }),
     db.currency.findMany({ where: { isActive: true }, select: { code: true } }),
   ]);
   const prompt = [
     '你是发票识别助手。从发票 / 收据中提取信息,只输出一个 JSON 对象,不要任何解释:',
     '{"invoiceNo":"发票号码","invoiceCode":"发票代码或null","date":"开票日期 YYYY-MM-DD","sellerName":"销售方","sellerTaxNo":"销售方税号或null","buyerName":"购买方或null",',
-    '"currency":"ISO 币种代码(人民币 CNY、奈拉 NGN、美元 USD 等)","amount":不含税金额数字,"taxAmount":税额数字,"totalAmount":价税合计数字,"items":[{"name":"项目名称","amount":数字}],"subjectCode":"最匹配的费用科目编码"}',
-    `可选费用科目(code=名称):${subjects.map((s) => `${s.code}=${s.nameZh}`).join(';')}`,
+    '"currency":"ISO 币种代码(人民币 CNY、奈拉 NGN、美元 USD 等)","amount":不含税金额数字,"taxAmount":税额数字,"totalAmount":价税合计数字,"items":[{"name":"项目名称","amount":数字}],"accountCode":"最匹配的费用科目编码"}',
+    `可选费用科目(会计科目编码=名称):${accounts.map((a) => `${a.code}=${a.nameZh}`).join(';')}`,
     '看不清或没有的字段填 null,不要猜测;金额只填数字。',
   ].join('\n');
   let content: string | ContentPart[];
@@ -67,7 +67,7 @@ export async function recognizeInvoice(llm: LlmService, db: Db, file: { buffer: 
     currency: currencies.some((c) => c.code === currency) ? currency : null,
     amount: num(raw.amount), taxAmount: num(raw.taxAmount), totalAmount: num(raw.totalAmount),
     items: (Array.isArray(raw.items) ? raw.items : []).slice(0, 20).map((x) => ({ name: str((x as Record<string, unknown>).name, 60) ?? '', amount: num((x as Record<string, unknown>).amount) })),
-    subjectCode: subjects.some((s) => s.code === raw.subjectCode) ? String(raw.subjectCode) : null,
+    accountCode: accounts.some((a) => a.code === raw.accountCode) ? String(raw.accountCode) : null,
   };
   // 价税合计最醒目、最不容易识别错:三者对不上时以「价税合计 − 税额」校正不含税金额
   if (invoice.totalAmount !== null && invoice.taxAmount !== null && invoice.taxAmount <= invoice.totalAmount
@@ -81,7 +81,7 @@ export async function recognizeInvoice(llm: LlmService, db: Db, file: { buffer: 
     // 可直接追加到报销明细的一行(报销按价税合计)
     line: total
       ? {
-        subjectId: subjects.find((s) => s.code === invoice.subjectCode)?.id ?? null, occurDate: invoice.date, currency: invoice.currency ?? 'CNY',
+        accountCode: invoice.accountCode, occurDate: invoice.date, currency: invoice.currency ?? 'CNY',
         amount: total, invoiceNo: invoice.invoiceNo, description: [invoice.sellerName, invoice.items[0]?.name].filter(Boolean).join(' ').slice(0, 200),
       }
       : null,

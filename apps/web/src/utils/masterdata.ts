@@ -5,7 +5,8 @@ import type { Named } from './format';
 import { pickName } from './format';
 
 export interface Currency extends Named { code: string; symbol: string | null; rateToBase: string; isBase: boolean }
-export interface Subject extends Named { id: string; code: string }
+/** 可报销的会计科目(报销 / 业务支付的费用科目) */
+export interface ExpenseAccount extends Named { code: string; auxDept: boolean; auxProject: boolean }
 export interface Project extends Named { id: string; code: string; kind: string }
 export interface Org extends Named { id: string; code: string; type: string; parentId: string | null }
 export interface UserLite extends Named { id: string; username: string; deptId: string | null; position: string | null }
@@ -16,7 +17,7 @@ export interface TaxCodeLite extends Named { id: string; code: string; jurisdict
 export interface BankAccountLite extends Named { id: string; code: string; kind: 'bank' | 'cash'; bankName: string | null; accountNo: string | null; currency: string }
 
 export interface Masterdata {
-  currencies: Currency[]; subjects: Subject[]; projects: Project[]; orgs: Org[]; users: UserLite[];
+  currencies: Currency[]; expenseAccounts: ExpenseAccount[]; projects: Project[]; orgs: Org[]; users: UserLite[];
   partners: Partner[]; items: ItemLite[]; warehouses: Warehouse[]; bankAccounts: BankAccountLite[]; taxCodes: TaxCodeLite[];
 }
 
@@ -25,7 +26,7 @@ let cache: Promise<Masterdata> | null = null;
 function load(): Promise<Masterdata> {
   cache ??= Promise.all([
     api<Currency[]>('/masterdata/currencies'),
-    api<Subject[]>('/masterdata/expense-subjects'),
+    api<ExpenseAccount[]>('/masterdata/expense-accounts'),
     api<Project[]>('/masterdata/projects'),
     api<Org[]>('/masterdata/orgs'),
     api<UserLite[]>('/masterdata/users'),
@@ -34,7 +35,7 @@ function load(): Promise<Masterdata> {
     api<Warehouse[]>('/masterdata/warehouses'),
     api<BankAccountLite[]>('/masterdata/bank-accounts'),
     api<TaxCodeLite[]>('/masterdata/tax-codes'),
-  ]).then(([currencies, subjects, projects, orgs, users, partners, items, warehouses, bankAccounts, taxCodes]) => ({ currencies, subjects, projects, orgs, users, partners, items, warehouses, bankAccounts, taxCodes }))
+  ]).then(([currencies, expenseAccounts, projects, orgs, users, partners, items, warehouses, bankAccounts, taxCodes]) => ({ currencies, expenseAccounts, projects, orgs, users, partners, items, warehouses, bankAccounts, taxCodes }))
     .catch((e) => { cache = null; throw e; });
   return cache;
 }
@@ -55,6 +56,7 @@ export function refLabel(md: Masterdata | undefined, ref: string | undefined, id
     case 'item': return named(find(md.items));
     case 'project': return named(find(md.projects));
     case 'warehouse': return named(find(md.warehouses));
+    case 'expenseAccount': { const a = md.expenseAccounts.find((x) => x.code === key); return a ? `${a.code} ${pickName(a)}` : key; }
     case 'taxCode': { const c = md.taxCodes.find((x) => x.code === key); return c ? `${c.code} ${pickName(c)}` : key; }
     case 'bankAccount': { const b = find(md.bankAccounts); return b ? `${named(b)} · ${b.currency}` : key; }
     case 'dept': return pickName(find(md.orgs)) || key;

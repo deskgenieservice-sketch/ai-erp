@@ -125,16 +125,6 @@ async function main() {
   ];
   for (const c of currencies) await prisma.currency.upsert({ where: { code: c.code }, update: {}, create: c });
 
-  // —— 费用科目 ——
-  const subjects = [
-    ['6601', '差旅费', 'Travel'], ['6602', '交通费', 'Local Transport'], ['6603', '办公费', 'Office Supplies'],
-    ['6604', '业务招待费', 'Business Entertainment'], ['6605', '通讯费', 'Telecom'], ['6606', '会议费', 'Meetings'],
-    ['6607', '培训费', 'Training'], ['6608', '签证及外事费', 'Visa & Foreign Affairs'], ['6609', '项目现场费用', 'Site Expenses'],
-    ['6610', '快递及物流费', 'Courier & Logistics'],
-  ];
-  for (const [i, [code, nameZh, nameEn]] of subjects.entries()) {
-    await prisma.expenseSubject.upsert({ where: { code }, update: {}, create: { code, nameZh, nameEn, sort: i } });
-  }
 
   // —— 项目 ——
   // 项目统一编码 PJ + 年份 + 流水;老版本的 PRJ-xxx 编码首次运行时改为 PJ 编码
@@ -369,12 +359,8 @@ async function seedFinance() {
   await prisma.account.update({ where: { code: '1002' }, data: { auxProject: false } });
   // 期末调汇的货币性科目(外币原币余额按期末汇率重估)
   await prisma.account.updateMany({ where: { code: { in: ['1002', '1122', '1123', '1221.02', '2202.01', '2202.02', '2203'] } }, data: { fxRevalue: true } });
-  // 费用科目 → 会计科目(项目现场费用记合同履约成本)
-  const subjectMap: Record<string, string> = {
-    '6601': '6602.01', '6602': '6602.02', '6603': '6602.03', '6604': '6602.04', '6605': '6602.05',
-    '6606': '6602.06', '6607': '6602.07', '6608': '6602.08', '6609': '5401.02', '6610': '6602.09',
-  };
-  for (const [code, accountCode] of Object.entries(subjectMap)) await prisma.expenseSubject.updateMany({ where: { code, accountCode: null }, data: { accountCode } });
+  // 可报销科目:报销单 / 业务支付的费用科目下拉直接列这些会计科目(项目现场费用记合同履约成本)
+  await prisma.account.updateMany({ where: { code: { in: [...Object.values(DEMO_ACCOUNT), '6601'] }, reimbursable: false }, data: { reimbursable: true } });
 
   await prisma.accountBook.upsert({
     where: { code: 'HQ' }, update: {},
@@ -409,9 +395,14 @@ async function seedFinance() {
 }
 
 /** 近 6 个月的演示报销单(已存在 30 张以上则跳过),用于数据分析看板 */
+/** 演示报销数据里的费用类别 → 会计科目 */
+const DEMO_ACCOUNT: Record<string, string> = {
+  '6601': '6602.01', '6602': '6602.02', '6603': '6602.03', '6604': '6602.04', '6605': '6602.05',
+  '6606': '6602.06', '6607': '6602.07', '6608': '6602.08', '6609': '5401.02', '6610': '6602.09',
+};
+
 async function seedDemoClaims(uid: Record<string, string>, org: Record<string, string>) {
   if ((await prisma.expenseClaim.count()) >= 30) return;
-  const subjects = Object.fromEntries((await prisma.expenseSubject.findMany()).map((s) => [s.code, s.id]));
   const projects = Object.fromEntries((await prisma.project.findMany()).map((p) => [p.code, p.id]));
   const rates: Record<string, number> = { CNY: 1, USD: 7.1, NGN: 0.0046, GHS: 0.46, EUR: 7.7 };
   const def = await prisma.wfDefinition.findUniqueOrThrow({ where: { docType: 'expense_claim' } });
@@ -451,7 +442,7 @@ async function seedDemoClaims(uid: Record<string, string>, org: Record<string, s
       const amount = Math.round((Number(min) + rnd() * (Number(max) - Number(min))) * 100) / 100;
       const rate = rates[String(cur)];
       return {
-        seq: idx + 1, subjectId: subjects[String(code)], projectId: projects[projectCode], costDeptId: org[p.dept],
+        seq: idx + 1, accountCode: DEMO_ACCOUNT[String(code)], projectId: projects[projectCode], costDeptId: org[p.dept],
         occurDate: docDate, currency: String(cur), rate: D(rate), amount: D(amount), baseAmount: D(Math.round(amount * rate * 100) / 100),
         description: String(desc),
       };

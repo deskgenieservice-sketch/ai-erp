@@ -106,7 +106,7 @@ Menu: Master Data → Chart of Accounts. **Only Finance staff can maintain it.**
 | Dimensions | Department / project / partner / employee / contract (multi-select) |
 | External account code | Used when pushing to the finance system |
 
-Expense types (Master Data → Expense Types) have a "Linked account" column, used to pick the debit account when claims generate vouchers.
+**Expense accounts are GL accounts**: tick "Reimbursable" on an account and it appears in the expense-account list of expense claims and payment requests (by default: the admin expense sub-accounts, selling expenses and contract cost - other direct). Staff pick the GL account itself and describe the spend in the line description; the voucher debits that account directly with the description in the narration, so accountants no longer look up accounts. Exception: expenses on construction projects are moved to "contract cost - other direct" per accounting policy (can be turned off in finance settings).
 
 ## Ledgers
 
@@ -120,7 +120,7 @@ When a document is approved, a voucher in "Pending review" status is generated a
 
 | Document | Debit | Credit |
 |---|---|---|
-| General expense claim | Account mapped from the expense type (engineering project expenses → Contract performance cost - other direct) | Other payables - employee claims |
+| General expense claim | GL account selected on the line (engineering project expenses → Contract performance cost - other direct) | Other payables - employee claims |
 | Travel claim | Administrative expense - travel (engineering project → Contract performance cost) | Other receivables - employee loans (offset part) + Other payables - employee claims (payable part) |
 | Loan | Other receivables - employee loans | Bank deposit |
 | Purchase receipt | Inventory goods | Accounts payable (supplier, purchase contract CT) |

@@ -81,12 +81,12 @@ print("③ 单据越权访问")
 # 挑张三无权查看的下级部门单据(之前被 @ 过的单据张三已有查看权,跳过,保证脚本可重复执行)
 candidates = [c for c in ls["data"]["items"] if c["deptId"] == orgs["ENG-ABJ"] and call("GET", f"/expense/claims/{c['id']}", T["zhangsan"])[0] == 403]
 # 每次运行都会把一张单据 @ 给张三(授予查看权);演示单据用完时由陈八补建草稿
-subject_id = call("GET", "/masterdata/expense-subjects", T["chenba"])[1]["data"][0]["id"]
+subject_id = call("GET", "/masterdata/expense-accounts", T["chenba"])[1]["data"][0]["code"]
 while len(candidates) < 2:
     dflt = call("GET", "/expense/claims/defaults", T["chenba"])[1]["data"]
     _, res = call("POST", "/expense/claims", T["chenba"], {
         "docDate": dflt.get("docDate"), "deptId": dflt["deptId"], "claimantId": dflt["claimantId"], "attachmentCount": 0, "reason": "权限测试补建",
-        "lines": [{"subjectId": subject_id, "currency": "CNY", "amount": 100, "description": "权限测试"}]})
+        "lines": [{"accountCode": subject_id, "currency": "CNY", "amount": 100, "description": "权限测试"}]})
     candidates.append({"id": res["data"]["id"], "deptId": orgs["ENG-ABJ"]})
 chenba_claim, mention_claim = candidates[0], candidates[1]
 check("员工打开他人单据 → 403", call("GET", f"/expense/claims/{chenba_claim['id']}", T["zhangsan"])[0] == 403)
