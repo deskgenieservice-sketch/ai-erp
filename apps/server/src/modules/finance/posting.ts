@@ -11,6 +11,7 @@ import { BizException } from '../../common/http';
 import { assetDisposalRule, depreciationRule, fixedAssetRule } from './assets';
 import { fxRevaluationRule } from './fx-revaluation';
 import { plClosingRule } from './pl-closing';
+import { vatTransferRule } from './vat-transfer';
 
 export type Db = Prisma.TransactionClient;
 
@@ -22,7 +23,9 @@ export const DEFAULT_ACCOUNT_KEYS: Record<string, { code: string; nameZh: string
   employeeLoan: { code: '1221.01', nameZh: '其他应收款-员工借款', nameEn: 'Employee advances' },
   deposit: { code: '1221.02', nameZh: '其他应收款-保证金', nameEn: 'Deposits paid' },
   prepayment: { code: '1123', nameZh: '预付账款', nameEn: 'Prepayments' },
-  taxPayable: { code: '2221', nameZh: '应交税费', nameEn: 'Taxes payable' },
+  taxPayable: { code: '2221.99', nameZh: '应交税费-其他', nameEn: 'Other taxes payable' },
+  vatNetCN: { code: '2221.04', nameZh: '应交税费-未交增值税', nameEn: 'VAT payable (PRC)' },
+  vatNetNG: { code: '2221.12', nameZh: '应交税费-尼日利亚 VAT 应缴净额', nameEn: 'VAT payable - net (Nigeria)' },
   fxGainLoss: { code: '6603.01', nameZh: '财务费用-汇兑损益', nameEn: 'Exchange gains and losses' },
   currentProfit: { code: '4103', nameZh: '本年利润', nameEn: 'Current year profit' },
   retainedEarnings: { code: '4104.01', nameZh: '利润分配-未分配利润', nameEn: 'Retained earnings' },
@@ -90,6 +93,8 @@ export interface DraftLine {
   partnerId?: string | null;
   employeeId?: string | null;
   contractCode?: string | null;
+  taxCode?: string | null;
+  taxBase?: Prisma.Decimal | null;
 }
 
 export interface DraftGroup {
@@ -164,7 +169,7 @@ async function ctOf(db: Db, model: 'salesContract' | 'purchaseOrder' | 'mainCont
 // ---------------- 规则 ----------------
 
 /** 手工发起的凭证(不受「生成凭证的单据类型」开关控制) */
-export const MANUAL_RULES = new Set(['fx_revaluation', 'pl_closing', 'depreciation', 'asset_disposal']);
+export const MANUAL_RULES = new Set(['fx_revaluation', 'pl_closing', 'depreciation', 'asset_disposal', 'vat_transfer']);
 
 export const POSTING_RULES: Record<string, PostingRule> = {
   /** 期末调汇:按期末汇率重估外币货币性科目,差额记汇兑损益(见 fx-revaluation.ts) */
@@ -175,6 +180,8 @@ export const POSTING_RULES: Record<string, PostingRule> = {
   fixed_asset: fixedAssetRule,
   depreciation: depreciationRule,
   asset_disposal: assetDisposalRule,
+  /** 月末结转增值税 / VAT,见 vat-transfer.ts */
+  vat_transfer: vatTransferRule,
 
   /** 通用报销:借 费用(按费用科目映射 / 工程项目进合同履约成本)  贷 其他应付款-员工报销;按项目拆分组 */
   expense_claim: async (ctx, id) => {
@@ -381,8 +388,20 @@ async function fundRule(ctx: PostingContext, id: string, kind: 'receipt' | 'paym
   const cur = { currency: f.currency, rate: f.rate };
   const aux = { projectId, contractCode, partnerId: f.partnerId };
   const bank = await ctx.bank(f.currency, f.bankAccountId);
+  // 预提税(WHT):往来按全额冲销,银行按扣税后净额收付,差额记 WHT 科目(带税码与计税依据)
+  const tc = f.whtCode && f.whtAmount.gt(0) ? await ctx.db.taxCode.findUnique({ where: { code: f.whtCode } }) : null;
+  const net = tc ? f.totalAmount.sub(f.whtAmount) : f.totalAmount;
+  const whtAux = tc ? { partnerId: f.partnerId, projectId, taxCode: tc.code, taxBase: ctx.base(f.totalAmount, f.rate) } : {};
   const lines = kind === 'receipt'
-    ? [ctx.dr('收款', bank, f.totalAmount, cur, { projectId }), ctx.cr('收款 - 冲应收', ctx.account('ar'), f.totalAmount, cur, aux)]
-    : [ctx.dr('付款 - 冲应付', ctx.account('ap'), f.totalAmount, cur, aux), ctx.cr('付款', bank, f.totalAmount, cur, { projectId })];
+    ? [
+      ctx.dr('收款', bank, net, cur, { projectId }),
+      ...(tc ? [ctx.dr(`被扣缴预提税 ${tc.nameZh}`, tc.glAccountCode, f.whtAmount, cur, whtAux)] : []),
+      ctx.cr('收款 - 冲应收', ctx.account('ar'), f.totalAmount, cur, aux),
+    ]
+    : [
+      ctx.dr('付款 - 冲应付', ctx.account('ap'), f.totalAmount, cur, aux),
+      ctx.cr('付款', bank, net, cur, { projectId }),
+      ...(tc ? [ctx.cr(`代扣预提税 ${tc.nameZh}`, tc.glAccountCode, f.whtAmount, cur, whtAux)] : []),
+    ];
   return { date: f.docDate, summary: `${kind === 'receipt' ? '收款' : '付款'} ${f.docNo}`, sourceNo: f.docNo, attachments: 0, groups: [{ projectId, lines }] };
 }

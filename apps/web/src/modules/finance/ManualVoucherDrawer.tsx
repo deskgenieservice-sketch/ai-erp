@@ -14,10 +14,11 @@ import { AUX, AuxInput, AuxKey, BookRow, useAccounts } from './glShared';
 interface Line {
   key: string; summary: string; accountCode?: string; debit?: number | null; credit?: number | null;
   currency: string; rate?: number | null; deptId?: string | null; projectId?: string | null; partnerId?: string | null; employeeId?: string | null; contractCode?: string | null;
+  taxCode?: string | null; taxBase?: number | null;
 }
 interface VoucherDetail {
   id: string; bookId: string; voucherDate: string; summary: string; attachments: number;
-  lines: { summary: string; accountCode: string; debit: string; credit: string; currency: string; rate: string; origAmount: string; deptId: string | null; projectId: string | null; partnerId: string | null; employeeId: string | null; contractCode: string | null }[];
+  lines: { summary: string; accountCode: string; debit: string; credit: string; currency: string; rate: string; origAmount: string; deptId: string | null; projectId: string | null; partnerId: string | null; employeeId: string | null; contractCode: string | null; taxCode: string | null; taxBase: string | null }[];
 }
 
 let seq = 0;
@@ -51,6 +52,8 @@ export function ManualVoucherDrawer({ open, voucherId, books, defaultBookId, onC
         debit: Number(l.debit) ? Number(l.origAmount) : null, credit: Number(l.credit) ? Number(l.origAmount) : null,
         rate: l.currency === base ? null : Number(l.rate),
         deptId: l.deptId, projectId: l.projectId, partnerId: l.partnerId, employeeId: l.employeeId, contractCode: l.contractCode,
+        // 计税依据按本位币存,外币行回显时折回原币
+        taxCode: l.taxCode, taxBase: l.taxBase === null ? null : Number(l.taxBase) / (l.currency === base ? 1 : Number(l.rate) || 1),
       })));
     });
   }, [open, voucherId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -72,6 +75,7 @@ export function ManualVoucherDrawer({ open, voucherId, books, defaultBookId, onC
         summary: l.summary || h.summary, accountCode: l.accountCode, side: Number(l.debit) ? 'debit' : 'credit', amount: Number(l.debit) || Number(l.credit),
         currency: l.currency, rate: l.currency === base ? null : l.rate ?? null,
         deptId: l.deptId ?? null, projectId: l.projectId ?? null, partnerId: l.partnerId ?? null, employeeId: l.employeeId ?? null, contractCode: l.contractCode ?? null,
+        taxCode: l.taxCode ?? null, taxBase: l.taxCode ? l.taxBase ?? null : null,
       })),
     };
     setBusy(true);
@@ -111,7 +115,9 @@ export function ManualVoucherDrawer({ open, voucherId, books, defaultBookId, onC
       render: (_, l) => {
         const a = l.accountCode ? acc.byCode.get(l.accountCode) : undefined;
         const need = AUX.filter((k) => a?.[k.need]);
-        if (!need.length) return <span className="text-gray-400">—</span>;
+        // 税务科目:可选税码与计税依据(不填按税额 ÷ 税率推算)
+        const taxOpts = (md?.taxCodes ?? []).filter((c) => c.glAccountCode === l.accountCode);
+        if (!need.length && !taxOpts.length) return <span className="text-gray-400">—</span>;
         return (
           <Space size={4} wrap>
             {need.map((k) => (
@@ -119,6 +125,17 @@ export function ManualVoucherDrawer({ open, voucherId, books, defaultBookId, onC
                 <AuxInput md={md} k={k} required value={l[k.key as AuxKey]} onChange={(v) => patch(l.key, { [k.key]: v } as Partial<Line>)} />
               </span>
             ))}
+            {taxOpts.length > 0 && (
+              <span className="text-xs text-gray-500">{t('gl.taxCode')}
+                <Select size="small" allowClear style={{ width: 150 }} value={l.taxCode ?? undefined} onChange={(v) => patch(l.key, { taxCode: v ?? null })}
+                  options={taxOpts.map((c) => ({ value: c.code, label: `${c.code} (${Number(c.rate)}%)` }))} />
+              </span>
+            )}
+            {l.taxCode && (
+              <span className="text-xs text-gray-500">{t('gl.taxBase')}
+                <InputNumber size="small" style={{ width: 120 }} precision={2} placeholder={t('gl.taxBaseAuto')} value={l.taxBase ?? null} onChange={(v) => patch(l.key, { taxBase: v })} />
+              </span>
+            )}
           </Space>
         );
       },

@@ -802,6 +802,8 @@ model FundBill {
   method        String? // T/T / L/C / 现金 ...
   bankAccount   String? // 旧版文本字段(已由 bankAccountId 取代,保留历史数据)
   bankAccountId String? // 本公司收付款账户(资金账户);为空时按币种取默认账户
+  whtCode       String? // 预提税(WHT)税码:收款为被客户扣缴,付款为我方代扣
+  whtAmount     Decimal  @default(0) @db.Decimal(18, 2) // 预提税额(原币);银行实收 / 实付 = 金额 − 预提税额
   currency      String
   rate          Decimal  @db.Decimal(18, 6)
   totalAmount   Decimal  @default(0) @db.Decimal(18, 2)
@@ -1244,6 +1246,8 @@ model VoucherLine {
   partnerId    String?
   employeeId   String?
   contractCode String? // 合同编码(CT),按合同核算应收应付与收入成本
+  taxCode      String? // 税码(税务台账用)
+  taxBase      Decimal?             @db.Decimal(18, 2) // 计税依据(本位币);空 = 按税额 ÷ 税率推算
   bankRec      BankRecJournal?
   settlements  ArApSettlementLine[]
 
@@ -2077,4 +2081,23 @@ model FixedAsset {
   dept Org @relation("FaDept", fields: [deptId], references: [id])
 
   @@index([status])
+}
+
+// ============ 税务 ============
+
+/// 税码:税种 + 税率 + 对应科目;凭证分录可带税码与计税依据,税务台账据此汇总
+model TaxCode {
+  id            String   @id @default(cuid())
+  code          String   @unique // 如 CN-VAT13-OUT、NG-VAT-OUT、NG-WHT5-PAY
+  nameZh        String
+  nameEn        String
+  jurisdiction  String // CN 中国 / NG 尼日利亚
+  kind          String // vat_output 销项 / vat_input 进项 / wht_payable 代扣代缴 / wht_receivable 被扣缴(可抵税)/ other
+  rate          Decimal  @db.Decimal(6, 3) // 税率 %
+  glAccountCode String
+  isActive      Boolean  @default(true)
+  sort          Int      @default(0)
+  remark        String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 }

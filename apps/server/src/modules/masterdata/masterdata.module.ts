@@ -86,6 +86,11 @@ class MasterdataLookupController {
     });
   }
 
+  @Get('tax-codes')
+  taxCodes() {
+    return this.prisma.taxCode.findMany({ where: { isActive: true }, orderBy: [{ sort: 'asc' }, { code: 'asc' }] });
+  }
+
   @Get('orgs')
   orgs() {
     return this.prisma.org.findMany({ orderBy: [{ type: 'asc' }, { sort: 'asc' }] });

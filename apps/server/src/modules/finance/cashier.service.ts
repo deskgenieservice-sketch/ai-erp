@@ -321,8 +321,8 @@ export class CashierService {
     if (!bookId) throw new BizException('common.notFound', 404);
     const amt = Math.abs(Number(s.amount));
     const income = Number(s.amount) > 0;
-    const aux = { deptId: input.deptId || null, projectId: input.projectId || null, partnerId: input.partnerId || null, employeeId: null, contractCode: null };
-    const none = { deptId: null, projectId: null, partnerId: null, employeeId: null, contractCode: null };
+    const aux = { deptId: input.deptId || null, projectId: input.projectId || null, partnerId: input.partnerId || null, employeeId: null, contractCode: null, taxCode: null };
+    const none = { deptId: null, projectId: null, partnerId: null, employeeId: null, contractCode: null, taxCode: null };
     return this.gl.createManual(user, {
       bookId, date: day(s.txnDate), summary: input.summary, attachments: 0,
       lines: [

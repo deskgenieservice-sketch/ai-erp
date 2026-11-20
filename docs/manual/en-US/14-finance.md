@@ -299,3 +299,20 @@ Not yet supported: units-of-production or accelerated methods, asset changes (co
 A tag shows whether the net increase agrees with the actual change in cash accounts. Click any amount to see the voucher lines behind it.
 
 **Account mapping**: matched by the longest account-code prefix. Defaults: receivables / revenue / advances → cash from sales; payables / prepayments / inventory / contract costs → cash paid for goods; payroll → paid to employees; taxes payable → taxes paid (receipts count as tax refunds); fixed assets → purchase / disposal of long-term assets; paid-in capital → capital contributions; borrowings → borrowings received / repaid; interest income is operating, interest expense is financing. Users with the finance-settings permission can add custom rows that override the defaults.
+
+## Tax ledger (PRC VAT / Nigerian VAT and WHT)
+
+**Accounts and tax codes**: taxes payable is split into sub-accounts: 2221.01 input VAT, 2221.02 output VAT, 2221.04 VAT payable (PRC); 2221.10 output VAT, 2221.11 input VAT, 2221.12 VAT payable - net, 2221.13 WHT payable (Nigeria); 2221.99 other taxes; 1221.03 WHT receivable (deducted by customers, creditable against income tax). "Master Data → Tax Codes" ships PRC VAT 13% / 9% / 6% (output and input), Nigerian VAT 7.5% and WHT 2.5% / 5% / 10% (withheld and credit); users with the finance-settings permission can edit them. (In earlier versions 2221 was a posting account; it is now a parent and the "taxes payable" account setting moves to 2221.99 automatically.)
+
+**Tax codes on vouchers**: when a manual voucher line uses a tax account you can pick a tax code and enter the taxable base (blank = tax ÷ rate). The code must belong to that account. Untagged lines fall under the account's default code (first by sort order). Reversals carry the code and base.
+
+**WHT on receipts and payments**: a receipt can record "WHT deducted by customer" and a payment "WHT withheld". The WHT amount is calculated from the rate; the voucher settles the receivable / payable in full, moves the net amount through the bank and posts the difference to the WHT account, so bank reconciliation matches the statement.
+
+**Tax ledger** ("Finance → Tax Ledger"):
+- Returns: for a period, PRC and Nigeria each show output tax, input tax, credit brought forward, tax payable, credit carried forward, unpaid balance and payments; plus WHT withheld, remitted, outstanding and customer credit notes. Due dates are shown (PRC 15th, Nigerian VAT / WHT 21st of the following month).
+- "Close VAT for the period" creates a pending voucher offsetting output against input and moving the difference to the VAT payable account; excess input stays in the input account for next period. A period is never closed twice. Record the payment as Dr payable account / Cr bank.
+- By tax code: taxable base, tax and line count per code for a range of periods; click a code for line details including partner and TIN.
+- WHT schedule: totals per partner for WHT withheld (remit and issue credit notes) or deducted by customers (collect credit notes), with TINs from the partner master.
+- Export Excel: code summary, tax lines, WHT withheld schedule and WHT credit schedule.
+
+Not yet supported: automatic tax on sales / purchase documents (tax is entered on vouchers for now), invoice management and verification, returns for income tax, stamp duty and other taxes.

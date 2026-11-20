@@ -285,6 +285,7 @@ export class VoucherService {
               seq: l.seq, summary: `冲销 ${l.summary}`.slice(0, 480), accountCode: l.accountCode, debit: neg(l.debit), credit: neg(l.credit),
               currency: l.currency, rate: l.rate, origAmount: neg(l.origAmount),
               deptId: l.deptId, projectId: l.projectId, partnerId: l.partnerId, employeeId: l.employeeId, contractCode: l.contractCode,
+              taxCode: l.taxCode, taxBase: l.taxBase ? neg(l.taxBase) : null,
             })),
           },
         },

@@ -28,7 +28,7 @@ export interface FieldDef {
 export interface EntityDef {
   key: string;
   /** Prisma 模型的 delegate 名 */
-  model: 'currency' | 'exchangeRate' | 'expenseSubject' | 'project' | 'partner' | 'item' | 'warehouse' | 'account' | 'bankAccount';
+  model: 'currency' | 'exchangeRate' | 'expenseSubject' | 'project' | 'partner' | 'item' | 'warehouse' | 'account' | 'bankAccount' | 'taxCode';
   /** 维护权限(默认 masterdata:manage),如会计科目只允许财务维护 */
   managePerm?: string;
   idField: 'id' | 'code';
@@ -235,6 +235,35 @@ export const ENTITIES: EntityDef[] = [
       currency: z.string().trim().toUpperCase().length(3), glAccountCode: z.string().trim().min(1).max(40).regex(/^[0-9.]+$/, 'digits and dots'),
       recStartDate: dateField.nullish(), stmtOpening: z.coerce.number().min(-1e13).max(1e13).default(0), sort: z.coerce.number().int().min(0).max(9999).default(0),
       remark: opt(200),
+    }),
+  },
+  {
+    key: 'tax-code', model: 'taxCode', idField: 'id', nameZh: '税码', nameEn: 'Tax Codes', managePerm: 'finance:settings',
+    activeField: { key: 'isActive', activeValue: true, inactiveValue: false },
+    searchFields: ['code', 'nameZh', 'nameEn', 'glAccountCode'], orderBy: { sort: 'asc' },
+    fields: [
+      { key: 'code', type: 'text', labelZh: '税码', labelEn: 'Code', required: true, list: true, width: 140, immutable: true },
+      { key: 'nameZh', type: 'text', labelZh: '中文名称', labelEn: 'Name (ZH)', required: true, list: true, translateTo: 'nameEn' },
+      { key: 'nameEn', type: 'text', labelZh: '英文名称', labelEn: 'Name (EN)', required: true },
+      { key: 'jurisdiction', type: 'select', labelZh: '国家', labelEn: 'Jurisdiction', required: true, list: true, width: 90, options: [{ value: 'CN', labelZh: '中国', labelEn: 'PRC' }, { value: 'NG', labelZh: '尼日利亚', labelEn: 'Nigeria' }] },
+      {
+        key: 'kind', type: 'select', labelZh: '类型', labelEn: 'Type', required: true, list: true, width: 130,
+        options: [
+          { value: 'vat_output', labelZh: '增值税销项', labelEn: 'Output VAT' }, { value: 'vat_input', labelZh: '增值税进项', labelEn: 'Input VAT' },
+          { value: 'wht_payable', labelZh: '代扣预提税', labelEn: 'WHT withheld' }, { value: 'wht_receivable', labelZh: '被扣缴预提税', labelEn: 'WHT credit' },
+          { value: 'other', labelZh: '其他', labelEn: 'Other' },
+        ],
+      },
+      { key: 'rate', type: 'number', labelZh: '税率 %', labelEn: 'Rate %', required: true, list: true, width: 80 },
+      { key: 'glAccountCode', type: 'text', labelZh: '对应会计科目', labelEn: 'GL Account', required: true, list: true, width: 110 },
+      { key: 'sort', type: 'number', labelZh: '排序(同科目靠前的为默认税码)', labelEn: 'Sort (first per account is default)', width: 80 },
+      { key: 'remark', type: 'text', labelZh: '备注', labelEn: 'Remark' },
+    ],
+    schema: z.object({
+      code: z.string().trim().min(1).max(40).regex(/^[A-Za-z0-9_.-]+$/), nameZh: str(60).min(1), nameEn: str(120).min(1),
+      jurisdiction: z.enum(['CN', 'NG']), kind: z.enum(['vat_output', 'vat_input', 'wht_payable', 'wht_receivable', 'other']),
+      rate: z.coerce.number().min(0).max(100), glAccountCode: z.string().trim().min(1).max(40).regex(/^[0-9.]+$/, 'digits and dots'),
+      sort: z.coerce.number().int().min(0).max(9999).default(0), remark: opt(200),
     }),
   },
 ];

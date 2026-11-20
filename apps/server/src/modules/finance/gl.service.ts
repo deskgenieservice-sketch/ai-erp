@@ -36,6 +36,9 @@ const lineSchema = z.object({
   /** 外币可指定汇率,不填按凭证日期取日期汇率 */
   rate: z.coerce.number().positive().max(1e6).nullish(),
   deptId: optId, projectId: optId, partnerId: optId, employeeId: optId, contractCode: z.string().trim().max(40).nullish().transform((v) => v || null),
+  /** 税码与计税依据(原币;不填按税额 ÷ 税率推算),供税务台账使用 */
+  taxCode: z.string().trim().max(40).nullish().transform((v) => v || null),
+  taxBase: z.coerce.number().min(-1e13).max(1e13).nullish(),
 });
 export const manualSchema = z.object({
   bookId: z.string().min(1).max(40),
@@ -104,6 +107,7 @@ export class GlService {
   /** 组装分录:外币按汇率折本位币;校验借贷平衡、科目、期间未关账 */
   private async buildLines(db: Db, input: z.infer<typeof manualSchema>) {
     const accounts = await db.account.findMany({ where: { code: { in: input.lines.map((l) => l.accountCode) } } });
+    const taxCodes = await db.taxCode.findMany({ where: { code: { in: input.lines.map((l) => l.taxCode).filter((x): x is string => !!x) } } });
     const lines: DraftLine[] = [];
     let dr = ZERO;
     let cr = ZERO;
@@ -114,10 +118,16 @@ export class GlService {
       if (!fx) throw new BizException('finance.fxRateMissing', 400, { currency: l.currency });
       const base = D(l.amount).mul(fx.rate).toDecimalPlaces(2);
       if (l.side === 'debit') dr = dr.add(base); else cr = cr.add(base);
+      if (l.taxCode) {
+        const tc = taxCodes.find((x) => x.code === l.taxCode);
+        if (!tc || !tc.isActive) throw new BizException('finance.taxCodeInvalid', 400, { code: l.taxCode });
+        if (tc.glAccountCode !== l.accountCode) throw new BizException('finance.taxCodeAccount', 400, { row: i + 1, code: tc.code, account: tc.glAccountCode });
+      }
       lines.push({
         summary: l.summary, accountCode: l.accountCode, debit: l.side === 'debit' ? base : ZERO, credit: l.side === 'credit' ? base : ZERO,
         currency: l.currency, rate: D(fx.rate), origAmount: D(l.amount),
         deptId: l.deptId, projectId: l.projectId, partnerId: l.partnerId, employeeId: l.employeeId, contractCode: l.contractCode,
+        taxCode: l.taxCode, taxBase: l.taxCode && l.taxBase !== null && l.taxBase !== undefined ? D(l.taxBase).mul(fx.rate).toDecimalPlaces(2) : null,
       });
     }
     if (!dr.equals(cr)) throw new BizException('finance.unbalanced', 400, { debit: dr.toString(), credit: cr.toString() });

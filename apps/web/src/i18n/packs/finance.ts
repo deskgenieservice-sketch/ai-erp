@@ -25,6 +25,7 @@ const pack = {
       closing: '期末余额', total: '本期合计', unbalanced: '借贷不平衡', exportCsv: '导出', pickBook: '请选择帐套',
     },
     gl: {
+      taxCode: '税码', taxBase: '计税依据', taxBaseAuto: '不填按税率推算',
       newVoucher: '新增凭证', editVoucher: '修改凭证', rate: '汇率', rateLater: '外币未填汇率:保存时按凭证日期取日期汇率折算', lineInvalid: '每行须选科目,借方或贷方金额填且只填一个',
       unbalanced: '借贷不平衡,差额 {{diff}}', voucherHint: '外币行填原币金额,本位币按汇率折算;科目要求的辅助核算(部门 / 项目 / 往来 / 员工 / 合同)标红必填。保存后为待审核,须由另一位财务人员审核。',
       aux: { deptId: '部门', projectId: '项目', partnerId: '往来单位', employeeId: '员工', contractCode: '合同' },
@@ -102,6 +103,7 @@ const pack = {
       closing: 'Closing', total: 'Period total', unbalanced: 'Debit and credit differ', exportCsv: 'Export', pickBook: 'Select a ledger',
     },
     gl: {
+      taxCode: 'Tax code', taxBase: 'Taxable base', taxBaseAuto: 'Blank = tax ÷ rate',
       newVoucher: 'New voucher', editVoucher: 'Edit voucher', rate: 'Rate', rateLater: 'No rate for foreign lines: converted at the daily rate on save', lineInvalid: 'Each line needs an account and exactly one of debit / credit',
       unbalanced: 'Debits and credits differ by {{diff}}', voucherHint: 'Enter foreign amounts in the original currency; base amounts use the rate. Required dimensions are marked red. Saved vouchers are pending and must be approved by another accountant.',
       aux: { deptId: 'Department', projectId: 'Project', partnerId: 'Partner', employeeId: 'Employee', contractCode: 'Contract' },

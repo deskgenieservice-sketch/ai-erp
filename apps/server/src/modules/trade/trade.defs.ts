@@ -486,14 +486,29 @@ function fundBill(kind: 'receipt' | 'payment'): DocDef {
       { key: 'sourceId', labelZh: '来源单据', labelEn: 'Source Document', type: 'ref', ref: 'doc:@sourceType', readonly: true, section: 'basic' },
       { key: 'method', labelZh: '结算方式', labelEn: 'Method', type: 'select', options: PAY_METHODS, section: 'biz', list: true },
       { key: 'bankAccountId', labelZh: isReceipt ? '收款账户' : '付款账户', labelEn: isReceipt ? 'Receiving Account' : 'Paying Account', type: 'ref', ref: 'bankAccount', section: 'biz', span: 12 },
+      {
+        key: 'whtCode', labelZh: isReceipt ? '被扣缴预提税(WHT)' : '代扣预提税(WHT)', labelEn: isReceipt ? 'WHT Deducted by Customer' : 'WHT Withheld', type: 'ref', ref: 'taxCode',
+        refFilter: { kind: isReceipt ? 'wht_receivable' : 'wht_payable' }, section: 'biz',
+      },
+      { key: 'whtAmount', labelZh: isReceipt ? '预提税额(银行实收 = 金额 − 预提税)' : '预提税额(银行实付 = 金额 − 预提税)', labelEn: isReceipt ? 'WHT (bank receives amount − WHT)' : 'WHT (bank pays amount − WHT)', type: 'money', readonly: true, section: 'biz' },
     ],
     headerSchema: z.object({
       partnerId: z.string().min(1).max(40),
       sourceType: z.enum(Object.keys(FUND_SOURCES) as [string, ...string[]]).nullish().transform((v) => v || null),
-      sourceId: optId, method: optStr(20), bankAccountId: optId,
+      sourceId: optId, method: optStr(20), bankAccountId: optId, whtCode: optStr(40),
     }),
     title: () => (isReceipt ? '收款' : '付款'),
+    // 预提税额 = 金额 × 税率(收款:客户代扣,取得抵税凭证;付款:我方代扣,需向税局缴纳)
+    computeHeader: async (db, h, total) => {
+      if (!h.whtCode) return { whtAmount: 0 };
+      const tc = await db.taxCode.findUnique({ where: { code: String(h.whtCode) } });
+      return { whtAmount: tc ? total.mul(tc.rate).div(100).toDecimalPlaces(2) : 0 };
+    },
     validate: async (db, d) => {
+      if (d.whtCode) {
+        const tc = await db.taxCode.findUnique({ where: { code: String(d.whtCode) } });
+        if (!tc || !tc.isActive || tc.kind !== (isReceipt ? 'wht_receivable' : 'wht_payable')) throw new BizException('finance.taxCodeInvalid', 400, { code: String(d.whtCode) });
+      }
       if (d.bankAccountId) {
         const bank = await db.bankAccount.findUnique({ where: { id: String(d.bankAccountId) } });
         if (!bank || !bank.isActive) throw new BizException('common.notFound', 404);

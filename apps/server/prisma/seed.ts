@@ -277,7 +277,16 @@ async function seedFinance() {
     ['2202.02', '应付账款-质保金', 'AP - retention', 'liability', 'credit', true, 'pbc'],
     ['2203', '预收账款', 'Advances from customers', 'liability', 'credit', true, 'pbc'],
     ['2211', '应付职工薪酬', 'Payroll payable', 'liability', 'credit', true, 'd'],
-    ['2221', '应交税费', 'Taxes payable', 'liability', 'credit', true, ''],
+    ['2221', '应交税费', 'Taxes payable', 'liability', 'credit', false, ''],
+    ['2221.01', '应交税费-应交增值税(进项税额)', 'VAT - input (PRC)', 'liability', 'credit', true, ''],
+    ['2221.02', '应交税费-应交增值税(销项税额)', 'VAT - output (PRC)', 'liability', 'credit', true, ''],
+    ['2221.04', '应交税费-未交增值税', 'VAT payable (PRC)', 'liability', 'credit', true, ''],
+    ['2221.10', '应交税费-尼日利亚 VAT 销项', 'Output VAT (Nigeria)', 'liability', 'credit', true, ''],
+    ['2221.11', '应交税费-尼日利亚 VAT 进项', 'Input VAT (Nigeria)', 'liability', 'credit', true, ''],
+    ['2221.12', '应交税费-尼日利亚 VAT 应缴净额', 'VAT payable - net (Nigeria)', 'liability', 'credit', true, ''],
+    ['2221.13', '应交税费-代扣预提税 WHT', 'WHT payable (Nigeria)', 'liability', 'credit', true, 'b'],
+    ['2221.99', '应交税费-其他', 'Other taxes payable', 'liability', 'credit', true, ''],
+    ['1221.03', '其他应收款-被扣缴预提税 WHT', 'WHT receivable (credit notes)', 'asset', 'debit', true, 'b'],
     ['2241', '其他应付款', 'Other payables', 'liability', 'credit', false, ''],
     ['2241.01', '其他应付款-员工报销', 'Employee reimbursements payable', 'liability', 'credit', true, 'e'],
     ['4001', '实收资本', 'Paid-in capital', 'equity', 'credit', true, ''],
@@ -328,6 +337,34 @@ async function seedFinance() {
     };
     await prisma.account.upsert({ where: { code }, update: {}, create: { code, ...data } });
   }
+  // 应交税费拆明细科目(早期版本 2221 是末级):改为上级科目,「科目设置」里的税费科目改到 2221.99
+  await prisma.account.update({ where: { code: '2221' }, data: { isLeaf: false } });
+  const fin = await prisma.setting.findUnique({ where: { key: 'finance' } });
+  const finVal = fin?.value as { accounts?: Record<string, string> } | undefined;
+  if (finVal?.accounts?.taxPayable === '2221') {
+    await prisma.setting.update({ where: { key: 'finance' }, data: { value: { ...finVal, accounts: { ...finVal.accounts, taxPayable: '2221.99' } } } });
+  }
+  // 税码:中国增值税、尼日利亚 VAT(7.5%)与预提税 WHT(付款方代扣,收款方取得抵税凭证)
+  const taxCodes = [
+    ['CN-VAT13-OUT', '增值税销项 13%', 'PRC VAT output 13%', 'CN', 'vat_output', 13, '2221.02'],
+    ['CN-VAT9-OUT', '增值税销项 9%(建筑服务等)', 'PRC VAT output 9%', 'CN', 'vat_output', 9, '2221.02'],
+    ['CN-VAT6-OUT', '增值税销项 6%(现代服务)', 'PRC VAT output 6%', 'CN', 'vat_output', 6, '2221.02'],
+    ['CN-VAT13-IN', '增值税进项 13%', 'PRC VAT input 13%', 'CN', 'vat_input', 13, '2221.01'],
+    ['CN-VAT9-IN', '增值税进项 9%', 'PRC VAT input 9%', 'CN', 'vat_input', 9, '2221.01'],
+    ['CN-VAT6-IN', '增值税进项 6%', 'PRC VAT input 6%', 'CN', 'vat_input', 6, '2221.01'],
+    ['NG-VAT-OUT', '尼日利亚 VAT 销项 7.5%', 'Nigeria output VAT 7.5%', 'NG', 'vat_output', 7.5, '2221.10'],
+    ['NG-VAT-IN', '尼日利亚 VAT 进项 7.5%', 'Nigeria input VAT 7.5%', 'NG', 'vat_input', 7.5, '2221.11'],
+    ['NG-WHT5-PAY', 'WHT 代扣 5%(供货 / 合同 / 咨询)', 'WHT deducted 5% (supplies / contracts / consultancy)', 'NG', 'wht_payable', 5, '2221.13'],
+    ['NG-WHT10-PAY', 'WHT 代扣 10%(租金 / 专业服务 / 董事费)', 'WHT deducted 10% (rent / professional / directors)', 'NG', 'wht_payable', 10, '2221.13'],
+    ['NG-WHT2.5-PAY', 'WHT 代扣 2.5%(建筑施工)', 'WHT deducted 2.5% (construction)', 'NG', 'wht_payable', 2.5, '2221.13'],
+    ['NG-WHT5-REC', 'WHT 被扣缴 5%', 'WHT credit 5%', 'NG', 'wht_receivable', 5, '1221.03'],
+    ['NG-WHT10-REC', 'WHT 被扣缴 10%', 'WHT credit 10%', 'NG', 'wht_receivable', 10, '1221.03'],
+    ['NG-WHT2.5-REC', 'WHT 被扣缴 2.5%(建筑施工)', 'WHT credit 2.5% (construction)', 'NG', 'wht_receivable', 2.5, '1221.03'],
+  ] as const;
+  for (const [i, [code, nameZh, nameEn, jurisdiction, kind, rate, glAccountCode]] of taxCodes.entries()) {
+    await prisma.taxCode.upsert({ where: { code }, update: {}, create: { code, nameZh, nameEn, jurisdiction, kind, rate, glAccountCode, sort: i } });
+  }
+
   // 银行存款不强制项目辅助核算(公司级收付款没有项目;有项目的分录仍会带上项目)
   await prisma.account.update({ where: { code: '1002' }, data: { auxProject: false } });
   // 期末调汇的货币性科目(外币原币余额按期末汇率重估)
