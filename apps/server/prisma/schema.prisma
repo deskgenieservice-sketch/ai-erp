@@ -1227,23 +1227,24 @@ model Voucher {
 }
 
 model VoucherLine {
-  id           String          @id @default(cuid())
+  id           String               @id @default(cuid())
   voucherId    String
-  voucher      Voucher         @relation(fields: [voucherId], references: [id], onDelete: Cascade)
+  voucher      Voucher              @relation(fields: [voucherId], references: [id], onDelete: Cascade)
   seq          Int
   summary      String
   accountCode  String
-  debit        Decimal         @default(0) @db.Decimal(18, 2) // 本位币
-  credit       Decimal         @default(0) @db.Decimal(18, 2)
-  currency     String          @default("CNY") // 原币
-  rate         Decimal         @default(1) @db.Decimal(18, 6)
-  origAmount   Decimal         @default(0) @db.Decimal(18, 2)
+  debit        Decimal              @default(0) @db.Decimal(18, 2) // 本位币
+  credit       Decimal              @default(0) @db.Decimal(18, 2)
+  currency     String               @default("CNY") // 原币
+  rate         Decimal              @default(1) @db.Decimal(18, 6)
+  origAmount   Decimal              @default(0) @db.Decimal(18, 2)
   deptId       String?
   projectId    String?
   partnerId    String?
   employeeId   String?
   contractCode String? // 合同编码(CT),按合同核算应收应付与收入成本
   bankRec      BankRecJournal?
+  settlements  ArApSettlementLine[]
 
   @@index([voucherId])
 }
@@ -2005,4 +2006,33 @@ model BankRecJournal {
   match         BankRecMatch @relation(fields: [matchId], references: [id], onDelete: Cascade)
 
   @@index([matchId])
+}
+
+// ============ 往来核销 ============
+
+/// 往来核销:同一往来科目、同一往来单位(或员工)的增加方(如应收的借方)与减少方(收款)配对冲销,可部分核销
+model ArApSettlement {
+  id          String               @id @default(cuid())
+  accountCode String
+  dim         String // partnerId 往来单位 / employeeId 员工
+  dimValue    String
+  amount      Decimal              @db.Decimal(18, 2) // 本次核销金额(本位币)
+  auto        Boolean              @default(false)
+  createdById String
+  createdAt   DateTime             @default(now())
+  lines       ArApSettlementLine[]
+
+  @@index([accountCode, dimValue])
+}
+
+model ArApSettlementLine {
+  id            String         @id @default(cuid())
+  settlementId  String
+  settlement    ArApSettlement @relation(fields: [settlementId], references: [id], onDelete: Cascade)
+  voucherLineId String
+  voucherLine   VoucherLine    @relation(fields: [voucherLineId], references: [id], onDelete: Cascade)
+  amount        Decimal        @db.Decimal(18, 2) // 该分录本次被核销的金额(正数)
+
+  @@index([voucherLineId])
+  @@index([settlementId])
 }

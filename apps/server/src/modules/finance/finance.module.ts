@@ -15,6 +15,8 @@ import { FINANCE_DEFS } from './finance.defs';
 import { CONNECTOR_SECRETS } from './connectors';
 import { revaluationRows } from './fx-revaluation';
 import { DEFAULT_ACCOUNT_KEYS, FinanceSettings } from './posting';
+import { ArapController } from './arap.controller';
+import { ArapService } from './arap.service';
 import { CashierController } from './cashier.controller';
 import { CashierService } from './cashier.service';
 import { GlController } from './gl.controller';
@@ -368,7 +370,7 @@ class FinanceController {
   }
 }
 
-@Module({ controllers: [FinanceController, GlController, CashierController], providers: [VoucherService, GlService, StatementsService, CashierService], exports: [VoucherService] })
+@Module({ controllers: [FinanceController, GlController, CashierController, ArapController], providers: [VoucherService, GlService, StatementsService, CashierService, ArapService], exports: [VoucherService] })
 export class FinanceModule implements OnModuleInit {
   private readonly logger = new Logger('Finance');
 
@@ -413,7 +415,8 @@ export class FinanceModule implements OnModuleInit {
         })),
         { code: 'vouchers', category: 'finance', nameZh: '凭证管理', nameEn: 'Vouchers', icon: 'AuditOutlined', color: '#1677ff', route: '/finance/vouchers', status: 'ready', perm: 'finance:voucher:view', sort: 7 },
         { code: 'trial-balance', category: 'finance', nameZh: '科目余额表', nameEn: 'Trial Balance', icon: 'FundOutlined', color: '#52c41a', route: '/finance/trial-balance', status: 'ready', perm: 'finance:voucher:view', sort: 8 },
-        { code: 'cashier', category: 'finance', nameZh: '出纳管理', nameEn: 'Cashier', icon: 'BankOutlined', color: '#13c2c2', route: '/finance/cashier', status: 'ready', perm: 'finance:cashier', sort: 8 },
+        { code: 'arap', category: 'finance', nameZh: '往来核销与账龄', nameEn: 'AR/AP Aging', icon: 'ReconciliationOutlined', color: '#fa8c16', route: '/finance/arap', status: 'ready', perm: 'finance:voucher:view', sort: 8 },
+        { code: 'cashier', category: 'finance', nameZh: '出纳管理', nameEn: 'Cashier', icon: 'WalletOutlined', color: '#13c2c2', route: '/finance/cashier', status: 'ready', perm: 'finance:cashier', sort: 8 },
         { code: 'finance-settings', category: 'finance', nameZh: '财务设置与对接', nameEn: 'Finance Settings', icon: 'ApiOutlined', color: '#722ed1', route: '/finance/settings', status: 'ready', perm: 'finance:settings', sort: 9 },
       ],
     });
