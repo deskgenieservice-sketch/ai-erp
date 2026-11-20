@@ -1,4 +1,4 @@
-// 财务报表:资产负债表(期末 / 年初)、利润表(本期 / 本年累计);导出 Excel;报送包(预留给上级 / 集团报送)
+// 财务报表:资产负债表(期末 / 年初)、利润表(本期 / 本年累计)、现金流量表(直接法);导出 Excel;报送包(预留给上级 / 集团报送)
 import { CloudUploadOutlined, DownloadOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Card, Col, DatePicker, Row, Space, Switch, Table, Tabs, Tag } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
@@ -9,6 +9,7 @@ import { api, ApiError, download } from '../../api/client';
 import { useAuth } from '../../auth/AuthProvider';
 import { money, pickName } from '../../utils/format';
 import { useApi } from '../../utils/useApi';
+import { CashFlowTab } from './CashFlowTab';
 import { BookSelect, useBooks } from './glShared';
 
 interface BsRow { code: string; nameZh: string; nameEn: string; total: boolean; closing: number; yearStart: number }
@@ -93,6 +94,7 @@ export default function StatementsPage() {
             ),
           },
           { key: 'is', label: t('gl.incomeStatement'), children: <Table<IsRow> rowKey="code" size="small" bordered loading={is.loading} dataSource={is.data?.rows} columns={isCols} pagination={false} style={{ maxWidth: 820 }} /> },
+          { key: 'cf', label: t('cf.title'), children: <CashFlowTab q={q} /> },
         ]}
       />
     </Card>

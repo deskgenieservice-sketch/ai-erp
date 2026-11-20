@@ -289,3 +289,13 @@ Enter assets bought before go-live as opening assets with their accumulated depr
 - "Dispose": enter the date and a note to post Dr accumulated depreciation and assets in disposal / Cr fixed assets. Record proceeds, costs and the gain or loss with a separate voucher from "assets in disposal".
 
 Not yet supported: units-of-production or accelerated methods, asset changes (cost or life adjustments), impairment.
+
+## Cash flow statement
+
+"Financial Statements → Cash Flow Statement" follows the PRC general-enterprise format (direct method) with this period and year-to-date columns; it is exported to Excel and included in the report package together with the balance sheet and income statement.
+
+**How it works**: every approved voucher that touches a cash account (cash on hand 1001, bank 1002, other monetary funds 1012 and the GL accounts of bank & cash accounts) is classified by the accounts of its **non-cash lines**. A contra line that increases cash goes to the inflow item, one that decreases cash to the outflow item, so no cash-flow coding is needed on vouchers; a receipt net of bank charges is split between "cash received from sales" and "other operating payments" automatically. Transfers between cash accounts are excluded; FX revaluation goes to "effect of exchange rate changes".
+
+A tag shows whether the net increase agrees with the actual change in cash accounts. Click any amount to see the voucher lines behind it.
+
+**Account mapping**: matched by the longest account-code prefix. Defaults: receivables / revenue / advances → cash from sales; payables / prepayments / inventory / contract costs → cash paid for goods; payroll → paid to employees; taxes payable → taxes paid (receipts count as tax refunds); fixed assets → purchase / disposal of long-term assets; paid-in capital → capital contributions; borrowings → borrowings received / repaid; interest income is operating, interest expense is financing. Users with the finance-settings permission can add custom rows that override the defaults.

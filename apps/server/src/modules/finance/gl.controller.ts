@@ -5,12 +5,15 @@ import { z } from 'zod';
 import { AuthUser, CurrentUser, RequirePerm } from '../../common/auth';
 import { ZodPipe } from '../../common/http';
 import { GlService, manualSchema, openingSchema } from './gl.service';
+import { CF_ITEMS } from './cash-flow';
 import { StatementsService } from './statements.service';
 
 const period = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
 const flag = z.enum(['1', '0']).default('0').transform((v) => v === '1');
 const rangeQuery = z.object({ bookId: z.string().min(1).max(40), from: period, to: period, includeChildren: flag });
 const auxDim = z.enum(['deptId', 'projectId', 'partnerId', 'employeeId', 'contractCode']);
+const cfItem = z.enum(CF_ITEMS.filter((i) => i.kind).map((i) => i.code) as [string, ...string[]]);
+const cashFlowMapSchema = z.record(z.string().regex(/^[0-9.]{1,40}$/), z.tuple([cfItem, cfItem])).refine((m) => Object.keys(m).length <= 500, 'too many');
 const bookPeriod = z.object({ bookId: z.string().min(1).max(40), period, includeChildren: flag.optional() });
 
 @Controller('finance')
@@ -107,6 +110,31 @@ export class GlController {
   @RequirePerm('finance:voucher:view')
   income(@Query(new ZodPipe(bookPeriod)) q: z.infer<typeof bookPeriod>) {
     return this.statements.incomeStatement(q.bookId, q.period, !!q.includeChildren);
+  }
+
+  @Get('statements/cash-flow')
+  @RequirePerm('finance:voucher:view')
+  cashFlow(@Query(new ZodPipe(bookPeriod)) q: z.infer<typeof bookPeriod>) {
+    return this.statements.cashFlow(q.bookId, q.period, !!q.includeChildren);
+  }
+
+  @Get('statements/cash-flow/detail')
+  @RequirePerm('finance:voucher:view')
+  cashFlowDetail(@Query(new ZodPipe(z.object({ bookId: z.string().min(1).max(40), from: period, to: period, includeChildren: flag, item: z.string().regex(/^C\d{2}$/) }))) q: { bookId: string; from: string; to: string; includeChildren: boolean; item: string }) {
+    return this.statements.cashFlowDetail(q.bookId, q.from, q.to, q.includeChildren, q.item);
+  }
+
+  @Get('cash-flow-map')
+  @RequirePerm('finance:voucher:view')
+  cashFlowMap() {
+    return this.statements.cashFlowMap();
+  }
+
+  /** 自定义科目 → 现金流量项目对照(覆盖默认表;传空对象恢复默认) */
+  @Put('cash-flow-map')
+  @RequirePerm('finance:settings')
+  saveCashFlowMap(@CurrentUser() u: AuthUser, @Body(new ZodPipe(cashFlowMapSchema)) dto: Record<string, [string, string]>) {
+    return this.statements.saveCashFlowMap(dto, u.id);
   }
 
   @Get('statements/export')

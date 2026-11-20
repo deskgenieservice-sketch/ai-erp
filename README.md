@@ -43,6 +43,7 @@ python3 scripts/finance-test.py      # 财务:借款核销、凭证规则、项�
 python3 scripts/cashier-test.py      # 出纳:资金账户、收款账户过账、流水导入(GBK/表头识别/去重)、自动与手工勾兑、流水生成凭证、余额调节表 34 项
 python3 scripts/arap-test.py         # 往来:账龄(先进先出虚拟冲抵)、自动核销(同合同优先)、手工部分核销与拦截、反审核解除、导出 24 项
 python3 scripts/asset-test.py        # 固定资产:卡片入账、年限平均法(残值 / 期初资产 / 尾差)、计提折旧(合同成本、幂等)、处置、权限 22 项
+python3 scripts/cashflow-test.py     # 现金流量表:各项目归类、退款冲减、划转不计入、本期 / 本年累计、现金核对、明细、自定义对照 19 项
 ```
 
 ## 备份与恢复

@@ -14,6 +14,7 @@ import ExcelJS from 'exceljs';
 import { BizException } from '../../common/http';
 import { PrismaService } from '../../common/prisma';
 import { GlService } from './gl.service';
+import { CF_ITEMS, CASH_PREFIXES, cashFlowItemFor, DEFAULT_CASH_FLOW_MAP, isCashAccount } from './cash-flow';
 import { PL_CATEGORIES, POSTED } from './pl-closing';
 import { VoucherService } from './voucher.service';
 
@@ -156,9 +157,83 @@ export class StatementsService {
     };
   }
 
+  // ---------------- 现金流量表(直接法,见 cash-flow.ts)----------------
+
+  /** 科目 → 现金流量项目对照:默认表 + 财务自定义(Setting finance:cashFlowMap) */
+  async cashFlowMap() {
+    const row = await this.prisma.setting.findUnique({ where: { key: 'finance:cashFlowMap' } });
+    const custom = (row?.value ?? {}) as Record<string, [string, string]>;
+    return { defaults: DEFAULT_CASH_FLOW_MAP, custom, effective: { ...DEFAULT_CASH_FLOW_MAP, ...custom } };
+  }
+
+  async saveCashFlowMap(custom: Record<string, [string, string]>, userId: string) {
+    await this.prisma.setting.upsert({ where: { key: 'finance:cashFlowMap' }, create: { key: 'finance:cashFlowMap', value: custom, updatedBy: userId }, update: { value: custom, updatedBy: userId } });
+    return this.cashFlowMap();
+  }
+
+  /** 期间范围内的现金流量:各项目金额 + 明细(可选) */
+  private async cashFlowRange(bookIds: string[], from: string, to: string, detailItem?: string) {
+    const [banks, map] = await Promise.all([this.prisma.bankAccount.findMany({ select: { glAccountCode: true } }), this.cashFlowMap()]);
+    const extra = new Set(banks.map((b) => b.glAccountCode));
+    const cashWhere: Prisma.VoucherLineWhereInput = {
+      OR: [{ accountCode: { in: [...extra, ...CASH_PREFIXES] } }, ...CASH_PREFIXES.map((p) => ({ accountCode: { startsWith: `${p}.` } }))],
+    };
+    const vouchers = await this.prisma.voucher.findMany({
+      where: { bookId: { in: bookIds }, status: { in: POSTED }, period: { gte: from, lte: to }, lines: { some: cashWhere } },
+      select: { id: true, voucherNo: true, voucherDate: true, sourceType: true, lines: { select: { accountCode: true, summary: true, debit: true, credit: true } } },
+    });
+    const amounts = new Map<string, number>();
+    const detail: { voucherId: string; voucherNo: string; date: string; summary: string; accountCode: string; amount: number }[] = [];
+    let net = 0;
+    for (const v of vouchers) {
+      for (const l of v.lines) {
+        if (isCashAccount(l.accountCode, extra)) { net += Number(l.debit) - Number(l.credit); continue; }
+        const contribution = Number(l.credit) - Number(l.debit);
+        if (!contribution) continue;
+        const code = cashFlowItemFor(l.accountCode, map.effective, contribution, v.sourceType === 'fx_revaluation');
+        const kind = CF_ITEMS.find((i) => i.code === code)?.kind ?? 'in';
+        const amt = kind === 'in' ? contribution : -contribution;
+        amounts.set(code, (amounts.get(code) ?? 0) + amt);
+        if (detailItem === code) detail.push({ voucherId: v.id, voucherNo: v.voucherNo, date: v.voucherDate.toISOString().slice(0, 10), summary: l.summary, accountCode: l.accountCode, amount: r2(amt) });
+      }
+    }
+    const cashBal = async (period: Prisma.StringFilter) => {
+      const a = await this.prisma.voucherLine.aggregate({ where: { AND: [cashWhere, { voucher: { bookId: { in: bookIds }, status: { in: POSTED }, period } }] }, _sum: { debit: true, credit: true } });
+      return r2(Number(a._sum.debit ?? 0) - Number(a._sum.credit ?? 0));
+    };
+    const opening = await cashBal({ lt: from });
+    // 合计行
+    const vals = new Map<string, number>();
+    for (const it of CF_ITEMS) {
+      if (it.code === 'C81') vals.set(it.code, opening);
+      else if (it.sum) vals.set(it.code, r2(it.sum.reduce((s, [c, sign]) => s + sign * (vals.get(c) ?? 0), 0)));
+      else vals.set(it.code, r2(amounts.get(it.code) ?? 0));
+    }
+    return { vals, opening, net: r2(net), detail };
+  }
+
+  async cashFlow(bookId: string, p: string, includeChildren: boolean) {
+    const bookIds = await this.gl.bookIds(bookId, includeChildren);
+    const [cur, ytd] = await Promise.all([this.cashFlowRange(bookIds, p, p), this.cashFlowRange(bookIds, `${p.slice(0, 4)}-01`, p)]);
+    const diff = r2((cur.vals.get('C80') ?? 0) - cur.net);
+    return {
+      period: p,
+      rows: CF_ITEMS.map((it) => ({ code: it.code, nameZh: it.nameZh, nameEn: it.nameEn, total: !!it.total, header: !!it.sum && !it.sum.length && it.code !== 'C81', current: cur.vals.get(it.code) ?? 0, ytd: ytd.vals.get(it.code) ?? 0 })),
+      // 核对:现金流量净增加额 = 现金科目期末 − 期初
+      check: { netIncrease: cur.vals.get('C80') ?? 0, cashChange: cur.net, balanced: Math.abs(diff) < 0.01, diff },
+    };
+  }
+
+  /** 某个现金流量项目的构成明细(哪些凭证分录归到了该项目) */
+  async cashFlowDetail(bookId: string, from: string, to: string, includeChildren: boolean, item: string) {
+    const bookIds = await this.gl.bookIds(bookId, includeChildren);
+    return (await this.cashFlowRange(bookIds, from, to, item)).detail;
+  }
+
   async exportExcel(bookId: string, p: string, includeChildren: boolean) {
-    const [bs, is, book] = await Promise.all([
-      this.balanceSheet(bookId, p, includeChildren), this.incomeStatement(bookId, p, includeChildren), this.prisma.accountBook.findUnique({ where: { id: bookId } }),
+    const [bs, is, cf, book] = await Promise.all([
+      this.balanceSheet(bookId, p, includeChildren), this.incomeStatement(bookId, p, includeChildren), this.cashFlow(bookId, p, includeChildren),
+      this.prisma.accountBook.findUnique({ where: { id: bookId } }),
     ]);
     const wb = new ExcelJS.Workbook();
     const sheet = (name: string, title: string, head: string[], rows: (string | number)[][]) => {
@@ -172,6 +247,7 @@ export class StatementsService {
     const n = (r: { nameZh: string; total: boolean }) => (r.total ? r.nameZh : `  ${r.nameZh}`);
     sheet('资产负债表', '资产负债表', ['项目', '期末余额', '年初余额'], [...bs.assets, ...bs.liabilities].map((r) => [n(r), r.closing, r.yearStart]));
     sheet('利润表', '利润表', ['项目', '本期金额', '本年累计'], is.rows.map((r) => [n(r), r.current, r.ytd]));
+    sheet('现金流量表', '现金流量表', ['项目', '本期金额', '本年累计'], cf.rows.map((r) => [n(r), r.header ? '' : r.current, r.header ? '' : r.ytd]));
     return Buffer.from(await wb.xlsx.writeBuffer());
   }
 
@@ -180,9 +256,9 @@ export class StatementsService {
   async reportPackage(bookId: string, p: string, includeChildren: boolean) {
     const book = await this.prisma.accountBook.findUnique({ where: { id: bookId } });
     if (!book) throw new BizException('common.notFound', 404);
-    const [tb, bs, is, base] = await Promise.all([
+    const [tb, bs, is, cf, base] = await Promise.all([
       this.gl.summary({ bookId, from: p, to: p, includeChildren }), this.balanceSheet(bookId, p, includeChildren),
-      this.incomeStatement(bookId, p, includeChildren), this.prisma.currency.findFirst({ where: { isBase: true } }),
+      this.incomeStatement(bookId, p, includeChildren), this.cashFlow(bookId, p, includeChildren), this.prisma.currency.findFirst({ where: { isBase: true } }),
     ]);
     return {
       schema: 'ai-erp.report-package/v1',
@@ -191,7 +267,8 @@ export class StatementsService {
       trialBalance: tb.rows.filter((r) => r.isLeaf).map((r) => ({ account: r.code, name: r.nameZh, opening: r.opening, debit: r.debit, credit: r.credit, closing: r.closing, direction: r.direction })),
       balanceSheet: [...bs.assets, ...bs.liabilities].map((r) => ({ item: r.code, name: r.nameZh, closing: r.closing, yearStart: r.yearStart })),
       incomeStatement: is.rows.map((r) => ({ item: r.code, name: r.nameZh, current: r.current, ytd: r.ytd })),
-      checks: { balanced: bs.balanced, unmappedAccounts: [...bs.unmapped, ...is.unmapped].map((x) => x.code) },
+      cashFlowStatement: cf.rows.filter((r) => !r.header).map((r) => ({ item: r.code, name: r.nameZh, current: r.current, ytd: r.ytd })),
+      checks: { balanced: bs.balanced, cashFlowBalanced: cf.check.balanced, unmappedAccounts: [...bs.unmapped, ...is.unmapped].map((x) => x.code) },
     };
   }
 
