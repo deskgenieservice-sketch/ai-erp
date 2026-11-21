@@ -355,6 +355,11 @@ async function seedFinance() {
     ['NG-WHT5-REC', 'WHT 被扣缴 5%', 'WHT credit 5%', 'NG', 'wht_receivable', 5, '1221.03'],
     ['NG-WHT10-REC', 'WHT 被扣缴 10%', 'WHT credit 10%', 'NG', 'wht_receivable', 10, '1221.03'],
     ['NG-WHT2.5-REC', 'WHT 被扣缴 2.5%(建筑施工)', 'WHT credit 2.5% (construction)', 'NG', 'wht_receivable', 2.5, '1221.03'],
+    // 零税率 / 免税码:销售出口、无票采购等行上显式选择,覆盖物料或设置里的默认税码
+    ['CN-VAT0-OUT', '增值税销项 0%(出口零税率 / 免税)', 'PRC VAT output 0% (export / exempt)', 'CN', 'vat_output', 0, '2221.02'],
+    ['CN-VAT0-IN', '增值税进项 0%(无票 / 免税采购)', 'PRC VAT input 0%', 'CN', 'vat_input', 0, '2221.01'],
+    ['NG-VAT0-OUT', '尼日利亚 VAT 0%(零税率 / 免税)', 'Nigeria VAT 0% (zero-rated / exempt)', 'NG', 'vat_output', 0, '2221.10'],
+    ['NG-VAT0-IN', '尼日利亚 VAT 进项 0%(非增值税供应商)', 'Nigeria input VAT 0% (non-VAT supplier)', 'NG', 'vat_input', 0, '2221.11'],
   ] as const;
   for (const [i, [code, nameZh, nameEn, jurisdiction, kind, rate, glAccountCode]] of taxCodes.entries()) {
     await prisma.taxCode.upsert({ where: { code }, update: {}, create: { code, nameZh, nameEn, jurisdiction, kind, rate, glAccountCode, sort: i } });

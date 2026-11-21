@@ -67,6 +67,7 @@ export default function BizFormPage() {
   const [ccOpen, setCcOpen] = useState(false);
   const [ccUserIds, setCcUserIds] = useState<string[]>([]);
   const [version, setVersion] = useState(0);
+  const [taxDefaults, setTaxDefaults] = useState<{ sales: string; purchase: string }>({ sales: '', purchase: '' });
 
   const draft = (location.state as { draft?: DocDetail } | null)?.draft;
   useTabTitle(meta ? `${pickName(meta)}${doc?.docNo ? ` ${doc.docNo}` : ''}` : undefined);
@@ -86,6 +87,13 @@ export default function BizFormPage() {
   }, [docType, id, draft, message]);
 
   useEffect(() => { void load(); }, [load]);
+
+  // 带税单据:取财务设置里的默认税码(用于行税码留空时的预览)
+  const taxSide = meta?.tax?.side;
+  useEffect(() => {
+    if (!taxSide) return;
+    api<{ sales: string; purchase: string }>('/masterdata/tax-defaults').then(setTaxDefaults).catch(() => {});
+  }, [taxSide]);
 
   // Form 挂载后回填
   const ready = Boolean(doc && meta && md);
@@ -111,7 +119,28 @@ export default function BizFormPage() {
 
   // —— 金额计算(与服务端规则一致,服务端会重算)——
   const lineAmount = (l: DocLine) => round2(Number(l.qty ?? 0) * Number(l.price ?? 0));
-  const total = meta?.amountFromHeader ? Number(headerAmount ?? 0) : round2(lines.filter((l) => !meta?.totalFlag || l[meta.totalFlag]).reduce((s, l) => s + lineAmount(l), 0));
+  const countedLines = lines.filter((l) => !meta?.totalFlag || l[meta.totalFlag]);
+
+  // —— 自动带税(与服务端 doc-tax.ts 同口径):行税码 → 物料默认 → 财务设置默认 → 不计税 ——
+  const taxInclusive = Boolean(Form.useWatch('taxInclusive', form));
+  const lineTaxCode = (l: DocLine): string => {
+    if (!meta?.tax) return '';
+    if (l.taxCode) return String(l.taxCode);
+    const item = md?.items.find((i) => i.id === l.itemId);
+    const itemCode = meta.tax.side === 'sales' ? item?.salesTaxCode : item?.purchaseTaxCode;
+    return itemCode || taxDefaults[meta.tax.side] || '';
+  };
+  const lineTaxCalc = (l: DocLine) => {
+    const amount = lineAmount(l);
+    const rate = Number(md?.taxCodes.find((c) => c.code === lineTaxCode(l))?.rate ?? 0);
+    const tax = round2(taxInclusive ? (amount * rate) / (100 + rate) : (amount * rate) / 100);
+    const net = taxInclusive ? round2(amount - tax) : amount;
+    return { tax, net, gross: round2(net + tax) };
+  };
+  const taxSum = countedLines.reduce((s, l) => { const c = lineTaxCalc(l); return { tax: s.tax + c.tax, net: s.net + c.net, gross: s.gross + c.gross }; }, { tax: 0, net: 0, gross: 0 });
+  const taxTotals = { tax: round2(taxSum.tax), net: round2(taxSum.net), gross: round2(taxSum.gross) };
+
+  const total = meta?.amountFromHeader ? Number(headerAmount ?? 0) : meta?.tax ? taxTotals.gross : round2(countedLines.reduce((s, l) => s + lineAmount(l), 0));
 
   // —— 明细操作 ——
   const patchLine = (key: string, patch: Record<string, unknown>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
@@ -204,7 +233,8 @@ export default function BizFormPage() {
       return <Col key={f.key} {...span}><Form.Item label={label}><Input disabled placeholder={t('biz.hiddenByPerm')} /></Form.Item></Col>;
     }
     // 系统计算字段直接显示当前值
-    const computed = f.key === 'rate' ? rate.toFixed(6) : f.key === 'baseAmount' ? money(total * rate) : f.key === 'totalAmount' && !meta.amountFromHeader ? money(total) : null;
+    const taxComputed = meta.tax && !meta.amountFromHeader ? (f.key === 'netAmount' ? money(taxTotals.net) : f.key === 'taxAmount' ? money(taxTotals.tax) : null) : null;
+    const computed = taxComputed ?? (f.key === 'rate' ? rate.toFixed(6) : f.key === 'baseAmount' ? money(total * rate) : f.key === 'totalAmount' && !meta.amountFromHeader ? money(total) : null);
     if (computed !== null) return <Col key={f.key} {...span}><Form.Item label={label}><Input disabled className="text-right" value={computed} /></Form.Item></Col>;
     if (f.ref?.startsWith('doc:')) {
       const r = doc.refDocs?.[f.key] ?? (doc._source && doc[f.key] === doc._source.id ? { docType: doc._source.type, id: doc._source.id, docNo: doc._source.docNo } : undefined);
@@ -237,9 +267,17 @@ export default function BizFormPage() {
       key: c.key, width: c.width ?? 140, align: (c.type === 'number' || c.type === 'money' ? 'right' : 'left') as 'right' | 'left',
       render: (_: unknown, r: DocLine) => {
         if (fp[c.key] === 'hidden') return <span className="text-gray-400">{t('biz.hiddenByPerm')}</span>;
-        const value = c.key === 'amount' ? lineAmount(r) : r[c.key];
+        const value = c.key === 'amount' ? lineAmount(r) : meta.tax && c.key === 'taxAmount' ? lineTaxCalc(r).tax : r[c.key];
+        // 税码留空:灰色提示实际生效的默认税码
+        let taxHint: string | undefined;
+        if (meta.tax && c.key === 'taxCode' && !r.taxCode) {
+          const code = lineTaxCode(r);
+          const tc = md.taxCodes.find((x) => x.code === code);
+          taxHint = code ? t('taxDoc.defaultHint', { code, rate: tc ? Number(tc.rate) : 0 }) : t('taxDoc.noTax');
+        }
+        if (taxHint && (ro || c.readonly || fp[c.key] === 'readonly')) return <span className="text-gray-400">{taxHint}</span>;
         if (ro || c.readonly || fp[c.key] === 'readonly') return <FieldText f={c} value={value} md={md} />;
-        return <FieldInput f={c} md={md} size="small" value={value} onChange={(v) => patchLine(r.key, { [c.key]: v })} status={c.required && (value === null || value === undefined || value === '') ? 'error' : undefined} />;
+        return <FieldInput f={c} md={md} size="small" placeholder={taxHint} value={value} onChange={(v) => patchLine(r.key, { [c.key]: v })} status={c.required && (value === null || value === undefined || value === '') ? 'error' : undefined} />;
       },
     })),
   ];
@@ -336,7 +374,9 @@ export default function BizFormPage() {
                       <Table.Summary.Row>
                         <Table.Summary.Cell index={0} colSpan={amountIdx + 1 + (editing ? 1 : 0)} align="right">{t('common.total')}</Table.Summary.Cell>
                         <Table.Summary.Cell index={1} align="right">{money(total)}</Table.Summary.Cell>
-                        <Table.Summary.Cell index={2} colSpan={meta.lineColumns.length - amountIdx - 1} />
+                        {meta.lineColumns.slice(amountIdx + 1).map((c, i) => (
+                          <Table.Summary.Cell key={c.key} index={2 + i} align="right">{meta.tax && c.key === 'taxAmount' && fp.taxAmount !== 'hidden' ? money(taxTotals.tax) : null}</Table.Summary.Cell>
+                        ))}
                       </Table.Summary.Row>
                     )}
                   />

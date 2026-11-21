@@ -36,12 +36,13 @@ const PAY_METHODS = [
 ];
 
 /** 标准明细:物料 / 数量 / 单价 / 金额(+ 执行量列) */
-function itemLines(extra: FieldMeta[] = []): FieldMeta[] {
+function itemLines(extra: FieldMeta[] = [], taxSide?: 'sales' | 'purchase'): FieldMeta[] {
   return [
     { key: 'itemId', labelZh: '物料', labelEn: 'Item', type: 'ref', ref: 'item', required: true, width: 220 },
     { key: 'qty', labelZh: '数量', labelEn: 'Qty', type: 'number', required: true, width: 110, precision: 3 },
     { key: 'price', labelZh: '单价', labelEn: 'Unit Price', type: 'number', required: true, width: 120, precision: 4 },
     { key: 'amount', labelZh: '金额', labelEn: 'Amount', type: 'money', readonly: true, width: 130 },
+    ...(taxSide ? taxLineColumns(taxSide) : []),
     ...extra,
     { key: 'remark', labelZh: '说明', labelEn: 'Remark', type: 'text', width: 200 },
   ];
@@ -53,13 +54,31 @@ const lineSchema = z.object({
   price: z.coerce.number().min(0).max(1e9).default(0),
   remark: optStr(200),
 });
+/** 带税单据的明细:多一个税码(留空 = 按物料 / 财务设置默认,见 docengine/doc-tax.ts) */
+const taxLineSchema = lineSchema.extend({ taxCode: optStr(40) });
 /** 入库/发货明细:多一个来源行(采购订单行 / 销售合同行),用于执行量回写 */
-const sourcedLineSchema = lineSchema.extend({ sourceLine: optId });
+const sourcedLineSchema = taxLineSchema.extend({ sourceLine: optId });
+
+/** 带税单据表头:单价含税开关 + 只读的不含税金额 / 税额 */
+const TAX_HEADER_FIELDS: FieldMeta[] = [
+  { key: 'taxInclusive', labelZh: '单价含税', labelEn: 'Prices Incl. Tax', type: 'boolean', section: 'biz' },
+  { key: 'netAmount', labelZh: '不含税金额', labelEn: 'Net Amount', type: 'money', readonly: true, section: 'biz' },
+  { key: 'taxAmount', labelZh: '税额', labelEn: 'Tax', type: 'money', readonly: true, section: 'biz', list: true },
+];
+const taxHeaderSchema = { taxInclusive: z.coerce.boolean().default(false) };
+
+/** 带税单据的明细税列(插在金额之后):销售选销项税码,采购选进项税码 */
+function taxLineColumns(side: 'sales' | 'purchase'): FieldMeta[] {
+  return [
+    { key: 'taxCode', labelZh: '税码', labelEn: 'Tax Code', type: 'ref', ref: 'taxCode', refFilter: { kind: side === 'sales' ? 'vat_output' : 'vat_input' }, width: 150 },
+    { key: 'taxAmount', labelZh: '税额', labelEn: 'Tax', type: 'money', readonly: true, width: 110 },
+  ];
+}
 
 /** 剩余数量的明细(下推用) */
 function remainingLines(lines: DocRecord['lines'], doneField: string, keepPrice = true) {
   return (lines ?? [])
-    .map((l) => ({ itemId: l.itemId, qty: num(l.qty) - num(l[doneField]), price: keepPrice ? num(l.price) : 0, sourceLine: l.id, remark: l.remark }))
+    .map((l) => ({ itemId: l.itemId, qty: num(l.qty) - num(l[doneField]), price: keepPrice ? num(l.price) : 0, taxCode: l.taxCode ?? null, sourceLine: l.id, remark: l.remark }))
     .filter((l) => l.qty > 0);
 }
 
@@ -94,7 +113,7 @@ const QUOTE_RESULTS = [
 ];
 
 /** 报价明细:多一列成本单价(报价币种),用于估算毛利 */
-const quoteLineSchema = lineSchema.extend({ costPrice: z.coerce.number().min(0).max(1e9).default(0) });
+const quoteLineSchema = taxLineSchema.extend({ costPrice: z.coerce.number().min(0).max(1e9).default(0) });
 
 export const quotation: DocDef = {
   code: 'quotation', nameZh: '销售报价单', nameEn: 'Sales Quotation', prefix: 'QT', perm: 'trade:qt',
@@ -110,18 +129,22 @@ export const quotation: DocDef = {
     { key: 'paymentTerm', labelZh: '付款条件', labelEn: 'Payment Terms', type: 'text', section: 'biz', span: 12 },
     { key: 'costAmount', labelZh: '预估成本', labelEn: 'Estimated Cost', type: 'money', readonly: true, section: 'biz' },
     { key: 'marginRate', labelZh: '预估毛利率(%)', labelEn: 'Est. Margin (%)', type: 'number', readonly: true, precision: 2, section: 'biz', list: true },
+    ...TAX_HEADER_FIELDS,
     { key: 'quoteResult', labelZh: '报价结果', labelEn: 'Result', type: 'select', options: QUOTE_RESULTS, readonly: true, section: 'biz', list: true },
   ],
-  lineColumns: itemLines([{ key: 'costPrice', labelZh: '成本单价', labelEn: 'Unit Cost', type: 'number', width: 110, precision: 4 }]),
+  tax: { side: 'sales' },
+  lineColumns: itemLines([{ key: 'costPrice', labelZh: '成本单价', labelEn: 'Unit Cost', type: 'number', width: 110, precision: 4 }], 'sales'),
   headerSchema: z.object({
+    ...taxHeaderSchema,
     customerId: z.string().min(1).max(40), inquiryRef: optStr(100), projectId: optId,
     validUntil: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), incoterm: optStr(10), destPort: optStr(100), leadTime: optStr(100), paymentTerm: optStr(200),
   }),
   lineSchema: quoteLineSchema,
-  // 毛利率 = (报价金额 − Σ数量×成本单价)/ 报价金额
-  computeHeader: async (_db, _h, total, lines) => {
+  // 毛利率 = (不含税报价金额 − Σ数量×成本单价)/ 不含税报价金额(收入不含销项税)
+  computeHeader: async (_db, _h, _total, lines) => {
     const cost = lines.reduce((s, l) => s.add(D(l.qty).mul(D(l.costPrice)).toDecimalPlaces(2)), D(0));
-    const marginRate = total.gt(0) ? total.sub(cost).div(total).mul(100).toDecimalPlaces(2) : D(0);
+    const income = lines.reduce((s, l) => s.add(D(l.netAmount ?? l.amount)), D(0));
+    const marginRate = income.gt(0) ? income.sub(cost).div(income).mul(100).toDecimalPlaces(2) : D(0);
     return { costAmount: cost, marginRate };
   },
   validate: async (_db, d) => {
@@ -134,9 +157,9 @@ export const quotation: DocDef = {
     map: (d) => ({
       header: {
         customerId: d.customerId, projectId: d.projectId, incoterm: d.incoterm, paymentTerm: d.paymentTerm, destPort: d.destPort,
-        currency: d.currency, contractNo: d.inquiryRef,
+        currency: d.currency, contractNo: d.inquiryRef, taxInclusive: d.taxInclusive,
       },
-      lines: (d.lines ?? []).map((l) => ({ itemId: l.itemId, qty: num(l.qty), price: num(l.price), remark: l.remark })),
+      lines: (d.lines ?? []).map((l) => ({ itemId: l.itemId, qty: num(l.qty), price: num(l.price), taxCode: l.taxCode ?? null, remark: l.remark })),
     }),
   }],
   app: { category: 'trade', icon: 'FileSearchOutlined', color: '#2f54eb', sort: 1 },
@@ -169,13 +192,16 @@ export const salesContract: DocDef = {
     { key: 'destPort', labelZh: '目的港', labelEn: 'Destination Port', type: 'text', section: 'biz' },
     { key: 'deliveryDate', labelZh: '交货期', labelEn: 'Delivery Date', type: 'date', section: 'biz', list: true },
     { key: 'receivedAmount', labelZh: '已收款', labelEn: 'Received', type: 'money', readonly: true, section: 'biz' },
+    ...TAX_HEADER_FIELDS,
   ],
-  lineColumns: itemLines([{ key: 'shippedQty', labelZh: '已发货', labelEn: 'Shipped', type: 'number', readonly: true, width: 100, precision: 3 }]),
+  tax: { side: 'sales' },
+  lineColumns: itemLines([{ key: 'shippedQty', labelZh: '已发货', labelEn: 'Shipped', type: 'number', readonly: true, width: 100, precision: 3 }], 'sales'),
   headerSchema: z.object({
+    ...taxHeaderSchema,
     customerId: z.string().min(1).max(40), contractNo: optStr(60), projectId: z.string().min(1).max(40), incoterm: optStr(10),
     paymentTerm: optStr(200), destPort: optStr(100), deliveryDate: optDate,
   }),
-  lineSchema,
+  lineSchema: taxLineSchema,
   title: (d) => `${d.contractNo ?? ''} ${d.destPort ? `→ ${d.destPort}` : ''}`.trim() || '销售合同',
   defaults: () => ({ currency: 'USD', incoterm: 'FOB' }),
   progress: (d) => [
@@ -200,7 +226,7 @@ export const salesContract: DocDef = {
     },
     {
       target: 'delivery_note', labelZh: '生成发货单', labelEn: 'Create Delivery Note',
-      map: (d) => ({ header: { contractId: d.id, customerId: d.customerId, destPort: d.destPort }, lines: remainingLines(d.lines, 'shippedQty') }),
+      map: (d) => ({ header: { contractId: d.id, customerId: d.customerId, destPort: d.destPort, taxInclusive: d.taxInclusive }, lines: remainingLines(d.lines, 'shippedQty') }),
     },
     {
       target: 'receipt', labelZh: '生成收款单', labelEn: 'Create Receipt',
@@ -342,12 +368,15 @@ export const purchaseOrder: DocDef = {
     { key: 'deliveryDate', labelZh: '要求到货', labelEn: 'Required Date', type: 'date', section: 'biz', list: true },
     { key: 'paymentTerm', labelZh: '付款条件', labelEn: 'Payment Terms', type: 'text', section: 'biz', span: 12 },
     { key: 'paidAmount', labelZh: '已付款', labelEn: 'Paid', type: 'money', readonly: true, section: 'biz' },
+    ...TAX_HEADER_FIELDS,
   ],
-  lineColumns: itemLines([{ key: 'receivedQty', labelZh: '已入库', labelEn: 'Received', type: 'number', readonly: true, width: 100, precision: 3 }]),
+  tax: { side: 'purchase' },
+  lineColumns: itemLines([{ key: 'receivedQty', labelZh: '已入库', labelEn: 'Received', type: 'number', readonly: true, width: 100, precision: 3 }], 'purchase'),
   headerSchema: z.object({
+    ...taxHeaderSchema,
     supplierId: z.string().min(1).max(40), projectId: z.string().min(1).max(40), contractId: optId, deliveryDate: optDate, paymentTerm: optStr(200),
   }),
-  lineSchema,
+  lineSchema: taxLineSchema,
   title: (d) => `采购 ${d.paymentTerm ?? ''}`.trim(),
   progress: (d) => [
     { labelZh: '入库进度(金额)', labelEn: 'Received (value)', done: (d.lines ?? []).reduce((s, l) => s + num(l.receivedQty) * num(l.price), 0), total: num(d.totalAmount) },
@@ -356,7 +385,7 @@ export const purchaseOrder: DocDef = {
   pushTo: [
     {
       target: 'goods_receipt', labelZh: '生成入库单', labelEn: 'Create Goods Receipt',
-      map: (d) => ({ header: { orderId: d.id, supplierId: d.supplierId }, lines: remainingLines(d.lines, 'receivedQty') }),
+      map: (d) => ({ header: { orderId: d.id, supplierId: d.supplierId, taxInclusive: d.taxInclusive }, lines: remainingLines(d.lines, 'receivedQty') }),
     },
     {
       target: 'payment', labelZh: '生成付款单', labelEn: 'Create Payment',
@@ -379,9 +408,11 @@ export const goodsReceipt: DocDef = {
     { key: 'warehouseId', labelZh: '入库仓库', labelEn: 'Warehouse', type: 'ref', ref: 'warehouse', required: true, section: 'basic', list: true },
     { key: 'supplierId', labelZh: '供应商', labelEn: 'Supplier', type: 'ref', ref: 'partner', refFilter: { kind: 'supplier' }, section: 'basic', list: true },
     { key: 'orderId', labelZh: '来源采购订单', labelEn: 'Source PO', type: 'ref', ref: 'doc:purchase_order', readonly: true, section: 'basic' },
+    ...TAX_HEADER_FIELDS,
   ],
-  lineColumns: itemLines(),
-  headerSchema: z.object({ warehouseId: z.string().min(1).max(40), supplierId: optId, orderId: optId }),
+  tax: { side: 'purchase' },
+  lineColumns: itemLines([], 'purchase'),
+  headerSchema: z.object({ ...taxHeaderSchema, warehouseId: z.string().min(1).max(40), supplierId: optId, orderId: optId }),
   lineSchema: sourcedLineSchema,
   title: () => '采购入库',
   validate: (db, d) => checkSourceRemaining(db, d, 'purchaseOrderLine', 'receivedQty'),
@@ -389,8 +420,8 @@ export const goodsReceipt: DocDef = {
     const warehouseId = String(d.warehouseId);
     await lockStock(db, (d.lines ?? []).map((l) => ({ itemId: String(l.itemId), warehouseId })));
     for (const l of d.lines ?? []) {
-      // 入库成本 = 明细金额折本位币
-      const amount = D(l.amount).mul(D(d.rate)).toDecimalPlaces(2);
+      // 入库成本 = 不含税金额折本位币(进项税单独抵扣,见 posting.ts)
+      const amount = D(l.netAmount ?? l.amount).mul(D(d.rate)).toDecimalPlaces(2);
       await db.stockMove.create({
         data: {
           itemId: String(l.itemId), warehouseId, qty: D(l.qty), amount, unitCost: unitCostOf(amount, D(l.qty)),
@@ -418,9 +449,12 @@ export const deliveryNote: DocDef = {
     { key: 'customsDeclNo', labelZh: '报关单号', labelEn: 'Customs Decl. No.', type: 'text', section: 'ship' },
     { key: 'destPort', labelZh: '目的港', labelEn: 'Destination Port', type: 'text', section: 'ship' },
     { key: 'etd', labelZh: '预计开船', labelEn: 'ETD', type: 'date', section: 'ship', list: true },
+    ...TAX_HEADER_FIELDS,
   ],
-  lineColumns: itemLines(),
+  tax: { side: 'sales' },
+  lineColumns: itemLines([], 'sales'),
   headerSchema: z.object({
+    ...taxHeaderSchema,
     customerId: z.string().min(1).max(40), warehouseId: z.string().min(1).max(40), contractId: optId,
     blNo: optStr(60), vessel: optStr(100), customsDeclNo: optStr(60), destPort: optStr(100), etd: optDate,
   }),

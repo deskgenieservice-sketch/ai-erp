@@ -17,6 +17,7 @@ type Connector = 'manual' | 'webhook' | 'kingdee' | 'yonyou' | 'sap';
 interface Settings {
   accounts: Record<string, string>; projectExpenseToContractCost: boolean; enabledDocTypes: string[];
   autoApprove: boolean; autoPush: boolean; connector: Connector; webhookUrl: string; voucherWord: string; connectorConfig: Record<string, string>; reportWebhookUrl?: string;
+  taxDefaults?: { sales: string; purchase: string };
 }
 interface SettingsResult {
   settings: Settings; accountKeys: (Named & { key: string; defaultCode: string })[]; docTypes: (Named & { code: string })[];
@@ -129,6 +130,20 @@ export default function FinanceSettingsPage() {
           value={settings.enabledDocTypes} onChange={(v) => patch({ enabledDocTypes: v as string[] })}
           options={settingsApi.data.docTypes.map((d) => ({ value: d.code, label: pickName(d) }))}
         />
+      </div>
+      <div>
+        <div className="mb-2">{t('taxDoc.defaults')}</div>
+        <Space wrap>
+          {(['sales', 'purchase'] as const).map((side) => (
+            <Select
+              key={side} allowClear showSearch optionFilterProp="label" style={{ width: 280 }} placeholder={t(`taxDoc.default_${side}`)}
+              value={settings.taxDefaults?.[side] || undefined}
+              onChange={(v) => patch({ taxDefaults: { sales: settings.taxDefaults?.sales ?? '', purchase: settings.taxDefaults?.purchase ?? '', [side]: v ?? '' } })}
+              options={(md?.taxCodes ?? []).filter((c) => c.kind === (side === 'sales' ? 'vat_output' : 'vat_input')).map((c) => ({ value: c.code, label: `${c.code} ${pickName(c)}` }))}
+            />
+          ))}
+        </Space>
+        <div><Typography.Text type="secondary" style={{ fontSize: 12 }}>{t('taxDoc.defaultsHint')}</Typography.Text></div>
       </div>
       <div>{saveButton}</div>
     </Space>

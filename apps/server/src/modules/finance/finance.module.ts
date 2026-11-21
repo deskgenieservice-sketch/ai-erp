@@ -39,6 +39,7 @@ const settingsSchema = z.object({
   connectorConfig: z.record(z.string().max(40), z.string().trim().max(500)).default({}),
   reportWebhookUrl: z.union([z.url(), z.literal('')]).default(''),
   voucherWord: z.string().trim().min(1).max(4),
+  taxDefaults: z.object({ sales: z.string().trim().max(40).default(''), purchase: z.string().trim().max(40).default('') }).default({ sales: '', purchase: '' }),
 });
 
 const bookSchema = z.object({
@@ -131,6 +132,13 @@ class FinanceController {
     const found = await this.prisma.account.findMany({ where: { code: { in: codes }, isLeaf: true, isActive: true }, select: { code: true } });
     const bad = codes.filter((c) => !found.some((f) => f.code === c));
     if (bad.length) throw new BizException('finance.accountInvalid', 400, { row: '-', code: bad.join(', ') });
+    // 默认税码:非空时必须是存在、启用且方向匹配(销售=销项、采购=进项)的税码
+    for (const [side, kind] of [['sales', 'vat_output'], ['purchase', 'vat_input']] as const) {
+      const code = dto.taxDefaults[side];
+      if (!code) continue;
+      const tc = await this.prisma.taxCode.findUnique({ where: { code } });
+      if (!tc || !tc.isActive || tc.kind !== kind) throw new BizException('finance.taxCodeInvalid', 400, { code });
+    }
     await this.vouchers.saveSettings(dto, u.id);
     return this.settings();
   }

@@ -489,17 +489,19 @@ model Partner {
 }
 
 model Item {
-  id        String   @id @default(cuid())
-  code      String   @unique
-  nameZh    String
-  nameEn    String
-  spec      String?
-  uom       String // 计量单位
-  category  String?
-  hsCode    String? // 海关编码(贸易报关)
-  isActive  Boolean  @default(true)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id              String   @id @default(cuid())
+  code            String   @unique
+  nameZh          String
+  nameEn          String
+  spec            String?
+  uom             String // 计量单位
+  category        String?
+  hsCode          String? // 海关编码(贸易报关)
+  salesTaxCode    String? // 默认销项税码(TaxCode.code)
+  purchaseTaxCode String? // 默认进项税码(TaxCode.code)
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
   scLines SalesContractLine[] @relation("ScLineItem")
   qtLines QuotationLine[]     @relation("QtLineItem")
@@ -556,6 +558,9 @@ model Quotation {
   rate         Decimal         @db.Decimal(18, 6)
   totalAmount  Decimal         @default(0) @db.Decimal(18, 2)
   baseAmount   Decimal         @default(0) @db.Decimal(18, 2)
+  taxInclusive Boolean         @default(false) // 单价含税
+  netAmount    Decimal         @default(0) @db.Decimal(18, 2) // 不含税金额(totalAmount 为价税合计)
+  taxAmount    Decimal         @default(0) @db.Decimal(18, 2) // 税额
   remark       String?
   createdAt    DateTime        @default(now())
   updatedAt    DateTime        @updatedAt
@@ -578,6 +583,10 @@ model QuotationLine {
   qty       Decimal   @db.Decimal(18, 3)
   price     Decimal   @db.Decimal(18, 4)
   amount    Decimal   @db.Decimal(18, 2)
+  taxCode   String? // 税码(TaxCode.code),空=按物料 / 设置默认
+  taxRate   Decimal   @default(0) @db.Decimal(6, 3)
+  taxAmount Decimal   @default(0) @db.Decimal(18, 2)
+  netAmount Decimal   @default(0) @db.Decimal(18, 2)
   costPrice Decimal   @default(0) @db.Decimal(18, 4) // 成本单价(报价币种,参考采购询价)
   remark    String?
 
@@ -605,6 +614,9 @@ model SalesContract {
   rate           Decimal             @db.Decimal(18, 6)
   totalAmount    Decimal             @default(0) @db.Decimal(18, 2)
   baseAmount     Decimal             @default(0) @db.Decimal(18, 2)
+  taxInclusive   Boolean             @default(false) // 单价含税
+  netAmount      Decimal             @default(0) @db.Decimal(18, 2) // 不含税金额(totalAmount 为价税合计)
+  taxAmount      Decimal             @default(0) @db.Decimal(18, 2) // 税额
   receivedAmount Decimal             @default(0) @db.Decimal(18, 2) // 已收款(原币,收款单审批后回写)
   remark         String?
   createdAt      DateTime            @default(now())
@@ -628,6 +640,10 @@ model SalesContractLine {
   qty        Decimal       @db.Decimal(18, 3)
   price      Decimal       @db.Decimal(18, 4)
   amount     Decimal       @db.Decimal(18, 2)
+  taxCode    String? // 税码(TaxCode.code),空=按物料 / 设置默认
+  taxRate    Decimal       @default(0) @db.Decimal(6, 3)
+  taxAmount  Decimal       @default(0) @db.Decimal(18, 2)
+  netAmount  Decimal       @default(0) @db.Decimal(18, 2)
   shippedQty Decimal       @default(0) @db.Decimal(18, 3) // 已发货(发货单审批后回写)
   remark     String?
 
@@ -654,6 +670,9 @@ model PurchaseOrder {
   rate         Decimal             @db.Decimal(18, 6)
   totalAmount  Decimal             @default(0) @db.Decimal(18, 2)
   baseAmount   Decimal             @default(0) @db.Decimal(18, 2)
+  taxInclusive Boolean             @default(false) // 单价含税
+  netAmount    Decimal             @default(0) @db.Decimal(18, 2) // 不含税金额(totalAmount 为价税合计)
+  taxAmount    Decimal             @default(0) @db.Decimal(18, 2) // 税额
   paidAmount   Decimal             @default(0) @db.Decimal(18, 2)
   remark       String?
   createdAt    DateTime            @default(now())
@@ -677,6 +696,10 @@ model PurchaseOrderLine {
   qty         Decimal       @db.Decimal(18, 3)
   price       Decimal       @db.Decimal(18, 4)
   amount      Decimal       @db.Decimal(18, 2)
+  taxCode     String? // 税码(TaxCode.code),空=按物料 / 设置默认
+  taxRate     Decimal       @default(0) @db.Decimal(6, 3)
+  taxAmount   Decimal       @default(0) @db.Decimal(18, 2)
+  netAmount   Decimal       @default(0) @db.Decimal(18, 2)
   receivedQty Decimal       @default(0) @db.Decimal(18, 3) // 已入库
   remark      String?
 
@@ -700,6 +723,9 @@ model GoodsReceipt {
   rate         Decimal            @db.Decimal(18, 6)
   totalAmount  Decimal            @default(0) @db.Decimal(18, 2)
   baseAmount   Decimal            @default(0) @db.Decimal(18, 2)
+  taxInclusive Boolean            @default(false) // 单价含税
+  netAmount    Decimal            @default(0) @db.Decimal(18, 2) // 不含税金额(totalAmount 为价税合计)
+  taxAmount    Decimal            @default(0) @db.Decimal(18, 2) // 税额
   remark       String?
   createdAt    DateTime           @default(now())
   updatedAt    DateTime           @updatedAt
@@ -720,6 +746,10 @@ model GoodsReceiptLine {
   qty        Decimal      @db.Decimal(18, 3)
   price      Decimal      @db.Decimal(18, 4)
   amount     Decimal      @db.Decimal(18, 2)
+  taxCode    String? // 税码(TaxCode.code),空=按物料 / 设置默认
+  taxRate    Decimal      @default(0) @db.Decimal(6, 3)
+  taxAmount  Decimal      @default(0) @db.Decimal(18, 2)
+  netAmount  Decimal      @default(0) @db.Decimal(18, 2)
   sourceLine String? // 来源采购订单行 id
   remark     String?
 
@@ -748,6 +778,9 @@ model DeliveryNote {
   rate          Decimal            @db.Decimal(18, 6)
   totalAmount   Decimal            @default(0) @db.Decimal(18, 2)
   baseAmount    Decimal            @default(0) @db.Decimal(18, 2)
+  taxInclusive  Boolean            @default(false) // 单价含税
+  netAmount     Decimal            @default(0) @db.Decimal(18, 2) // 不含税金额(totalAmount 为价税合计)
+  taxAmount     Decimal            @default(0) @db.Decimal(18, 2) // 税额
   remark        String?
   createdAt     DateTime           @default(now())
   updatedAt     DateTime           @updatedAt
@@ -768,6 +801,10 @@ model DeliveryNoteLine {
   qty        Decimal      @db.Decimal(18, 3)
   price      Decimal      @db.Decimal(18, 4)
   amount     Decimal      @db.Decimal(18, 2)
+  taxCode    String? // 税码(TaxCode.code),空=按物料 / 设置默认
+  taxRate    Decimal      @default(0) @db.Decimal(6, 3)
+  taxAmount  Decimal      @default(0) @db.Decimal(18, 2)
+  netAmount  Decimal      @default(0) @db.Decimal(18, 2)
   sourceLine String? // 来源销售合同行 id
   remark     String?
 

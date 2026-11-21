@@ -19,6 +19,8 @@ export interface FieldDef {
   options?: { value: string; labelZh: string; labelEn: string }[];
   /** 中文名称字段,前端提供「AI 翻译」到对应英文字段 */
   translateTo?: string;
+  /** 下拉选项取自启用税码(/masterdata/tax-codes 按 kind 过滤),空值=未设置 */
+  optionsFrom?: { source: 'tax-codes'; kind: string };
   /** 新建后不可修改(如编码) */
   immutable?: boolean;
   /** 留空则自动生成编码(前端显示提示,不做必填校验) */
@@ -146,8 +148,11 @@ export const ENTITIES: EntityDef[] = [
       { key: 'uom', type: 'text', labelZh: '计量单位', labelEn: 'UoM', required: true, list: true, width: 90 },
       { key: 'category', type: 'text', labelZh: '物料分类', labelEn: 'Category', list: true, width: 110 },
       { key: 'hsCode', type: 'text', labelZh: 'HS 编码', labelEn: 'HS Code', list: true, width: 120 },
+      { key: 'salesTaxCode', type: 'select', labelZh: '默认销项税码', labelEn: 'Default Output Tax', width: 140, optionsFrom: { source: 'tax-codes', kind: 'vat_output' } },
+      { key: 'purchaseTaxCode', type: 'select', labelZh: '默认进项税码', labelEn: 'Default Input Tax', width: 140, optionsFrom: { source: 'tax-codes', kind: 'vat_input' } },
     ],
     schema: z.object({
+      salesTaxCode: opt(40), purchaseTaxCode: opt(40),
       code: codeField, nameZh: str(100).min(1), nameEn: str(200).min(1), spec: opt(200), uom: str(20).min(1),
       category: opt(60), hsCode: z.string().trim().regex(/^[0-9.]{0,14}$/, 'digits only').nullish().transform((v) => v || null),
     }),

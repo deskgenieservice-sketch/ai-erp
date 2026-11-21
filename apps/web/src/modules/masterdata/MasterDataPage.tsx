@@ -9,6 +9,7 @@ import { api, ApiError, download, Paged, upload } from '../../api/client';
 import { useAuth } from '../../auth/AuthProvider';
 import { useTabTitle } from '../../layout/tabs';
 import { pickName } from '../../utils/format';
+import { useMasterdata } from '../../utils/masterdata';
 import { invalidateMasterdata } from '../../utils/masterdata';
 import { useApi } from '../../utils/useApi';
 
@@ -18,6 +19,8 @@ interface FieldDef {
   labelZh: string; labelEn: string; required?: boolean; list?: boolean; width?: number;
   options?: Option[]; translateTo?: string; immutable?: boolean;
   autoCodeHint?: boolean; // 留空由后端自动编码,表单不强制必填
+  /** 下拉选项从主数据动态取(如按类别过滤的税码) */
+  optionsFrom?: { source: 'tax-codes'; kind: string };
 }
 interface EntityMeta {
   key: string; idField: string; nameZh: string; nameEn: string;
@@ -37,7 +40,15 @@ export default function MasterDataPage() {
   const { can } = useAuth();
   const { entity = '' } = useParams();
   const { data: metas } = useApi(() => api<EntityMeta[]>('/masterdata/admin/meta'), []);
-  const meta = metas?.find((m) => m.key === entity);
+  const md = useMasterdata();
+  const rawMeta = metas?.find((m) => m.key === entity);
+  // optionsFrom 的下拉在前端按主数据缓存展开
+  const meta = rawMeta && {
+    ...rawMeta,
+    fields: rawMeta.fields.map((f) => (f.optionsFrom?.source === 'tax-codes'
+      ? { ...f, options: (md?.taxCodes ?? []).filter((c) => c.kind === f.optionsFrom!.kind).map((c) => ({ value: c.code, labelZh: `${c.code} ${c.nameZh}`, labelEn: `${c.code} ${c.nameEn}` })) }
+      : f)),
+  };
   const canManage = can(meta?.managePerm ?? 'masterdata:manage');
   useTabTitle(meta ? pickName(meta) : undefined);
 

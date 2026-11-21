@@ -4,6 +4,7 @@
 // 引擎根据配置提供:增删改查、编号、金额重算、数据权限、字段权限、审批、检索、下推、导出;
 // 前端通用页面根据 meta 渲染表单与列表,无需为每种单据写页面。
 // ============================================================
+import type { TaxSide } from './doc-tax';
 import type { Prisma } from '@prisma/client';
 import type { z } from 'zod';
 import type { AuthUser } from '../../common/auth';
@@ -91,6 +92,10 @@ export interface DocDef {
   amountFromHeader?: boolean;
   /** 明细派生计算:返回要覆盖的字段(须含 qty 与 price,金额 = qty × price),如差旅行合计 = 各项费用之和 */
   computeLine?: (line: Record<string, unknown>) => Record<string, unknown>;
+  /** 自动带税(销售 / 采购):明细按税码算税额,单据金额 = 价税合计;表头需有 taxInclusive / netAmount / taxAmount,明细需有 taxCode / taxRate / taxAmount / netAmount(见 doc-tax.ts) */
+  tax?: { side: TaxSide };
+  /** 整单明细派生(异步、可读库):在逐行校验与 computeLine 之后执行,返回的每行须含 qty 与 price,金额由引擎重算 */
+  computeLines?: (db: Prisma.TransactionClient, header: Record<string, unknown>, lines: Record<string, unknown>[]) => Promise<Record<string, unknown>[]>;
   /** 明细没有数量/单价/金额(如进度计划的任务),单据金额为 0 */
   plainLines?: boolean;
   /** 只有该布尔列为真的明细计入单据金额(如询价单只计中标行) */

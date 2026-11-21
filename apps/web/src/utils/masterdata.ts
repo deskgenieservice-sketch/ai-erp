@@ -11,7 +11,7 @@ export interface Project extends Named { id: string; code: string; kind: string 
 export interface Org extends Named { id: string; code: string; type: string; parentId: string | null }
 export interface UserLite extends Named { id: string; username: string; deptId: string | null; position: string | null }
 export interface Partner extends Named { id: string; code: string; kinds: string[]; country: string | null; bankName?: string | null; bankAccount?: string | null }
-export interface ItemLite extends Named { id: string; code: string; spec: string | null; uom: string; hsCode: string | null }
+export interface ItemLite extends Named { id: string; code: string; spec: string | null; uom: string; hsCode: string | null; salesTaxCode?: string | null; purchaseTaxCode?: string | null }
 export interface Warehouse extends Named { id: string; code: string; location: string | null }
 export interface TaxCodeLite extends Named { id: string; code: string; jurisdiction: string; kind: string; rate: string; glAccountCode: string }
 export interface BankAccountLite extends Named { id: string; code: string; kind: 'bank' | 'cash'; bankName: string | null; accountNo: string | null; currency: string }

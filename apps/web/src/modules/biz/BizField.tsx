@@ -51,8 +51,8 @@ export function FieldText({ f, value, md, refDoc }: { f: FieldMeta; value: unkno
 }
 
 /** 可编辑控件;value/onChange 由 Form.Item 或调用方注入 */
-export function FieldInput({ f, md, value, onChange, disabled, size, status }: {
-  f: FieldMeta; md?: Masterdata; value?: unknown; onChange?: (v: unknown) => void; disabled?: boolean; size?: 'small' | 'middle'; status?: 'error';
+export function FieldInput({ f, md, value, onChange, disabled, size, status, placeholder }: {
+  f: FieldMeta; md?: Masterdata; value?: unknown; onChange?: (v: unknown) => void; disabled?: boolean; size?: 'small' | 'middle'; status?: 'error'; placeholder?: string;
 }) {
   // 只在需要禁用时传 true;传 false 会覆盖表单整体的只读状态
   const common = { disabled: disabled || f.readonly ? true : undefined, size, status, className: 'w-full' };
@@ -67,7 +67,7 @@ export function FieldInput({ f, md, value, onChange, disabled, size, status }: {
           />
         );
       }
-      return <Select {...common} showSearch allowClear={!f.required} optionFilterProp="label" value={value ?? undefined} onChange={(v) => onChange?.(v ?? null)} options={refOptions(md, f)} />;
+      return <Select {...common} showSearch allowClear={!f.required} optionFilterProp="label" placeholder={placeholder} value={value ?? undefined} onChange={(v) => onChange?.(v ?? null)} options={refOptions(md, f)} />;
     case 'select':
       return <Select {...common} allowClear={!f.required} value={value ?? undefined} onChange={(v) => onChange?.(v ?? null)} options={f.options?.map((o) => ({ value: o.value, label: pickName({ nameZh: o.labelZh, nameEn: o.labelEn }) }))} />;
     case 'boolean':

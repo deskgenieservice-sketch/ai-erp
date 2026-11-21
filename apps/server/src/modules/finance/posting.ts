@@ -65,6 +65,8 @@ export interface FinanceSettings {
   /** 报表报送地址(预留:向上级 / 集团推送科目余额表与报表) */
   reportWebhookUrl: string;
   voucherWord: string;
+  /** 单据自动带税的默认税码(行和物料都没选时取;空串=不计税),存 TaxCode.code */
+  taxDefaults: { sales: string; purchase: string };
 }
 
 export const DEFAULT_FINANCE_SETTINGS: FinanceSettings = {
@@ -78,6 +80,7 @@ export const DEFAULT_FINANCE_SETTINGS: FinanceSettings = {
   connectorConfig: {},
   reportWebhookUrl: '',
   voucherWord: '记',
+  taxDefaults: { sales: '', purchase: '' },
 };
 
 export interface DraftLine {
@@ -229,30 +232,33 @@ export const POSTING_RULES: Record<string, PostingRule> = {
     };
   },
 
-  /** 采购入库:借 库存商品  贷 应付账款(供应商 / 采购合同 CT) */
+  /**
+   * 采购入库:借 库存商品(不含税)+ 进项税(按税码分行,带计税依据)  贷 应付账款(价税合计,供应商 / 采购合同 CT)
+   * 应付取借方本位币之和,避免各行分别折算后的尾差导致不平
+   */
   goods_receipt: async (ctx, id) => {
-    const g = await ctx.db.goodsReceipt.findUnique({ where: { id } });
+    const g = await ctx.db.goodsReceipt.findUnique({ where: { id }, include: { lines: true } });
     if (!g) return null;
     const po = await ctOf(ctx.db, 'purchaseOrder', g.orderId);
     const cur = { currency: g.currency, rate: g.rate };
     const aux = { projectId: po?.projectId ?? null, contractCode: po?.contractCode ?? null };
-    return {
-      date: g.docDate, summary: `采购入库 ${g.docNo}`, sourceNo: g.docNo, attachments: 0,
-      groups: [{ projectId: aux.projectId, lines: [ctx.dr('采购入库', ctx.account('inventory'), g.totalAmount, cur, aux), ctx.cr('采购入库 - 应付货款', ctx.account('ap'), g.totalAmount, cur, { ...aux, partnerId: g.supplierId })] }],
-    };
+    const lines = [ctx.dr('采购入库', ctx.account('inventory'), g.netAmount, cur, aux), ...(await taxLines(ctx, g.lines, cur, aux, 'dr', '采购入库 - 进项税'))];
+    lines.push(balancing(ctx.cr('采购入库 - 应付货款', ctx.account('ap'), g.totalAmount, cur, { ...aux, partnerId: g.supplierId }), lines));
+    return { date: g.docDate, summary: `采购入库 ${g.docNo}`, sourceNo: g.docNo, attachments: 0, groups: [{ projectId: aux.projectId, lines }] };
   },
 
   /**
-   * 销售发货:借 应收账款(客户 / 销售合同 CT)  贷 主营业务收入-贸易
+   * 销售发货:借 应收账款(价税合计,客户 / 销售合同 CT)  贷 主营业务收入-贸易(不含税)+ 销项税(按税码分行)
    *          同时结转成本:借 主营业务成本  贷 库存商品(出库成本按移动加权平均,取库存流水)
    */
   delivery_note: async (ctx, id) => {
-    const n = await ctx.db.deliveryNote.findUnique({ where: { id } });
+    const n = await ctx.db.deliveryNote.findUnique({ where: { id }, include: { lines: true } });
     if (!n) return null;
     const sc = await ctOf(ctx.db, 'salesContract', n.contractId);
     const cur = { currency: n.currency, rate: n.rate };
     const aux = { projectId: sc?.projectId ?? null, contractCode: sc?.contractCode ?? null };
-    const lines = [ctx.dr('销售发货 - 应收货款', ctx.account('ar'), n.totalAmount, cur, { ...aux, partnerId: n.customerId }), ctx.cr('销售收入', ctx.account('revenueTrade'), n.totalAmount, cur, aux)];
+    const credits = [ctx.cr('销售收入', ctx.account('revenueTrade'), n.netAmount, cur, aux), ...(await taxLines(ctx, n.lines, cur, aux, 'cr', '销售发货 - 销项税'))];
+    const lines = [balancing(ctx.dr('销售发货 - 应收货款', ctx.account('ar'), n.totalAmount, cur, { ...aux, partnerId: n.customerId }), credits), ...credits];
     const moved = await ctx.db.stockMove.aggregate({ where: { docType: 'delivery_note', docId: n.id }, _sum: { amount: true } });
     const cost = D(moved._sum.amount).neg();
     if (cost.gt(0)) {
@@ -357,6 +363,33 @@ export const POSTING_RULES: Record<string, PostingRule> = {
     return { date: s.docDate, summary: `对下结算 ${s.period}`, sourceNo: s.docNo, attachments: 0, groups: [{ projectId: s.projectId, lines }] };
   },
 };
+
+/** 明细税额按税码汇总成税费分录(科目取税码的总账科目,计税依据 = 该税码明细不含税金额折本位币) */
+async function taxLines(
+  ctx: PostingContext, docLines: { taxCode: string | null; taxAmount: Prisma.Decimal; netAmount: Prisma.Decimal }[],
+  cur: { currency: string; rate: unknown }, aux: Partial<DraftLine>, side: 'dr' | 'cr', summary: string,
+): Promise<DraftLine[]> {
+  const byCode = new Map<string, { tax: Prisma.Decimal; base: Prisma.Decimal }>();
+  for (const l of docLines) {
+    if (!l.taxCode || l.taxAmount.isZero()) continue;
+    const x = byCode.get(l.taxCode) ?? { tax: ZERO, base: ZERO };
+    byCode.set(l.taxCode, { tax: x.tax.add(l.taxAmount), base: x.base.add(l.netAmount) });
+  }
+  const out: DraftLine[] = [];
+  for (const [code, x] of byCode) {
+    const tc = await ctx.db.taxCode.findUnique({ where: { code } });
+    if (!tc) throw new BizException('finance.taxCodeInvalid', 400, { code });
+    const taxAux = { ...aux, taxCode: code, taxBase: ctx.base(x.base, cur.rate) };
+    out.push(side === 'dr' ? ctx.dr(`${summary} ${tc.nameZh}`.slice(0, 200), tc.glAccountCode, x.tax, cur, taxAux) : ctx.cr(`${summary} ${tc.nameZh}`.slice(0, 200), tc.glAccountCode, x.tax, cur, taxAux));
+  }
+  return out;
+}
+
+/** 往来分录的本位币金额取对方分录本位币之和(原币仍为价税合计),消除逐行折算尾差 */
+function balancing(line: DraftLine, others: DraftLine[]): DraftLine {
+  const sum = others.reduce((s, x) => s.add(x.debit).sub(x.credit), ZERO).abs();
+  return line.debit.gt(0) ? { ...line, debit: sum } : { ...line, credit: sum };
+}
 
 /** 收付款:按来源单据找到项目与合同 CT */
 async function fundRule(ctx: PostingContext, id: string, kind: 'receipt' | 'payment'): Promise<DraftVoucher | null> {

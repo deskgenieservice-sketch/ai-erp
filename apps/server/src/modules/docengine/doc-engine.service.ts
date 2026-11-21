@@ -21,6 +21,7 @@ import { DocLinkService } from '../collab/collab.module';
 import { SearchService } from '../search/search.module';
 import { WorkflowService } from '../workflow/workflow.service';
 import { DocDef, DocRecord } from './doc-def';
+import { applyTax } from './doc-tax';
 
 const EDITABLE = ['draft', 'rejected', 'withdrawn'];
 const TIMESTAMP_FIELDS = new Set(['createdAt', 'updatedAt', 'actedAt', 'finishedAt', 'reviewedAt', 'pushedAt']);
@@ -134,7 +135,7 @@ export class DocEngineService {
     return {
       code: def.code, nameZh: def.nameZh, nameEn: def.nameEn, prefix: def.prefix,
       sections: def.sections, fields: def.fields, lineColumns: def.lineColumns ?? [], amountFromHeader: !!def.amountFromHeader,
-      plainLines: !!def.plainLines, totalFlag: def.totalFlag ?? null,
+      plainLines: !!def.plainLines, totalFlag: def.totalFlag ?? null, tax: def.tax ?? null,
       pushTo: (def.pushTo ?? []).filter((p) => hasPerm(user, `${this.def(p.target).perm}:create`)).map((p) => ({ target: p.target, labelZh: p.labelZh, labelEn: p.labelEn })),
       canCreate: hasPerm(user, `${def.perm}:create`),
       fieldPerms: fp.forResource(def.code),
@@ -297,9 +298,26 @@ export class DocEngineService {
     for (const f of def.fields) {
       if (f.type === 'date' && f.key in biz) (biz as Record<string, unknown>)[f.key] = biz[f.key] ? new Date(String(biz[f.key])) : null;
     }
+    // 整单明细派生(可读库,如工资表按档案与本年累计算个税);金额以钩子返回的 qty × price 重算
+    if (def.computeLines && lines.length) {
+      lines = (await def.computeLines(db as Prisma.TransactionClient, { ...biz, ...base }, lines)).map((l) => {
+        const qty = D(l.qty).toDecimalPlaces(3);
+        const price = D(l.price).toDecimalPlaces(4);
+        return { ...l, qty, price, amount: qty.mul(price).toDecimalPlaces(2) };
+      });
+      total = lines.reduce((s, l) => (!def.totalFlag || l[def.totalFlag] ? s.add(l.amount as Prisma.Decimal) : s), new Prisma.Decimal(0));
+    }
+    // 自动带税:合计改为价税合计,表头另存不含税金额与税额(doc-tax.ts)
+    let taxHeader: Record<string, unknown> = {};
+    if (def.tax && lines.length) {
+      const r = await applyTax(db as Prisma.TransactionClient, def.tax.side, !!(biz as Record<string, unknown>).taxInclusive, lines);
+      lines = r.lines;
+      total = r.gross;
+      taxHeader = { netAmount: r.net, taxAmount: r.tax };
+    }
     const derived = def.computeHeader ? await def.computeHeader(db as Prisma.TransactionClient, { ...biz, ...base }, total, lines) : {};
     return {
-      header: { ...biz, ...base, ...derived, docDate: new Date(base.docDate), rate, totalAmount: total, baseAmount: total.mul(rate).toDecimalPlaces(2), ...def.fixed },
+      header: { ...biz, ...base, ...derived, ...taxHeader, docDate: new Date(base.docDate), rate, totalAmount: total, baseAmount: total.mul(rate).toDecimalPlaces(2), ...def.fixed },
       lines,
     };
   }

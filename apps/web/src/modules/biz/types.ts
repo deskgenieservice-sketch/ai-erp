@@ -29,6 +29,8 @@ export interface DocMeta extends Named {
   plainLines: boolean;
   /** 只有该布尔列为真的明细计入金额(如询价单的中标行) */
   totalFlag: string | null;
+  /** 带税单据(销售 / 采购);无则为空 */
+  tax?: { side: 'sales' | 'purchase' } | null;
   pushTo: ({ target: string } & { labelZh: string; labelEn: string })[];
   canCreate: boolean;
   fieldPerms: Record<string, 'hidden' | 'readonly'>;

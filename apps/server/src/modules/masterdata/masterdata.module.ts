@@ -21,6 +21,7 @@ import { generateCode } from '../../core/code-rules';
 import { AuditService } from '../../core/core.module';
 import { ratesOn } from '../../core/fx';
 import { Registry } from '../../core/registry';
+import { taxDefaults } from '../docengine/doc-tax';
 import { EntityDef, entityByKey, ENTITIES, FieldDef } from './entities';
 
 /** Prisma delegate 的最小公共接口(各主数据表结构不同,统一按这几个方法调用) */
@@ -101,6 +102,12 @@ class MasterdataLookupController {
     return this.prisma.taxCode.findMany({ where: { isActive: true }, orderBy: [{ sort: 'asc' }, { code: 'asc' }] });
   }
 
+  /** 财务设置里的默认税码(销售 / 采购单据没选税码时用;前端预览税额用) */
+  @Get('tax-defaults')
+  taxDefaults() {
+    return taxDefaults(this.prisma);
+  }
+
   @Get('orgs')
   orgs() {
     return this.prisma.org.findMany({ orderBy: [{ type: 'asc' }, { sort: 'asc' }] });
@@ -158,6 +165,17 @@ class MasterdataAdminController {
 
   private delegate(e: EntityDef): Delegate {
     return this.prisma[e.model] as unknown as Delegate;
+  }
+
+  /** 物料默认税码必须是存在、启用且方向匹配的税码(销项 / 进项) */
+  private async assertItemTaxCodes(e: EntityDef, data: Record<string, unknown>) {
+    if (e.model !== 'item') return;
+    for (const [key, kind] of [['salesTaxCode', 'vat_output'], ['purchaseTaxCode', 'vat_input']] as const) {
+      const code = data[key];
+      if (!code) continue;
+      const tc = await this.prisma.taxCode.findUnique({ where: { code: String(code) } });
+      if (!tc || !tc.isActive || tc.kind !== kind) throw new BizException('finance.taxCodeInvalid', 400, { code: String(code) });
+    }
   }
 
   /** 字段定义,前端据此生成表格与表单 */
@@ -296,6 +314,7 @@ class MasterdataAdminController {
         }
         const data = parsed.data as Record<string, unknown>;
         for (const f of restricted) delete data[f];
+        await this.assertItemTaxCodes(e, data);
         if (exist) {
           for (const f of e.fields) if (f.immutable) delete data[f.key];
           await d.update({ where: { [e.idField]: exist[e.idField] }, data });
@@ -375,6 +394,7 @@ class MasterdataAdminController {
     if (e.autoCode && !String(raw.code ?? '').trim()) raw.code = await generateCode(this.prisma, e.autoCode);
     const data = new ZodPipe(e.schema).transform(raw) as Record<string, unknown>;
     for (const f of Object.keys((await this.fieldPerms.forUser(u)).forResource(e.key))) delete data[f];
+    await this.assertItemTaxCodes(e, data);
     try {
       const row = await this.delegate(e).create({ data });
       await this.audit.log(u.id, `masterdata.${key}.create`, `${key}:${row[e.idField]}`, data);
@@ -393,6 +413,7 @@ class MasterdataAdminController {
     // 不可修改的字段(如币种代码)、受字段权限限制的字段直接忽略
     for (const f of e.fields) if (f.immutable) delete data[f.key];
     for (const f of Object.keys((await this.fieldPerms.forUser(u)).forResource(e.key))) delete data[f];
+    await this.assertItemTaxCodes(e, data);
     try {
       const row = await this.delegate(e).update({ where: { [e.idField]: id }, data });
       await this.audit.log(u.id, `masterdata.${key}.update`, `${key}:${id}`, data);
