@@ -120,7 +120,9 @@ export class DomainEvents {
   private async dispatchWebhooks(event: string, payload: Record<string, unknown>) {
     const row = await this.prisma.setting.findUnique({ where: { key: 'webhooks' } });
     const hooks = (row?.value as unknown as WebhookConfig[] | undefined) ?? [];
-    const targets = hooks.filter((h) => h.enabled && (h.events.includes('*') || h.events.includes(event)));
+    // notification.* 带收件人联系方式(用于接 WhatsApp / 企业微信等外部通道),只投给明确订阅的地址,通配 * 不包含
+    const explicitOnly = event.startsWith('notification.');
+    const targets = hooks.filter((h) => h.enabled && ((!explicitOnly && h.events.includes('*')) || h.events.includes(event)));
     if (!targets.length) return;
 
     const body = JSON.stringify({ event, payload, ts: new Date().toISOString() });

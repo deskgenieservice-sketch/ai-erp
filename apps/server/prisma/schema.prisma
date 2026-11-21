@@ -2735,3 +2735,57 @@ model SavedReport {
 
   @@index([ownerId])
 }
+
+// ============================================================
+// 内部通信:单聊 / 群聊 / 部门群 / 项目群(部门群、项目群随组织与项目成员自动同步)
+// ============================================================
+
+model Conversation {
+  id            String               @id @default(cuid())
+  /// direct 单聊 / group 群聊 / dept 部门群 / project 项目群
+  kind          String
+  name          String?
+  /// 单聊去重键:两个 userId 排序后拼接
+  directKey     String?              @unique
+  deptId        String?              @unique
+  projectId     String?              @unique
+  createdById   String?
+  lastMessageAt DateTime?
+  createdAt     DateTime             @default(now())
+  members       ConversationMember[]
+  messages      ChatMessage[]
+
+  @@index([lastMessageAt])
+}
+
+model ConversationMember {
+  conversationId String
+  userId         String
+  /// owner 群主 / member 成员
+  role           String       @default("member")
+  joinedAt       DateTime     @default(now())
+  lastReadAt     DateTime?
+  muted          Boolean      @default(false)
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@id([conversationId, userId])
+  @@index([userId])
+}
+
+model ChatMessage {
+  id             String       @id @default(cuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  senderId       String
+  /// text 文字 / file 文件图片(attachmentId)/ doc 单据卡片(docType + docId)/ system 系统消息
+  kind           String
+  content        String
+  attachmentId   String?
+  docType        String?
+  docId          String?
+  mentions       String[]     @default([])
+  recalledAt     DateTime?
+  createdAt      DateTime     @default(now())
+
+  @@index([conversationId, createdAt])
+}

@@ -1,15 +1,16 @@
 // 银行对账工作台(导入流水、自动 / 手工勾兑、流水生成凭证、已勾兑记录)与余额调节表
-import { UploadOutlined } from '@ant-design/icons';
+import { BulbOutlined, UploadOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Col, Collapse, DatePicker, Descriptions, Form, Input, InputNumber, Modal, Popconfirm, Row, Select, Space, Table, Tag, Typography, Upload } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs, { Dayjs } from 'dayjs';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, ApiError, upload } from '../../api/client';
 import { CatalogPicker } from '../../components/CatalogPicker';
 import { money } from '../../utils/format';
 import { useMasterdata } from '../../utils/masterdata';
 import { useApi } from '../../utils/useApi';
+import { BankSuggestDrawer } from './BankSuggestDrawer';
 import { AUX, AuxInput, BookSelect, useAccounts, useBooks } from './glShared';
 
 interface StmtRow { id: string; txnDate: string; amount: number; summary: string | null; counterparty: string | null; refNo: string | null; balance: number | null }
@@ -39,6 +40,11 @@ export function BankRecPanel({ bankId, onChanged }: { bankId: string; onChanged:
   const [dateOrder, setDateOrder] = useState<'auto' | 'DMY' | 'MDY' | 'YMD'>('auto');
   const [busy, setBusy] = useState(false);
   const [voucherFor, setVoucherFor] = useState<StmtRow>();
+  const [suggestOpen, setSuggestOpen] = useState(false);
+  const [aiConfigured, setAiConfigured] = useState(false);
+  useEffect(() => {
+    api<{ configured: boolean }>('/ai/status').then((s) => setAiConfigured(s.configured)).catch(() => setAiConfigured(false));
+  }, []);
 
   const stmts = wb.data?.statements ?? [];
   const journal = wb.data?.journal ?? [];
@@ -109,6 +115,7 @@ export function BankRecPanel({ bankId, onChanged }: { bankId: string; onChanged:
           message.success(t('cash.matchDone'));
           await refresh();
         })}>{t('cash.matchSelected')}</Button>
+        {aiConfigured && <Button icon={<BulbOutlined />} onClick={() => setSuggestOpen(true)}>{t('p5.bank.btn')}</Button>}
         <Button disabled={sSel.length !== 1 || jSel.length > 0} onClick={() => setVoucherFor(stmts.find((s) => s.id === sSel[0]))}>{t('cash.toVoucher')}</Button>
         <Popconfirm title={t('cash.deleteConfirm', { n: sSel.length })} disabled={!sSel.length} onConfirm={() => run(async () => {
           const r = await api<{ deleted: number }>(`/finance/cashier/${bankId}/statements/delete`, { method: 'POST', body: { ids: sSel } });
@@ -168,6 +175,7 @@ export function BankRecPanel({ bankId, onChanged }: { bankId: string; onChanged:
       {voucherFor && (
         <StatementVoucherModal bankId={bankId} stmt={voucherFor} onClose={(done) => { setVoucherFor(undefined); if (done) void refresh(); }} />
       )}
+      <BankSuggestDrawer bankId={bankId} open={suggestOpen} onClose={() => setSuggestOpen(false)} />
     </>
   );
 }

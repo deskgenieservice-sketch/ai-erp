@@ -70,7 +70,7 @@ export class LlmService {
           ...(opts.json ? { response_format: { type: 'json_object' } } : {}),
           ...c.extraBody,
         }),
-        signal: AbortSignal.timeout(120_000),
+        signal: AbortSignal.timeout(Number(process.env.AI_TIMEOUT_MS) || 180_000),
       });
     } catch (e) {
       throw new BizException('ai.callFailed', 502, { reason: e instanceof Error ? e.message : String(e) });

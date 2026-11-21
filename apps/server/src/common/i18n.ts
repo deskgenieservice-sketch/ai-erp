@@ -35,6 +35,7 @@ const messages: Dict = {
   'ai.fillNoText': { zh: '读不出文件内容:{name}(扫描件请上传图片)', en: 'No text could be read from {name}' },
   'ai.fillEmpty': { zh: '请输入描述或上传文件', en: 'Please enter a description or upload a file' },
   'ai.unconfirmed': { zh: '还有 AI 填写的字段未核对:{fields}', en: 'AI-filled fields not yet confirmed: {fields}' },
+  'im.recallExpired': { zh: '超过 2 分钟的消息不能撤回', en: 'Messages older than 2 minutes cannot be recalled' },
   'doc.partnerBlacklisted': { zh: '往来单位「{name}」在黑名单中,不能发起业务', en: 'Business partner "{name}" is blacklisted' },
   'wf.noHandleToReturn': { zh: '前面没有可退回重办的经办节点', en: 'There is no handling step to send back to' },
   'wf.stageFieldRequired': { zh: '请填写:{fields}', en: 'Please fill in: {fields}' },
