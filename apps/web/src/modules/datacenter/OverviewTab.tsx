@@ -101,7 +101,7 @@ export default function OverviewTab() {
         })}
         <Col xs={12} md={8} xl={6}>
           <Card size="small">
-            <Statistic title={evLabel('rejected', rejected?.label)} value={rejected?.count ?? 0} suffix={t('p6.unitDoc')} valueStyle={{ color: rejected?.count ? token.colorError : undefined }} />
+            <Statistic title={evLabel('rejected', rejected?.label)} value={rejected?.count ?? 0} suffix={t('p6.unitDoc')} styles={{ content: { color: rejected?.count ? token.colorError : undefined } }} />
             <div className="text-xs mt-1" style={{ color: token.colorTextSecondary }}>{money(rejected?.baseAmount ?? 0)} {baseCode}</div>
           </Card>
         </Col>
@@ -110,7 +110,7 @@ export default function OverviewTab() {
         <Row gutter={[12, 12]}>
           {BACKLOG.map((k) => (
             <Col key={k} xs={12} md={8} xl={4} style={{ flex: 1 }}>
-              <Statistic title={t(`p6.bk.${k}`)} value={ov.data?.backlog[k] ?? 0} valueStyle={{ color: k === 'overdueTasks48h' && ov.data?.backlog[k] ? '#fa8c16' : undefined }} />
+              <Statistic title={t(`p6.bk.${k}`)} value={ov.data?.backlog[k] ?? 0} styles={{ content: { color: k === 'overdueTasks48h' && ov.data?.backlog[k] ? '#fa8c16' : undefined } }} />
             </Col>
           ))}
         </Row>

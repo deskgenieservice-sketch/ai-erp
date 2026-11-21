@@ -75,13 +75,13 @@ export default function HrTab() {
               {(data?.documents.expiring ?? []).map((x) => (
                 <Col key={x.days} span={12}>
                   <div className="cursor-pointer" role="link" tabIndex={0} onClick={() => navigate('/hr/employee-documents')} onKeyDown={(e) => e.key === 'Enter' && navigate('/hr/employee-documents')}>
-                    <Statistic title={t('p6.expireIn', { d: x.days })} value={x.count} valueStyle={{ color: x.count ? '#fa8c16' : undefined }} />
+                    <Statistic title={t('p6.expireIn', { d: x.days })} value={x.count} styles={{ content: { color: x.count ? '#fa8c16' : undefined } }} />
                   </div>
                 </Col>
               ))}
               <Col span={12}>
                 <div className="cursor-pointer" role="link" tabIndex={0} onClick={() => navigate('/hr/employee-documents')} onKeyDown={(e) => e.key === 'Enter' && navigate('/hr/employee-documents')}>
-                  <Statistic title={t('p6.expired')} value={data?.documents.expired ?? 0} valueStyle={{ color: data?.documents.expired ? token.colorError : undefined }} />
+                  <Statistic title={t('p6.expired')} value={data?.documents.expired ?? 0} styles={{ content: { color: data?.documents.expired ? token.colorError : undefined } }} />
                 </div>
               </Col>
             </Row>
