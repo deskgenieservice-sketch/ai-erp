@@ -255,6 +255,7 @@ const optMoney = z.coerce.number().min(0).max(1e13).nullish().transform((v) => (
 export const contractApproval: DocDef = {
   code: 'contract_approval', nameZh: '合同审批单', nameEn: 'Contract Approval', prefix: 'HT', perm: 'legal:contract',
   model: 'contractApproval', lineModel: 'contractApprovalLine', plainLines: true, linesOptional: true, amountFromHeader: true,
+  linesTitle: { titleZh: '当事方信息', titleEn: 'Parties' },
   sections: [
     { key: 'basic', titleZh: '合同基本信息', titleEn: 'Contract Information' },
     { key: 'guarantee', titleZh: '担保信息', titleEn: 'Guarantees' },

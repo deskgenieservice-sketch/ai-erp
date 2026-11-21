@@ -54,6 +54,8 @@ export interface DocMeta extends Named {
   sections: { key: string; titleZh: string; titleEn: string }[];
   fields: FieldMeta[];
   lineColumns: FieldMeta[];
+  /** 明细分区标题(空 = 默认「明细」) */
+  linesTitle?: { titleZh: string; titleEn: string } | null;
   amountFromHeader: boolean;
   /** 明细无数量金额(如进度计划) */
   plainLines: boolean;

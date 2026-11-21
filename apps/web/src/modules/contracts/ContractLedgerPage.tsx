@@ -11,6 +11,7 @@ import { CatalogPicker } from '../../components/CatalogPicker';
 import { RiskTag, useRiskColor } from '../../components/PartnerRisk';
 import { DocStatusTag } from '../../components/StatusTag';
 import { partnerItems } from '../../utils/catalog';
+import { exportCsv } from '../../utils/csv';
 import { money, pickName } from '../../utils/format';
 import { useMasterdata } from '../../utils/masterdata';
 import { useApi } from '../../utils/useApi';
@@ -100,14 +101,8 @@ export default function ContractLedgerPage() {
   ];
 
   /** 前端按当前结果生成 CSV(带 BOM,Excel 打开中文不乱码);项目内无 xlsx 库,沿用 CSV 导出 */
-  const exportCsv = () => {
+  const doExport = () => {
     if (!data) return;
-    // 文本以 = + - @ 开头时加前缀,避免被 Excel 当公式执行
-    const esc = (v: unknown) => {
-      let s = v === null || v === undefined ? '' : String(v);
-      if (typeof v === 'string' && /^[=+\-@]/.test(s)) s = `'${s}`;
-      return `"${s.replace(/"/g, '""')}"`;
-    };
     const head = [t('ctr.colType'), t('ctr.colDocNo'), t('ctr.colCode'), t('ctr.colTitle'), t('ctr.colPartner'), t('ctr.riskLabel'), t('ctr.colDirection'), t('ctr.colCurrency'),
       t('ctr.colAmount'), t('ctr.colBase'), t('ctr.colStatus'), t('ctr.colApproved'), t('ctr.colSigned'), t('ctr.colFiled'), t('ctr.colEnd'), t('ctr.colExecuted'), t('ctr.colInvoiced')];
     const rows = data.items.map((r) => [
@@ -117,13 +112,7 @@ export default function ContractLedgerPage() {
       r.executedAmount === null || r.executedAmount === undefined ? '' : Number(r.executedAmount),
       r.invoicedAmount === null || r.invoicedAmount === undefined ? '' : Number(r.invoicedAmount),
     ]);
-    const csv = [head, ...rows].map((row) => row.map(esc).join(',')).join('\r\n');
-    const url = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${t('ctr.title')}-${dayjs().format('YYYYMMDD')}.csv`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    exportCsv(`${t('ctr.title')}-${dayjs().format('YYYYMMDD')}.csv`, head, rows);
   };
 
   const s = data?.summary;
@@ -142,7 +131,7 @@ export default function ContractLedgerPage() {
   };
 
   return (
-    <Card size="small" title={t('ctr.title')} extra={<Button icon={<DownloadOutlined />} disabled={!data?.items.length} onClick={exportCsv}>{t('ctr.exportExcel')}</Button>}>
+    <Card size="small" title={t('ctr.title')} extra={<Button icon={<DownloadOutlined />} disabled={!data?.items.length} onClick={doExport}>{t('ctr.exportExcel')}</Button>}>
       <Row gutter={[8, 8]} className="mb-3">
         <Col xs={24} sm={12} lg={5}>
           <Select className="w-full" aria-label={t('ctr.eventDim')} value={draft.event} onChange={(v) => setDraft({ ...draft, event: v })} options={EVENTS.map(([v, k]) => ({ value: v, label: t(`ctr.${k}`) }))} />

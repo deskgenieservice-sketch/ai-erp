@@ -90,8 +90,14 @@ def upload_text(token, doc_type, doc_id, category, text, task_id=None, name="doc
         return json.load(r)["data"]
 
 
+class AiDown(Exception):
+    """模型服务连不上 / 超时:跳过该组"""
+
+
 def ok(res):
     status, body = res
+    if status == 502 and "AI" in str(body.get("message")):
+        raise AiDown(body.get("message"))
     if status >= 400:
         raise RuntimeError(f"HTTP {status}: {body.get('message')} {body.get('data')}")
     return body["data"]
@@ -170,89 +176,113 @@ try:
         print("  - 未配置 AI,跳过")
         raise SystemExit(0)
 
-    print("== a 文字描述填业务支付申请")
-    st, res = fill(T["zhangsan"], "payment_request", "今天要付给拉各斯本地劳务分包公司 25 万奈拉的劳务费(NGN 250,000),用途:阿布贾营地 11 月临时劳务费。")
-    r = ok((st, res))
-    payee = field(r, "payeeId")
-    amount = field(r, "totalAmount")
-    check("往来单位在目录里唯一匹配并给出 id", payee and payee["status"] == "filled" and payee["value"], payee)
-    check("金额识别为数字 250000", amount and float(amount["value"]) == 250000, amount)
-    check("币种识别为 NGN", (field(r, "currency") or {}).get("value") == "NGN", field(r, "currency"))
-    check("字段带原文依据", any(f.get("evidence") for f in r["header"]))
-    print(f"    (耗时 {r['ms']} ms)")
+    try:
+        print("== a 文字描述填业务支付申请")
+        st, res = fill(T["zhangsan"], "payment_request", "今天要付给拉各斯本地劳务分包公司 25 万奈拉的劳务费(NGN 250,000),用途:阿布贾营地 11 月临时劳务费。")
+        r = ok((st, res))
+        payee = field(r, "payeeId")
+        amount = field(r, "totalAmount")
+        check("往来单位在目录里唯一匹配并给出 id", payee and payee["status"] == "filled" and payee["value"], payee)
+        check("金额识别为数字 250000", amount and float(amount["value"]) == 250000, amount)
+        check("币种识别为 NGN", (field(r, "currency") or {}).get("value") == "NGN", field(r, "currency"))
+        check("字段带原文依据", any(f.get("evidence") for f in r["header"]))
+        print(f"    (耗时 {r['ms']} ms)")
+    except AiDown as e:
+        print(f"  - 模型调用失败,跳过本组:{e}")
 
-    print("== b Word 合同填合同审批单")
-    contract = ("房屋租赁合同\n甲方:示例国际工程贸易有限公司\n乙方:拉各斯本地劳务分包公司\n第一条 甲方租用乙方位于阿布贾 Wuse 区的仓库用作项目物资仓储。\n"
-                "第二条 租期 24 个月,租金总额 NGN 12,000,000,押二付六。\n第三条 争议提交拉各斯多门法院仲裁中心(LCA)仲裁。\n第四条 本合同中英文对照,两种文本具有同等效力。")
-    st, res = fill(T["zhangsan"], "contract_approval", "请根据附件合同填写", [("租赁合同.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", docx(contract))])
-    r = ok((st, res))
-    check("合同相对方匹配到往来单位", (field(r, "counterpartyId") or {}).get("status") == "filled", field(r, "counterpartyId"))
-    check("争议解决方式 = 仲裁(下拉只取选项值)", (field(r, "disputeMethod") or {}).get("value") == "arbitration", field(r, "disputeMethod"))
-    check("合同类型 = 租赁", (field(r, "contractType") or {}).get("value") == "lease", field(r, "contractType"))
-    check("合同金额 1200 万", float((field(r, "totalAmount") or {}).get("value") or 0) == 12_000_000, field(r, "totalAmount"))
-    check("我方签约主体匹配到公司", (field(r, "ourCompanyId") or {}).get("status") in ("filled", "ambiguous"), field(r, "ourCompanyId"))
+    try:
+        print("== b Word 合同填合同审批单")
+        contract = ("房屋租赁合同\n甲方:示例国际工程贸易有限公司\n乙方:拉各斯本地劳务分包公司\n第一条 甲方租用乙方位于阿布贾 Wuse 区的仓库用作项目物资仓储。\n"
+                    "第二条 租期 24 个月,租金总额 NGN 12,000,000,押二付六。\n第三条 争议提交拉各斯多门法院仲裁中心(LCA)仲裁。\n第四条 本合同中英文对照,两种文本具有同等效力。")
+        st, res = fill(T["zhangsan"], "contract_approval", "请根据附件合同填写", [("租赁合同.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", docx(contract))])
+        r = ok((st, res))
+        check("合同相对方匹配到往来单位", (field(r, "counterpartyId") or {}).get("status") == "filled", field(r, "counterpartyId"))
+        check("争议解决方式 = 仲裁(下拉只取选项值)", (field(r, "disputeMethod") or {}).get("value") == "arbitration", field(r, "disputeMethod"))
+        check("合同类型 = 租赁", (field(r, "contractType") or {}).get("value") == "lease", field(r, "contractType"))
+        check("合同金额 1200 万", float((field(r, "totalAmount") or {}).get("value") or 0) == 12_000_000, field(r, "totalAmount"))
+        check("我方签约主体匹配到公司", (field(r, "ourCompanyId") or {}).get("status") in ("filled", "ambiguous"), field(r, "ourCompanyId"))
+    except AiDown as e:
+        print(f"  - 模型调用失败,跳过本组:{e}")
 
-    print("== c 目录里没有的单位:标未匹配并提示,不编造")
-    r = ok(fill(T["zhangsan"], "payment_request", "付给 Zenith Moonlight Trading Ltd 一笔 5000 美元咨询费"))
-    p = field(r, "payeeId")
-    check("未匹配的往来单位不给 id", p is None or (p["value"] is None and p["status"] in ("unmatched", "ambiguous")), p)
-    check("给出未匹配提示", p is None or any("没找到" in w or "多个" in w for w in r["warnings"]), r["warnings"])
+    try:
+        print("== c 目录里没有的单位:标未匹配并提示,不编造")
+        r = ok(fill(T["zhangsan"], "payment_request", "付给 Zenith Moonlight Trading Ltd 一笔 5000 美元咨询费"))
+        p = field(r, "payeeId")
+        check("未匹配的往来单位不给 id", p is None or (p["value"] is None and p["status"] in ("unmatched", "ambiguous")), p)
+        check("给出未匹配提示", p is None or any("没找到" in w or "多个" in w for w in r["warnings"]), r["warnings"])
+    except AiDown as e:
+        print(f"  - 模型调用失败,跳过本组:{e}")
 
-    print("== d 明细与金额复核(采购订单)")
-    r = ok(fill(T["sunjiu"], "purchase_order", "向唐山钢铁集团有限公司采购:普通硅酸盐水泥 P.O 42.5 共 200 吨,单价 80 美元;铜芯电力电缆 YJV 1000 米,单价 12 美元。合计 30000 美元。"))
-    check("识别出两行明细", len(r["lines"]) == 2, r["lines"])
-    item = next((x for x in (r["lines"][0] if r["lines"] else []) if x["key"] == "itemId"), None)
-    check("物料在目录里匹配", item and item["status"] == "filled", item)
-    check("合计不一致时代码给出提醒(200×80+1000×12=28000≠30000)", any("不一致" in w for w in r["warnings"]), r["warnings"])
+    try:
+        print("== d 明细与金额复核(采购订单)")
+        r = ok(fill(T["sunjiu"], "purchase_order", "向唐山钢铁集团有限公司采购:普通硅酸盐水泥 P.O 42.5 共 200 吨,单价 80 美元;铜芯电力电缆 YJV 1000 米,单价 12 美元。合计 30000 美元。"))
+        check("识别出两行明细", len(r["lines"]) == 2, r["lines"])
+        item = next((x for x in (r["lines"][0] if r["lines"] else []) if x["key"] == "itemId"), None)
+        check("物料在目录里匹配", item and item["status"] == "filled", item)
+        check("合计不一致时代码给出提醒(200×80+1000×12=28000≠30000)", any("不一致" in w for w in r["warnings"]), r["warnings"])
+    except AiDown as e:
+        print(f"  - 模型调用失败,跳过本组:{e}")
 
-    print("== e AI 填写的字段须逐个核对才能保存")
-    body = ok(call("GET", "/biz/contract_approval/defaults", T["zhangsan"]))
-    partners = {x["code"]: x["id"] for x in ok(call("GET", "/masterdata/partners", T["zhangsan"]))}
-    orgs = {o["code"]: o["id"] for o in ok(call("GET", "/masterdata/orgs", T["zhangsan"]))}
-    body.update({"currency": "NGN", "totalAmount": 1000, "contractName": f"AI核对测试{TAG}", "contractType": "service", "counterpartyId": partners["S-NG-001"],
-                 "language": "zh", "incomeExpense": "expense", "ourCompanyId": orgs["HQ"], "performancePlace": "Abuja", "disputeMethod": "litigation",
-                 "summary": "x", "keyTerms": "x", "templateUsage": "standard", "lines": []})
-    st, res = call("POST", "/biz/contract_approval", T["zhangsan"], {**body, "_ai": {"filled": ["contractName", "totalAmount"], "confirmed": ["contractName"]}})
-    check("有未核对的 AI 字段不能保存", st == 400 and "金额" in res.get("message", ""), res.get("message"))
-    did = ok(call("POST", "/biz/contract_approval", T["zhangsan"], {**body, "_ai": {"filled": ["contractName", "totalAmount"], "confirmed": ["contractName", "totalAmount"]}}))["id"]
-    log = sql(f"SELECT detail::text FROM \"AuditLog\" WHERE target='contract_approval:{did}' AND action='contract_approval.create'")
-    check("全部核对后可保存,审计记录 AI 填写的字段", "aiFilled" in log and "totalAmount" in log, log)
-    ok(call("DELETE", f"/biz/contract_approval/{did}", T["zhangsan"]))
+    try:
+        print("== e AI 填写的字段须逐个核对才能保存")
+        body = ok(call("GET", "/biz/contract_approval/defaults", T["zhangsan"]))
+        partners = {x["code"]: x["id"] for x in ok(call("GET", "/masterdata/partners", T["zhangsan"]))}
+        orgs = {o["code"]: o["id"] for o in ok(call("GET", "/masterdata/orgs", T["zhangsan"]))}
+        body.update({"currency": "NGN", "totalAmount": 1000, "contractName": f"AI核对测试{TAG}", "contractType": "service", "counterpartyId": partners["S-NG-001"],
+                     "language": "zh", "incomeExpense": "expense", "ourCompanyId": orgs["HQ"], "performancePlace": "Abuja", "disputeMethod": "litigation",
+                     "summary": "x", "keyTerms": "x", "templateUsage": "standard", "lines": []})
+        st, res = call("POST", "/biz/contract_approval", T["zhangsan"], {**body, "_ai": {"filled": ["contractName", "totalAmount"], "confirmed": ["contractName"]}})
+        check("有未核对的 AI 字段不能保存", st == 400 and "金额" in res.get("message", ""), res.get("message"))
+        did = ok(call("POST", "/biz/contract_approval", T["zhangsan"], {**body, "_ai": {"filled": ["contractName", "totalAmount"], "confirmed": ["contractName", "totalAmount"]}}))["id"]
+        log = sql(f"SELECT detail::text FROM \"AuditLog\" WHERE target='contract_approval:{did}' AND action='contract_approval.create'")
+        check("全部核对后可保存,审计记录 AI 填写的字段", "aiFilled" in log and "totalAmount" in log, log)
+        ok(call("DELETE", f"/biz/contract_approval/{did}", T["zhangsan"]))
+    except AiDown as e:
+        print(f"  - 模型调用失败,跳过本组:{e}")
 
-    print("== f 经办结果识别:从签署版取签订日期")
-    flow("sales_contract", [{"key": "mgr", "nameZh": "审批", "nameEn": "a", "assignee": {"type": "user", "value": UID["zhaoliu"]}},
-                            {"key": "sign", "nameZh": "签订", "nameEn": "sign", "kind": "handle", "stage": "sign", "assignee": {"type": "initiator"}}])
-    sc = clone("sales_contract", "sunjiu", {"remark": f"AI识别测试{TAG}", "contractNo": f"AI{TAG}"})
-    ok(call("POST", f"/biz/sales_contract/{sc}/submit", T["sunjiu"], {}))
-    ok(act("sales_contract", sc, "zhaoliu")[0])
-    t = my_task("sales_contract", sc, "sunjiu")
-    a = upload_text(T["sunjiu"], "sales_contract", sc, "signed", "销售合同(签署版)\n……\n买方、卖方于 2026 年 11 月 15 日在拉各斯签署本合同,自签字之日起生效。", t["id"], "签署版.txt")
-    r = ok(call("POST", "/ai/fill-stage", T["sunjiu"], {"docType": "sales_contract", "docId": sc, "stage": "sign", "attachmentIds": [a["id"]]}))
-    check("从签署版识别签订日期 2026-11-15", (field(r, "signedDate") or {}).get("value") == "2026-11-15", r["header"])
-    check("看不到单据的人不能识别", call("POST", "/ai/fill-stage", T["zhangsan"], {"docType": "sales_contract", "docId": sc, "stage": "sign", "attachmentIds": [a["id"]]})[0] == 403)
+    try:
+        print("== f 经办结果识别:从签署版取签订日期")
+        flow("sales_contract", [{"key": "mgr", "nameZh": "审批", "nameEn": "a", "assignee": {"type": "user", "value": UID["zhaoliu"]}},
+                                {"key": "sign", "nameZh": "签订", "nameEn": "sign", "kind": "handle", "stage": "sign", "assignee": {"type": "initiator"}}])
+        sc = clone("sales_contract", "sunjiu", {"remark": f"AI识别测试{TAG}", "contractNo": f"AI{TAG}"})
+        ok(call("POST", f"/biz/sales_contract/{sc}/submit", T["sunjiu"], {}))
+        ok(act("sales_contract", sc, "zhaoliu")[0])
+        t = my_task("sales_contract", sc, "sunjiu")
+        a = upload_text(T["sunjiu"], "sales_contract", sc, "signed", "销售合同(签署版)\n……\n买方、卖方于 2026 年 11 月 15 日在拉各斯签署本合同,自签字之日起生效。", t["id"], "签署版.txt")
+        r = ok(call("POST", "/ai/fill-stage", T["sunjiu"], {"docType": "sales_contract", "docId": sc, "stage": "sign", "attachmentIds": [a["id"]]}))
+        check("从签署版识别签订日期 2026-11-15", (field(r, "signedDate") or {}).get("value") == "2026-11-15", r["header"])
+        check("看不到单据的人不能识别", call("POST", "/ai/fill-stage", T["zhangsan"], {"docType": "sales_contract", "docId": sc, "stage": "sign", "attachmentIds": [a["id"]]})[0] == 403)
+    except AiDown as e:
+        print(f"  - 模型调用失败,跳过本组:{e}")
 
-    print("== g 凭证草稿")
-    r = ok(call("POST", "/ai/voucher-draft", T["wangwu"], {"text": "用银行存款支付综合办公室 11 月房租 12000 元"}))
-    check("分录借贷平衡", r["balanced"], r)
-    check("科目都是启用的末级科目", all(l["accountCode"] for l in r["lines"]), r["lines"])
-    check("普通员工不能用凭证草稿", call("POST", "/ai/voucher-draft", T["zhangsan"], {"text": "x 测试"})[0] == 403)
+    try:
+        print("== g 凭证草稿")
+        r = ok(call("POST", "/ai/voucher-draft", T["wangwu"], {"text": "用银行存款支付综合办公室 11 月房租 12000 元"}))
+        check("分录借贷平衡", r["balanced"], r)
+        check("科目都是启用的末级科目", all(l["accountCode"] for l in r["lines"]), r["lines"])
+        check("普通员工不能用凭证草稿", call("POST", "/ai/voucher-draft", T["zhangsan"], {"text": "x 测试"})[0] == 403)
+    except AiDown as e:
+        print(f"  - 模型调用失败,跳过本组:{e}")
 
-    print("== h 银行流水匹配建议")
-    flow("payment_request", [{"key": "fin", "nameZh": "财务审核", "nameEn": "fin", "assignee": {"type": "user", "value": UID["wangwu"]}},
-                             {"key": "pay", "nameZh": "出纳付款", "nameEn": "pay", "kind": "handle", "stage": "pay", "assignee": {"type": "role", "value": "cashier", "mode": "any"}}])
-    pr = clone("payment_request", "zhangsan", {"purpose": f"流水匹配测试{TAG}", "bankAccountId": None, "totalAmount": 4321.57})
-    ok(call("POST", f"/biz/payment_request/{pr}/submit", T["zhangsan"], {}))
-    ok(act("payment_request", pr, "wangwu")[0])
-    d = get("payment_request", pr, "zhangsan")
-    banks = [b for b in ok(call("GET", "/masterdata/bank-accounts", T["liushier"])) if b["currency"] == d["currency"] and b["kind"] == "bank"]
-    bank = banks[0]
-    sid = f"tst{TAG}"
-    sql(f"INSERT INTO \"BankStatementLine\" (id, \"bankAccountId\", \"txnDate\", amount, summary, \"refNo\", fingerprint, \"batchId\", \"createdById\") VALUES ('{sid}', '{bank['id']}', CURRENT_DATE, -4321.57, 'TRANSFER {d['docNo']}', 'FT{TAG}', 'fp{TAG}', 'b{TAG}', '{UID['liushier']}')")
-    r = ok(call("GET", f"/ai/bank-suggest/{bank['id']}", T["liushier"]))
-    sug = next((x for x in r["suggestions"] if x["statement"]["id"] == sid), None)
-    check("未勾兑的支出流水匹配到「已审批未登记付款」的单据", sug and sug["candidates"][0]["id"] == pr, sug)
-    check("普通员工不能看流水建议", call("GET", f"/ai/bank-suggest/{bank['id']}", T["zhangsan"])[0] == 403)
-    sql(f"DELETE FROM \"BankStatementLine\" WHERE id='{sid}'")
+    try:
+        print("== h 银行流水匹配建议")
+        flow("payment_request", [{"key": "fin", "nameZh": "财务审核", "nameEn": "fin", "assignee": {"type": "user", "value": UID["wangwu"]}},
+                                 {"key": "pay", "nameZh": "出纳付款", "nameEn": "pay", "kind": "handle", "stage": "pay", "assignee": {"type": "role", "value": "cashier", "mode": "any"}}])
+        pr = clone("payment_request", "zhangsan", {"purpose": f"流水匹配测试{TAG}", "bankAccountId": None, "totalAmount": 4321.57})
+        ok(call("POST", f"/biz/payment_request/{pr}/submit", T["zhangsan"], {}))
+        ok(act("payment_request", pr, "wangwu")[0])
+        d = get("payment_request", pr, "zhangsan")
+        banks = [b for b in ok(call("GET", "/masterdata/bank-accounts", T["liushier"])) if b["currency"] == d["currency"] and b["kind"] == "bank"]
+        bank = banks[0]
+        sid = f"tst{TAG}"
+        sql(f"INSERT INTO \"BankStatementLine\" (id, \"bankAccountId\", \"txnDate\", amount, summary, \"refNo\", fingerprint, \"batchId\", \"createdById\") VALUES ('{sid}', '{bank['id']}', CURRENT_DATE, -4321.57, 'TRANSFER {d['docNo']}', 'FT{TAG}', 'fp{TAG}', 'b{TAG}', '{UID['liushier']}')")
+        r = ok(call("GET", f"/ai/bank-suggest/{bank['id']}", T["liushier"]))
+        sug = next((x for x in r["suggestions"] if x["statement"]["id"] == sid), None)
+        check("未勾兑的支出流水匹配到「已审批未登记付款」的单据", sug and sug["candidates"][0]["id"] == pr, sug)
+        check("普通员工不能看流水建议", call("GET", f"/ai/bank-suggest/{bank['id']}", T["zhangsan"])[0] == 403)
+        sql(f"DELETE FROM \"BankStatementLine\" WHERE id='{sid}'")
+    except AiDown as e:
+        print(f"  - 模型调用失败,跳过本组:{e}")
 
 finally:
     for doc_type, d in saved_flows.items():

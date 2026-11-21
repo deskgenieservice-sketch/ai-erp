@@ -83,7 +83,7 @@ export function FlowChart({ history, milestones, dataLabels }: {
                 <b>{t(`p2.ms.${m.event}`, { defaultValue: m.event })}</b>{' '}
                 <Typography.Text type="secondary" style={{ fontSize: 12 }}>{dateTime(m.at)}</Typography.Text>
                 {m.amount !== null && m.amount !== undefined && m.amount !== '' && <div>{t('common.amount')}:{money(m.amount)} {m.currency ?? ''}</div>}
-                {m.data && Object.entries(m.data).filter(([, v]) => v !== null && v !== undefined && v !== '').map(([k, v]) => (
+                {m.data && Object.entries(m.data).filter(([k, v]) => k !== 'step' && v !== null && v !== undefined && v !== '').map(([k, v]) => (
                   <div key={k} style={{ fontSize: 13 }}>{label(k)}:{showValue(v)}</div>
                 ))}
               </div>

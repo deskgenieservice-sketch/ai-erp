@@ -210,6 +210,7 @@ export class DocEngineService {
       stages: this.stagesOf(def).map(({ schema: _s, onDone: _d, ...st }) => st),
       attachmentTypes: this.attachmentTypesOf(def),
       pushRequires: def.pushRequires ?? null,
+      linesTitle: def.linesTitle ?? null,
       pushTo: (def.pushTo ?? []).filter((p) => hasPerm(user, `${this.def(p.target).perm}:create`)).map((p) => ({ target: p.target, labelZh: p.labelZh, labelEn: p.labelEn })),
       canCreate: hasPerm(user, `${def.perm}:create`),
       fieldPerms: fp.forResource(def.code),
@@ -412,7 +413,8 @@ export class DocEngineService {
     const p = z.object({ filled: z.array(z.string().max(64)).max(300).default([]), confirmed: z.array(z.string().max(64)).max(300).default([]) }).parse(ai);
     const left = p.filled.filter((k) => !p.confirmed.includes(k));
     if (left.length) {
-      const label = (k: string) => def.fields.find((f) => f.key === k)?.labelZh ?? (def.lineColumns ?? []).find((c) => k.endsWith(`.${c.key}`))?.labelZh ?? k;
+      const builtin: Record<string, string> = { docDate: '单据日期', deptId: '部门', ownerId: '业务员', currency: '币种', remark: '备注', totalAmount: '金额' };
+      const label = (k: string) => builtin[k] ?? def.fields.find((f) => f.key === k)?.labelZh ?? (def.lineColumns ?? []).find((c) => k.endsWith(`.${c.key}`))?.labelZh ?? k;
       throw new BizException('ai.unconfirmed', 400, { fields: [...new Set(left.map(label))].slice(0, 10).join('、') });
     }
     return p.filled.length ? { aiFilled: p.filled } : null;

@@ -137,6 +137,8 @@ export interface DocDef {
   computeLines?: (db: Prisma.TransactionClient, header: Record<string, unknown>, lines: Record<string, unknown>[]) => Promise<Record<string, unknown>[]>;
   /** 明细没有数量/单价/金额(如进度计划的任务),单据金额为 0(amountFromHeader 时取表头金额) */
   plainLines?: boolean;
+  /** 明细分区标题(默认「明细」),如合同审批单的「当事方信息」 */
+  linesTitle?: { titleZh: string; titleEn: string };
   /** 明细可以为空(如合同审批单的当事方) */
   linesOptional?: boolean;
   /** 只有该布尔列为真的明细计入单据金额(如询价单只计中标行) */

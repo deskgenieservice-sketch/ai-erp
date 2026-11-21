@@ -575,7 +575,7 @@ export default function BizFormPage() {
                   </DocSection>
                 ))}
                 {meta.lineColumns.length > 0 && (
-                  <DocSection title={t('biz.lines')}>
+                  <DocSection title={meta.linesTitle ? pickName({ nameZh: meta.linesTitle.titleZh, nameEn: meta.linesTitle.titleEn }) : t('biz.lines')}>
                     {editing && (
                       <Space size={6} className="mb-2 erp-no-print" style={{ display: 'flex', justifyContent: 'flex-end' }}>
                         <Button size="small" icon={<PlusOutlined />} onClick={addLine}>{t('common.add')}</Button>

@@ -60,6 +60,8 @@ const IntegrationPage = lazy(() => import('./admin/IntegrationPage'));
 const PositionPage = lazy(() => import('./admin/PositionPage'));
 const DirectoryPage = lazy(() => import('./office/DirectoryPage'));
 const ContractLedgerPage = lazy(() => import('./contracts/ContractLedgerPage'));
+const DataCenterPage = lazy(() => import('./datacenter/DataCenterPage'));
+const ImPage = lazy(() => import('./im/ImPage'));
 const SealPage = lazy(() => import('./office/SealPage'));
 const EmployeeDocumentPage = lazy(() => import('./hr/EmployeeDocumentPage'));
 
@@ -265,7 +267,9 @@ const office: FrontModule = {
   menus: [{
     key: 'office', labelKey: 'menu.office', icon: <SolutionOutlined />,
     children: [
+      { key: 'im', labelKey: 'im.title', path: '/im' },
       { key: 'directory', labelKey: 'org2.menuDirectory', path: '/directory' },
+      { key: 'data-center', labelKey: 'p6.title', path: '/data-center', perm: 'data:center' },
       { key: 'contract-ledger', labelKey: 'ctr.menuLedger', path: '/contracts/ledger' },
       { key: 'office-seals', labelKey: 'org2.menuSeals', path: '/office/seals' },
       { key: 'hr-docs', labelKey: 'org2.menuDocs', path: '/hr/employee-documents' },
@@ -273,6 +277,8 @@ const office: FrontModule = {
     ],
   }],
   routes: [
+    { path: '/im', element: <ImPage />, titleKey: 'im.title' },
+    { path: '/data-center', element: <DataCenterPage />, titleKey: 'p6.title', perm: 'data:center' },
     { path: '/directory', element: <DirectoryPage />, titleKey: 'org2.menuDirectory' },
     { path: '/contracts/ledger', element: <ContractLedgerPage />, titleKey: 'ctr.menuLedger' },
     { path: '/office/seals', element: <SealPage />, titleKey: 'org2.menuSeals' },

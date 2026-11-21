@@ -1,9 +1,11 @@
 // 通讯录:左侧组织树(点部门含下级筛选),顶部关键字搜索,右侧人员卡片(手机宽度下单列)
-import { MailOutlined, PhoneOutlined, SearchOutlined, UserOutlined } from '@ant-design/icons';
-import { Avatar, Card, Col, Empty, Input, Row, Spin, Tag, Tree } from 'antd';
+import { MailOutlined, MessageOutlined, PhoneOutlined, SearchOutlined, UserOutlined } from '@ant-design/icons';
+import { App, Avatar, Button, Card, Col, Empty, Input, Row, Spin, Tag, Tree } from 'antd';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router';
 import { api } from '../../api/client';
+import { useAuth } from '../../auth/AuthProvider';
 import { Named, pickName } from '../../utils/format';
 import { buildOrgTree, OrgRow } from '../../utils/org';
 import { useApi } from '../../utils/useApi';
@@ -16,11 +18,23 @@ interface Directory { orgs: OrgRow[]; users: DirUser[] }
 
 export default function DirectoryPage() {
   const { t } = useTranslation();
+  const { message } = App.useApp();
+  const navigate = useNavigate();
+  const { me } = useAuth();
   const [keyword, setKeyword] = useState('');
   const [deptId, setDeptId] = useState('');
   const dir = useApi(() => api<Directory>('/iam/directory', { query: { keyword } }), [keyword]);
   const orgs = dir.data?.orgs ?? [];
   const tree = useMemo(() => buildOrgTree(orgs), [orgs]);
+  // 发起单聊后跳到消息页对应会话
+  const chat = async (userId: string) => {
+    try {
+      const r = await api<{ id: string }>('/im/direct', { body: { userId } });
+      navigate(`/im?c=${r.id}`);
+    } catch (e) {
+      message.error((e as Error).message);
+    }
+  };
   const nameOf = (id: string | null) => pickName(orgs.find((o) => o.id === id));
 
   // 选中部门及其全部下级
@@ -78,6 +92,9 @@ export default function DirectoryPage() {
                         <div className="text-sm break-all">
                           <MailOutlined /> {u.email ? <a href={`mailto:${u.email}`}>{u.email}</a> : '-'}
                         </div>
+                        {u.id !== me?.id && (
+                          <Button size="small" className="mt-2" icon={<MessageOutlined />} onClick={() => chat(u.id)}>{t('im.sendMsg')}</Button>
+                        )}
                       </div>
                     </Col>
                   );

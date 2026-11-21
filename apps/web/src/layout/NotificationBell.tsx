@@ -1,12 +1,13 @@
 // 顶栏消息铃铛:未读角标(SSE 实时推送,不可用时回落 30 秒轮询)+ 最近消息下拉
 // ponytail: SSE 只在单实例后端有效(服务端事件总线在进程内),多实例需换 Redis pub/sub
-import { BellOutlined } from '@ant-design/icons';
+import { BellOutlined, MessageOutlined } from '@ant-design/icons';
 import { Badge, Button, Dropdown, Empty, Tag } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router';
 import { api, Paged } from '../api/client';
 import { dateTime } from '../utils/format';
+import { publishUnread, setSseOk, useUnread } from './unreadStore';
 
 export interface Notice {
   id: string; kind: string; title: string; content: string | null; link: string | null; isRead: boolean; createdAt: string;
@@ -18,11 +19,11 @@ export function NotificationBell() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const [unread, setUnread] = useState(0);
+  const { total: unread, im: imUnread } = useUnread();
   const [list, setList] = useState<Notice[]>([]);
 
   const refresh = useCallback(() => {
-    api<{ total: number }>('/notifications/unread-count').then((r) => setUnread(r.total)).catch(() => {});
+    api<{ total: number; im?: number }>('/notifications/unread-count').then(publishUnread).catch(() => {});
   }, []);
 
   // 路由切换时主动刷新一次
@@ -53,12 +54,14 @@ export function NotificationBell() {
         es = new EventSource(`/api/notifications/stream?ticket=${encodeURIComponent(ticket)}`);
         es.onmessage = (e) => {
           failures = 0;
-          try { setUnread((JSON.parse(e.data) as { total: number }).total); } catch { /* 忽略坏数据 */ }
+          setSseOk(true);
+          try { publishUnread(JSON.parse(e.data) as { total: number; im?: number }); } catch { /* 忽略坏数据 */ }
         };
         es.onerror = () => {
           // 票据一次性,不能让浏览器自动重连,关闭后重新换票据
           es?.close();
           es = null;
+          setSseOk(false);
           if (!stopped) fail();
         };
       } catch {
@@ -69,6 +72,7 @@ export function NotificationBell() {
 
     return () => {
       stopped = true;
+      setSseOk(false);
       es?.close();
       clearTimeout(retryTimer);
       clearInterval(pollTimer);
@@ -84,6 +88,11 @@ export function NotificationBell() {
   };
 
   return (
+    <>
+    {/* 通信未读:点击进消息页 */}
+    <Badge count={imUnread} size="small" offset={[2, 0]}>
+      <MessageOutlined style={{ fontSize: 18, color: 'var(--erp-header-fg)', cursor: 'pointer' }} aria-label={t('im.title')} onClick={() => navigate('/im')} />
+    </Badge>
     <Dropdown
       trigger={['click']}
       onOpenChange={(o) => o && loadList()}
@@ -114,5 +123,6 @@ export function NotificationBell() {
         <BellOutlined style={{ fontSize: 18, color: 'var(--erp-header-fg)', cursor: 'pointer' }} aria-label={t('msg.title')} />
       </Badge>
     </Dropdown>
+    </>
   );
 }

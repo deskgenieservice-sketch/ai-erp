@@ -1,0 +1,357 @@
+// 内部通信:左侧会话列表 + 右侧消息区;手机宽度下两栏切换显示
+// 实时:复用顶栏角标那条 SSE(layout/unreadStore),收到推送就刷新;没有 SSE 时每 15 秒轮询
+import { ArrowLeftOutlined, FileAddOutlined, PaperClipOutlined, PlusOutlined, SearchOutlined, SendOutlined, TeamOutlined } from '@ant-design/icons';
+import { App, Avatar, Badge, Button, Card, Empty, Grid, Input, Spin, Tag, Tooltip, Upload, theme } from 'antd';
+import dayjs from 'dayjs';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useSearchParams } from 'react-router';
+import { api, upload } from '../../api/client';
+import { useAuth } from '../../auth/AuthProvider';
+import { refreshUnread, useUnread } from '../../layout/unreadStore';
+import { pickName } from '../../utils/format';
+import { useApi } from '../../utils/useApi';
+import { MembersModal, MessageBubble, NewChatModal, SendDocModal } from './parts';
+import { Conv, convName, firstChar, listTime, Member, Msg, PAGE } from './types';
+
+const KIND_TAG: Record<string, string> = { direct: 'default', group: 'blue', dept: 'green', project: 'orange' };
+
+interface SearchHit { id: string; conversationId: string; content: string; createdAt: string }
+
+export default function ImPage() {
+  const { t } = useTranslation();
+  const { token } = theme.useToken();
+  const screens = Grid.useBreakpoint();
+  const mobile = !screens.md;
+  const [sp, setSp] = useSearchParams();
+  const activeId = sp.get('c');
+  const { tick, sseOk } = useUnread();
+  const [poll, setPoll] = useState(0);
+  const [q, setQ] = useState('');
+  const [hits, setHits] = useState<SearchHit[] | null>(null);
+  const [newOpen, setNewOpen] = useState(false);
+
+  const convs = useApi(() => api<Conv[]>('/im/conversations'), []);
+  const list = convs.data ?? [];
+  const active = list.find((c) => c.id === activeId);
+
+  // 推送 / 轮询信号:刷新会话列表
+  const signal = tick + poll;
+  useEffect(() => { if (signal > 0) void convs.reload(); }, [signal]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (sseOk) return;
+    const id = setInterval(() => setPoll((p) => p + 1), 15_000);
+    return () => clearInterval(id);
+  }, [sseOk]);
+
+  const select = (id: string | null) => setSp(id ? { c: id } : {});
+
+  const search = async (v: string) => {
+    const kw = v.trim();
+    if (!kw) { setHits(null); return; }
+    try { setHits(await api<SearchHit[]>('/im/search', { query: { q: kw } })); } catch { setHits([]); }
+  };
+
+  const convOf = (id: string) => list.find((c) => c.id === id);
+
+  const listPane = (
+    <div className="flex flex-col h-full" style={{ borderRight: mobile ? undefined : `1px solid ${token.colorBorderSecondary}` }}>
+      <div className="p-2 flex gap-2">
+        <Input
+          allowClear prefix={<SearchOutlined />} placeholder={t('im.searchPh')} value={q}
+          onChange={(e) => { setQ(e.target.value); if (!e.target.value) setHits(null); }} onPressEnter={() => search(q)}
+        />
+        <Tooltip title={t('im.newChat')}><Button type="primary" icon={<PlusOutlined />} aria-label={t('im.newChat')} onClick={() => setNewOpen(true)} /></Tooltip>
+      </div>
+      <div className="flex-1 overflow-auto">
+        {hits ? (
+          hits.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('im.noHits')} /> : hits.map((h) => (
+            <div key={h.id} className="px-3 py-2 cursor-pointer erp-app-tile" onClick={() => { setHits(null); setQ(''); select(h.conversationId); }}>
+              <div className="flex justify-between text-xs" style={{ color: token.colorTextTertiary }}>
+                <span className="truncate">{convOf(h.conversationId) ? convName(convOf(h.conversationId)!) : ''}</span><span>{dayjs(h.createdAt).format('MM-DD HH:mm')}</span>
+              </div>
+              <div className="truncate">{h.content}</div>
+            </div>
+          ))
+        ) : convs.loading && !convs.data ? <div className="text-center p-6"><Spin /></div> : list.length === 0 ? (
+          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('im.noConv')} />
+        ) : list.map((c) => {
+          const name = convName(c);
+          const preview = !c.last ? '' : c.last.recalled ? t('im.recalled') : c.last.kind === 'file' ? t('im.prevFile') : c.last.kind === 'doc' ? t('im.prevDoc') : c.last.content;
+          return (
+            <div
+              key={c.id} role="button" tabIndex={0} className="px-3 py-2 cursor-pointer flex gap-2 items-center erp-app-tile"
+              style={{ background: c.id === activeId ? token.colorPrimaryBg : undefined }}
+              onClick={() => select(c.id)} onKeyDown={(e) => e.key === 'Enter' && select(c.id)}
+            >
+              <Badge count={c.unread} size="small" dot={c.muted} overflowCount={99}>
+                <Avatar style={{ background: token.colorPrimary }}>{firstChar(name)}</Avatar>
+              </Badge>
+              <div className="min-w-0 flex-1">
+                <div className="flex justify-between gap-2">
+                  <span className="truncate"><b>{name}</b> <Tag color={KIND_TAG[c.kind]} className="!ml-1 !text-[10px] !leading-4 !px-1">{t(`im.kind.${c.kind}`)}</Tag></span>
+                  <span className="text-xs shrink-0" style={{ color: token.colorTextTertiary }}>{listTime(c.lastMessageAt)}</span>
+                </div>
+                <div className="truncate text-xs" style={{ color: token.colorTextSecondary }}>{preview}</div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+
+  const chatPane = active
+    ? <ChatPane key={active.id} conv={active} signal={signal} mobile={mobile} onBack={() => select(null)} onRead={() => { void convs.reload(); refreshUnread(); }} onRefresh={() => convs.reload()} />
+    : (
+      <div className="h-full flex items-center justify-center">
+        {activeId && convs.loading ? <Spin /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('im.pickConv')} />}
+      </div>
+    );
+
+  return (
+    <Card styles={{ body: { padding: 0, height: 'calc(100vh - 150px)', minHeight: 420, display: 'flex' } }}>
+      {(!mobile || !activeId) && <div style={{ width: mobile ? '100%' : 320, flexShrink: 0 }}>{listPane}</div>}
+      {(!mobile || activeId) && <div className="flex-1 min-w-0">{chatPane}</div>}
+      <NewChatModal open={newOpen} onClose={() => setNewOpen(false)} onCreated={async (id) => { setNewOpen(false); await convs.reload(); select(id); }} />
+    </Card>
+  );
+}
+
+function ChatPane({ conv, signal, mobile, onBack, onRead, onRefresh }: {
+  conv: Conv; signal: number; mobile: boolean; onBack: () => void; onRead: () => void; onRefresh: () => void;
+}) {
+  const { t } = useTranslation();
+  const { token } = theme.useToken();
+  const { message, modal } = App.useApp();
+  const { me } = useAuth();
+  const [msgs, setMsgs] = useState<Msg[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [text, setText] = useState('');
+  const [sending, setSending] = useState(false);
+  const [members, setMembers] = useState<Member[]>([]);
+  const [membersOpen, setMembersOpen] = useState(false);
+  const [docOpen, setDocOpen] = useState(false);
+  const [mention, setMention] = useState<{ start: number; query: string } | null>(null);
+  const [mIdx, setMIdx] = useState(0);
+  const mentionMap = useRef(new Map<string, string>());
+  const box = useRef<HTMLDivElement>(null);
+  const anchor = useRef<{ kind: 'bottom' } | { kind: 'prepend'; h: number } | null>({ kind: 'bottom' });
+  const readMark = useRef('');
+  const base = `/im/conversations/${conv.id}`;
+  const isDirect = conv.kind === 'direct';
+
+  const markRead = useCallback(() => {
+    api(`${base}/read`, { method: 'POST', body: {} }).then(onRead).catch(() => {});
+  }, [base, onRead]);
+
+  /** 拉最新一页并按 id 合并(撤回等状态变化也会覆盖);有新消息时标已读 */
+  const fetchLatest = useCallback(async (forceBottom = false) => {
+    const rows = await api<Msg[]>(`${base}/messages`, { query: { limit: PAGE } });
+    const el = box.current;
+    const nearBottom = !el || el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+    setMsgs((prev) => {
+      if (!prev.length) { setHasMore(rows.length >= PAGE); return rows; }
+      const map = new Map(prev.map((m) => [m.id, m]));
+      rows.forEach((m) => map.set(m.id, m));
+      return [...map.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    });
+    if (forceBottom || nearBottom) anchor.current = { kind: 'bottom' };
+    const last = rows[rows.length - 1];
+    if (last && last.id !== readMark.current) { readMark.current = last.id; markRead(); }
+  }, [base, markRead]);
+
+  useEffect(() => {
+    setLoaded(false);
+    fetchLatest(true).catch((e) => message.error(e.message)).finally(() => setLoaded(true));
+    if (!isDirect) api<Member[]>(`${base}/members`).then(setMembers).catch(() => {});
+  }, [conv.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 推送 / 轮询信号:拉取新消息
+  useEffect(() => { if (signal > 0 && loaded) void fetchLatest().catch(() => {}); }, [signal]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 消息变化后的滚动:新消息贴底;加载更早消息保持原位置
+  useLayoutEffect(() => {
+    const el = box.current;
+    const a = anchor.current;
+    if (!el || !a) return;
+    if (a.kind === 'bottom') el.scrollTop = el.scrollHeight;
+    else el.scrollTop = el.scrollHeight - a.h;
+    anchor.current = null;
+  }, [msgs]);
+
+  const loadOlder = async () => {
+    if (loadingOlder || !msgs.length) return;
+    setLoadingOlder(true);
+    try {
+      const rows = await api<Msg[]>(`${base}/messages`, { query: { before: msgs[0].createdAt, limit: PAGE } });
+      setHasMore(rows.length >= PAGE);
+      anchor.current = { kind: 'prepend', h: box.current?.scrollHeight ?? 0 };
+      setMsgs((prev) => { const ids = new Set(prev.map((m) => m.id)); return [...rows.filter((m) => !ids.has(m.id)), ...prev]; });
+    } catch (e) {
+      message.error((e as Error).message);
+    } finally {
+      setLoadingOlder(false);
+    }
+  };
+
+  const post = async (body: Record<string, unknown>) => {
+    await api(`${base}/messages`, { body });
+    await fetchLatest(true);
+    onRefresh();
+  };
+
+  const send = async () => {
+    const content = text.trim();
+    if (!content || sending) return;
+    const mentions = [...mentionMap.current].filter(([name]) => content.includes(`@${name}`)).map(([, id]) => id);
+    setSending(true);
+    try {
+      await post({ kind: 'text', content, ...(mentions.length ? { mentions } : {}) });
+      setText('');
+      setMention(null);
+      mentionMap.current.clear();
+    } catch (e) {
+      message.error((e as Error).message);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const sendFile = async (file: File) => {
+    setSending(true);
+    try {
+      const att = await upload<{ id: string }>('/attachments', file, { docType: 'chat', docId: conv.id });
+      await post({ kind: 'file', content: file.name, attachmentId: att.id });
+    } catch (e) {
+      message.error((e as Error).message);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const sendDoc = async (r: { docType: string; docId: string; content: string }) => {
+    try {
+      await post({ kind: 'doc', content: r.content, docType: r.docType, docId: r.docId });
+      setDocOpen(false);
+    } catch (e) {
+      message.error((e as Error).message);
+    }
+  };
+
+  const recall = (m: Msg) => {
+    modal.confirm({
+      title: t('im.recallConfirm'),
+      onOk: async () => {
+        try { await api(`/im/messages/${m.id}/recall`, { method: 'POST', body: {} }); await fetchLatest(); onRefresh(); } catch (e) { message.error((e as Error).message); }
+      },
+    });
+  };
+
+  // @ 成员:光标前是「@关键字」时弹出候选
+  const candidates = useMemo(() => {
+    if (!mention) return [];
+    const k = mention.query.toLowerCase();
+    return members.filter((m) => m.id !== me?.id && (!k || m.nameZh.toLowerCase().includes(k) || (m.nameEn ?? '').toLowerCase().includes(k))).slice(0, 8);
+  }, [mention, members, me?.id]);
+
+  const onTextChange = (v: string, cursor: number) => {
+    setText(v);
+    if (isDirect) return;
+    const mm = /(^|\s)@([^\s@]*)$/.exec(v.slice(0, cursor));
+    setMention(mm ? { start: cursor - mm[2].length - 1, query: mm[2] } : null);
+    setMIdx(0);
+  };
+
+  const pickMention = (m: Member) => {
+    if (!mention) return;
+    const name = pickName(m);
+    const end = mention.start + 1 + mention.query.length;
+    setText(`${text.slice(0, mention.start)}@${name} ${text.slice(end)}`);
+    mentionMap.current.set(name, m.id);
+    setMention(null);
+  };
+
+  const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.nativeEvent.isComposing) return;
+    if (mention && candidates.length) {
+      if (e.key === 'ArrowDown') { e.preventDefault(); setMIdx((i) => (i + 1) % candidates.length); return; }
+      if (e.key === 'ArrowUp') { e.preventDefault(); setMIdx((i) => (i - 1 + candidates.length) % candidates.length); return; }
+      if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); pickMention(candidates[mIdx]); return; }
+      if (e.key === 'Escape') { setMention(null); return; }
+    }
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); }
+  };
+
+  const title = convName(conv);
+  return (
+    <div className="flex flex-col h-full">
+      <div className="px-3 py-2 flex items-center gap-2" style={{ borderBottom: `1px solid ${token.colorBorderSecondary}` }}>
+        {mobile && <Button type="text" icon={<ArrowLeftOutlined />} onClick={onBack} aria-label={t('im.back')} />}
+        <Avatar style={{ background: token.colorPrimary }}>{firstChar(title)}</Avatar>
+        <b className="truncate flex-1">{title}</b>
+        {!isDirect && <Button size="small" icon={<TeamOutlined />} onClick={() => setMembersOpen(true)}>{t('im.members')} ({members.length || conv.memberCount})</Button>}
+      </div>
+      <div
+        ref={box} className="flex-1 overflow-auto px-3" style={{ background: token.colorFillQuaternary }}
+        onScroll={(e) => { if (e.currentTarget.scrollTop < 40 && hasMore && !loadingOlder) void loadOlder(); }}
+      >
+        {!loaded ? <div className="text-center p-6"><Spin /></div> : (
+          <>
+            {hasMore && <div className="text-center py-2"><Button type="link" size="small" loading={loadingOlder} onClick={loadOlder}>{t('im.loadOlder')}</Button></div>}
+            {msgs.length === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('im.noMsg')} className="mt-8" />}
+            {msgs.map((m, i) => {
+              const prev = msgs[i - 1];
+              const gap = !prev || dayjs(m.createdAt).diff(prev.createdAt, 'minute') >= 5;
+              return (
+                <div key={m.id}>
+                  {gap && <div className="text-center text-xs mt-2" style={{ color: token.colorTextTertiary }}>{dayjs(m.createdAt).format(dayjs(m.createdAt).isSame(dayjs(), 'day') ? 'HH:mm' : 'MM-DD HH:mm')}</div>}
+                  <MessageBubble m={m} mine={!!me && m.senderId === me.id} showName={!isDirect} onRecall={recall} />
+                </div>
+              );
+            })}
+          </>
+        )}
+      </div>
+      <div className="p-2 relative" style={{ borderTop: `1px solid ${token.colorBorderSecondary}` }}>
+        {mention && candidates.length > 0 && (
+          <div
+            className="absolute left-2 right-2 rounded shadow overflow-auto"
+            style={{ bottom: '100%', maxHeight: 200, background: token.colorBgElevated, border: `1px solid ${token.colorBorderSecondary}`, zIndex: 5 }}
+          >
+            {candidates.map((m, i) => (
+              <div
+                key={m.id} className="px-3 py-1 cursor-pointer" style={{ background: i === mIdx ? token.colorPrimaryBg : undefined }}
+                onMouseDown={(e) => { e.preventDefault(); pickMention(m); }}
+              >
+                {pickName(m)} <span className="text-xs" style={{ color: token.colorTextTertiary }}>{m.position}</span>
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="flex gap-1 mb-1">
+          <Upload showUploadList={false} beforeUpload={(f) => { void sendFile(f); return false; }}>
+            <Button size="small" type="text" icon={<PaperClipOutlined />} disabled={sending}>{t('im.sendFile')}</Button>
+          </Upload>
+          <Button size="small" type="text" icon={<FileAddOutlined />} onClick={() => setDocOpen(true)}>{t('im.sendDoc')}</Button>
+        </div>
+        <div className="flex gap-2 items-end">
+          <Input.TextArea
+            autoSize={{ minRows: 1, maxRows: 5 }} maxLength={2000} value={text} placeholder={t('im.inputPh')}
+            onChange={(e) => onTextChange(e.target.value, e.target.selectionStart)} onKeyDown={onKeyDown}
+          />
+          <Button type="primary" icon={<SendOutlined />} loading={sending} disabled={!text.trim()} onClick={send} aria-label={t('im.send')}>{mobile ? null : t('im.send')}</Button>
+        </div>
+      </div>
+      {!isDirect && (
+        <MembersModal
+          conv={conv} members={members} open={membersOpen} onClose={() => setMembersOpen(false)}
+          onChanged={() => { api<Member[]>(`${base}/members`).then(setMembers).catch(() => {}); onRefresh(); }}
+        />
+      )}
+      <SendDocModal open={docOpen} onClose={() => setDocOpen(false)} onPick={sendDoc} />
+    </div>
+  );
+}
