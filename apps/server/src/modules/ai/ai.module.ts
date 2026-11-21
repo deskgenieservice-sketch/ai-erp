@@ -24,6 +24,7 @@ import { INVOICE_MAX, recognizeInvoice } from './invoice';
 import { LlmService } from './llm.service';
 import { AiAssistController } from './ai-assist';
 import { AiFillService } from './ai-fill';
+import { bizToday } from '../../core/biz-date';
 
 const chatSchema = z.object({
   messages: z.array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().max(8000) })).min(1).max(40),
@@ -87,7 +88,7 @@ class AiController {
     const useful = sources.filter((s) => s.score >= 0.15);
     const system = [
       '你是企业内部 ERP 系统(工程 + 贸易行业)的 AI 助手,熟悉报销、合同、采购、工程计量、国际贸易、外汇与报关业务。',
-      `当前用户:${u.nameZh}(${u.nameEn});当前页面:${dto.page ?? '-'};今天:${new Date().toISOString().slice(0, 10)}。`,
+      `当前用户:${u.nameZh}(${u.nameEn});当前页面:${dto.page ?? '-'};今天:${bizToday()}。`,
       lang === 'en-US' ? 'Always answer in English.' : '请用简体中文回答。',
       '回答简洁、可执行;涉及公司制度或数据时,如无依据要明确说明"系统中暂无该信息",不要编造。',
       ...(useful.length
@@ -111,7 +112,7 @@ class AiController {
       `可选费用科目(会计科目编码=名称):${accounts.map((a) => `${a.code}=${a.nameZh}`).join(';')}`,
       `可选币种:${currencies.map((c) => `${c.code}=${c.nameZh}`).join(';')}`,
       `可选项目(code=名称):${projects.map((p) => `${p.code}=${p.nameZh}`).join(';')}`,
-      `今天是 ${new Date().toISOString().slice(0, 10)}。金额不确定时不要编造,跳过该行。`,
+      `今天是 ${bizToday()}。金额不确定时不要编造,跳过该行。`,
     ].join('\n');
     const out = await this.llm.chatJson<{ reason?: string; lines?: { accountCode?: string; projectCode?: string | null; occurDate?: string | null; currency?: string; amount?: number; description?: string }[] }>([
       { role: 'system', content: prompt },

@@ -15,6 +15,7 @@ import { BizException, ZodPipe } from '../../common/http';
 import { PrismaService } from '../../common/prisma';
 import { AuditService } from '../../core/core.module';
 import { OrgService } from '../../core/org';
+import { bizTodayDate } from '../../core/biz-date';
 
 const code = z.string().trim().min(1).max(40).regex(/^[A-Za-z0-9_.-]+$/, 'letters, digits, _ . -');
 const nameZh = z.string().trim().min(1).max(60);
@@ -110,7 +111,10 @@ export class PositionController {
       this.prisma.userPosition.count({ where: { positionId: id } }),
       this.prisma.position.count({ where: { reportsToId: id } }),
     ]);
-    if (holders || reports) throw new BizException('iam.positionInUse');
+    // 还有已审批待生效 / 审批中的调岗单、入职单要用这个岗位时也不能删
+    const pending = await this.prisma.hrTransfer.count({ where: { toPositionId: id, appliedAt: null, status: { in: ['approving', 'approved'] } } })
+      + await this.prisma.hrOnboard.count({ where: { positionId: id, createdUserId: null, status: { in: ['approving', 'approved'] } } });
+    if (holders || reports || pending) throw new BizException('iam.positionInUse');
     await this.prisma.position.delete({ where: { id } });
     await this.audit.log(u.id, 'iam.position.delete', `position:${id}`);
     return true;
@@ -256,7 +260,7 @@ export class EmployeeDocController {
       where, orderBy: [{ expiresAt: 'asc' }], take: 1000,
       include: { user: { select: { id: true, nameZh: true, nameEn: true, deptId: true, isActive: true } } },
     });
-    const today = new Date(new Date().toISOString().slice(0, 10));
+    const today = bizTodayDate();
     return rows.map((r) => ({ ...r, daysLeft: r.expiresAt ? Math.round((r.expiresAt.getTime() - today.getTime()) / 864e5) : null }));
   }
 

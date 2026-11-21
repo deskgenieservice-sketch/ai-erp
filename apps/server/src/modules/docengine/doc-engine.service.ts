@@ -24,6 +24,7 @@ import { AttachmentType, DocDef, DocRecord, StageDef } from './doc-def';
 import { GENERIC_ATTACHMENT_TYPES, GENERIC_STAGES } from './doc-stages';
 import { DocEventService } from '../../core/doc-events';
 import { applyTax } from './doc-tax';
+import { bizToday } from '../../core/biz-date';
 
 const EDITABLE = ['draft', 'rejected', 'withdrawn'];
 const TIMESTAMP_FIELDS = new Set(['createdAt', 'updatedAt', 'actedAt', 'finishedAt', 'reviewedAt', 'pushedAt']);
@@ -243,7 +244,7 @@ export class DocEngineService {
   async defaults(def: DocDef, user: AuthUser) {
     this.assertPerm(user, def, 'create');
     return {
-      docDate: new Date().toISOString().slice(0, 10), deptId: user.deptId, myDeptIds: user.deptIds, ownerId: user.id,
+      docDate: bizToday(), deptId: user.deptId, myDeptIds: user.deptIds, ownerId: user.id,
       currency: 'CNY', rate: 1, status: 'draft', totalAmount: 0, baseAmount: 0, lines: [],
       ...def.defaults?.(user),
     };

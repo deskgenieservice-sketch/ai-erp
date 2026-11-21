@@ -149,7 +149,7 @@ function SettlePanel({ account, accountSelect, dimValue, setDimValue }: {
 
   const cols = (title: string): ColumnsType<Item> => [
     { title: t('arap.date'), dataIndex: 'date', width: 100 },
-    { title: title, render: (_, r) => <Space direction="vertical" size={0}><span>{r.summary}</span><Typography.Text type="secondary" style={{ fontSize: 12 }}>{r.voucherNo}{r.contractCode ? ` · ${r.contractCode}` : ''}</Typography.Text></Space> },
+    { title: title, render: (_, r) => <Space orientation="vertical" size={0}><span>{r.summary}</span><Typography.Text type="secondary" style={{ fontSize: 12 }}>{r.voucherNo}{r.contractCode ? ` · ${r.contractCode}` : ''}</Typography.Text></Space> },
     { title: t('arap.amount'), dataIndex: 'amount', align: 'right', width: 110, render: (v: number) => money(v) },
     { title: t('arap.open'), dataIndex: 'open', align: 'right', width: 110, render: (v: number) => money(v) },
     {

@@ -9,6 +9,7 @@ import { api } from '../api/client';
 import { money, pickName } from '../utils/format';
 import type { Masterdata } from '../utils/masterdata';
 import { useApi } from '../utils/useApi';
+import dayjs from 'dayjs';
 
 export interface PartnerSummary {
   partner: {
@@ -48,7 +49,7 @@ export function PartnerSummaryModal({ partnerId, open, onClose, onFill }: { part
     onClose();
   };
   const expiry = data?.partner.qualificationExpiry?.slice(0, 10);
-  const expired = !!expiry && expiry < new Date().toISOString().slice(0, 10);
+  const expired = !!expiry && expiry < dayjs().format('YYYY-MM-DD');
 
   return (
     // Modal 经 portal 仍继承表单只读状态,这里复位,保证按钮 / 链接可点

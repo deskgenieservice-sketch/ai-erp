@@ -205,7 +205,7 @@ function DetailModal({ q, row, onClose }: { q: { bookId: string; from: string; t
           { title: t('vch.date'), dataIndex: 'date', width: 100 },
           { title: t('vch.voucherNo'), dataIndex: 'voucherNo', width: 180 },
           { title: t('vch.summary'), dataIndex: 'summary' },
-          { title: t('tax.party'), width: 180, render: (_, r) => (r.partner ? <Space direction="vertical" size={0}><span>{pickName(r.partner)}</span>{r.partner.taxNo && <Typography.Text type="secondary" style={{ fontSize: 12 }}>{r.partner.taxNo}</Typography.Text>}</Space> : '') },
+          { title: t('tax.party'), width: 180, render: (_, r) => (r.partner ? <Space orientation="vertical" size={0}><span>{pickName(r.partner)}</span>{r.partner.taxNo && <Typography.Text type="secondary" style={{ fontSize: 12 }}>{r.partner.taxNo}</Typography.Text>}</Space> : '') },
           { title: t('tax.base'), dataIndex: 'base', width: 130, align: 'right', render: (v: number, r) => <Space size={4}>{amt(v)}{r.estimated && <Tag color="gold">{t('tax.est')}</Tag>}</Space> },
           { title: t('tax.tax'), dataIndex: 'tax', width: 120, align: 'right', render: amt },
         ]}

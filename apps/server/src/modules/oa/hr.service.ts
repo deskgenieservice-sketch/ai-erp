@@ -12,10 +12,11 @@ import { DataScopeService } from '../../core/datascope';
 import { OrgService } from '../../core/org';
 import { NotifyService } from '../collab/collab.module';
 import type { DocRecord } from '../docengine/doc-def';
+import { bizTodayDate } from '../../core/biz-date';
 
 type Tx = Prisma.TransactionClient;
 const ACTIVE_TASK = ['pending', 'waiting'];
-const today = () => new Date(new Date().toISOString().slice(0, 10));
+const today = () => bizTodayDate();
 
 @Injectable()
 export class HrService {
@@ -172,19 +173,35 @@ export class HrService {
 
   /** 定时执行:已审批、未执行、生效日已到的调岗与离职(多实例用 advisory lock 保证只跑一份) */
   async applyDue() {
-    return this.prisma.$transaction(async (tx) => {
-      const [{ locked }] = await tx.$queryRaw<{ locked: boolean }[]>`SELECT pg_try_advisory_xact_lock(hashtext('hr-apply-due')) AS locked`;
-      if (!locked) return { transfers: 0, resigns: 0 };
+    // 外层事务只持有 advisory lock(多实例只跑一份);每张单据各自一个事务,一张出错(如目标岗位已被删)只记日志跳过,不拖累其他单
+    return this.prisma.$transaction(async (lockTx) => {
+      const [{ locked }] = await lockTx.$queryRaw<{ locked: boolean }[]>`SELECT pg_try_advisory_xact_lock(hashtext('hr-apply-due')) AS locked`;
+      if (!locked) return { transfers: 0, resigns: 0, failed: 0 };
       const now = today();
-      const transfers = await tx.hrTransfer.findMany({ where: { status: 'approved', appliedAt: null, effectiveDate: { lte: now } } });
-      for (const t of transfers) await this.applyTransfer(tx, t as unknown as DocRecord);
-      const resigns = await tx.hrResign.findMany({ where: { status: 'approved', appliedAt: null, lastDay: { lt: now } } });
-      for (const r of resigns) {
-        this.names.set(r.employeeId, (await tx.user.findUnique({ where: { id: r.employeeId }, select: { nameZh: true } }))?.nameZh ?? '');
-        await this.applyResign(tx, r as unknown as DocRecord);
+      let transfers = 0;
+      let resigns = 0;
+      let failed = 0;
+      for (const t of await this.prisma.hrTransfer.findMany({ where: { status: 'approved', appliedAt: null, effectiveDate: { lte: now } } })) {
+        try {
+          await this.prisma.$transaction((tx) => this.applyTransfer(tx, t as unknown as DocRecord));
+          transfers++;
+        } catch (e) {
+          failed++;
+          this.logger.warn(`transfer ${t.docNo} not applied: ${e instanceof Error ? e.message.split('\n').pop() : e}`);
+        }
       }
-      if (transfers.length || resigns.length) this.logger.log(`applied ${transfers.length} transfers, ${resigns.length} resignations`);
-      return { transfers: transfers.length, resigns: resigns.length };
-    }, { timeout: 60_000 });
+      for (const r of await this.prisma.hrResign.findMany({ where: { status: 'approved', appliedAt: null, lastDay: { lt: now } } })) {
+        try {
+          this.names.set(r.employeeId, (await this.prisma.user.findUnique({ where: { id: r.employeeId }, select: { nameZh: true } }))?.nameZh ?? '');
+          await this.prisma.$transaction((tx) => this.applyResign(tx, r as unknown as DocRecord));
+          resigns++;
+        } catch (e) {
+          failed++;
+          this.logger.warn(`resignation ${r.docNo} not applied: ${e instanceof Error ? e.message.split('\n').pop() : e}`);
+        }
+      }
+      if (transfers || resigns || failed) this.logger.log(`applied ${transfers} transfers, ${resigns} resignations, ${failed} failed`);
+      return { transfers, resigns, failed };
+    }, { timeout: 120_000 });
   }
 }

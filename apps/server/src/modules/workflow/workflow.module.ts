@@ -93,7 +93,8 @@ class WorkflowController {
   async definitions() {
     const defs = await this.prisma.wfDefinition.findMany();
     const fallbackFields = [{ key: 'baseAmount', nameZh: '本位币金额', nameEn: 'Base amount' }];
-    return this.registry.listDocTypes().map((d) => ({
+    // 只列走审批流的单据(暂存稿、个人签名、员工证件、聊天文件等附件挂载类型不列)
+    return this.registry.listDocTypes().filter((d) => d.onWorkflowFinished).map((d) => ({
       docType: d.code, typeNameZh: d.nameZh, typeNameEn: d.nameEn,
       conditionFields: d.conditionFields ?? fallbackFields,
       stages: d.stages ?? [],

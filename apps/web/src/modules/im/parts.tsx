@@ -152,7 +152,7 @@ export function MembersModal({ conv, members, open, onClose, onChanged }: { conv
 
   return (
     <Modal title={`${t('im.members')} (${members.length})`} open={open} onCancel={onClose} footer={null} destroyOnHidden>
-      {(conv.kind === 'dept' || conv.kind === 'project') && <Alert type="info" showIcon className="mb-3" message={t('im.autoSync')} />}
+      {(conv.kind === 'dept' || conv.kind === 'project') && <Alert type="info" showIcon className="mb-3" title={t('im.autoSync')} />}
       {owner && (
         <div className="flex gap-2 mb-3">
           <Select

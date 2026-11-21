@@ -16,7 +16,7 @@ const OPS: Op[] = ['>', '>=', '<', '<=', '==', '!='];
 
 interface WfStep extends Named {
   key: string;
-  assignee: { type: 'deptLeader' | 'role' | 'user' | 'position' | 'superior' | 'initiator'; value?: string; mode?: 'any' | 'all' };
+  assignee: { type: 'deptLeader' | 'role' | 'user' | 'position' | 'superior' | 'initiator' | 'deptLeaderOf' | 'sealKeeper'; value?: string; mode?: 'any' | 'all' };
   condition?: { field: string; op: Op; value: number } | null;
   /** 超时提醒小时数,空 = 用全局设置 */
   timeoutHours?: number | null;
@@ -90,7 +90,7 @@ function DefinitionsTab() {
     if (!draft.steps.length) { message.warning(t('wfcfg.needStep')); return; }
     for (const [i, s] of draft.steps.entries()) {
       const bad = !s.nameZh.trim() || !s.nameEn.trim()
-        || (['role', 'user', 'position'].includes(s.assignee.type) && !s.assignee.value)
+        || (['role', 'user', 'position', 'deptLeaderOf', 'sealKeeper'].includes(s.assignee.type) && !s.assignee.value)
         || (s.condition && (!s.condition.field || s.condition.value === null || s.condition.value === undefined));
       if (bad) { message.warning(t('wfcfg.stepInvalid', { row: i + 1 })); return; }
     }
@@ -133,7 +133,12 @@ function DefinitionsTab() {
     { value: 'position', label: t('org2.wfPosition') },
     { value: 'superior', label: t('org2.wfSuperior') },
     { value: 'initiator', label: t('org2.wfInitiator') },
+    { value: 'deptLeaderOf', label: t('org2.wfDeptLeaderOf') },
+    { value: 'sealKeeper', label: t('org2.wfSealKeeper') },
   ];
+  // 指定部门负责人:按部门编码;印章保管人:按印章类型(印章台账里该类印章的保管岗位任职人)
+  const deptOptions = (md?.orgs ?? []).map((o) => ({ value: o.code, label: `${pickName(o)} (${o.code})` }));
+  const sealKindOptions = ['company', 'contract', 'finance', 'legal', 'project'].map((k) => ({ value: k, label: t(`org2.sealKinds.${k}`) }));
   const deptName = (id: string) => pickName(md?.orgs.find((o) => o.id === id));
   const positionOptions = (positions.data ?? []).filter((p) => p.isActive).map((p) => ({ value: p.code, label: `${pickName(p)} · ${deptName(p.deptId)}` }));
 
@@ -242,6 +247,16 @@ function DefinitionsTab() {
                           showSearch optionFilterProp="label" className="w-full" placeholder={t('org2.pickPosition')}
                           options={positionOptions} value={s.assignee.value}
                           onChange={(value) => setStep(i, { assignee: { type: 'position', value } })}
+                        />
+                      </Col>
+                    )}
+                    {(s.assignee.type === 'deptLeaderOf' || s.assignee.type === 'sealKeeper') && (
+                      <Col xs={24} md={8} className="mt-2">
+                        <Select
+                          showSearch optionFilterProp="label" className="w-full"
+                          placeholder={t(s.assignee.type === 'deptLeaderOf' ? 'org2.pickDept' : 'org2.pickSealKind')}
+                          options={s.assignee.type === 'deptLeaderOf' ? deptOptions : sealKindOptions} value={s.assignee.value}
+                          onChange={(value) => setStep(i, { assignee: { type: s.assignee.type, value } })}
                         />
                       </Col>
                     )}

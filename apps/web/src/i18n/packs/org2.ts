@@ -29,6 +29,7 @@ const pack = {
       userPositions: '岗位', assignPos: '任职', assignPosTitle: '任职调整', primaryPos: '主岗', otherPos: '兼岗', primaryPosHint: '主岗决定人员所属部门的汇报关系',
       roleFromPos: '岗位带出', posAssigned: '任职已更新',
       wfPosition: '岗位', wfSuperior: '直属上级', wfInitiator: '发起人本人', pickPosition: '请选择岗位',
+      wfDeptLeaderOf: '指定部门负责人', wfSealKeeper: '印章保管人', pickDept: '请选择部门', pickSealKind: '请选择印章类型',
     },
   },
   'en-US': {
@@ -54,6 +55,7 @@ const pack = {
       userPositions: 'Positions', assignPos: 'Assign', assignPosTitle: 'Position assignment', primaryPos: 'Primary position', otherPos: 'Concurrent positions', primaryPosHint: 'The primary position decides the reporting line',
       roleFromPos: 'From position', posAssigned: 'Assignment updated',
       wfPosition: 'Position', wfSuperior: 'Direct Superior', wfInitiator: 'Initiator', pickPosition: 'Select a position',
+      wfDeptLeaderOf: 'Head of a Department', wfSealKeeper: 'Seal Custodian', pickDept: 'Select a department', pickSealKind: 'Select a seal type',
     },
   },
 };

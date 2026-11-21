@@ -41,8 +41,8 @@ export default function AssetRegisterPage() {
 
   const cols: ColumnsType<Row> = [
     { title: t('asset.docNo'), width: 150, fixed: 'left', render: (_, r) => <Typography.Link onClick={() => navigate(`/biz/fixed_asset/${r.id}`)}>{r.docNo}</Typography.Link> },
-    { title: t('asset.name'), render: (_, r) => <Space direction="vertical" size={0}><span>{r.assetName}</span><Typography.Text type="secondary" style={{ fontSize: 12 }}>{t(`asset.cat.${r.category}`)}{r.spec ? ` · ${r.spec}` : ''}</Typography.Text></Space> },
-    { title: t('asset.dept'), width: 160, render: (_, r) => <Space direction="vertical" size={0}><span>{r.dept ? pickName(r.dept) : ''}</span>{r.project && <Typography.Text type="secondary" style={{ fontSize: 12 }}>{r.project.code}</Typography.Text>}</Space> },
+    { title: t('asset.name'), render: (_, r) => <Space orientation="vertical" size={0}><span>{r.assetName}</span><Typography.Text type="secondary" style={{ fontSize: 12 }}>{t(`asset.cat.${r.category}`)}{r.spec ? ` · ${r.spec}` : ''}</Typography.Text></Space> },
+    { title: t('asset.dept'), width: 160, render: (_, r) => <Space orientation="vertical" size={0}><span>{r.dept ? pickName(r.dept) : ''}</span>{r.project && <Typography.Text type="secondary" style={{ fontSize: 12 }}>{r.project.code}</Typography.Text>}</Space> },
     { title: t('asset.original'), dataIndex: 'original', align: 'right', width: 120, render: (v: number) => money(v) },
     { title: t('asset.impairment'), dataIndex: 'impairment', align: 'right', width: 110, render: (v: number) => (v ? money(v) : '') },
     { title: t('asset.life'), width: 200, render: (_, r) => <span>{r.usefulLifeMonths} {t('asset.months')} · {r.start}~{r.end ?? '-'}</span> },

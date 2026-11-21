@@ -43,7 +43,7 @@ export default function DataCenterPage() {
           {
             key: 'self', label: t('p6.tabSelf'), children: (
               <div>
-                <Alert type="info" showIcon className="mb-3" message={t('p6.selfTip')} />
+                <Alert type="info" showIcon className="mb-3" title={t('p6.selfTip')} />
                 <div className="flex flex-wrap gap-2">
                   <Button type="primary" onClick={() => navigate('/ask')}>{t('p6.openAsk')}</Button>
                   <Button onClick={() => navigate('/contracts/ledger')}>{t('p6.openLedger')}</Button>

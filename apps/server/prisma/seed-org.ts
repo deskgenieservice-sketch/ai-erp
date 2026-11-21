@@ -61,6 +61,27 @@ export async function seedOrg(prisma: PrismaClient) {
     await prisma.seal.upsert({ where: { code }, update: {}, create: { code, nameZh, nameEn, kind, companyId: hq?.id ?? null, keeperPositionId: keeper ?? null } });
   }
 
+  // —— 演示员工证件:中方外派人员的护照、尼日利亚工作许可、CERPAC(部分临近到期,演示到期提醒)——
+  const day = (n: number) => new Date(new Date().setUTCHours(0, 0, 0, 0) + n * 864e5);
+  const docs: [string, string, string, string, number, number][] = [
+    ['lisi', 'passport', 'E88231456', 'China', -1500, 2100],
+    ['lisi', 'work_permit', 'NG-WP-2026-0412', 'Nigeria', -340, 25],
+    ['lisi', 'cerpac', 'CERPAC-ABJ-77120', 'Nigeria', -340, 25],
+    ['zhangsan', 'passport', 'E77310291', 'China', -900, 2700],
+    ['zhangsan', 'work_permit', 'NG-WP-2026-0533', 'Nigeria', -200, 55],
+    ['chenba', 'passport', 'EA1290033', 'China', -2000, 1600],
+    ['chenba', 'visa', 'STR-2025-88210', 'Nigeria', -360, -6],
+    ['wangwu', 'passport', 'E66120874', 'China', -400, 3200],
+    ['wangwu', 'cerpac', 'CERPAC-LOS-31008', 'Nigeria', -100, 260],
+  ];
+  const admin = await prisma.user.findUnique({ where: { username: 'admin' } });
+  for (const [username, kind, docNo, country, issued, expires] of docs) {
+    const u = await prisma.user.findUnique({ where: { username } });
+    if (!u || !admin) continue;
+    if (await prisma.employeeDocument.findFirst({ where: { userId: u.id, docNo } })) continue;
+    await prisma.employeeDocument.create({ data: { userId: u.id, kind, docNo, country, issuedAt: day(issued), expiresAt: day(expires), createdById: admin.id } });
+  }
+
   // —— 人事单据审批流:部门负责人 → 人事 → 总经理 ——
   const leader = { key: 'leader', nameZh: '部门负责人审批', nameEn: 'Department Head', assignee: { type: 'deptLeader' } };
   const hr = { key: 'hr', nameZh: '人事审核', nameEn: 'HR Review', assignee: { type: 'role', value: 'hr', mode: 'any' } };

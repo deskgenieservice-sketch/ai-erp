@@ -22,6 +22,7 @@ import { ENTITIES } from '../masterdata/entities';
 import { STOCK_FIELD_RESOURCE } from '../trade/stock-cost';
 import { DirectoryController, EmployeeDocController, PositionController, SealController } from './org-extra';
 import { ReminderService } from '../collab/reminders';
+import { bizTodayDate } from '../../core/biz-date';
 
 const DATA_SCOPES = ['self', 'dept', 'deptTree', 'company', 'all', 'custom', 'project'] as const;
 const code = z.string().trim().min(1).max(40).regex(/^[A-Za-z0-9_-]+$/, 'letters, digits, _ or -');
@@ -427,7 +428,7 @@ export class IamModule implements OnModuleInit {
       code: 'employee_doc_expiry', nameZh: '员工证件到期提醒', nameEn: 'Employee document expiry',
       defaults: { enabled: true, days: 60, repeatDays: 14, maxTimes: 5 },
       collect: async (st, now) => {
-        const today = new Date(now.toISOString().slice(0, 10));
+        const today = bizTodayDate(now);
         const rows = await this.prisma.employeeDocument.findMany({
           where: { expiresAt: { not: null, lte: new Date(today.getTime() + st.days * 864e5), gte: new Date(today.getTime() - 30 * 864e5) }, user: { isActive: true } },
           include: { user: { select: { nameZh: true } } },

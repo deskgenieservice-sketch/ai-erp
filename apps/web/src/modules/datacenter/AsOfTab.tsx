@@ -46,7 +46,7 @@ export default function AsOfTab({ initial }: { initial?: { date?: string; docTyp
 
   return (
     <div>
-      <Alert type="info" showIcon className="mb-3" message={t('p6.asofTip')} />
+      <Alert type="info" showIcon className="mb-3" title={t('p6.asofTip')} />
       <Space wrap className="mb-3">
         <DatePicker allowClear={false} value={date} onChange={(d) => d && setDate(d)} disabledDate={(d) => d.isAfter(dayjs(), 'day')} />
         <Select

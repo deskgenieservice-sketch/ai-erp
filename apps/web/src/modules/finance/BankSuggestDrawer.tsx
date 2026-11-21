@@ -38,7 +38,7 @@ export function BankSuggestDrawer({ bankId, open, onClose }: { bankId: string; o
         columns={[
           {
             title: t('p5.bank.stmt'), width: 280, render: (_, r) => (
-              <Space direction="vertical" size={0}>
+              <Space orientation="vertical" size={0}>
                 <span>{r.statement.txnDate} · <b style={{ color: Number(r.statement.amount) < 0 ? '#ff4d4f' : undefined }}>{money(r.statement.amount)}</b></span>
                 <Typography.Text type="secondary" style={{ fontSize: 12 }}>{[r.statement.summary, r.statement.counterparty, r.statement.refNo].filter(Boolean).join(' / ')}</Typography.Text>
               </Space>
@@ -46,7 +46,7 @@ export function BankSuggestDrawer({ bankId, open, onClose }: { bankId: string; o
           },
           {
             title: t('p5.bank.candidates'), render: (_, r) => (
-              <Space direction="vertical" size={4}>
+              <Space orientation="vertical" size={4}>
                 {r.candidates.map((c) => (
                   <Space key={`${c.docType}:${c.id}`} size={8} wrap>
                     <Tag className="!m-0">{c.nameZh}</Tag>

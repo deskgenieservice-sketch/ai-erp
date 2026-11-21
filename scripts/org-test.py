@@ -352,7 +352,8 @@ finally:
         if uid:
             call("PUT", f"/iam/positions/assign/{uid}", T["sysadmin"], {"primaryId": None, "otherIds": []})
             call("PUT", f"/iam/users/{uid}/active", T["sysadmin"], {"isActive": False})
-    for pid in test_positions:
+    # 先删下级岗位(汇报关系引用上级,倒序删)
+    for pid in reversed(test_positions):
         call("DELETE", f"/iam/positions/{pid}", T["sysadmin"])
 
 print(f"\n通过 {passed},失败 {failed}")

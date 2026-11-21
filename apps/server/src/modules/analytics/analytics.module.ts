@@ -14,6 +14,7 @@ import { DataScopeService } from '../../core/datascope';
 import { rateOn } from '../../core/fx';
 import { Registry } from '../../core/registry';
 import { LlmService } from '../ai/llm.service';
+import { bizToday } from '../../core/biz-date';
 
 const filterSchema = z.object({
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
@@ -108,7 +109,7 @@ export class AnalyticsService {
   async fxExposure(user: AuthUser) {
     const base = await this.prisma.currency.findFirst({ where: { isBase: true }, select: { code: true } });
     const baseCode = base?.code ?? 'CNY';
-    const today = new Date().toISOString().slice(0, 10);
+    const today = bizToday();
     const scoped = async (docType: string) => ({
       status: 'approved',
       currency: { not: baseCode },

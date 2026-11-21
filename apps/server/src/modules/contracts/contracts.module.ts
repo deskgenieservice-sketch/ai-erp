@@ -14,6 +14,7 @@ import { Registry } from '../../core/registry';
 import { ReminderService } from '../collab/reminders';
 import type { DocDef } from '../docengine/doc-def';
 import { DocEngineService } from '../docengine/doc-engine.service';
+import { bizDayEnd, bizDayStart, bizTodayDate } from '../../core/biz-date';
 
 /** 合同类单据:相对方字段、执行金额字段(已收 / 已付)、到期字段 */
 const CONTRACTS: { code: string; partner: string; executed?: string; invoiced?: string; end?: string; direction: 'income' | 'expense' | 'mixed' }[] = [
@@ -50,8 +51,9 @@ class ContractController {
 
   @Get('ledger')
   async ledger(@CurrentUser() u: AuthUser, @Query(new ZodPipe(ledgerQuery)) q: z.infer<typeof ledgerQuery>) {
-    const from = q.from ? new Date(`${q.from}T00:00:00.000Z`) : null;
-    const to = q.to ? new Date(`${q.to}T23:59:59.999Z`) : null;
+    // 业务时区的日期起止(里程碑是时间戳;单据日期存 UTC 零点,也落在该区间内)
+    const from = q.from ? bizDayStart(q.from) : null;
+    const to = q.to ? bizDayEnd(q.to) : null;
     const rows: Record<string, unknown>[] = [];
     for (const { cfg, def } of this.defs(u, q.types)) {
       // ponytail: 每类合同最多取 500 条(数据范围内);合同量上万后改为 SQL 分页 + 汇总
@@ -67,6 +69,10 @@ class ContractController {
         });
       }
       const partners = await this.prisma.partner.findMany({ where: { id: { in: list.map((r) => String(r[cfg.partner] ?? '')) } }, select: { id: true, nameZh: true, nameEn: true, riskLevel: true } });
+      // 流程里配置了签订节点的合同才谈得上「已批未签」(取各合同最近一次流程实例的节点)
+      const insts = list.length ? await this.prisma.wfInstance.findMany({ where: { docType: def.code, docId: { in: list.map((r) => String(r.id)) } }, orderBy: { createdAt: 'asc' }, select: { docId: true, steps: true } }) : [];
+      const signFlow = new Map<string, boolean>();
+      for (const i of insts) signFlow.set(i.docId, ((i.steps as { list?: { kind?: string; stage?: string | null }[] } | null)?.list ?? []).some((st) => st.kind === 'handle' && st.stage === 'sign'));
       for (const r of list) {
         const id = String(r.id);
         const p = partners.find((x) => x.id === r[cfg.partner]);
@@ -78,6 +84,7 @@ class ContractController {
           submittedAt: last(id, 'submitted')?.at ?? null, approvedAt: last(id, 'approved')?.at ?? null,
           signedDate: r.signedDate ?? (signed?.data as { signedDate?: string } | null)?.signedDate ?? null,
           filedAt: last(id, 'filed')?.at ?? null, completedAt: last(id, 'completed')?.at ?? null,
+          signRequired: signFlow.get(id) ?? false,
           endDate: cfg.end ? r[cfg.end] ?? null : null,
           executedAmount: cfg.executed ? r[cfg.executed] : null, invoicedAmount: cfg.invoiced ? r[cfg.invoiced] : null,
         });
@@ -94,7 +101,7 @@ class ContractController {
       summary: {
         count: rows.length, baseAmount: sum(rows), byType,
         income: sum(rows.filter((r) => r.direction === 'income')), expense: sum(rows.filter((r) => r.direction === 'expense')),
-        signed: rows.filter((r) => r.signedDate).length, unsigned: rows.filter((r) => r.status === 'approved' && !r.signedDate).length,
+        signed: rows.filter((r) => r.signedDate).length, unsigned: rows.filter((r) => r.status === 'approved' && r.signRequired && !r.signedDate).length,
       },
     };
   }
@@ -141,7 +148,7 @@ export class ContractsModule implements OnModuleInit {
       code: 'contract_expiry', nameZh: '合同到期提醒', nameEn: 'Contract expiry',
       defaults: { enabled: true, days: 30, repeatDays: 7, maxTimes: 4 },
       collect: async (st, now) => {
-        const today = new Date(now.toISOString().slice(0, 10));
+        const today = bizTodayDate(now);
         const until = new Date(today.getTime() + st.days * 864e5);
         const items = [];
         for (const cfg of CONTRACTS.filter((c) => c.end)) {

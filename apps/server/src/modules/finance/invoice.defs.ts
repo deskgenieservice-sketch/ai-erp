@@ -11,6 +11,7 @@ import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { BizException } from '../../common/http';
 import { DocDef, DocRecord } from '../docengine/doc-def';
+import { bizToday } from '../../core/biz-date';
 
 const D = (v: unknown) => new Prisma.Decimal(String(v ?? 0));
 const num = (v: unknown) => Number(v ?? 0);
@@ -119,7 +120,7 @@ function invoiceDef(direction: InvoiceDirection): DocDef {
       if (!cfg || !d.sourceId) return;
       await (db[cfg.model] as unknown as Finder).update({ where: { id: String(d.sourceId) }, data: { invoicedAmount: { increment: D(d.totalAmount) } } });
     },
-    defaults: () => ({ invoiceDate: new Date().toISOString().slice(0, 10) }),
+    defaults: () => ({ invoiceDate: bizToday() }),
     app: { category: 'finance', icon: 'FileTextOutlined', color: out ? '#52c41a' : '#fa8c16', sort: out ? 30 : 31 },
     launchGroup: { code: 'finance', nameZh: '财务部', nameEn: 'Finance', color: '#13c2c2' },
   };

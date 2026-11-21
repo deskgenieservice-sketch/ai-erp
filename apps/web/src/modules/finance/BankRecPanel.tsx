@@ -77,14 +77,14 @@ export function BankRecPanel({ bankId, onChanged }: { bankId: string; onChanged:
 
   const stmtCols: ColumnsType<StmtRow> = [
     { title: t('cash.date'), dataIndex: 'txnDate', width: 100 },
-    { title: t('cash.summary'), render: (_, r) => <Space direction="vertical" size={0}><span>{r.summary}</span>{r.counterparty && <Typography.Text type="secondary" style={{ fontSize: 12 }}>{r.counterparty}</Typography.Text>}</Space> },
+    { title: t('cash.summary'), render: (_, r) => <Space orientation="vertical" size={0}><span>{r.summary}</span>{r.counterparty && <Typography.Text type="secondary" style={{ fontSize: 12 }}>{r.counterparty}</Typography.Text>}</Space> },
     { title: t('cash.refNo'), dataIndex: 'refNo', width: 110, ellipsis: true },
     { title: t('cash.income'), align: 'right', width: 110, render: (_, r) => (r.amount > 0 ? money(r.amount) : '') },
     { title: t('cash.expense'), align: 'right', width: 110, render: (_, r) => (r.amount < 0 ? money(-r.amount) : '') },
   ];
   const jCols: ColumnsType<JRow> = [
     { title: t('cash.date'), dataIndex: 'date', width: 100 },
-    { title: t('cash.summary'), render: (_, r) => <Space direction="vertical" size={0}><span>{r.summary}</span><Typography.Text type="secondary" style={{ fontSize: 12 }}>{r.voucherNo}</Typography.Text></Space> },
+    { title: t('cash.summary'), render: (_, r) => <Space orientation="vertical" size={0}><span>{r.summary}</span><Typography.Text type="secondary" style={{ fontSize: 12 }}>{r.voucherNo}</Typography.Text></Space> },
     { title: t('cash.income'), align: 'right', width: 110, render: (_, r) => (r.amount > 0 ? money(r.amount) : '') },
     { title: t('cash.expense'), align: 'right', width: 110, render: (_, r) => (r.amount < 0 ? money(-r.amount) : '') },
   ];

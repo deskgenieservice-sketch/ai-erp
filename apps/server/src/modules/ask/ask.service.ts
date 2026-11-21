@@ -18,6 +18,7 @@ import { DataScopeService } from '../../core/datascope';
 import { FieldPermsService } from '../../core/field-perms';
 import { LlmService } from '../ai/llm.service';
 import { DocEngineService } from '../docengine/doc-engine.service';
+import { bizToday } from '../../core/biz-date';
 
 type ColType = 'text' | 'number' | 'date' | 'select' | 'ref';
 interface Column {
@@ -372,7 +373,7 @@ export class AskService {
   async ask(user: AuthUser, question: string) {
     const catalog = this.catalog(user);
     if (!catalog.length) throw new BizException('common.forbidden', 403);
-    const today = new Date().toISOString().slice(0, 10);
+    const today = bizToday();
     const lines = catalog.map((d) => `- ${d.code}(${d.nameZh}):${d.columns.map((c) => `${c.key}[${c.type}${c.options ? `:${c.options.join('/')}` : ''}]=${c.labelZh}`).join(', ')}`);
     const system = [
       '你把业务人员的统计问题翻译成查询描述 JSON,只输出 JSON,不要解释。格式:',

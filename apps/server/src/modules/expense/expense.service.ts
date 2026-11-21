@@ -14,6 +14,7 @@ import { SearchDoc, WfResult } from '../../core/registry';
 import { SearchService } from '../search/search.module';
 import { WorkflowService } from '../workflow/workflow.service';
 import { findDuplicate } from '../ai/invoice';
+import { bizToday } from '../../core/biz-date';
 
 export const DOC_TYPE = 'expense_claim';
 const EDITABLE = ['draft', 'rejected', 'withdrawn'];
@@ -87,7 +88,7 @@ export class ExpenseService {
     return {
       // 收款人默认是报销人本人(带出本人的收款账户)
       payeeName: u.nameZh, payeeBank: u.bankName, payeeAccount: u.bankAccount,
-      docDate: new Date().toISOString().slice(0, 10),
+      docDate: bizToday(),
       companyId: await this.dataScope.companyOf(u.deptId),
       deptId: u.deptId,
       myDeptIds: user.deptIds,

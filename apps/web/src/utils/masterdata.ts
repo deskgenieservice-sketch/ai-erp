@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../api/client';
 import type { Named } from './format';
 import { pickName } from './format';
+import dayjs from 'dayjs';
 
 export interface Currency extends Named { code: string; symbol: string | null; rateToBase: string; isBase: boolean }
 /** 可报销的会计科目(报销 / 业务支付的费用科目) */
@@ -78,7 +79,7 @@ function toDay(date: unknown): string {
   const d = date && typeof (date as { format?: unknown }).format === 'function'
     ? (date as { format: (f: string) => string }).format('YYYY-MM-DD')
     : String(date ?? '').slice(0, 10);
-  return /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : new Date().toISOString().slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : dayjs().format('YYYY-MM-DD');
 }
 
 /**

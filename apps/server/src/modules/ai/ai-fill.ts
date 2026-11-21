@@ -22,6 +22,7 @@ import { uploadDir } from '../collab/collab.module';
 import type { DocDef, FieldMeta, StageDef } from '../docengine/doc-def';
 import { DocEngineService } from '../docengine/doc-engine.service';
 import { ContentPart, LlmService } from './llm.service';
+import { bizToday } from '../../core/biz-date';
 
 export const FILL_MAX_FILES = 5;
 export const FILL_MAX_SIZE = 15 * 1024 * 1024;
@@ -149,7 +150,7 @@ export class AiFillService {
       `你是企业 ERP 的填单助手。根据用户提供的信息填写「${def.nameZh}${stage ? ` - ${stage.nameZh}` : ''}」,只输出一个 JSON 对象,不要解释:`,
       `{"header":{字段:值},${lineFields.length ? '"lines":[{字段:值}],' : ''}"evidence":{字段:"原文依据,不超过 40 字"},"confidence":{字段:0到1的把握程度}${lineFields.length ? ',"total":原文写明的总金额数字或null' : ''}}`,
       '规则:只填原文里有依据的字段,没有依据的不要出现(不要猜);日期 YYYY-MM-DD;金额、数量只填数字;下拉字段填选项值;引用字段填原文中的名称或编号。',
-      `今天是 ${new Date().toISOString().slice(0, 10)}。`,
+      `今天是 ${bizToday()}。`,
       '表头字段:',
       ...headerFields.map((f) => `- ${this.describe(f)}`),
       ...(lineFields.length ? ['明细字段(每行一个对象):', ...lineFields.map((f) => `- ${this.describe(f)}`)] : []),

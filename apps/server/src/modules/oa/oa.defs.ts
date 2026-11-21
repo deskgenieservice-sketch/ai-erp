@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { BizException } from '../../common/http';
 import { ATT, contractAttachments, ISSUE_STAGE, LEAVE_BACK_STAGE, POA_ISSUE_STAGE, SIGN_STAGE, TRIP_BACK_STAGE, TRIP_READY_STAGE } from '../docengine/stage-kits';
 import { DocDef, SectionMeta } from '../docengine/doc-def';
+import { bizDayEnd, bizDayStart } from '../../core/biz-date';
 
 const optStr = (max: number) => z.string().trim().max(max).nullish().transform((v) => v || null);
 const reqStr = (max: number) => z.string().trim().min(1).max(max);
@@ -155,8 +156,9 @@ export const leaveRequest: DocDef = {
   // 审批通过且指定了交接人:请假期间申请人的新待办自动交给交接人(审批代理)
   onApproved: async (db, d) => {
     if (!d.handoverId || d.handoverId === d.ownerId) return;
-    const start = new Date(String((d.startDate as Date).toISOString().slice(0, 10)) + 'T00:00:00.000Z');
-    const end = new Date(String((d.endDate as Date).toISOString().slice(0, 10)) + 'T23:59:59.999Z');
+    // 请假起止按业务时区的整天(本地 0 点到 24 点)
+    const start = bizDayStart((d.startDate as Date).toISOString().slice(0, 10));
+    const end = bizDayEnd((d.endDate as Date).toISOString().slice(0, 10));
     await db.delegation.create({
       data: {
         fromUserId: String(d.ownerId), toUserId: String(d.handoverId), startAt: start, endAt: end,

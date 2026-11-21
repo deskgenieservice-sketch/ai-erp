@@ -54,7 +54,7 @@ export default function CashierPage() {
   const fundCols: ColumnsType<FundRow> = [
     {
       title: t('cash.account'), render: (_, r) => (
-        <Space direction="vertical" size={0}>
+        <Space orientation="vertical" size={0}>
           <Typography.Link onClick={() => { setBankId(r.id); setTab('journal'); }}>{r.code} {pickName(r)}</Typography.Link>
           {r.accountNo && <Typography.Text type="secondary" style={{ fontSize: 12 }}>{r.bankName} {r.accountNo}</Typography.Text>}
         </Space>

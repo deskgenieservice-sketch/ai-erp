@@ -9,6 +9,7 @@ import { AuditService } from '../../core/core.module';
 import { Registry } from '../../core/registry';
 import { ReminderService } from '../collab/reminders';
 import { DataCenterService, EVENT_NAMES, Range } from './datacenter.service';
+import { bizDayEnd, bizDayStart, bizToday } from '../../core/biz-date';
 
 const PERM = 'data:center';
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -26,8 +27,9 @@ const asOfQuery = z.object({ date: isoDate, docTypes: z.string().max(1000).optio
 
 /** 默认区间:本年 1 月 1 日到今天 */
 function range(q: { from?: string; to?: string }): Range {
-  const today = new Date().toISOString().slice(0, 10);
-  return { from: new Date(`${q.from ?? `${today.slice(0, 4)}-01-01`}T00:00:00.000Z`), to: new Date(`${q.to ?? today}T23:59:59.999Z`) };
+  const today = bizToday();
+  // 按业务时区的日期起止换算成时刻(里程碑是时间戳)
+  return { from: bizDayStart(q.from ?? `${today.slice(0, 4)}-01-01`), to: bizDayEnd(q.to ?? today) };
 }
 const list = (s?: string) => (s ? s.split(',').map((x) => x.trim()).filter(Boolean) : undefined);
 
@@ -64,7 +66,7 @@ class DataCenterController {
   @Get('as-of')
   @RequirePerm(PERM)
   asOf(@Query(new ZodPipe(asOfQuery)) q: z.infer<typeof asOfQuery>) {
-    return this.svc.asOf(new Date(`${q.date}T00:00:00.000Z`), list(q.docTypes), q.companyId);
+    return this.svc.asOf(q.date, list(q.docTypes), q.companyId);
   }
 
   @Get('efficiency')
@@ -170,7 +172,7 @@ export class DataCenterModule implements OnModuleInit {
       return e.docTypes.slice(0, 5).map((d) => `${d.nameZh}:提交 ${d.submitted}、批复 ${d.approved}、平均 ${d.avgHours ?? '-'} 小时`).join(';');
     }
     if (kind === 'asof') {
-      const a = await this.svc.asOf(r.to, config.docTypes as string[] | undefined);
+      const a = await this.svc.asOf(bizToday(new Date(r.to.getTime())), config.docTypes as string[] | undefined);
       return `审批中 ${a.approving.count}、办理中 ${a.handling.count}、批了未签 ${a.unsigned.count}、批了未付 ${a.unpaid.count}`;
     }
     if (kind === 'hr') {

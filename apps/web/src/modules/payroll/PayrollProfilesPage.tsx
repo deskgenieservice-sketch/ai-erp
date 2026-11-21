@@ -210,7 +210,7 @@ export default function PayrollProfilesPage() {
       </Drawer>
 
       <Modal open={genOpen} title={t('payroll.generateTitle')} onCancel={() => setGenOpen(false)} onOk={generate} destroyOnHidden>
-        <Space direction="vertical" style={{ width: '100%' }}>
+        <Space orientation="vertical" style={{ width: '100%' }}>
           <Typography.Text type="secondary">{t('payroll.generateHint')}</Typography.Text>
           <Space>
             <DatePicker picker="month" allowClear={false} value={gen.period} onChange={(v) => v && setGen({ ...gen, period: v })} />

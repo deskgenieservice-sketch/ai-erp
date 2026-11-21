@@ -12,6 +12,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma';
 import { DataScopeService } from '../../core/datascope';
 import { Registry } from '../../core/registry';
+import { bizDayEnd, bizTodayDate } from '../../core/biz-date';
 
 export const EVENT_NAMES: Record<string, string> = {
   submitted: '提交', approved: '批复', rejected: '驳回', withdrawn: '撤回', completed: '完结', returned: '退回重办',
@@ -104,9 +105,10 @@ export class DataCenterService {
    *   approving 已提交未批复;handling 已批复、流程未完结(还在经办 / 备案);
    *   unsigned / unpaid 已批复、流程含签订 / 付款节点但该日前未签订 / 未付款
    */
-  async asOf(date: Date, docTypes?: string[], companyId?: string | null) {
+  async asOf(date: string, docTypes?: string[], companyId?: string | null) {
     const depts = await this.deptFilter(companyId);
-    const end = new Date(`${day(date)}T23:59:59.999Z`);
+    // 截至业务日 date 当天结束(业务时区)
+    const end = bizDayEnd(date);
     const events = await this.prisma.docEvent.findMany({
       where: { at: { lte: end }, ...(docTypes?.length ? { docType: { in: docTypes } } : {}), ...(depts ? { deptId: { in: depts } } : {}) },
       orderBy: { at: 'asc' }, select: { docType: true, docId: true, docNo: true, event: true, at: true, baseAmount: true }, take: 100_000,
@@ -155,7 +157,7 @@ export class DataCenterService {
     const sum = (l: { baseAmount: string }[]) => l.reduce((a, x) => a.add(x.baseAmount), D(0)).toFixed(2);
     const cut = <T>(l: T[]) => l.slice(0, 300);
     return {
-      date: day(date),
+      date,
       approving: { count: approving.length, baseAmount: sum(approving), items: cut(approving) },
       handling: { count: handling.length, baseAmount: sum(handling), items: cut(handling) },
       unsigned: { count: unsigned.length, baseAmount: sum(unsigned), items: cut(unsigned) },
@@ -223,10 +225,12 @@ export class DataCenterService {
   // ---------------- 人事 ----------------
 
   async hr(r: Range) {
-    const users = await this.prisma.user.findMany({
-      where: { isActive: true, employeeProfile: { isNot: null } },
-      select: { id: true, deptId: true, positions: { where: { isPrimary: true }, select: { positionId: true } } },
-    });
+    // 在岗人数:在职、有任职岗位或工资档案的人员;只挂系统管理类角色的账号(超级管理员与三员)不算员工
+    const SYSTEM_ROLES = ['super_admin', 'sysadmin', 'secadmin', 'auditor'];
+    const users = (await this.prisma.user.findMany({
+      where: { isActive: true, OR: [{ employeeProfile: { isNot: null } }, { positions: { some: {} } }] },
+      select: { id: true, deptId: true, positions: { where: { isPrimary: true }, select: { positionId: true } }, roles: { select: { role: { select: { code: true } } } } },
+    })).filter((u) => !u.roles.length || u.roles.some((r) => !SYSTEM_ROLES.includes(r.role.code)));
     const onboards = await this.prisma.hrOnboard.findMany({ where: { createdUserId: { in: users.map((u) => u.id) } }, select: { createdUserId: true, nationality: true } });
     const nat = new Map(onboards.map((o) => [o.createdUserId!, o.nationality]));
     const [orgs, positions] = await Promise.all([
@@ -243,7 +247,7 @@ export class DataCenterService {
     const vacancies = positions.filter((p) => p.headcount !== null && p.holders.length < p.headcount!)
       .map((p) => ({ positionId: p.id, name: p.nameZh, dept: orgs.find((o) => o.id === p.deptId)?.nameZh ?? '', headcount: p.headcount, occupied: p.holders.length }));
     const flow = await this.events(r, { docTypes: ['hr_onboard', 'hr_transfer', 'hr_resign'], events: ['completed'], groupBy: 'docType' });
-    const today = new Date(day(new Date()));
+    const today = bizTodayDate();
     const expiring = await Promise.all([30, 60, 90].map(async (n) => ({
       days: n, count: await this.prisma.employeeDocument.count({ where: { expiresAt: { gte: today, lte: new Date(today.getTime() + n * 864e5) }, user: { isActive: true } } }),
     })));
