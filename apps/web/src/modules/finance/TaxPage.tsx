@@ -20,6 +20,8 @@ interface Jur {
 }
 interface LedgerRow extends Named { code: string; jurisdiction: string; kind: string; rate: number; glAccountCode: string; base: number; tax: number; count: number; estimated: boolean }
 interface DetailRow { id: string; date: string; voucherNo: string; summary: string; base: number; tax: number; estimated: boolean; partner: (Named & { code: string; taxNo: string | null }) | null }
+interface ReconRow extends Named { code: string; kind: string; bookTax: number; invoiceTax: number; diff: number }
+interface UninvoicedRow { docType: string; id: string; docNo: string; docDate: string; partnerNameZh: string | null; partnerNameEn: string | null; currency: string; totalAmount: number; invoicedAmount: number; uninvoiced: number }
 interface WhtRow { partnerId: string | null; partner: (Named & { code: string; taxNo: string | null }) | null; base: number; tax: number; count: number; codes: string[] }
 
 const amt = (v: number) => <span style={{ color: v < 0 ? '#ff4d4f' : undefined }}>{money(v)}</span>;
@@ -46,6 +48,8 @@ export default function TaxPage() {
   const summary = useApi(() => (bookId ? api<{ jurisdictions: Jur[] }>('/finance/tax/summary', { query: { bookId, period: p, includeChildren: inc } }) : Promise.resolve(undefined)), [bookId, p, inc]);
   const ledger = useApi(() => (rq ? api<{ rows: LedgerRow[] }>('/finance/tax/ledger', { query: rq }) : Promise.resolve(undefined)), [rkey]);
   const wht = useApi(() => (rq ? api<{ rows: WhtRow[] }>('/finance/tax/wht', { query: { ...rq, side } }) : Promise.resolve(undefined)), [rkey, side]);
+
+  const recon = useApi(() => (rq ? api<{ rows: ReconRow[]; uninvoiced: UninvoicedRow[]; uninvoicedCount: number }>('/finance/tax/invoice-reconcile', { query: rq }) : Promise.resolve(undefined)), [rkey]);
 
   const transfer = (jur: 'CN' | 'NG') => async () => {
     setBusy(true);
@@ -104,6 +108,23 @@ export default function TaxPage() {
     { title: side === 'payable' ? t('tax.withheld') : t('tax.credits'), dataIndex: 'tax', width: 140, align: 'right', render: amt },
     { title: t('tax.count'), dataIndex: 'count', width: 70, align: 'right' },
   ];
+  const reconCols: ColumnsType<ReconRow> = [
+    { title: t('invrec.code'), dataIndex: 'code', width: 150 },
+    { title: t('invrec.name'), render: (_, r) => pickName(r) },
+    { title: t('invrec.kind'), dataIndex: 'kind', width: 110, render: (v: string) => t(`invrec.kinds.${v}`) },
+    { title: t('invrec.bookTax'), dataIndex: 'bookTax', width: 150, align: 'right', render: amt },
+    { title: t('invrec.invoiceTax'), dataIndex: 'invoiceTax', width: 150, align: 'right', render: amt },
+    { title: t('invrec.diff'), dataIndex: 'diff', width: 150, align: 'right', render: (v: number) => <span style={{ color: v ? '#fa8c16' : undefined, fontWeight: v ? 600 : undefined }}>{money(v)}</span> },
+  ];
+  const uninvoicedCols: ColumnsType<UninvoicedRow> = [
+    { title: t('invrec.docNo'), width: 170, render: (_, r) => <Typography.Link onClick={() => navigate(`/biz/${r.docType}/${r.id}`)}>{r.docNo}</Typography.Link> },
+    { title: t('invrec.docType'), dataIndex: 'docType', width: 100, render: (v: string) => t(`invrec.types.${v}`) },
+    { title: t('invrec.partner'), render: (_, r) => pickName({ nameZh: r.partnerNameZh ?? '', nameEn: r.partnerNameEn ?? '' }) },
+    { title: t('invrec.date'), dataIndex: 'docDate', width: 110 },
+    { title: t('invrec.total'), dataIndex: 'totalAmount', width: 140, align: 'right', render: (v: number, r) => `${r.currency} ${money(v)}` },
+    { title: t('invrec.invoiced'), dataIndex: 'invoicedAmount', width: 140, align: 'right', render: (v: number) => money(v) },
+    { title: t('invrec.left'), dataIndex: 'uninvoiced', width: 140, align: 'right', render: (v: number) => <b>{money(v)}</b> },
+  ];
   const rangePicker = <DatePicker.RangePicker picker="month" allowClear={false} value={range} onChange={(v) => v?.[0] && v[1] && setRange([v[0], v[1]])} />;
 
   return (
@@ -150,6 +171,20 @@ export default function TaxPage() {
               </Space>
               <Table<WhtRow> rowKey={(r) => r.partnerId ?? '-'} size="small" loading={wht.loading} dataSource={wht.data?.rows} columns={whtCols} pagination={false} scroll={{ x: 900 }} />
               <Typography.Paragraph type="secondary" className="mt-2 mb-0" style={{ fontSize: 12 }}>{side === 'payable' ? t('tax.whtPayableNote') : t('tax.whtReceivableNote')}</Typography.Paragraph>
+            </>
+          ),
+        },
+        {
+          key: 'invrec', label: t('invrec.tab'),
+          children: (
+            <>
+              <Space className="mb-3" wrap>{rangePicker}</Space>
+              <Typography.Paragraph type="secondary" style={{ fontSize: 12 }}>{t('invrec.note')}</Typography.Paragraph>
+              <Table<ReconRow> rowKey="code" size="small" loading={recon.loading} dataSource={recon.data?.rows} columns={reconCols} pagination={false} scroll={{ x: 800 }} />
+              <Typography.Title level={5} className="mt-4">{t('invrec.uninvoiced')}</Typography.Title>
+              {(recon.data?.uninvoicedCount ?? 0) > (recon.data?.uninvoiced.length ?? 0) && <Typography.Text type="secondary">{t('invrec.truncated', { n: recon.data?.uninvoicedCount, shown: recon.data?.uninvoiced.length })}</Typography.Text>}
+              <Table<UninvoicedRow> rowKey="id" size="small" loading={recon.loading} dataSource={recon.data?.uninvoiced} columns={uninvoicedCols} pagination={{ pageSize: 20, hideOnSinglePage: true }} scroll={{ x: 900 }} />
+              <Typography.Paragraph type="secondary" className="mt-2 mb-0" style={{ fontSize: 12 }}>{t('invrec.limit')}</Typography.Paragraph>
             </>
           ),
         },

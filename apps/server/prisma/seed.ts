@@ -16,6 +16,8 @@ const D = (n: number) => new Prisma.Decimal(n);
 // 员工可发起的申请:报销、差旅、借款、业务支付、保证金,以及行政 / 人事 / 法务申请
 const EMP = ['expense:claim:view', 'expense:claim:create', 'kb:view', 'ask:use', ...['finance:travel', 'finance:loan', 'finance:payreq', 'finance:deposit', 'oa:seal', 'oa:supplies', 'oa:asset', 'hr:leave', 'hr:trip', 'hr:hiring', 'legal:contract', 'legal:poa'].flatMap((p) => [`${p}:view`, `${p}:create`])];
 const FIN_ALL = ['finance:voucher:view', 'finance:voucher:manage', 'finance:settings', 'finance:cashier', 'finance:asset:view', 'finance:asset:create'];
+// 发票登记:业务员可登记销项 / 进项发票(财务审核),领导只看
+const INVOICE_ALL = ['finance:invoice:view', 'finance:invoice:create'];
 const TRADE_DOCS = ['qt', 'sc', 'pq', 'rq', 'po', 'gr', 'dn', 'receipt', 'payment'];
 const TRADE_VIEW = [...TRADE_DOCS.map((d) => `trade:${d}:view`), 'trade:stock:view'];
 const TRADE_ALL = [...TRADE_VIEW, ...TRADE_DOCS.map((d) => `trade:${d}:create`)];
@@ -37,18 +39,18 @@ const ROLES = [
   { code: 'auditor', nameZh: '审计管理员', nameEn: 'Auditor', description: '三员之一:只读审计日志', permissions: ['system:audit'], dataScope: 'self', sort: 3 },
   { code: 'employee', nameZh: '普通员工', nameEn: 'Employee', description: '填报本人单据', permissions: EMP, dataScope: 'self', sort: 10 },
   { code: 'dept_manager', nameZh: '部门经理', nameEn: 'Department Manager', description: '审批并查看本部门及下级数据', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, 'eng:member:manage', 'analytics:view'], dataScope: 'deptTree', sort: 11 },
-  { code: 'finance', nameZh: '财务人员', nameEn: 'Finance Staff', description: '财务审核,收付款,查看全部报销,维护基础数据与知识库', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, 'trade:receipt:create', 'trade:payment:create', ...FIN_ALL, 'analytics:view', 'masterdata:view', 'masterdata:manage', 'kb:manage', 'hr:payroll:view', 'payroll:manage'], dataScope: 'company', dataScopes: { expense_claim: 'all', travel_claim: 'all', loan_bill: 'all', payment_request: 'all', deposit_payment: 'all' }, sort: 12 },
+  { code: 'finance', nameZh: '财务人员', nameEn: 'Finance Staff', description: '财务审核,收付款,查看全部报销,维护基础数据与知识库', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, 'trade:receipt:create', 'trade:payment:create', ...FIN_ALL, ...INVOICE_ALL, 'analytics:view', 'masterdata:view', 'masterdata:manage', 'kb:manage', 'hr:payroll:view', 'payroll:manage'], dataScope: 'company', dataScopes: { expense_claim: 'all', travel_claim: 'all', loan_bill: 'all', payment_request: 'all', deposit_payment: 'all' }, sort: 12 },
   // 出纳:管钱不管账——日记账、银行对账、收付款,能看凭证但不能审核(不相容岗位分离)
   { code: 'cashier', nameZh: '出纳', nameEn: 'Cashier', description: '资金日报、日记账、银行流水导入与对账、收付款;不能审核凭证', permissions: [...EMP, 'trade:receipt:view', 'trade:receipt:create', 'trade:payment:view', 'trade:payment:create', 'finance:cashier', 'finance:voucher:view', 'masterdata:view'], dataScope: 'company', sort: 12 },
   { code: 'hr', nameZh: '人事专员', nameEn: 'HR Officer', description: '维护员工工资档案、生成并提交工资表、标记发放、导出银行文件', permissions: [...EMP, 'hr:payroll:view', 'hr:payroll:create', 'payroll:manage', 'masterdata:view'], dataScope: 'self', dataScopes: { payroll: 'all' }, sort: 15 },
-  { code: 'executive', nameZh: '公司领导', nameEn: 'Executive', description: '查看全公司数据与分析', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, 'finance:voucher:view', 'analytics:view'], dataScope: 'all', sort: 13 },
+  { code: 'executive', nameZh: '公司领导', nameEn: 'Executive', description: '查看全公司数据与分析', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, 'finance:voucher:view', 'finance:invoice:view', 'analytics:view'], dataScope: 'all', sort: 13 },
   // 工程单据按「参与项目」共享(项目成员互相可见,不论所在部门);其他单据(如报销)仍只看本人
   {
     code: 'eng_staff', nameZh: '工程项目人员', nameEn: 'Project Staff', description: '立项、投标、合同、计量、变更签证、分包结算、领料与进度;工程单据在项目成员间共享',
     permissions: [...ENG_ALL, 'trade:pq:view', 'trade:pq:create', 'masterdata:view', 'ask:use'], dataScope: 'self',
     dataScopes: Object.fromEntries([...ENG_DOC_TYPES, 'purchase_requisition'].map((d) => [d, 'project'])), sort: 16,
   },
-  { code: 'trade_staff', nameZh: '贸易业务员', nameEn: 'Trade Staff', description: '报价、销售合同、采购、出入库、收付款全流程', permissions: [...TRADE_ALL, 'masterdata:view', 'ask:use'], dataScope: 'self', sort: 14 },
+  { code: 'trade_staff', nameZh: '贸易业务员', nameEn: 'Trade Staff', description: '报价、销售合同、采购、出入库、收付款全流程', permissions: [...TRADE_ALL, ...INVOICE_ALL, 'masterdata:view', 'ask:use'], dataScope: 'self', sort: 14 },
   { code: 'warehouse_keeper', nameZh: '库管员', nameEn: 'Warehouse Keeper', description: '出入库、工程领料发料确认与库存查询;看不到价格金额(字段权限)', permissions: ['trade:gr:view', 'trade:gr:create', 'trade:dn:view', 'trade:dn:create', 'trade:stock:view', 'eng:mi:view', 'eng:mr:view', 'ask:use'], dataScope: 'dept', dataScopes: { material_issue: 'all', material_return: 'all' }, fieldPerms: KEEPER_FIELDS, sort: 15 },
 ];
 
@@ -233,6 +235,8 @@ async function main() {
     ['loan_bill', '借款审批', 'Loan Approval', [leader, fin]],
     ['fixed_asset', '固定资产入账审批', 'Fixed Asset Approval', [fin]],
     ['travel_claim', '差旅报销审批', 'Travel Claim Approval', [leader, fin]],
+    ['sales_invoice', '销项发票登记审核', 'Sales Invoice Review', [fin]],
+    ['purchase_invoice', '进项发票登记审核', 'Purchase Invoice Review', [fin]],
     ['payroll', '工资表审批', 'Payroll Approval', [fin, { ...ceo(0), condition: null }]],
   ];
   for (const [docType, nameZh, nameEn, steps] of tradeFlows) {

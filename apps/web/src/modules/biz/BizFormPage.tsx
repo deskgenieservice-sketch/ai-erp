@@ -373,7 +373,8 @@ export default function BizFormPage() {
                     summary={() => amountIdx < 0 || fp.amount === 'hidden' ? null : (
                       <Table.Summary.Row>
                         <Table.Summary.Cell index={0} colSpan={amountIdx + 1 + (editing ? 1 : 0)} align="right">{t('common.total')}</Table.Summary.Cell>
-                        <Table.Summary.Cell index={1} align="right">{money(total)}</Table.Summary.Cell>
+                        {/* 带税单据:金额列合计按明细金额(与行口径一致),价税合计看表头 */}
+                        <Table.Summary.Cell index={1} align="right">{money(meta.tax ? round2(countedLines.reduce((s, l) => s + lineAmount(l), 0)) : total)}</Table.Summary.Cell>
                         {meta.lineColumns.slice(amountIdx + 1).map((c, i) => (
                           <Table.Summary.Cell key={c.key} index={2 + i} align="right">{meta.tax && c.key === 'taxAmount' && fp.taxAmount !== 'hidden' ? money(taxTotals.tax) : null}</Table.Summary.Cell>
                         ))}

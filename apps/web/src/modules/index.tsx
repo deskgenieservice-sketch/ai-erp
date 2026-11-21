@@ -125,6 +125,8 @@ const expense: FrontModule = {
       { key: 'biz-loan_bill', labelKey: 'doctype.loan_bill', path: '/biz/loan_bill', perm: 'finance:loan:view' },
       { key: 'biz-payment_request', labelKey: 'doctype.payment_request', path: '/biz/payment_request', perm: 'finance:payreq:view' },
       { key: 'biz-deposit_payment', labelKey: 'doctype.deposit_payment', path: '/biz/deposit_payment', perm: 'finance:deposit:view' },
+      { key: 'biz-sales_invoice', labelKey: 'doctype.sales_invoice', path: '/biz/sales_invoice', perm: 'finance:invoice:view' },
+      { key: 'biz-purchase_invoice', labelKey: 'doctype.purchase_invoice', path: '/biz/purchase_invoice', perm: 'finance:invoice:view' },
       { key: 'fin-cashier', labelKey: 'menu.cashier', path: '/finance/cashier', perm: 'finance:cashier' },
       { key: 'fin-vouchers', labelKey: 'menu.vouchers', path: '/finance/vouchers', perm: 'finance:voucher:view' },
       { key: 'fin-tb', labelKey: 'menu.trialBalance', path: '/finance/trial-balance', perm: 'finance:voucher:view' },
@@ -164,7 +166,7 @@ const expense: FrontModule = {
     { path: '/finance/cashier', element: <CashierPage />, titleKey: 'menu.cashier', perm: 'finance:cashier' },
     { path: '/finance/settings', element: <FinanceSettingsPage />, titleKey: 'menu.financeSettings', perm: 'finance:settings' },
   ],
-  docRoutes: Object.fromEntries([['expense_claim', (id: string) => `/expense/claims/${id}`], ...['travel_claim', 'loan_bill', 'payment_request', 'deposit_payment', 'payroll'].map((c) => [c, (id: string) => `/biz/${c}/${id}`])]),
+  docRoutes: Object.fromEntries([['expense_claim', (id: string) => `/expense/claims/${id}`], ...['travel_claim', 'loan_bill', 'payment_request', 'deposit_payment', 'payroll', 'sales_invoice', 'purchase_invoice'].map((c) => [c, (id: string) => `/biz/${c}/${id}`])]),
 };
 
 /** 规划中的业务域:先占位,让菜单呈现完整蓝图 */

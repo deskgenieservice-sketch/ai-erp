@@ -10,6 +10,7 @@ import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { BizException } from '../../common/http';
 import { DocDef, DocRecord, FieldMeta, SectionMeta } from '../docengine/doc-def';
+import { invoicePush } from '../finance/invoice.defs';
 import { assertProjectActive, assignContractCode, CONTRACT_CODE_FIELD } from '../engineering/contract-code';
 import { issueCost, lockStock, stockBalance, unitCostOf } from './stock-cost';
 
@@ -192,6 +193,7 @@ export const salesContract: DocDef = {
     { key: 'destPort', labelZh: '目的港', labelEn: 'Destination Port', type: 'text', section: 'biz' },
     { key: 'deliveryDate', labelZh: '交货期', labelEn: 'Delivery Date', type: 'date', section: 'biz', list: true },
     { key: 'receivedAmount', labelZh: '已收款', labelEn: 'Received', type: 'money', readonly: true, section: 'biz' },
+    { key: 'invoicedAmount', labelZh: '已开票', labelEn: 'Invoiced', type: 'money', readonly: true, section: 'biz' },
     ...TAX_HEADER_FIELDS,
   ],
   tax: { side: 'sales' },
@@ -208,6 +210,7 @@ export const salesContract: DocDef = {
     // 不同物料单位不同(吨/袋),数量不能直接相加,按金额折算进度
     { labelZh: '发货进度(金额)', labelEn: 'Shipped (value)', done: (d.lines ?? []).reduce((s, l) => s + num(l.shippedQty) * num(l.price), 0), total: num(d.totalAmount) },
     { labelZh: '收款进度', labelEn: 'Received', done: num(d.receivedAmount), total: num(d.totalAmount) },
+    { labelZh: '开票进度', labelEn: 'Invoiced', done: num(d.invoicedAmount), total: num(d.totalAmount) },
   ],
   pushTo: [
     {
@@ -235,6 +238,7 @@ export const salesContract: DocDef = {
         lines: [],
       }),
     },
+    invoicePush('sales_contract'),
   ],
   app: { category: 'trade', icon: 'FileProtectOutlined', color: '#13c2c2', sort: 2 },
   launchGroup: { code: 'trade', nameZh: '国际贸易部', nameEn: 'International Trade', color: '#1677ff' },
@@ -368,6 +372,7 @@ export const purchaseOrder: DocDef = {
     { key: 'deliveryDate', labelZh: '要求到货', labelEn: 'Required Date', type: 'date', section: 'biz', list: true },
     { key: 'paymentTerm', labelZh: '付款条件', labelEn: 'Payment Terms', type: 'text', section: 'biz', span: 12 },
     { key: 'paidAmount', labelZh: '已付款', labelEn: 'Paid', type: 'money', readonly: true, section: 'biz' },
+    { key: 'invoicedAmount', labelZh: '已开票', labelEn: 'Invoiced', type: 'money', readonly: true, section: 'biz' },
     ...TAX_HEADER_FIELDS,
   ],
   tax: { side: 'purchase' },
@@ -381,6 +386,7 @@ export const purchaseOrder: DocDef = {
   progress: (d) => [
     { labelZh: '入库进度(金额)', labelEn: 'Received (value)', done: (d.lines ?? []).reduce((s, l) => s + num(l.receivedQty) * num(l.price), 0), total: num(d.totalAmount) },
     { labelZh: '付款进度', labelEn: 'Paid', done: num(d.paidAmount), total: num(d.totalAmount) },
+    { labelZh: '开票进度', labelEn: 'Invoiced', done: num(d.invoicedAmount), total: num(d.totalAmount) },
   ],
   pushTo: [
     {
@@ -394,6 +400,7 @@ export const purchaseOrder: DocDef = {
         lines: [],
       }),
     },
+    invoicePush('purchase_order'),
   ],
   app: { category: 'trade', icon: 'ShoppingCartOutlined', color: '#fa8c16', sort: 3 },
   launchGroup: { code: 'trade', nameZh: '国际贸易部', nameEn: 'International Trade', color: '#1677ff' },
@@ -408,6 +415,7 @@ export const goodsReceipt: DocDef = {
     { key: 'warehouseId', labelZh: '入库仓库', labelEn: 'Warehouse', type: 'ref', ref: 'warehouse', required: true, section: 'basic', list: true },
     { key: 'supplierId', labelZh: '供应商', labelEn: 'Supplier', type: 'ref', ref: 'partner', refFilter: { kind: 'supplier' }, section: 'basic', list: true },
     { key: 'orderId', labelZh: '来源采购订单', labelEn: 'Source PO', type: 'ref', ref: 'doc:purchase_order', readonly: true, section: 'basic' },
+    { key: 'invoicedAmount', labelZh: '已开票', labelEn: 'Invoiced', type: 'money', readonly: true, section: 'biz' },
     ...TAX_HEADER_FIELDS,
   ],
   tax: { side: 'purchase' },
@@ -431,6 +439,8 @@ export const goodsReceipt: DocDef = {
       if (l.sourceLine) await db.purchaseOrderLine.update({ where: { id: String(l.sourceLine) }, data: { receivedQty: { increment: D(l.qty) } } });
     }
   },
+  progress: (d) => [{ labelZh: '开票进度', labelEn: 'Invoiced', done: num(d.invoicedAmount), total: num(d.totalAmount) }],
+  pushTo: [invoicePush('goods_receipt')],
   app: { category: 'trade', icon: 'InboxOutlined', color: '#722ed1', sort: 4 },
   launchGroup: { code: 'trade', nameZh: '国际贸易部', nameEn: 'International Trade', color: '#1677ff' },
 };
@@ -449,6 +459,7 @@ export const deliveryNote: DocDef = {
     { key: 'customsDeclNo', labelZh: '报关单号', labelEn: 'Customs Decl. No.', type: 'text', section: 'ship' },
     { key: 'destPort', labelZh: '目的港', labelEn: 'Destination Port', type: 'text', section: 'ship' },
     { key: 'etd', labelZh: '预计开船', labelEn: 'ETD', type: 'date', section: 'ship', list: true },
+    { key: 'invoicedAmount', labelZh: '已开票', labelEn: 'Invoiced', type: 'money', readonly: true, section: 'biz' },
     ...TAX_HEADER_FIELDS,
   ],
   tax: { side: 'sales' },
@@ -488,6 +499,8 @@ export const deliveryNote: DocDef = {
       if (l.sourceLine) await db.salesContractLine.update({ where: { id: String(l.sourceLine) }, data: { shippedQty: { increment: D(l.qty) } } });
     }
   },
+  progress: (d) => [{ labelZh: '开票进度', labelEn: 'Invoiced', done: num(d.invoicedAmount), total: num(d.totalAmount) }],
+  pushTo: [invoicePush('delivery_note')],
   app: { category: 'trade', icon: 'GlobalOutlined', color: '#2f54eb', sort: 5 },
   launchGroup: { code: 'trade', nameZh: '国际贸易部', nameEn: 'International Trade', color: '#1677ff' },
 };

@@ -618,6 +618,7 @@ model SalesContract {
   taxInclusive   Boolean             @default(false) // 单价含税
   netAmount      Decimal             @default(0) @db.Decimal(18, 2) // 不含税金额(totalAmount 为价税合计)
   taxAmount      Decimal             @default(0) @db.Decimal(18, 2) // 税额
+  invoicedAmount Decimal @default(0) @db.Decimal(18, 2) // 已开票(价税合计口径,发票登记审批后回写)
   receivedAmount Decimal             @default(0) @db.Decimal(18, 2) // 已收款(原币,收款单审批后回写)
   remark         String?
   createdAt      DateTime            @default(now())
@@ -674,6 +675,7 @@ model PurchaseOrder {
   taxInclusive Boolean             @default(false) // 单价含税
   netAmount    Decimal             @default(0) @db.Decimal(18, 2) // 不含税金额(totalAmount 为价税合计)
   taxAmount    Decimal             @default(0) @db.Decimal(18, 2) // 税额
+  invoicedAmount Decimal @default(0) @db.Decimal(18, 2) // 已开票(价税合计口径,发票登记审批后回写)
   paidAmount   Decimal             @default(0) @db.Decimal(18, 2)
   remark       String?
   createdAt    DateTime            @default(now())
@@ -727,6 +729,7 @@ model GoodsReceipt {
   taxInclusive Boolean            @default(false) // 单价含税
   netAmount    Decimal            @default(0) @db.Decimal(18, 2) // 不含税金额(totalAmount 为价税合计)
   taxAmount    Decimal            @default(0) @db.Decimal(18, 2) // 税额
+  invoicedAmount Decimal @default(0) @db.Decimal(18, 2) // 已开票(价税合计口径,发票登记审批后回写)
   remark       String?
   createdAt    DateTime           @default(now())
   updatedAt    DateTime           @updatedAt
@@ -782,6 +785,7 @@ model DeliveryNote {
   taxInclusive  Boolean            @default(false) // 单价含税
   netAmount     Decimal            @default(0) @db.Decimal(18, 2) // 不含税金额(totalAmount 为价税合计)
   taxAmount     Decimal            @default(0) @db.Decimal(18, 2) // 税额
+  invoicedAmount Decimal @default(0) @db.Decimal(18, 2) // 已开票(价税合计口径,发票登记审批后回写)
   remark        String?
   createdAt     DateTime           @default(now())
   updatedAt     DateTime           @updatedAt
@@ -2223,4 +2227,37 @@ model PayrollLine {
 
   @@index([docId])
   @@index([userId])
+}
+
+/// 发票登记台账(销项 out / 进项 in),不生成凭证
+model Invoice {
+  id           String   @id @default(cuid())
+  docNo        String   @unique
+  docDate      DateTime @db.Date
+  status       String   @default("draft")
+  deptId       String
+  ownerId      String
+  createdById  String
+  wfInstanceId String?
+  direction    String // out 销项 / in 进项
+  partnerId    String
+  invoiceNo    String
+  invoiceDate  DateTime @db.Date
+  irn          String?
+  taxCode      String?
+  taxAmount    Decimal  @default(0) @db.Decimal(18, 2)
+  netAmount    Decimal  @default(0) @db.Decimal(18, 2)
+  sourceType   String?
+  sourceId     String?
+  currency     String
+  rate         Decimal  @db.Decimal(18, 6)
+  totalAmount  Decimal  @default(0) @db.Decimal(18, 2)
+  baseAmount   Decimal  @default(0) @db.Decimal(18, 2)
+  remark       String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([direction, partnerId, invoiceNo])
+  @@index([sourceType, sourceId])
+  @@index([invoiceDate])
 }

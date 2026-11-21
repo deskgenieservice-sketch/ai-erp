@@ -172,6 +172,50 @@ export class TaxService {
     };
   }
 
+  /**
+   * 发票勾稽:按税码对比「账面税额」(已过账凭证)与「已登记发票税额」(已审批发票,外币按发票汇率折本位币)
+   * 账面按凭证期间、发票按开票日期,存在时间性差异属正常;另列已审批发货单 / 入库单中尚未开票的清单
+   */
+  async invoiceReconcile(bookId: string, from: string, to: string, includeChildren: boolean) {
+    const bookIds = await this.gl.bookIds(bookId, includeChildren);
+    const { codes, taxed } = await this.lines(bookIds, from, to);
+    const start = new Date(`${from}-01T00:00:00.000Z`);
+    const [ty, tm] = [Number(to.slice(0, 4)), Number(to.slice(5, 7))];
+    const end = new Date(Date.UTC(tm === 12 ? ty + 1 : ty, tm === 12 ? 0 : tm, 1));
+    const invoices = await this.prisma.invoice.findMany({
+      where: { status: 'approved', taxCode: { not: null }, invoiceDate: { gte: start, lt: end } },
+      select: { taxCode: true, taxAmount: true, rate: true },
+    });
+    const invoiceTaxOf = new Map<string, number>();
+    for (const i of invoices) invoiceTaxOf.set(i.taxCode!, (invoiceTaxOf.get(i.taxCode!) ?? 0) + Number(i.taxAmount) * Number(i.rate));
+    const rows = codes.map((c) => {
+      const bookTax = r2(taxed.filter((l) => l.code === c.code).reduce((x, l) => x + l.tax, 0));
+      const invoiceTax = r2(invoiceTaxOf.get(c.code) ?? 0);
+      return { code: c.code, nameZh: c.nameZh, nameEn: c.nameEn, kind: c.kind, bookTax, invoiceTax, diff: r2(bookTax - invoiceTax) };
+    }).filter((r) => r.bookTax || r.invoiceTax);
+    type Pending = { docType: string; id: string; docNo: string; docDate: Date; partnerId: string | null; currency: string; totalAmount: Prisma.Decimal; invoicedAmount: Prisma.Decimal };
+    const [dn, gr] = await Promise.all([
+      this.prisma.$queryRaw<Pending[]>(Prisma.sql`SELECT 'delivery_note' AS "docType", id, "docNo", "docDate", "customerId" AS "partnerId", currency, "totalAmount", "invoicedAmount" FROM "DeliveryNote" WHERE status = 'approved' AND "docDate" < ${end} AND "totalAmount" - "invoicedAmount" > 0.01 ORDER BY "docDate" DESC, "docNo" DESC LIMIT 200`),
+      this.prisma.$queryRaw<Pending[]>(Prisma.sql`SELECT 'goods_receipt' AS "docType", id, "docNo", "docDate", "supplierId" AS "partnerId", currency, "totalAmount", "invoicedAmount" FROM "GoodsReceipt" WHERE status = 'approved' AND "docDate" < ${end} AND "totalAmount" - "invoicedAmount" > 0.01 ORDER BY "docDate" DESC, "docNo" DESC LIMIT 200`),
+    ]);
+    // 截至期末、最新的在前,最多 200 条;总数另查,界面提示「仅显示最近 200 条」
+    const pending = [...dn, ...gr].sort((a, b) => b.docDate.getTime() - a.docDate.getTime() || b.docNo.localeCompare(a.docNo)).slice(0, 200);
+    const countRows = await this.prisma.$queryRaw<{ n: bigint }[]>(Prisma.sql`SELECT
+      (SELECT COUNT(*) FROM "DeliveryNote" WHERE status = 'approved' AND "docDate" < ${end} AND "totalAmount" - "invoicedAmount" > 0.01)
+    + (SELECT COUNT(*) FROM "GoodsReceipt" WHERE status = 'approved' AND "docDate" < ${end} AND "totalAmount" - "invoicedAmount" > 0.01) AS n`);
+    const uninvoicedCount = Number(countRows[0]?.n ?? 0);
+    const names = await this.partnerNames(pending.map((p) => p.partnerId));
+    const uninvoiced = pending.map((p) => {
+      const partner = p.partnerId ? names.get(p.partnerId) : undefined;
+      return {
+        docType: p.docType, id: p.id, docNo: p.docNo, docDate: p.docDate.toISOString().slice(0, 10), partnerId: p.partnerId,
+        partnerNameZh: partner?.nameZh ?? null, partnerNameEn: partner?.nameEn ?? null, currency: p.currency,
+        totalAmount: Number(p.totalAmount), invoicedAmount: Number(p.invoicedAmount), uninvoiced: r2(Number(p.totalAmount) - Number(p.invoicedAmount)),
+      };
+    });
+    return { from, to, rows, uninvoiced, uninvoicedCount };
+  }
+
   /** 月末结转增值税 / VAT(生成待审核凭证) */
   async transferVat(user: AuthUser, bookId: string, p: string, jur: 'CN' | 'NG') {
     const book = await this.prisma.accountBook.findUnique({ where: { id: bookId } });
@@ -254,6 +298,12 @@ export class TaxController {
   @RequirePerm('finance:voucher:view')
   wht(@Query(new ZodPipe(rangeQ.extend({ side: z.enum(['payable', 'receivable']) }))) q: z.infer<typeof rangeQ> & { side: 'payable' | 'receivable' }) {
     return this.tax.wht(q.bookId, q.from, q.to, q.includeChildren, q.side);
+  }
+
+  @Get('invoice-reconcile')
+  @RequirePerm('finance:voucher:view')
+  invoiceReconcile(@Query(new ZodPipe(rangeQ)) q: z.infer<typeof rangeQ>) {
+    return this.tax.invoiceReconcile(q.bookId, q.from, q.to, q.includeChildren);
   }
 
   @Get('export')

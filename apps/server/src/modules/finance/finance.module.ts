@@ -12,6 +12,7 @@ import { DomainEvents } from '../../core/events';
 import { Registry } from '../../core/registry';
 import { DocEngineService } from '../docengine/doc-engine.service';
 import { FINANCE_DEFS } from './finance.defs';
+import { INVOICE_DEFS } from './invoice.defs';
 import { CONNECTOR_SECRETS } from './connectors';
 import { revaluationRows } from './fx-revaluation';
 import { DEFAULT_ACCOUNT_KEYS, FinanceSettings } from './posting';
@@ -392,7 +393,7 @@ export class FinanceModule implements OnModuleInit {
   ) {}
 
   onModuleInit() {
-    FINANCE_DEFS.forEach((d) => this.engine.register(d));
+    [...FINANCE_DEFS, ...INVOICE_DEFS].forEach((d) => this.engine.register(d));
 
     // 业务单据审批通过 → 自动生成凭证(失败只记日志,可在凭证管理里「补生成」)
     this.events.on('workflow.finished', async (p) => {
@@ -409,7 +410,7 @@ export class FinanceModule implements OnModuleInit {
       nameZh: '财务协同',
       nameEn: 'Finance',
       permissions: [
-        ...FINANCE_DEFS.flatMap((d) => [
+        ...[...FINANCE_DEFS, ...INVOICE_DEFS].flatMap((d) => [
           { code: `${d.perm}:view`, nameZh: `${d.nameZh}-查看`, nameEn: `${d.nameEn} - view` },
           { code: `${d.perm}:create`, nameZh: `${d.nameZh}-新建/提交`, nameEn: `${d.nameEn} - create & submit` },
         ]),
@@ -419,7 +420,7 @@ export class FinanceModule implements OnModuleInit {
         { code: 'finance:cashier', nameZh: '出纳(资金日报、日记账、银行对账)', nameEn: 'Cashier (fund report, journals, bank reconciliation)' },
       ],
       apps: [
-        ...FINANCE_DEFS.map((d) => ({
+        ...[...FINANCE_DEFS, ...INVOICE_DEFS].map((d) => ({
           code: d.code, category: d.app.category, nameZh: d.nameZh, nameEn: d.nameEn, icon: d.app.icon, color: d.app.color,
           route: `/biz/${d.code}`, status: 'ready' as const, perm: `${d.perm}:view`, sort: d.app.sort,
         })),

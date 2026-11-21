@@ -158,7 +158,7 @@ ok(call("POST", f"/biz/receipt/{rc_id}/submit", T["sunjiu"], {}))
 approve_all("receipt", rc_id, ["wangwu"])
 sc_d = ok(call("GET", f"/biz/sales_contract/{sc_id}", T["sunjiu"]))
 check("合同已收款回写 25,200(30% 预付)", sc_d["receivedAmount"] == "25200", sc_d["receivedAmount"])
-check("合同执行进度含发货与收款", len(sc_d["progress"]) == 2)
+check("合同执行进度含发货、收款与开票", len(sc_d["progress"]) == 3)
 
 print("⑥ 付款 + 转办")
 _, py_id = push("purchase_order", po_id, "payment", T["sunjiu"], {"totalAmount": 151800, "method": "TT"})
