@@ -12,7 +12,7 @@ import { z } from 'zod';
 import { BizException } from '../../common/http';
 import { DocDef } from '../docengine/doc-def';
 import type { DraftLine, DraftVoucher, PostingContext } from '../finance/posting';
-import { computePay, DEFAULT_PAYROLL_PARAMS, PayrollParams, r2, TaxScheme } from './payroll-calc';
+import { computePay, DEFAULT_PAYROLL_PARAMS, ngTiming, PayrollParams, r2, TaxScheme, Ytd } from './payroll-calc';
 
 type Db = Prisma.TransactionClient;
 const D = (v: unknown) => new Prisma.Decimal(String(v ?? 0));
@@ -35,17 +35,20 @@ const lineSchema = z.object({
   remark: z.string().trim().max(200).nullish().transform((v) => v || null),
 });
 
-/** CN 累计预扣:本年此前已审批工资表的累计数 */
-async function cnYtd(db: Db, userId: string, period: string) {
+/** 本年此前已审批工资表的累计数(CN 累计预扣、NG 累计预测都用) */
+async function ytdOf(db: Db, userId: string, period: string): Promise<Ytd> {
   const rows = await db.payrollLine.findMany({
     where: { userId, payroll: { status: 'approved', period: { gte: `${period.slice(0, 4)}-01`, lt: period } } },
-    select: { grossPay: true, cnDeductions: true, paye: true },
+    select: { grossPay: true, bonus: true, pensionEE: true, nhf: true, cnDeductions: true, paye: true },
   });
+  const sum = (f: (r: (typeof rows)[number]) => unknown) => rows.reduce((s, r) => s + num(f(r)), 0);
   return {
     months: rows.length,
-    income: rows.reduce((s, r) => s + num(r.grossPay), 0),
-    deductions: rows.reduce((s, r) => s + num(r.cnDeductions), 0),
-    taxWithheld: rows.reduce((s, r) => s + num(r.paye), 0),
+    income: sum((r) => r.grossPay),
+    deductions: sum((r) => r.cnDeductions),
+    regular: sum((r) => num(r.grossPay) - num(r.bonus) - num(r.pensionEE) - num(r.nhf)),
+    bonus: sum((r) => r.bonus),
+    taxWithheld: sum((r) => r.paye),
   };
 }
 
@@ -67,7 +70,7 @@ async function computeLines(db: Db, h: Record<string, unknown>, lines: Record<st
       scheme, basic: num(l.basic), housing: num(l.housing), transport: num(l.transport), otherAllowance: num(l.otherAllowance),
       bonus: num(l.bonus), otherDeduction: num(l.otherDeduction), pensionEnabled: p.pensionEnabled, nhfEnabled: p.nhfEnabled,
       annualRent: num(p.annualRent), cnSocialEE: num(p.cnSocialEE), cnSpecialDeduction: num(p.cnSpecialDeduction),
-    }, params, scheme === 'CN_IIT' ? await cnYtd(db, userId, period) : undefined);
+    }, params, scheme === 'NONE' ? undefined : await ytdOf(db, userId, period), ngTiming(period, p.joinDate, p.leaveDate));
     if (r.netPay < 0) throw new BizException('payroll.negativeNet', 400, { user: p.user.nameZh });
     out.push({
       ...l, qty: 1, price: r.grossPay, empNo: p.empNo, deptId: p.user.deptId, projectId: p.costProjectId, taxScheme: scheme,

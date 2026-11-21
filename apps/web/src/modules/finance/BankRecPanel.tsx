@@ -1,6 +1,6 @@
 // 银行对账工作台(导入流水、自动 / 手工勾兑、流水生成凭证、已勾兑记录)与余额调节表
 import { UploadOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Col, Collapse, DatePicker, Descriptions, Form, Input, InputNumber, Modal, Popconfirm, Row, Space, Table, Tag, Typography, Upload } from 'antd';
+import { Alert, App, Button, Col, Collapse, DatePicker, Descriptions, Form, Input, InputNumber, Modal, Popconfirm, Row, Select, Space, Table, Tag, Typography, Upload } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs, { Dayjs } from 'dayjs';
 import { useMemo, useState } from 'react';
@@ -36,6 +36,7 @@ export function BankRecPanel({ bankId, onChanged }: { bankId: string; onChanged:
   const [jSel, setJSel] = useState<React.Key[]>([]);
   const [mSel, setMSel] = useState<React.Key[]>([]);
   const [tolerance, setTolerance] = useState(5);
+  const [dateOrder, setDateOrder] = useState<'auto' | 'DMY' | 'MDY' | 'YMD'>('auto');
   const [busy, setBusy] = useState(false);
   const [voucherFor, setVoucherFor] = useState<StmtRow>();
 
@@ -56,7 +57,7 @@ export function BankRecPanel({ bankId, onChanged }: { bankId: string; onChanged:
   };
 
   const doImport = (file: File) => run(async () => {
-    const r = await upload<ImportResult>(`/finance/cashier/${bankId}/statements/import`, file);
+    const r = await upload<ImportResult>(`/finance/cashier/${bankId}/statements/import`, file, { dateOrder });
     if (r.errors.length) {
       modal.error({
         title: t('cash.importErrors'), width: 560,
@@ -88,6 +89,11 @@ export function BankRecPanel({ bankId, onChanged }: { bankId: string; onChanged:
   return (
     <>
       <Space wrap className="mb-2">
+        <span>{t('cash.dateOrder')}</span>
+        <Select
+          value={dateOrder} onChange={setDateOrder} style={{ width: 120 }} aria-label={t('cash.dateOrder')}
+          options={(['auto', 'DMY', 'MDY', 'YMD'] as const).map((v) => ({ value: v, label: t(`cash.dateOrder${v === 'auto' ? 'Auto' : v}`) }))}
+        />
         <Upload accept=".xlsx,.csv" showUploadList={false} beforeUpload={(f) => { void doImport(f); return false; }}>
           <Button icon={<UploadOutlined />} loading={busy}>{t('cash.import')}</Button>
         </Upload>

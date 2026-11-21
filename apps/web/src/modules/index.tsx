@@ -132,6 +132,7 @@ const expense: FrontModule = {
       { key: 'fin-tb', labelKey: 'menu.trialBalance', path: '/finance/trial-balance', perm: 'finance:voucher:view' },
       { key: 'fin-ledger', labelKey: 'menu.ledger', path: '/finance/ledger', perm: 'finance:voucher:view' },
       { key: 'biz-fixed_asset', labelKey: 'doctype.fixed_asset', path: '/biz/fixed_asset', perm: 'finance:asset:view' },
+      { key: 'biz-asset_change', labelKey: 'doctype.asset_change', path: '/biz/asset_change', perm: 'finance:asset:view' },
       { key: 'fin-assets', labelKey: 'menu.assets', path: '/finance/assets', perm: 'finance:asset:view' },
       { key: 'biz-payroll', labelKey: 'doctype.payroll', path: '/biz/payroll', perm: 'hr:payroll:view' },
       { key: 'payroll-profiles', labelKey: 'payroll.menuProfiles', path: '/payroll/profiles', perm: 'payroll:manage' },

@@ -17,7 +17,7 @@ import { PrismaService } from '../../common/prisma';
 import { AuditService } from '../../core/core.module';
 import { GlService } from './gl.service';
 import { POSTED } from './pl-closing';
-import { parseStatementFile, StatementParseError } from './statement-parser';
+import { DateOrder, parseStatementFile, StatementParseError } from './statement-parser';
 
 export const matchSchema = z.object({
   statementIds: z.array(z.string().min(1).max(40)).min(1).max(200),
@@ -161,12 +161,12 @@ export class CashierService {
   }
 
   /** 导入流水:同一份文件重复导入自动去重;对账启用日之前的行跳过;有无法识别的行则整份不导入 */
-  async importStatements(user: AuthUser, bankId: string, file: { buffer: Buffer; originalname: string }) {
+  async importStatements(user: AuthUser, bankId: string, file: { buffer: Buffer; originalname: string }, dateOrder: DateOrder = 'auto') {
     const b = await this.bank(bankId);
     if (b.kind !== 'bank') throw new BizException('validation.failed');
     let parsed: Awaited<ReturnType<typeof parseStatementFile>>;
     try {
-      parsed = await parseStatementFile(file.buffer, file.originalname);
+      parsed = await parseStatementFile(file.buffer, file.originalname, dateOrder);
     } catch (e) {
       if (e instanceof StatementParseError) throw new BizException('finance.stmtFile', 400, { reason: e.message });
       throw e;

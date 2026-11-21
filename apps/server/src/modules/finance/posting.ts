@@ -8,7 +8,7 @@
 // ============================================================
 import { Prisma } from '@prisma/client';
 import { BizException } from '../../common/http';
-import { assetDisposalRule, depreciationRule, fixedAssetRule } from './assets';
+import { assetChangeRule, assetDisposalRule, depreciationRule, fixedAssetRule } from './assets';
 import { fxRevaluationRule } from './fx-revaluation';
 import { plClosingRule } from './pl-closing';
 import { PAYROLL_ACCOUNT_KEYS, payrollPaymentRule, payrollRule } from '../payroll/payroll.defs';
@@ -47,6 +47,9 @@ export const DEFAULT_ACCOUNT_KEYS: Record<string, { code: string; nameZh: string
   depExpense: { code: '6602.10', nameZh: '管理费用-折旧费', nameEn: 'Admin expense - depreciation' },
   contractCostDep: { code: '5401.04', nameZh: '合同履约成本-折旧及机械使用费', nameEn: 'Contract cost - depreciation & plant' },
   otherPayable: { code: '2241.02', nameZh: '其他应付款-其他单位', nameEn: 'Other payables - third parties' },
+  assetImpairment: { code: '1603', nameZh: '固定资产减值准备', nameEn: 'Impairment provision - PPE' },
+  impairmentLoss: { code: '6701', nameZh: '资产减值损失', nameEn: 'Impairment losses' },
+  interUnit: { code: '1199', nameZh: '内部往来', nameEn: 'Inter-unit current account' },
   ...PAYROLL_ACCOUNT_KEYS,
 };
 
@@ -74,7 +77,7 @@ export interface FinanceSettings {
 export const DEFAULT_FINANCE_SETTINGS: FinanceSettings = {
   accounts: Object.fromEntries(Object.entries(DEFAULT_ACCOUNT_KEYS).map(([k, v]) => [k, v.code])),
   projectExpenseToContractCost: true,
-  enabledDocTypes: ['expense_claim', 'travel_claim', 'loan_bill', 'goods_receipt', 'delivery_note', 'receipt', 'payment', 'owner_measurement', 'sub_settlement', 'material_issue', 'material_return', 'payment_request', 'deposit_payment', 'fixed_asset', 'payroll'],
+  enabledDocTypes: ['expense_claim', 'travel_claim', 'loan_bill', 'goods_receipt', 'delivery_note', 'receipt', 'payment', 'owner_measurement', 'sub_settlement', 'material_issue', 'material_return', 'payment_request', 'deposit_payment', 'fixed_asset', 'asset_change', 'payroll'],
   autoApprove: false,
   autoPush: false,
   connector: 'manual',
@@ -185,6 +188,7 @@ export const POSTING_RULES: Record<string, PostingRule> = {
   fixed_asset: fixedAssetRule,
   depreciation: depreciationRule,
   asset_disposal: assetDisposalRule,
+  asset_change: assetChangeRule,
   /** 工资:审批通过计提、发放(手工),见 payroll/payroll.defs.ts */
   payroll: payrollRule,
   payroll_payment: payrollPaymentRule,

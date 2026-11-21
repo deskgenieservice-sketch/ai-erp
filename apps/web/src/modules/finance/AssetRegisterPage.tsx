@@ -14,10 +14,10 @@ import { useApi } from '../../utils/useApi';
 type Named = { nameZh: string; nameEn: string };
 interface Row {
   id: string; docNo: string; assetName: string; category: string; spec: string | null; docDate: string; dept: Named | null; project: (Named & { code: string }) | null;
-  original: number; salvageRate: number; usefulLifeMonths: number; start: string; end: string | null; monthly: number; current: number; accum: number; net: number;
+  original: number; impairment: number; salvageRate: number; usefulLifeMonths: number; start: string; end: string | null; monthly: number; current: number; accum: number; net: number;
   state: 'pending' | 'active' | 'done' | 'disposed'; disposalDate: string | null; disposalReason: string | null;
 }
-interface Register { rows: Row[]; total: { original: number; current: number; accum: number; net: number }; vouchers: { id: string; voucherNo: string; status: string; amount: number; book: string }[] }
+interface Register { rows: Row[]; total: { original: number; impairment: number; current: number; accum: number; net: number }; vouchers: { id: string; voucherNo: string; status: string; amount: number; book: string }[] }
 
 const STATE_COLOR: Record<Row['state'], string> = { pending: 'default', active: 'green', done: 'blue', disposed: 'red' };
 
@@ -44,6 +44,7 @@ export default function AssetRegisterPage() {
     { title: t('asset.name'), render: (_, r) => <Space direction="vertical" size={0}><span>{r.assetName}</span><Typography.Text type="secondary" style={{ fontSize: 12 }}>{t(`asset.cat.${r.category}`)}{r.spec ? ` · ${r.spec}` : ''}</Typography.Text></Space> },
     { title: t('asset.dept'), width: 160, render: (_, r) => <Space direction="vertical" size={0}><span>{r.dept ? pickName(r.dept) : ''}</span>{r.project && <Typography.Text type="secondary" style={{ fontSize: 12 }}>{r.project.code}</Typography.Text>}</Space> },
     { title: t('asset.original'), dataIndex: 'original', align: 'right', width: 120, render: (v: number) => money(v) },
+    { title: t('asset.impairment'), dataIndex: 'impairment', align: 'right', width: 110, render: (v: number) => (v ? money(v) : '') },
     { title: t('asset.life'), width: 200, render: (_, r) => <span>{r.usefulLifeMonths} {t('asset.months')} · {r.start}~{r.end ?? '-'}</span> },
     { title: t('asset.monthly'), dataIndex: 'monthly', align: 'right', width: 110, render: (v: number) => money(v) },
     { title: t('asset.current'), dataIndex: 'current', align: 'right', width: 110, render: (v: number) => (v ? <b>{money(v)}</b> : '') },
@@ -76,16 +77,17 @@ export default function AssetRegisterPage() {
         ))}
       </Space>
       <Table<Row>
-        rowKey="id" size="small" loading={reg.loading} dataSource={reg.data?.rows} columns={cols} pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 1400 }}
+        rowKey="id" size="small" loading={reg.loading} dataSource={reg.data?.rows} columns={cols} pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 1500 }}
         summary={() => reg.data && reg.data.rows.length > 0 && (
           <Table.Summary.Row>
             <Table.Summary.Cell index={0} colSpan={3}><b>{t('asset.totalInUse')}</b></Table.Summary.Cell>
             <Table.Summary.Cell index={1} align="right"><b>{money(reg.data.total.original)}</b></Table.Summary.Cell>
-            <Table.Summary.Cell index={2} colSpan={2} />
-            <Table.Summary.Cell index={3} align="right"><b>{money(reg.data.total.current)}</b></Table.Summary.Cell>
-            <Table.Summary.Cell index={4} align="right"><b>{money(reg.data.total.accum)}</b></Table.Summary.Cell>
-            <Table.Summary.Cell index={5} align="right"><b>{money(reg.data.total.net)}</b></Table.Summary.Cell>
-            <Table.Summary.Cell index={6} colSpan={canManage ? 2 : 1} />
+            <Table.Summary.Cell index={2} align="right"><b>{money(reg.data.total.impairment)}</b></Table.Summary.Cell>
+            <Table.Summary.Cell index={3} colSpan={2} />
+            <Table.Summary.Cell index={4} align="right"><b>{money(reg.data.total.current)}</b></Table.Summary.Cell>
+            <Table.Summary.Cell index={5} align="right"><b>{money(reg.data.total.accum)}</b></Table.Summary.Cell>
+            <Table.Summary.Cell index={6} align="right"><b>{money(reg.data.total.net)}</b></Table.Summary.Cell>
+            <Table.Summary.Cell index={7} colSpan={canManage ? 2 : 1} />
           </Table.Summary.Row>
         )}
       />

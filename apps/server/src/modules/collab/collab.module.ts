@@ -3,21 +3,22 @@
 // 这些能力对所有单据通用,通过 docType + docId 挂接,权限统一走 DocAccessService
 // ============================================================
 import {
-  Body, Controller, Delete, Get, Global, Injectable, Module, Param, Post, Put, Query, Res, StreamableFile,
+  Body, Controller, Delete, Get, Global, Injectable, Module, OnModuleDestroy, Param, Post, Put, Query, Req, Res, StreamableFile,
   UploadedFile, UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import type { Response } from 'express';
-import { createHash, randomUUID } from 'node:crypto';
+import type { Request, Response } from 'express';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import { extname, join, resolve } from 'node:path';
 import { z } from 'zod';
-import { AuthUser, CurrentUser } from '../../common/auth';
+import { AuthUser, CurrentUser, Public } from '../../common/auth';
 import { BizException, pageQuery, ZodPipe } from '../../common/http';
 import { PrismaService } from '../../common/prisma';
 import { AuditService } from '../../core/core.module';
 import { DocAccessService } from '../../core/doc-access';
+import { DomainEvents } from '../../core/events';
 import { Registry } from '../../core/registry';
 
 // ---------------- 消息 ----------------
@@ -35,7 +36,23 @@ export interface NotifyInput {
 
 @Injectable()
 export class NotifyService {
-  constructor(private readonly prisma: PrismaService, private readonly registry: Registry) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly registry: Registry,
+    private readonly events: DomainEvents,
+  ) {}
+
+  /** 未读数据(按类型分组);轮询接口与 SSE 推送共用同一结构 */
+  async unreadSummary(userId: string) {
+    const rows = await this.prisma.notification.groupBy({ by: ['kind'], where: { userId, isRead: false }, _count: true });
+    const byKind = Object.fromEntries(rows.map((r) => [r.kind, r._count]));
+    return { total: rows.reduce((s, r) => s + r._count, 0), byKind };
+  }
+
+  /** 某些用户的未读数发生变化(新消息 / 已读);所有写入点统一经此发事件 */
+  changed(userIds: string[]) {
+    if (userIds.length) this.events.emit('notify.changed', { userIds });
+  }
 
   /** 发送站内消息;链接按单据类型自动生成 */
   async send(input: NotifyInput) {
@@ -48,7 +65,91 @@ export class NotifyService {
         docType: input.docType, docId: input.docId, link,
       })),
     });
-    // ponytail: 目前前端轮询未读数;P1+ 改为 SSE 推送,并接企业微信/邮件通道
+    this.changed(userIds);
+    // ponytail: 后续接企业微信/邮件通道
+  }
+}
+
+/** 通知 SSE:票据签发 + 连接管理 */
+@Injectable()
+export class NotifyStreamService implements OnModuleDestroy {
+  // ponytail: 票据与事件总线都在进程内存里,仅适用单实例部署;
+  //   多实例需把 notify.changed 换成 Redis pub/sub 或 PG LISTEN/NOTIFY,票据改存 Redis(带 TTL)
+  private readonly tickets = new Map<string, { userId: string; tv: number; expires: number }>();
+  private readonly conns = new Map<string, Set<() => Promise<void>>>();
+  private readonly timer: NodeJS.Timeout;
+
+  constructor(private readonly prisma: PrismaService, private readonly notify: NotifyService, events: DomainEvents) {
+    events.on('notify.changed', (p) => this.push((p.userIds as string[]) ?? []));
+    // 清理过期未使用的票据
+    this.timer = setInterval(() => {
+      const now = Date.now();
+      for (const [k, v] of this.tickets) if (v.expires < now) this.tickets.delete(k);
+    }, 30_000);
+    this.timer.unref();
+  }
+
+  onModuleDestroy() {
+    clearInterval(this.timer);
+  }
+
+  async issueTicket(userId: string) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { tokenVersion: true } });
+    if (!user) throw new BizException('auth.expired', 401);
+    const ticket = randomBytes(24).toString('base64url');
+    this.tickets.set(ticket, { userId, tv: user.tokenVersion, expires: Date.now() + 60_000 });
+    return ticket;
+  }
+
+  /** 一次性:取出即删 */
+  consumeTicket(ticket?: string) {
+    if (!ticket) return null;
+    const t = this.tickets.get(ticket);
+    this.tickets.delete(ticket);
+    return t && t.expires >= Date.now() ? t : null;
+  }
+
+  attach(t: { userId: string; tv: number }, req: Request, res: Response) {
+    res.set({
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no', // 关闭 nginx 缓冲
+    });
+    res.flushHeaders();
+
+    let closed = false;
+    const close = () => {
+      if (closed) return;
+      closed = true;
+      clearInterval(heartbeat);
+      this.conns.get(t.userId)?.delete(send);
+      if (!this.conns.get(t.userId)?.size) this.conns.delete(t.userId);
+      res.end();
+    };
+    /** 推送前校验账号仍有效且令牌版本未变(登出/改密/停用后断开) */
+    const send = async () => {
+      if (closed) return;
+      try {
+        const user = await this.prisma.user.findUnique({ where: { id: t.userId }, select: { isActive: true, tokenVersion: true } });
+        if (!user || !user.isActive || user.tokenVersion !== t.tv) return close();
+        const data = await this.notify.unreadSummary(t.userId);
+        if (!closed) res.write(`data: ${JSON.stringify(data)}\n\n`);
+      } catch {
+        close();
+      }
+    };
+    const heartbeat = setInterval(() => !closed && res.write(': ping\n\n'), 25_000);
+
+    let set = this.conns.get(t.userId);
+    if (!set) this.conns.set(t.userId, (set = new Set()));
+    set.add(send);
+    req.on('close', close);
+    void send();
+  }
+
+  private push(userIds: string[]) {
+    for (const id of new Set(userIds)) this.conns.get(id)?.forEach((send) => void send());
   }
 }
 
@@ -59,7 +160,29 @@ const notifyQuery = pageQuery.extend({
 
 @Controller('notifications')
 class NotificationController {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notify: NotifyService,
+    private readonly stream: NotifyStreamService,
+  ) {}
+
+  /** 申请 SSE 一次性票据(EventSource 不能带 Authorization 头) */
+  @Post('stream-ticket')
+  async streamTicket(@CurrentUser() u: AuthUser) {
+    return { ticket: await this.stream.issueTicket(u.id) };
+  }
+
+  /**
+   * 未读数 SSE 推送:?ticket= 换取用户,无效 → 401。
+   * 直接操作 Response(不用 @Sse),这样既不会被统一返回结构包装,也能发 `: ping` 注释心跳。
+   */
+  @Public()
+  @Get('stream')
+  async open(@Query('ticket') ticket: string | undefined, @Req() req: Request, @Res() res: Response) {
+    const t = this.stream.consumeTicket(ticket);
+    if (!t) throw new BizException('auth.expired', 401);
+    this.stream.attach(t, req, res);
+  }
 
   @Get()
   async list(@CurrentUser() u: AuthUser, @Query(new ZodPipe(notifyQuery)) q: z.infer<typeof notifyQuery>) {
@@ -77,20 +200,20 @@ class NotificationController {
 
   @Get('unread-count')
   async unread(@CurrentUser() u: AuthUser) {
-    const rows = await this.prisma.notification.groupBy({ by: ['kind'], where: { userId: u.id, isRead: false }, _count: true });
-    const byKind = Object.fromEntries(rows.map((r) => [r.kind, r._count]));
-    return { total: rows.reduce((s, r) => s + r._count, 0), byKind };
+    return this.notify.unreadSummary(u.id);
   }
 
   @Put(':id/read')
   async read(@CurrentUser() u: AuthUser, @Param('id') id: string) {
     await this.prisma.notification.updateMany({ where: { id, userId: u.id }, data: { isRead: true } });
+    this.notify.changed([u.id]);
     return true;
   }
 
   @Put('read-all')
   async readAll(@CurrentUser() u: AuthUser, @Body(new ZodPipe(z.object({ kind: z.string().max(20).optional() }))) dto: { kind?: string }) {
     await this.prisma.notification.updateMany({ where: { userId: u.id, isRead: false, ...(dto.kind ? { kind: dto.kind } : {}) }, data: { isRead: true } });
+    this.notify.changed([u.id]);
     return true;
   }
 }
@@ -275,7 +398,7 @@ class LinkController {
 @Global()
 @Module({
   controllers: [NotificationController, CommentController, AttachmentController, LinkController],
-  providers: [NotifyService, DocLinkService],
+  providers: [NotifyService, NotifyStreamService, DocLinkService],
   exports: [NotifyService, DocLinkService],
 })
 export class CollabModule {}

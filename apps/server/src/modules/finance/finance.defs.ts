@@ -9,6 +9,7 @@ import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { BizException } from '../../common/http';
 import { DocDef, SectionMeta } from '../docengine/doc-def';
+import { assetChangePush } from './asset-change.defs';
 
 const D = (v: unknown) => new Prisma.Decimal(String(v ?? 0));
 const num = (v: unknown) => Number(v ?? 0);
@@ -258,6 +259,7 @@ export const fixedAsset: DocDef = {
       if (!a || !a.isLeaf || !a.isActive) throw new BizException('finance.accountInvalid', 400, { row: 1, code: String(d.expenseAccount) });
     }
   },
+  pushTo: [assetChangePush],
   defaults: () => ({ fundingSource: 'bank', salvageRate: 5, usefulLifeMonths: 60, openingAccumDep: 0, openingMonths: 0 }),
   app: { category: 'finance', icon: 'BuildOutlined', color: '#2f54eb', sort: 6 },
   launchGroup: FIN_GROUP,

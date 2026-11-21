@@ -43,12 +43,12 @@ type LinePatch = Partial<Pick<LineRow, 'accountCode' | 'deptId' | 'projectId' | 
 
 const STATUSES: Status[] = ['pending', 'approved', 'pushed', 'failed', 'void'];
 const STATUS_COLOR: Record<Status, string | undefined> = { pending: undefined, approved: 'blue', pushed: 'green', failed: 'red', void: undefined };
-// ponytail: 单据类型写死为已接入凭证的类型;新增类型需同步这里,升级路径是由后端 /finance/settings 的 docTypes 下发(需 finance:settings 权限)
+// 单据类型以后端 /finance/voucher-source-types 为准,此处仅作接口失败时的兜底
 const SOURCE_TYPES = ['expense_claim', 'travel_claim', 'loan_bill', 'goods_receipt', 'delivery_note', 'receipt', 'payment', 'owner_measurement', 'sub_settlement', 'material_issue', 'material_return', 'payment_request', 'deposit_payment', 'fx_revaluation', 'manual', 'opening', 'pl_closing'];
 const RED = '#ff4d4f';
 
 export default function VoucherPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { message, modal } = App.useApp();
   const { can, me } = useAuth();
   const navigate = useNavigate();
@@ -70,6 +70,7 @@ export default function VoucherPage() {
 
   const books = useApi(() => api<BookRow[]>('/finance/books'), []);
   const accounts = useApi(() => api<{ items: AccountOption[] }>('/masterdata/admin/account', { query: { pageSize: 200, status: 'active' } }), []);
+  const sourceTypes = useApi(() => api<{ code: string; nameZh: string; nameEn: string }[]>('/finance/voucher-source-types'), []);
   const list = useApi(() => api<ListResult>('/finance/vouchers', { query }), [JSON.stringify(query)]);
   const detail = useApi(
     () => (detailId ? api<VoucherDetail>(`/finance/vouchers/${detailId}`) : Promise.resolve(undefined)),
@@ -83,6 +84,10 @@ export default function VoucherPage() {
   const accMap = useMemo(() => new Map((accounts.data?.items ?? []).map((a) => [a.code, a as unknown as Account])), [accounts.data]);
   const leafItems = useMemo(() => accountItems(accounts.data?.items ?? [], (a) => a.isLeaf), [accounts.data]);
 
+  // 本地翻译优先,没有则用后端给的名称;接口失败时用兜底列表
+  const sourceTypeOptions = (sourceTypes.data?.length ? sourceTypes.data : SOURCE_TYPES.map((code) => ({ code, nameZh: code, nameEn: code }))).map((x) => ({
+    value: x.code, label: t(`doctype.${x.code}`, { defaultValue: i18n.language.startsWith('zh') ? x.nameZh : x.nameEn }),
+  }));
   const search = () => setQuery({ ...query, keyword, page: 1 });
   const fail = (e: unknown) => { message.error(e instanceof ApiError ? e.message : String(e)); };
 
@@ -359,7 +364,7 @@ export default function VoucherPage() {
         <Select
           allowClear style={{ width: 160 }} placeholder={t('vch.sourceType')} value={query.sourceType || undefined}
           onChange={(v) => setQuery({ ...query, sourceType: v ?? '', page: 1 })}
-          options={SOURCE_TYPES.map((x) => ({ value: x, label: t(`doctype.${x}`) }))}
+          options={sourceTypeOptions}
         />
         <Button type="primary" onClick={search}>{t('common.search')}</Button>
       </Space>

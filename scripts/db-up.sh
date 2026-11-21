@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 用法:bash scripts/db-up.sh   —— 启动开发用 PostgreSQL(带 pgvector,为后期 AI 知识库预留)
+# 用法:bash scripts/db-up.sh   —— 启动开发用 PostgreSQL(带 pgvector,pgvector 已用于制度知识库的向量检索)
 # 本机没有 docker compose 插件,所以直接用 docker run;有 compose 的环境可用 docker-compose.yml
 set -euo pipefail
 NAME=ai-erp-db

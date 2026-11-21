@@ -200,7 +200,7 @@ export class ExpenseService {
     await this.prisma.$transaction([
       this.prisma.expenseClaim.delete({ where: { id } }),
       this.prisma.docComment.deleteMany({ where: { docType: DOC_TYPE, docId: id } }),
-      // ponytail: 附件文件本身留在磁盘,由维护台「清理孤立附件」统一回收(P1+)
+      // 附件文件本身留在磁盘,由维护台「孤立附件」清理统一回收(system/maintenance/orphan-attachments)
       this.prisma.attachment.deleteMany({ where: { docType: DOC_TYPE, docId: id } }),
     ]);
     await this.search.index(DOC_TYPE, id);

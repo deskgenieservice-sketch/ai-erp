@@ -50,12 +50,37 @@ function ymd(y: number, m: number, d: number): string | null {
   return dt.toISOString().slice(0, 10);
 }
 
+/** 日期顺序:auto 自动推断;DMY 日/月/年;MDY 月/日/年;YMD 年/月/日 */
+export type DateOrder = 'auto' | 'DMY' | 'MDY' | 'YMD';
+
+/** 「x/y/z」三段纯数字、且第一段不是四位年份的日期,返回前两段数字 */
+function ambiguousParts(text: string): [number, number] | null {
+  const m = text.trim().match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})/);
+  return m ? [+m[1], +m[2]] : null;
+}
+
+/**
+ * 按整列日期推断顺序:出现第一段 > 12 → 日/月/年;出现第二段 > 12 → 月/日/年;
+ * 都没有(全部日月 ≤ 12,无法区分)按日/月/年(尼日利亚、英国习惯)。
+ */
+export function inferDateOrder(texts: string[]): 'DMY' | 'MDY' {
+  let mdy = false;
+  for (const t of texts) {
+    const p = ambiguousParts(t);
+    if (!p) continue;
+    if (p[0] > 12) return 'DMY';
+    if (p[1] > 12) mdy = true;
+  }
+  return mdy ? 'MDY' : 'DMY';
+}
+
 /**
  * 日期文本 → YYYY-MM-DD。
- * ponytail: 「04/05/2026」这类日月都 ≤ 12 的按「日/月/年」理解(尼日利亚、英国习惯;国内网银用年-月-日不受影响),
- * 遇到美式月/日/年的银行需在这里加按账户配置的格式。
+ * 「04/05/2026」这类三段纯数字的顺序由 order 决定:
+ * auto 沿用逐条判断(日月都 ≤ 12 按日/月/年,第二段 > 12 时按月/日/年),整列推断见 inferDateOrder;
+ * 显式指定 DMY / MDY / YMD 时严格按该顺序,不合法的日期返回 null(由导入报错提示)。
  */
-export function parseDate(text: string): string | null {
+export function parseDate(text: string, order: DateOrder = 'auto'): string | null {
   const s = text.trim();
   let m = s.match(/^(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})/);
   if (m) return ymd(+m[1], +m[2], +m[3]);
@@ -69,7 +94,11 @@ export function parseDate(text: string): string | null {
   if (m) {
     const a = +m[1];
     const b = +m[2];
-    return b > 12 ? ymd(+m[3], a, b) : ymd(+m[3], b, a);
+    const c = +m[3];
+    if (order === 'DMY') return ymd(c, b, a);
+    if (order === 'MDY') return ymd(c, a, b);
+    if (order === 'YMD') return ymd(a, b, c);
+    return b > 12 ? ymd(c, a, b) : ymd(c, b, a);
   }
   return null;
 }
@@ -165,10 +194,14 @@ function findHeader(grid: string[][]) {
 const EXPENSE_FLAGS = /^(借|支|支出|付|d|dr|debit|出)$/i;
 const INCOME_FLAGS = /^(贷|收|收入|存|c|cr|credit|入)$/i;
 
-export async function parseStatementFile(buf: Buffer, filename: string): Promise<{ rows: ParsedStatementRow[]; errors: { row: number; message: string }[] }> {
+export async function parseStatementFile(buf: Buffer, filename: string, dateOrder: DateOrder = 'auto'): Promise<{ rows: ParsedStatementRow[]; errors: { row: number; message: string }[] }> {
   const grid = await readGrid(buf, filename);
   const { headerRow, cols } = findHeader(grid);
   const get = (cells: string[], k: ColKey) => (cols[k] === undefined ? '' : cells[cols[k]!] ?? '');
+  // auto 时先看整列日期推断顺序,避免同一份文件里前几行按日/月、后几行按月/日
+  const order: DateOrder = dateOrder === 'auto'
+    ? inferDateOrder(grid.slice(headerRow + 1).map((cells) => get(cells, 'date')))
+    : dateOrder;
   const rows: ParsedStatementRow[] = [];
   const errors: { row: number; message: string }[] = [];
   for (let r = headerRow + 1; r < grid.length; r++) {
@@ -197,7 +230,7 @@ export async function parseStatementFile(buf: Buffer, filename: string): Promise
       }
     }
     if (!dateText && !amount) continue;
-    const txnDate = parseDate(dateText);
+    const txnDate = parseDate(dateText, order);
     if (!txnDate) { errors.push({ row: rowNo, message: `日期无法识别:${dateText || '(空)'}` }); continue; }
     if (!amount) continue; // 金额为 0 的行(如利息试算、查询记录)不入库
     const balance = parseAmount(get(cells, 'balance'));

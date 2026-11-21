@@ -5,7 +5,7 @@ import { AuthUser, CurrentUser, RequirePerm } from '../../common/auth';
 import { BizException, ZodPipe } from '../../common/http';
 import { PrismaService } from '../../common/prisma';
 import { AuditService } from '../../core/core.module';
-import { accumTo, depFor, plan } from './assets';
+import { accumTo, costAt, depFor, holderAt, impairmentTo, netAt, plan, withChanges } from './assets';
 import { VoucherService } from './voucher.service';
 
 const period = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
@@ -19,20 +19,23 @@ export class AssetService {
   /** 资产清单:截至期间 p 的累计折旧与净值,本期折旧额;以及本期折旧凭证 */
   async register(p: string) {
     // 处置月之后的资产已不在账上,不再列出
-    const assets = (await this.prisma.fixedAsset.findMany({ where: { status: 'approved' }, orderBy: { docNo: 'asc' } }))
+    const assets = (await withChanges(this.prisma, await this.prisma.fixedAsset.findMany({ where: { status: 'approved' }, orderBy: { docNo: 'asc' } })))
       .filter((a) => !a.disposalDate || a.disposalDate.toISOString().slice(0, 7) >= p);
-    const projects = await this.prisma.project.findMany({ where: { id: { in: assets.map((a) => a.projectId).filter((x): x is string => !!x) } }, select: { id: true, code: true, nameZh: true, nameEn: true } });
-    const depts = await this.prisma.org.findMany({ where: { id: { in: assets.map((a) => a.deptId) } }, select: { id: true, nameZh: true, nameEn: true } });
+    // 归属按期间 p 还原(变更单调拨前的期间显示原部门 / 项目)
+    const held = new Map(assets.map((a) => [a.id, holderAt(a, p)]));
+    const projects = await this.prisma.project.findMany({ where: { id: { in: [...held.values()].map((h) => h.projectId).filter((x): x is string => !!x) } }, select: { id: true, code: true, nameZh: true, nameEn: true } });
+    const depts = await this.prisma.org.findMany({ where: { id: { in: [...held.values()].map((h) => h.deptId).filter((x): x is string => !!x) } }, select: { id: true, nameZh: true, nameEn: true } });
     const rows = assets.map((a) => {
-      const pl = plan(a);
+      const pl = plan(a, p);
+      const h = held.get(a.id)!;
       const accum = accumTo(a, p);
       const disposed = !!a.disposalDate && a.disposalDate.toISOString().slice(0, 7) <= p;
       const done = pl.end !== null && p >= pl.end;
       return {
         id: a.id, docNo: a.docNo, assetName: a.assetName, category: a.category, spec: a.spec, docDate: a.docDate.toISOString().slice(0, 10),
-        dept: depts.find((d) => d.id === a.deptId) ?? null, project: projects.find((x) => x.id === a.projectId) ?? null,
-        original: Number(a.baseAmount), salvageRate: Number(a.salvageRate), usefulLifeMonths: a.usefulLifeMonths,
-        start: pl.start, end: pl.end, monthly: pl.monthly / 100, current: depFor(a, p), accum, net: r2(Number(a.baseAmount) - accum),
+        dept: depts.find((d) => d.id === h.deptId) ?? null, project: projects.find((x) => x.id === h.projectId) ?? null,
+        original: costAt(a, p), impairment: impairmentTo(a, p), salvageRate: Number(a.salvageRate), usefulLifeMonths: a.usefulLifeMonths,
+        start: pl.start, end: pl.end, monthly: pl.monthly / 100, current: depFor(a, p), accum, net: netAt(a, p),
         state: disposed ? 'disposed' : done ? 'done' : p < pl.start ? 'pending' : 'active',
         disposalDate: a.disposalDate?.toISOString().slice(0, 10) ?? null, disposalReason: a.disposalReason,
       };
@@ -41,10 +44,10 @@ export class AssetService {
       where: { sourceType: 'depreciation', sourceId: p, status: { not: 'void' }, reversalOfId: null, reversal: { is: null } },
       select: { id: true, voucherNo: true, status: true, totalDebit: true, book: { select: { code: true } } },
     });
-    const sum = (k: 'original' | 'current' | 'accum' | 'net') => r2(rows.filter((r) => r.state !== 'disposed').reduce((s, r) => s + r[k], 0));
+    const sum = (k: 'original' | 'impairment' | 'current' | 'accum' | 'net') => r2(rows.filter((r) => r.state !== 'disposed').reduce((s, r) => s + r[k], 0));
     return {
       period: p, rows,
-      total: { original: sum('original'), current: r2(rows.reduce((s, r) => s + r.current, 0)), accum: sum('accum'), net: sum('net') },
+      total: { original: sum('original'), impairment: sum('impairment'), current: r2(rows.reduce((s, r) => s + r.current, 0)), accum: sum('accum'), net: sum('net') },
       vouchers: vouchers.map((v) => ({ id: v.id, voucherNo: v.voucherNo, status: v.status, amount: Number(v.totalDebit), book: v.book.code })),
     };
   }

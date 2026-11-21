@@ -214,6 +214,22 @@ try:
     check("实发 = 应发 − 养老金 − NHF − PAYE", near(la["netPay"], float(la["grossPay"]) - float(la["pensionEE"]) - float(la["nhf"]) - float(la["paye"])), la["netPay"])
     check("奖金:PAYE 增量 = PIT(应税+奖金) − PIT(应税)", near(float(lb["paye"]) - float(la["paye"]), pit(taxable + 200000, params["ng"]["bands"]) - pit(taxable, params["ng"]["bands"])), f"{lb['paye']} - {la['paye']}")
 
+    # ---- 累计预测法:年中调薪当月追补 ----
+    print("NG 年中调薪(累计预测法)")
+    ng = params["ng"]
+    def regular(basic, housing, transport, other):
+        return basic + housing + transport + other - (basic + housing + transport) * ng["pensionEERate"] / 100 - basic * ng["nhfRate"] / 100
+    relief = min(1200000 * ng["rentReliefRate"] / 100, ng["rentReliefCap"])
+    P2 = make_payroll("2025-04", "NGN", [{"userId": A, "basic": 400000, "housing": 150000, "transport": 50000, "otherAllowance": 0, "bonus": 0, "otherDeduction": 0}])
+    d2 = detail(P2)
+    voucher_lines("payroll", d2["docNo"])
+    r_mar, r_apr = regular(300000, 150000, 50000, 0), regular(400000, 150000, 50000, 0)
+    # 1 月入职、4 月为本年第 2 张工资表:k=2,剩余 8 个月,未发薪(1-2 月)按本月估算 2 个月,N=12
+    projected = r_mar + r_apr * (1 + 8 + 2) - relief
+    exp_apr = pit(projected, ng["bands"]) * 2 / 12 - float(la["paye"])
+    check("调薪当月 PAYE = 截至本月应扣 − 已扣(追补)", d2["status"] == "approved" and near(line_of(d2, A)["paye"], exp_apr), f"{line_of(d2, A)['paye']} vs {exp_apr}")
+    check("调薪后 PAYE 高于按新工资单月年化(体现追补)", float(line_of(d2, A)["paye"]) > pit(regular(400000, 150000, 50000, 0) * 12 - relief, ng["bands"]) / 12 - 0.01)
+
     # ---- d 同期间重复 ----
     st, b = call("POST", "/biz/payroll", T["chenshisan"], {**draft, "lines": [NG_LINES[0]]})
     if st < 400:
@@ -280,9 +296,10 @@ try:
     # ---- g 工资条与权限 ----
     print("工资条与权限")
     mine = ok(call("GET", "/payroll/my", tokA))
-    check("本人能看到自己的工资条", len(mine) == 1 and mine[0]["userId"] == A and mine[0]["period"] == "2025-03", str(mine)[:200])
+    mar = next((r for r in mine if r["period"] == "2025-03"), None)
+    check("本人能看到自己的工资条(3 月、4 月两期)", len(mine) == 2 and mar is not None and mar["userId"] == A, str(mine)[:200])
     check("看不到别人的行", all(r["userId"] == A for r in mine) and not any(r["userId"] == B for r in mine))
-    check("工资条含实发与币种", near(mine[0]["netPay"], la["netPay"]) and mine[0]["currency"] == "NGN")
+    check("工资条含实发与币种", mar is not None and near(mar["netPay"], la["netPay"]) and mar["currency"] == "NGN")
     mine_b = ok(call("GET", "/payroll/my", tokB))
     check("另一员工只看到自己", len(mine_b) == 1 and mine_b[0]["userId"] == B)
     st, _ = call("GET", "/payroll/profiles", tokA)

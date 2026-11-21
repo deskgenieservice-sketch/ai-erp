@@ -168,10 +168,6 @@ Click a project to see the monthly output and cost trend chart.
 
 Basis: revenue = owner-measured output; cost = subcontractor settlements + materials issued + expenses (by line project); all amounts are in base currency (CNY). Purchases go to inventory first and become project cost when issued, consistent with the vouchers and without double counting.
 
-## Planned
-
-Planned: material requirement plans and returns, Gantt view for schedules.
-
 ## Material plans and returns
 
 **Material Plan** (quota issuing): planned quantity and budget price per item for a project; approval Department Head → Finance. Once a project has approved plans:

@@ -1,5 +1,5 @@
-// 顶栏消息铃铛:未读角标(30 秒轮询)+ 最近消息下拉
-// ponytail: 轮询简单可靠;用户量上来后改 SSE 推送
+// 顶栏消息铃铛:未读角标(SSE 实时推送,不可用时回落 30 秒轮询)+ 最近消息下拉
+// ponytail: SSE 只在单实例后端有效(服务端事件总线在进程内),多实例需换 Redis pub/sub
 import { BellOutlined } from '@ant-design/icons';
 import { Badge, Button, Dropdown, Empty, Tag } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
@@ -25,11 +25,55 @@ export function NotificationBell() {
     api<{ total: number }>('/notifications/unread-count').then((r) => setUnread(r.total)).catch(() => {});
   }, []);
 
+  // 路由切换时主动刷新一次
+  useEffect(() => { refresh(); }, [refresh, pathname]);
+
+  // SSE 推送:先换一次性票据再连接;断线指数退避重连,连续失败 3 次回落到轮询
   useEffect(() => {
-    refresh();
-    const timer = setInterval(refresh, 30_000);
-    return () => clearInterval(timer);
-  }, [refresh, pathname]);
+    let es: EventSource | null = null;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    let pollTimer: ReturnType<typeof setInterval> | undefined;
+    let stopped = false;
+    let failures = 0;
+
+    const startPolling = () => {
+      if (!pollTimer) pollTimer = setInterval(refresh, 30_000);
+    };
+    const fail = () => {
+      failures += 1;
+      if (failures >= 3) return startPolling();
+      retryTimer = setTimeout(connect, Math.min(1000 * 2 ** (failures - 1), 30_000));
+    };
+    const connect = async () => {
+      if (stopped) return;
+      if (typeof EventSource === 'undefined') return startPolling();
+      try {
+        const { ticket } = await api<{ ticket: string }>('/notifications/stream-ticket', { method: 'POST', body: {} });
+        if (stopped) return;
+        es = new EventSource(`/api/notifications/stream?ticket=${encodeURIComponent(ticket)}`);
+        es.onmessage = (e) => {
+          failures = 0;
+          try { setUnread((JSON.parse(e.data) as { total: number }).total); } catch { /* 忽略坏数据 */ }
+        };
+        es.onerror = () => {
+          // 票据一次性,不能让浏览器自动重连,关闭后重新换票据
+          es?.close();
+          es = null;
+          if (!stopped) fail();
+        };
+      } catch {
+        fail();
+      }
+    };
+    void connect();
+
+    return () => {
+      stopped = true;
+      es?.close();
+      clearTimeout(retryTimer);
+      clearInterval(pollTimer);
+    };
+  }, [refresh]);
 
   const loadList = () => api<Paged<Notice>>('/notifications', { query: { pageSize: 8 } }).then((r) => setList(r.items)).catch(() => {});
 

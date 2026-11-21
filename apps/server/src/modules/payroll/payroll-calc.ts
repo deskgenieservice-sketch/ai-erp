@@ -1,16 +1,17 @@
 // ============================================================
 // 工资计算(纯函数,不读库;参数来自 Setting payroll:params,可在工资设置里改)
 // 两套个税口径,按员工档案 taxScheme 选择:
-//   NG_PAYE  尼日利亚 Nigeria Tax Act 2025(2026-01-01 起):年化计算
-//            应税年收入 = 12 ×(固定月薪 − 雇员养老金 − NHF)− 租金减免(年租金 × 20%,上限 ₦500,000)
-//            月 PAYE = 年税额 / 12;奖金等一次性收入:PIT(应税 + 奖金)− PIT(应税),全额计入当月
+//   NG_PAYE  尼日利亚 Nigeria Tax Act 2025(2026-01-01 起):累计预测法
+//            固定月应税 r = 固定月薪 − 雇员养老金 − NHF;N = 本年在职月数(按入职 / 离职日期),k = 本年已发薪月数(含本月)
+//            预测年应税 P = 本年已发固定应税 + r ×(N − k + 1 中尚未发的月数)− 租金减免(年租金 × 20%,上限 ₦500,000)
+//            截至本月应扣 = PIT(P) × k / N + [PIT(P + 本年累计奖金) − PIT(P)];本月 PAYE = 截至本月应扣 − 本年已扣(不为负)
+//            工资不变时每月 = PIT(P) / N;年中调薪 / 补发自动在当月追补;奖金当月一次扣足
 //            养老金(PRA 2014)基数 = 基本工资 + 住房 + 交通,雇员 8% / 雇主 10%;NHF = 基本工资 × 2.5%;NSITF 雇主 1% × 应发
 //   CN_IIT   中国居民个人工资薪金累计预扣法:
 //            累计应纳税所得额 = 累计收入 − 累计减除费用(5000 × 月数)− 累计专项扣除(个人社保公积金)− 累计专项附加扣除
 //            本月预扣 = 累计应纳税所得额 × 预扣率 − 速算扣除数 − 已预扣
 //   NONE     不代扣个税(如外部顾问另行处理)
-// ponytail: NG 用的是「年化 ÷ 12」法,年中调薪不会回溯调整前几个月已扣税额;年末汇算差额需人工处理。
-//           真要逐月精确,改成「累计应税 − 已扣」的累计法(和 CN_IIT 同结构)即可。
+// ponytail: NG 多扣不退(本月应扣为负时记 0,差额在后续月份自然冲抵);年终离职等情况的最终汇算仍需人工核对。
 // ============================================================
 
 export type TaxScheme = 'NG_PAYE' | 'CN_IIT' | 'NONE';
@@ -108,13 +109,37 @@ export interface PayInput {
   cnSpecialDeduction: number;
 }
 
-/** CN 累计预扣需要的本年此前数据(同一员工本年已审批工资表) */
-export interface CnYtd {
-  /** 本年此前月份数(含任职月份;本月另计 1) */
+/** 累计计算需要的本年此前数据(同一员工本年已审批工资表,不含本期) */
+export interface Ytd {
+  /** 本年此前已发薪月数 */
   months: number;
+  /** CN:累计收入 / 累计减除 */
   income: number;
   deductions: number;
+  /** NG:累计固定月应税(应发 − 奖金 − 养老金 − NHF)、累计奖金 */
+  regular: number;
+  bonus: number;
   taxWithheld: number;
+}
+/** @deprecated 兼容旧名 */
+export type CnYtd = Ytd;
+
+/** NG 预测法需要的在职信息:本期月份(1-12)与本年在职月数 */
+export interface NgTiming {
+  month: number;
+  /** 本年在职月数(入职月 / 1 月 起,到离职月 / 12 月 止) */
+  employedMonths: number;
+  /** 本期之后本年还会在职的月数 */
+  remaining: number;
+}
+
+/** 由期间与入职 / 离职日期算在职月数 */
+export function ngTiming(period: string, joinDate: Date | null, leaveDate: Date | null): NgTiming {
+  const year = Number(period.slice(0, 4));
+  const month = Number(period.slice(5, 7));
+  const first = joinDate && joinDate.getUTCFullYear() === year ? joinDate.getUTCMonth() + 1 : 1;
+  const last = leaveDate && leaveDate.getUTCFullYear() === year ? leaveDate.getUTCMonth() + 1 : 12;
+  return { month, employedMonths: Math.max(1, last - first + 1), remaining: Math.max(0, last - month) };
 }
 
 export interface PayResult {
@@ -131,7 +156,7 @@ export interface PayResult {
   cnDeductions: number;
 }
 
-export function computePay(p: PayInput, params: PayrollParams, ytd?: CnYtd): PayResult {
+export function computePay(p: PayInput, params: PayrollParams, ytd?: Ytd, timing?: NgTiming): PayResult {
   const fixed = p.basic + p.housing + p.transport + p.otherAllowance;
   const grossPay = r2(fixed + p.bonus);
   const pensionBase = p.basic + p.housing + p.transport;
@@ -145,14 +170,22 @@ export function computePay(p: PayInput, params: PayrollParams, ytd?: CnYtd): Pay
   let taxableMonthly = 0;
   let cnDeductions = 0;
   if (p.scheme === 'NG_PAYE') {
+    const y = ytd ?? { months: 0, income: 0, deductions: 0, regular: 0, bonus: 0, taxWithheld: 0 };
+    const t = timing ?? { month: 1, employedMonths: 12, remaining: 11 };
     const rentRelief = Math.min((p.annualRent * ng.rentReliefRate) / 100, ng.rentReliefCap);
-    const annualTaxable = Math.max(0, 12 * (fixed - pensionEE - nhf) - rentRelief);
-    const regular = progressiveTax(annualTaxable, ng.bands) / 12;
-    const extra = p.bonus > 0 ? progressiveTax(annualTaxable + p.bonus, ng.bands) - progressiveTax(annualTaxable, ng.bands) : 0;
-    paye = r2(regular + extra);
-    taxableMonthly = r2(annualTaxable / 12 + p.bonus);
+    const regularNow = fixed - pensionEE - nhf;
+    const k = y.months + 1;
+    // 系统启用前 / 无工资表的在职月份按本月固定应税估算
+    const unpaid = Math.max(0, t.employedMonths - k - t.remaining);
+    const n = k + t.remaining + unpaid;
+    const projected = Math.max(0, y.regular + regularNow * (1 + t.remaining + unpaid) - rentRelief);
+    const bonusYtd = y.bonus + p.bonus;
+    const due = (progressiveTax(projected, ng.bands) * k) / n
+      + (bonusYtd > 0 ? progressiveTax(projected + bonusYtd, ng.bands) - progressiveTax(projected, ng.bands) : 0);
+    paye = r2(Math.max(0, due - y.taxWithheld));
+    taxableMonthly = r2(regularNow + p.bonus);
   } else if (p.scheme === 'CN_IIT') {
-    const y = ytd ?? { months: 0, income: 0, deductions: 0, taxWithheld: 0 };
+    const y = ytd ?? { months: 0, income: 0, deductions: 0, regular: 0, bonus: 0, taxWithheld: 0 };
     cnDeductions = r2(params.cn.monthlyThreshold + p.cnSocialEE + p.cnSpecialDeduction + pensionEE + nhf);
     const taxable = y.income + grossPay - (y.deductions + cnDeductions);
     paye = r2(Math.max(0, cnCumulativeTax(taxable, params.cn.brackets) - y.taxWithheld));

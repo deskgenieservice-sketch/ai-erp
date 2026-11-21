@@ -1,6 +1,6 @@
 // 数据维护台:库/附件概览、备份与下载、索引重建、数据表占用
-import { CloudDownloadOutlined, DatabaseOutlined, ReloadOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Card, Col, Row, Space, Statistic, Table, Tag, Typography } from 'antd';
+import { CloudDownloadOutlined, DatabaseOutlined, DeleteOutlined, ReloadOutlined } from '@ant-design/icons';
+import { Alert, App, Button, Card, Col, Popconfirm, Row, Space, Statistic, Table, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -10,6 +10,8 @@ import { useApi } from '../../utils/useApi';
 
 interface TableStat { name: string; rows: number; size: number }
 interface Backup { name: string; size: number; createdAt: string; kind: 'db' | 'files' }
+interface OrphanItem { kind: 'record' | 'file'; id: string | null; docType: string | null; docId: string | null; fileName: string | null; path: string; size: number; createdAt: string }
+interface OrphanResult { count: number; totalBytes: number; items: OrphanItem[] }
 interface Overview { dbSize: number; uploadsSize: number; tables: TableStat[]; backups: Backup[]; backupDailyAt: string; backupKeepDays: number }
 
 /** 字节格式化为 B/KB/MB/GB */
@@ -24,6 +26,7 @@ export default function MaintenancePage() {
   const { t } = useTranslation();
   const { message } = App.useApp();
   const { data, loading, reload } = useApi(() => api<Overview>('/system/maintenance/overview'), []);
+  const orphans = useApi(() => api<OrphanResult>('/system/maintenance/orphan-attachments'), []);
   const [busy, setBusy] = useState<string | null>(null);
 
   /** 统一执行维护动作:按钮 loading + 错误提示 */
@@ -52,6 +55,12 @@ export default function MaintenancePage() {
   const reindexKb = () => run('kb', async () => {
     const r = await api<{ docs: number; chunks: number; embedded: number }>('/system/maintenance/reindex-kb', { method: 'POST' });
     message.success(t('maint.reindexKbDone', r));
+  });
+
+  const purgeOrphans = () => run('orphan', async () => {
+    const r = await api<{ records: number; files: number; bytes: number }>('/system/maintenance/orphan-attachments/purge', { method: 'POST' });
+    message.success(t('maint.orphanDone', { records: r.records, files: r.files, size: bytes(r.bytes) }));
+    await Promise.all([orphans.reload(), reload()]);
   });
 
   const downloadBackup = (name: string) => run(`dl:${name}`, () => download(`/system/maintenance/backups/${encodeURIComponent(name)}`, name));
@@ -113,6 +122,25 @@ export default function MaintenancePage() {
           <Button icon={<ReloadOutlined />} loading={busy === 'search'} onClick={reindexSearch}>{t('maint.reindexSearch')}</Button>
           <Button icon={<ReloadOutlined />} loading={busy === 'kb'} onClick={reindexKb}>{t('maint.reindexKb')}</Button>
         </Space>
+      </Card>
+
+      <Card
+        size="small"
+        title={t('maint.orphan')}
+        extra={(
+          <Popconfirm
+            title={t('maint.orphanConfirm', { count: orphans.data?.count ?? 0, size: bytes(orphans.data?.totalBytes ?? 0) })}
+            okButtonProps={{ danger: true }} onConfirm={purgeOrphans} disabled={!orphans.data?.count}
+          >
+            <Button danger icon={<DeleteOutlined />} loading={busy === 'orphan'} disabled={!orphans.data?.count}>{t('maint.orphanPurge')}</Button>
+          </Popconfirm>
+        )}
+      >
+        <Typography.Paragraph type="secondary">{t('maint.orphanDesc')}</Typography.Paragraph>
+        <Row gutter={12}>
+          <Col xs={12} xl={6}><Statistic title={t('maint.orphanCount')} value={orphans.data?.count ?? 0} /></Col>
+          <Col xs={12} xl={6}><Statistic title={t('maint.orphanSize')} value={bytes(orphans.data?.totalBytes ?? 0)} /></Col>
+        </Row>
       </Card>
 
       <Card size="small" title={t('maint.tables')}>

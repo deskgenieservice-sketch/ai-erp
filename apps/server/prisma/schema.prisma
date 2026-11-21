@@ -2115,6 +2115,52 @@ model FixedAsset {
   @@index([status])
 }
 
+/// 资产变更单:追加原值 / 调整年限与残值率 / 计提减值 / 调拨;审批后回写卡片并生成凭证,折旧从生效期间起分段计算
+model AssetChange {
+  id                   String   @id @default(cuid())
+  docNo                String   @unique
+  docDate              DateTime @db.Date
+  status               String   @default("draft")
+  deptId               String
+  ownerId              String
+  createdById          String
+  wfInstanceId         String?
+  assetId              String
+  effectivePeriod      String // 生效期间 YYYY-MM
+  reason               String
+  addCost              Decimal  @default(0) @db.Decimal(18, 2) // 追加原值(原币)
+  addCostBase          Decimal  @default(0) @db.Decimal(18, 2) // 追加原值(本位币)
+  fundingSource        String   @default("bank")
+  partnerId            String?
+  newUsefulLifeMonths  Int?
+  newSalvageRate       Decimal? @db.Decimal(6, 2)
+  impairment           Decimal  @default(0) @db.Decimal(18, 2) // 本次计提减值(本位币)
+  toDeptId             String?
+  toProjectId          String?
+  clearProject         Boolean  @default(false)
+  toOwnerId            String?
+  toLocation           String?
+  fromDeptId           String? // 变更前归属(审批时刷新)
+  fromProjectId        String?
+  fromOwnerId          String?
+  fromLocation         String?
+  projectChanged       Boolean  @default(false)
+  costBefore           Decimal  @default(0) @db.Decimal(18, 2) // 生效前一期末快照
+  accumBefore          Decimal  @default(0) @db.Decimal(18, 2)
+  impairBefore         Decimal  @default(0) @db.Decimal(18, 2)
+  netBefore            Decimal  @default(0) @db.Decimal(18, 2)
+  monthsDoneBefore     Int      @default(0)
+  currency             String
+  rate                 Decimal  @db.Decimal(18, 6)
+  totalAmount          Decimal  @default(0) @db.Decimal(18, 2)
+  baseAmount           Decimal  @default(0) @db.Decimal(18, 2)
+  remark               String?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  @@index([assetId, status])
+}
+
 // ============ 税务 ============
 
 /// 税码:税种 + 税率 + 对应科目;凭证分录可带税码与计税依据,税务台账据此汇总

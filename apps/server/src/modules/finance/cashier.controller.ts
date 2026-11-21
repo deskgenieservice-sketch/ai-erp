@@ -36,10 +36,15 @@ export class CashierController {
 
   @Post(':bankId/statements/import')
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_FILE } }))
-  importStatements(@CurrentUser() u: AuthUser, @Param('bankId') bankId: string, @UploadedFile() file: Express.Multer.File | undefined) {
+  importStatements(
+    @CurrentUser() u: AuthUser,
+    @Param('bankId') bankId: string,
+    @UploadedFile() file: Express.Multer.File | undefined,
+    @Body(new ZodPipe(z.object({ dateOrder: z.enum(['auto', 'DMY', 'MDY', 'YMD']).optional() }))) dto: { dateOrder?: 'auto' | 'DMY' | 'MDY' | 'YMD' },
+  ) {
     if (!file) throw new BizException('validation.failed');
     // multer 按 latin1 解码文件名,中文名需转回 UTF-8
-    return this.cashier.importStatements(u, bankId, { buffer: file.buffer, originalname: Buffer.from(file.originalname, 'latin1').toString('utf8') });
+    return this.cashier.importStatements(u, bankId, { buffer: file.buffer, originalname: Buffer.from(file.originalname, 'latin1').toString('utf8') }, dto.dateOrder);
   }
 
   @Post(':bankId/statements/delete')

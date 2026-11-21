@@ -288,7 +288,9 @@ Enter assets bought before go-live as opening assets with their accumulated depr
 - "Run depreciation" creates pending vouchers: Dr admin expense - depreciation (by department), or Dr contract cost - depreciation & plant for plant on construction projects (posted to the project ledger); Cr accumulated depreciation. A period is never posted twice; reverse or void the voucher to rerun.
 - "Dispose": enter the date and a note to post Dr accumulated depreciation and assets in disposal / Cr fixed assets. Record proceeds, costs and the gain or loss with a separate voucher from "assets in disposal".
 
-Not yet supported: units-of-production or accelerated methods, asset changes (cost or life adjustments), impairment.
+**Asset change** ("Finance → Asset Change", permission `finance:asset`): adjust the cost or useful life of a posted asset. Once approved, depreciation follows the new basis from the next period, with an adjustment voucher where needed.
+
+Not yet supported: units-of-production or accelerated methods, impairment.
 
 ## Cash flow statement
 
@@ -315,4 +317,40 @@ A tag shows whether the net increase agrees with the actual change in cash accou
 - WHT schedule: totals per partner for WHT withheld (remit and issue credit notes) or deducted by customers (collect credit notes), with TINs from the partner master.
 - Export Excel: code summary, tax lines, WHT withheld schedule and WHT credit schedule.
 
-Not yet supported: automatic tax on sales / purchase documents (tax is entered on vouchers for now), invoice management and verification, returns for income tax, stamp duty and other taxes.
+**Automatic tax**: lines on sales / purchase documents carry a tax code (the default tax code in Finance Settings is used when neither the line nor the item has one); shipment / receipt vouchers split output / input tax by tax code automatically, so tax no longer needs to be keyed on vouchers.
+
+Not yet supported: input VAT verification, returns for income tax, stamp duty and other taxes.
+
+## Invoice registration
+
+Sales invoices (issued to customers) and purchase invoices (received from suppliers) are a ledger with reconciliation only and generate no voucher; output / input tax is already recognised in the shipment / receipt vouchers.
+
+1. Open "Finance → Sales Invoice / Purchase Invoice" (permission `finance:invoice`), or push from a sales contract / delivery note / purchase order / goods receipt with "Register Sales / Purchase Invoice"; the remaining uninvoiced amount is filled in;
+2. Select the partner and enter invoice number, date, net amount, tax amount and tax code;
+3. Submit for approval; once approved the invoiced amount is written back to the source document;
+4. In "Tax Ledger → Invoice reconciliation" compare book tax with registered invoice tax by period.
+
+Notes: cumulative invoices cannot exceed the source document total; tax must match net amount × rate (tolerance 1.00); an invoice number cannot repeat for the same partner and direction (rejected / voided ones excepted).
+
+## IFRS statements
+
+Use "Standard" at the top of the Financial Statements page to switch between China CAS and IFRS (the choice is remembered).
+
+1. Select the book and period;
+2. Switch to IFRS to see the Statement of Financial Position and Profit or Loss and OCI (IAS 1 layout), drawn from the same ledger as CAS;
+3. To report in another currency select "Presentation currency"; leave empty for the base currency;
+4. Export to Excel if needed.
+
+Notes: translation is simplified (closing / monthly rates) and does not replace formal consolidation; switching the standard does not change ledger data.
+
+## Payroll
+
+Entries: "Payroll Profiles", "Payroll Settings" and "Payroll" under Finance; employees view their own slips in "My Payslips".
+
+1. "Payroll Profiles": maintain basic salary, allowances and tax scheme (Nigeria / China) per employee;
+2. "Payroll Settings": review and maintain pension, NHF and NSITF rates and tax bands;
+3. "Payroll": create a payroll sheet (one period × one pay currency); the system calculates from profiles and parameters, then enter bonus and other deductions and submit;
+4. Approval generates the accrual voucher (Dr admin expense - payroll or contract cost - labour; Cr payroll payable, withholding tax, pension, etc.);
+5. After payment, "Mark paid" on the sheet generates the payment voucher (Dr payroll payable, Cr bank).
+
+Notes: pension / NHF / NSITF rates must be checked by Finance against the latest regulations and can be changed in "Payroll Settings"; creating a payroll sheet requires the HR officer role; employees see only their own payslips.

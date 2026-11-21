@@ -12,10 +12,11 @@ import { DomainEvents } from '../../core/events';
 import { Registry } from '../../core/registry';
 import { DocEngineService } from '../docengine/doc-engine.service';
 import { FINANCE_DEFS } from './finance.defs';
+import { assetChange } from './asset-change.defs';
 import { INVOICE_DEFS } from './invoice.defs';
 import { CONNECTOR_SECRETS } from './connectors';
 import { revaluationRows } from './fx-revaluation';
-import { DEFAULT_ACCOUNT_KEYS, FinanceSettings } from './posting';
+import { DEFAULT_ACCOUNT_KEYS, FinanceSettings, MANUAL_RULES, POSTING_RULES } from './posting';
 import { ArapController } from './arap.controller';
 import { AssetController, AssetService } from './asset.service';
 import { TaxController, TaxService } from './tax.service';
@@ -95,6 +96,16 @@ function voucherWhere(q: z.infer<typeof voucherQuery>): Prisma.VoucherWhereInput
     ...(q.keyword ? { OR: [{ voucherNo: { contains: q.keyword } }, { sourceNo: { contains: q.keyword } }, { summary: { contains: q.keyword } }] } : {}),
   };
 }
+
+// 手工发起的凭证类型不在单据注册表里,用固定名称
+const MANUAL_SOURCE_NAMES: Record<string, { nameZh: string; nameEn: string }> = {
+  depreciation: { nameZh: '资产折旧', nameEn: 'Depreciation' },
+  pl_closing: { nameZh: '损益结转', nameEn: 'P&L closing' },
+  fx_revaluation: { nameZh: '汇兑重估', nameEn: 'FX revaluation' },
+  vat_transfer: { nameZh: '增值税结转', nameEn: 'VAT transfer' },
+  asset_disposal: { nameZh: '资产处置', nameEn: 'Asset disposal' },
+  payroll_payment: { nameZh: '工资发放', nameEn: 'Payroll payment' },
+};
 
 @Controller('finance')
 class FinanceController {
@@ -178,6 +189,18 @@ class FinanceController {
   }
 
   // ---------------- 凭证 ----------------
+
+  /** 凭证来源单据类型(供凭证页筛选下拉):取已接入凭证规则的类型 */
+  @Get('voucher-source-types')
+  @RequirePerm('finance:voucher:view')
+  voucherSourceTypes() {
+    const docs = new Map(this.registry.listDocTypes().map((d) => [d.code, d]));
+    return Object.keys(POSTING_RULES).map((code) => {
+      const d = docs.get(code);
+      const m = MANUAL_RULES.has(code) ? MANUAL_SOURCE_NAMES[code] : undefined;
+      return { code, nameZh: d?.nameZh ?? m?.nameZh ?? code, nameEn: d?.nameEn ?? m?.nameEn ?? code };
+    });
+  }
 
   @Get('vouchers')
   @RequirePerm('finance:voucher:view')
@@ -393,7 +416,7 @@ export class FinanceModule implements OnModuleInit {
   ) {}
 
   onModuleInit() {
-    [...FINANCE_DEFS, ...INVOICE_DEFS].forEach((d) => this.engine.register(d));
+    [...FINANCE_DEFS, ...INVOICE_DEFS, assetChange].forEach((d) => this.engine.register(d));
 
     // 业务单据审批通过 → 自动生成凭证(失败只记日志,可在凭证管理里「补生成」)
     this.events.on('workflow.finished', async (p) => {
@@ -410,7 +433,7 @@ export class FinanceModule implements OnModuleInit {
       nameZh: '财务协同',
       nameEn: 'Finance',
       permissions: [
-        ...[...FINANCE_DEFS, ...INVOICE_DEFS].flatMap((d) => [
+        ...[...FINANCE_DEFS, ...INVOICE_DEFS, assetChange].flatMap((d) => [
           { code: `${d.perm}:view`, nameZh: `${d.nameZh}-查看`, nameEn: `${d.nameEn} - view` },
           { code: `${d.perm}:create`, nameZh: `${d.nameZh}-新建/提交`, nameEn: `${d.nameEn} - create & submit` },
         ]),
@@ -420,7 +443,7 @@ export class FinanceModule implements OnModuleInit {
         { code: 'finance:cashier', nameZh: '出纳(资金日报、日记账、银行对账)', nameEn: 'Cashier (fund report, journals, bank reconciliation)' },
       ],
       apps: [
-        ...[...FINANCE_DEFS, ...INVOICE_DEFS].map((d) => ({
+        ...[...FINANCE_DEFS, ...INVOICE_DEFS, assetChange].map((d) => ({
           code: d.code, category: d.app.category, nameZh: d.nameZh, nameEn: d.nameEn, icon: d.app.icon, color: d.app.color,
           route: `/biz/${d.code}`, status: 'ready' as const, perm: `${d.perm}:view`, sort: d.app.sort,
         })),
