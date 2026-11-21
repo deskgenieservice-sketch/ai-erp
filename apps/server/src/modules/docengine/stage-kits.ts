@@ -28,6 +28,7 @@ export const contractAttachments = (requireBody: boolean): AttachmentType[] => [
   att('signed', '签署版', 'Signed Copy', { stage: 'sign' }),
   att('related', '相关资料', 'Supporting Documents'),
   att('translation', '合同译文', 'Translation'),
+  att('template', '合同范本', 'Contract Template'),
 ];
 
 // ---------------- 付款 ----------------

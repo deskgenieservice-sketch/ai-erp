@@ -12,6 +12,7 @@ export const GENERIC_ATTACHMENT_TYPES: AttachmentType[] = [
   { key: 'approval', labelZh: '批复文件', labelEn: 'Approval Document' },
   { key: 'sealed', labelZh: '盖章件', labelEn: 'Sealed Copy' },
   { key: 'result', labelZh: '办理结果', labelEn: 'Handling Result' },
+  { key: 'compare_report', labelZh: '比对报告', labelEn: 'Comparison Report' },
 ];
 
 export const GENERIC_STAGES: StageDef[] = [

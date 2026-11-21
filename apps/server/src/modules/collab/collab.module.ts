@@ -20,6 +20,7 @@ import { AuditService } from '../../core/core.module';
 import { DocAccessService } from '../../core/doc-access';
 import { DomainEvents } from '../../core/events';
 import { ReminderController, ReminderService } from './reminders';
+import { DocCompareController, DocCompareService } from './doc-compare';
 import { Registry } from '../../core/registry';
 
 // ---------------- 消息 ----------------
@@ -409,8 +410,8 @@ class LinkController {
 
 @Global()
 @Module({
-  controllers: [NotificationController, CommentController, AttachmentController, LinkController, ReminderController],
-  providers: [NotifyService, NotifyStreamService, DocLinkService, ReminderService],
-  exports: [NotifyService, DocLinkService, ReminderService],
+  controllers: [NotificationController, CommentController, AttachmentController, LinkController, ReminderController, DocCompareController],
+  providers: [NotifyService, NotifyStreamService, DocLinkService, ReminderService, DocCompareService],
+  exports: [NotifyService, DocLinkService, ReminderService, DocCompareService],
 })
 export class CollabModule {}

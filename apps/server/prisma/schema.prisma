@@ -2693,3 +2693,27 @@ model ContractApprovalLine {
 
   @@index([docId])
 }
+
+/// 文件对比记录(调用 doc-diff 服务):签署版 vs 审批时的合同正文、正文 vs 范本,或手动选两份附件
+model DocCompare {
+  id                 String   @id @default(cuid())
+  docType            String
+  docId              String
+  /// signed_vs_body 签署版对审批版 / body_vs_template 正文对范本 / manual 手动
+  kind               String
+  aAttachmentId      String
+  bAttachmentId      String
+  /// done / failed / unavailable(服务未配置或连不上)
+  status             String
+  similarity         Decimal? @db.Decimal(6, 2)
+  /// 统计:critical 关键 / wording 表述 / missing 缺失 / added 新增 / total
+  stats              Json?
+  /// 差异摘要(最多 100 条):{ kind, anchor, a, b }
+  diffs              Json?
+  reportAttachmentId String?
+  error              String?
+  createdById        String?
+  createdAt          DateTime @default(now())
+
+  @@index([docType, docId])
+}
