@@ -1,8 +1,12 @@
-// 通讯录列表(消息页左栏的「通讯录」页签):按部门分组,一行一人;点某个人由父组件打开与他的对话
+// 通讯录(消息页左栏的「通讯录」页签),两种显示,可切换并记住选择:
+//   层级:集团 → 分公司 → 部门 → 人员,逐级展开(兼职人员在兼职部门下也出现,标「兼」)
+//   平铺:按部门分组全部铺开,组标题是完整部门路径
+// 点某个人由父组件打开与他的对话
 // 系统管理账号(超级管理员、三员)后端已过滤,不在通讯录里
-import { MailOutlined, PhoneOutlined, SearchOutlined } from '@ant-design/icons';
-import { Avatar, Empty, Input, Spin, Tag, TreeSelect, theme } from 'antd';
-import { useMemo, useState } from 'react';
+import { ApartmentOutlined, BankOutlined, MailOutlined, PhoneOutlined, SearchOutlined, UnorderedListOutlined } from '@ant-design/icons';
+import { Avatar, Empty, Input, Segmented, Spin, Tag, Tooltip, Tree, TreeSelect, theme } from 'antd';
+import type { DataNode } from 'antd/es/tree';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../api/client';
 import { useAuth } from '../../auth/AuthProvider';
@@ -23,6 +27,14 @@ export function ContactList({ activePeerId, opening, onPick }: { activePeerId?: 
   const { me } = useAuth();
   const [kw, setKw] = useState('');
   const [deptId, setDeptId] = useState<string | undefined>();
+  const [mode, setMode] = useState<'tree' | 'flat'>(() => {
+    try { return localStorage.getItem('erp_contacts_mode') === 'flat' ? 'flat' : 'tree'; } catch { return 'tree'; }
+  });
+  const changeMode = (m: 'tree' | 'flat') => {
+    setMode(m);
+    try { localStorage.setItem('erp_contacts_mode', m); } catch { /* 浏览器禁用存储时只在本次生效 */ }
+  };
+  const [expanded, setExpanded] = useState<string[] | null>(null);
   const dir = useApi(() => api<Directory>('/iam/directory'), []);
   const orgs = useMemo(() => dir.data?.orgs ?? [], [dir.data]);
   const tree = useMemo(() => buildOrgTree(orgs), [orgs]);
@@ -64,9 +76,69 @@ export function ContactList({ activePeerId, opening, onPick }: { activePeerId?: 
     return [...m.entries()].sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0]));
   }, [users, orgs]);
 
+  // ---------------- 层级模式 ----------------
+  const filtering = !!k || !!deptId;
+  const person = (u: DirUser, partTime: boolean) => {
+    const self = u.id === me?.id;
+    return (
+      <span className="flex items-center gap-2 py-0.5 min-w-0">
+        <Avatar size="small" style={{ background: self ? token.colorTextQuaternary : token.colorPrimary, flexShrink: 0 }}>{firstChar(pickName(u))}</Avatar>
+        <span className="truncate"><b>{pickName(u)}</b></span>
+        {partTime && <Tag className="!m-0 !text-[10px] !leading-4 !px-1">{t('org2.dirPartTimeShort')}</Tag>}
+        {self && <Tag className="!m-0 !text-[10px] !leading-4 !px-1">{t('org2.dirMe')}</Tag>}
+        <span className="truncate text-xs" style={{ color: token.colorTextSecondary }}>{posText(u)}</span>
+        {opening === u.id && <Spin size="small" />}
+      </span>
+    );
+  };
+  const orgTree = useMemo(() => {
+    // 子树里的人数(按人去重,主部门 + 兼职部门都算)
+    const countOf = (id: string): Set<string> => {
+      const set = new Set<string>();
+      for (const u of users) if (u.deptId === id || u.partTimeDeptIds.includes(id)) set.add(u.id);
+      for (const c of orgs.filter((o) => o.parentId === id)) countOf(c.id).forEach((x) => set.add(x));
+      return set;
+    };
+    const build = (o: OrgRow): DataNode | null => {
+      const kids = orgs.filter((x) => x.parentId === o.id).map(build).filter(Boolean) as DataNode[];
+      const members = users
+        .filter((u) => u.deptId === o.id || u.partTimeDeptIds.includes(o.id))
+        .sort((a, b) => Number(a.deptId !== o.id) - Number(b.deptId !== o.id))
+        .map((u): DataNode => ({ key: `u:${u.id}:${o.id}`, isLeaf: true, selectable: u.id !== me?.id, title: person(u, u.deptId !== o.id) }));
+      const n = countOf(o.id).size;
+      // 通讯录只列有人员的部门(完整部门架构在「组织架构」页维护)
+      if (!n) return null;
+      const icon = o.type === 'company' ? <BankOutlined /> : <ApartmentOutlined />;
+      return {
+        key: `o:${o.id}`,
+        title: <span className="flex items-center gap-1">{icon}<b>{pickName(o)}</b><span className="text-xs" style={{ color: token.colorTextTertiary }}>({n})</span></span>,
+        children: [...members, ...kids],
+      };
+    };
+    return orgs.filter((o) => !o.parentId || !orgs.some((x) => x.id === o.parentId)).map(build).filter(Boolean) as DataNode[];
+  }, [users, orgs, filtering, opening, me?.id, token]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 默认展开集团与分公司(看得到各部门),部门收起;搜索 / 筛选时全部展开
+  const defaultExpanded = useMemo(() => orgs.filter((o) => o.type === 'company').map((o) => `o:${o.id}`), [orgs]);
+  const allOrgKeys = useMemo(() => orgs.map((o) => `o:${o.id}`), [orgs]);
+  useEffect(() => { if (filtering) setExpanded(null); }, [filtering]);
+  const expandedKeys = filtering ? allOrgKeys : expanded ?? defaultExpanded;
+  const pickByKey = (key: string) => {
+    const id = key.split(':')[1];
+    const u = (dir.data?.users ?? []).find((x) => x.id === id);
+    if (u && u.id !== me?.id) onPick(u);
+  };
+  const activeKeys = activePeerId ? orgs.map((o) => `u:${activePeerId}:${o.id}`) : [];
+
   return (
     <div className="flex flex-col h-full">
-      <div className="px-2 pb-2 flex gap-2">
+      <div className="px-2 pb-2 flex gap-2 items-center">
+        <Segmented
+          size="small" value={mode} onChange={(v) => changeMode(v as 'tree' | 'flat')}
+          options={[
+            { value: 'tree', icon: <Tooltip title={t('org2.dirModeTree')}><ApartmentOutlined /></Tooltip> },
+            { value: 'flat', icon: <Tooltip title={t('org2.dirModeFlat')}><UnorderedListOutlined /></Tooltip> },
+          ]}
+        />
         <Input allowClear size="small" prefix={<SearchOutlined />} placeholder={t('org2.dirSearchPh')} value={kw} onChange={(e) => setKw(e.target.value)} />
         <TreeSelect
           allowClear treeDefaultExpandAll size="small" placeholder={t('org2.dirAll')} style={{ width: 120, flexShrink: 0 }}
@@ -75,7 +147,19 @@ export function ContactList({ activePeerId, opening, onPick }: { activePeerId?: 
       </div>
       <div className="flex-1 overflow-auto">
         <Spin spinning={dir.loading}>
-          {users.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} /> : groups.map(([gid, list]) => (
+          {users.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} /> : mode === 'tree' ? (
+            <Tree
+              blockNode showLine={{ showLeafIcon: false }} className="px-1"
+              treeData={orgTree} expandedKeys={expandedKeys} selectedKeys={activeKeys}
+              onExpand={(keys) => setExpanded(keys.map(String))}
+              onSelect={(_keys, info) => {
+                const key = String(info.node.key);
+                if (key.startsWith('u:')) pickByKey(key);
+                // 点部门名称 = 展开 / 收起
+                else if (!filtering) setExpanded(expandedKeys.includes(key) ? expandedKeys.filter((x) => x !== key) : [...expandedKeys, key]);
+              }}
+            />
+          ) : groups.map(([gid, list]) => (
             <div key={gid}>
               <div className="px-3 py-1 text-xs" style={{ background: token.colorFillQuaternary, color: token.colorTextSecondary }}>
                 {deptPath(gid) || '-'} · {list.length}

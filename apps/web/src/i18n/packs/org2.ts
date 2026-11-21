@@ -9,7 +9,7 @@ const pack = {
       roleCodes: '默认角色', roleCodesHint: '任职人自动带出这些角色(修改需安全管理员权限)', holders: '任职人', active: '启用', sort: '排序',
       description: '说明', newPos: '新增岗位', editPos: '编辑岗位', primaryTag: '主岗', noHolders: '空缺',
       // 通讯录
-      dirTitle: '通讯录', dirOrgs: '组织', dirAll: '全部', dirSearchPh: '姓名 / 电话 / 邮箱 / 岗位', dirMe: '我', dirName: '姓名', dirPosition: '岗位',
+      dirTitle: '通讯录', dirOrgs: '组织', dirAll: '全部', dirSearchPh: '姓名 / 电话 / 邮箱 / 岗位', dirMe: '我', dirPartTimeShort: '兼', dirModeTree: '层级显示(集团 → 分公司 → 部门 → 人员)', dirModeFlat: '平铺显示(按部门全部展开)', dirName: '姓名', dirPosition: '岗位',
       dirPhone: '电话', dirEmail: '邮箱', dirPrimary: '主岗', dirPartTime: '兼岗', dirCount: '共 {{n}} 人',
       // 印章台账
       sealTitle: '印章台账', sealCode: '编码', sealName: '印章名称', sealKind: '类型', sealCompany: '所属公司', sealKeeperPos: '保管岗位',
@@ -39,7 +39,7 @@ const pack = {
       dept: 'Department', reportsTo: 'Reports to', noReportsTo: 'None (top position)', headcount: 'Headcount', occupied: 'Filled', vacancy: 'Vacant',
       roleCodes: 'Default roles', roleCodesHint: 'Holders get these roles automatically (changing requires the security administrator)', holders: 'Holders', active: 'Active', sort: 'Sort',
       description: 'Description', newPos: 'New Position', editPos: 'Edit Position', primaryTag: 'Primary', noHolders: 'Vacant',
-      dirTitle: 'Directory', dirOrgs: 'Organization', dirAll: 'All', dirSearchPh: 'Name / phone / email / position', dirMe: 'Me', dirName: 'Name', dirPosition: 'Position',
+      dirTitle: 'Directory', dirOrgs: 'Organization', dirAll: 'All', dirSearchPh: 'Name / phone / email / position', dirMe: 'Me', dirPartTimeShort: 'PT', dirModeTree: 'Hierarchy (group → company → dept → people)', dirModeFlat: 'Flat (all departments expanded)', dirName: 'Name', dirPosition: 'Position',
       dirPhone: 'Phone', dirEmail: 'Email', dirPrimary: 'Primary', dirPartTime: 'Concurrent', dirCount: '{{n}} people',
       sealTitle: 'Seal Register', sealCode: 'Code', sealName: 'Seal name', sealKind: 'Type', sealCompany: 'Company', sealKeeperPos: 'Custodian position',
       sealKeepers: 'Current custodians', sealRemark: 'Remark', sealActive: 'Active', newSeal: 'New Seal', editSeal: 'Edit Seal', noKeeper: 'Nobody in post',
