@@ -241,7 +241,7 @@ export const POSTING_RULES: Record<string, PostingRule> = {
     const aux = { projectId: b.projectId, employeeId: b.ownerId, deptId: b.deptId };
     return {
       date: b.paidDate ?? b.docDate, summary: `员工借款 ${b.purpose}`, sourceNo: b.docNo, attachments: 0,
-      groups: [{ projectId: b.projectId, lines: [ctx.dr(`借款 ${b.purpose}`, ctx.account('employeeLoan'), b.totalAmount, cur, aux), ctx.cr(`借款 ${b.purpose}`, await ctx.bank(b.currency, b.bankAccountId), b.totalAmount, cur, { projectId: b.projectId })] }],
+      groups: [{ projectId: b.projectId, lines: [ctx.dr(`借款 ${b.purpose}`, ctx.account('employeeLoan'), b.totalAmount, cur, aux), ctx.cr(`借款 ${b.purpose}${b.bankRef ? ` ${b.bankRef}` : ''}`, await ctx.bank(b.currency, b.bankAccountId), b.totalAmount, cur, { projectId: b.projectId })] }],
     };
   },
 
@@ -313,7 +313,7 @@ export const POSTING_RULES: Record<string, PostingRule> = {
     }
     const lines = [
       ctx.dr(`支付 ${p.purpose}`.slice(0, 200), account, p.totalAmount, cur, { deptId: p.deptId, projectId: p.projectId, partnerId: p.payeeId }),
-      ctx.cr(`支付 ${p.purpose}`.slice(0, 200), await ctx.bank(p.currency, p.bankAccountId), p.totalAmount, cur, { projectId: p.projectId }),
+      ctx.cr(`支付 ${p.purpose}${p.bankRef ? ` ${p.bankRef}` : ''}`.slice(0, 200), await ctx.bank(p.currency, p.bankAccountId), p.totalAmount, cur, { projectId: p.projectId }),
     ];
     // 流程含出纳付款节点时按实付日期记账
     return { date: p.paidDate ?? p.docDate, summary: `业务支付 ${p.purpose}`.slice(0, 200), sourceNo: p.docNo, attachments: 0, groups: [{ projectId: p.projectId, lines }] };
@@ -326,7 +326,7 @@ export const POSTING_RULES: Record<string, PostingRule> = {
     const cur = { currency: p.currency, rate: p.rate };
     const lines = [
       ctx.dr(`支付保证金 ${p.purpose}`.slice(0, 200), ctx.account('deposit'), p.totalAmount, cur, { projectId: p.projectId, partnerId: p.payeeId }),
-      ctx.cr(`支付保证金 ${p.purpose}`.slice(0, 200), await ctx.bank(p.currency, p.bankAccountId), p.totalAmount, cur, { projectId: p.projectId }),
+      ctx.cr(`支付保证金 ${p.purpose}${p.bankRef ? ` ${p.bankRef}` : ''}`.slice(0, 200), await ctx.bank(p.currency, p.bankAccountId), p.totalAmount, cur, { projectId: p.projectId }),
     ];
     return { date: p.paidDate ?? p.docDate, summary: `保证金 ${p.purpose}`.slice(0, 200), sourceNo: p.docNo, attachments: 0, groups: [{ projectId: p.projectId, lines }] };
   },

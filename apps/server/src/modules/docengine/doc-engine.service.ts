@@ -402,8 +402,25 @@ export class DocEngineService {
     };
   }
 
+  /**
+   * AI 填写留痕与核对:前端提交 _ai = { filled: AI 填过的字段, confirmed: 人已逐个核对的字段 },
+   * 有未核对的 AI 字段不允许保存(防止不看就交);返回写入审计的摘要
+   */
+  private aiMark(def: DocDef, body: unknown) {
+    const ai = (body as { _ai?: unknown })?._ai;
+    if (!ai) return null;
+    const p = z.object({ filled: z.array(z.string().max(64)).max(300).default([]), confirmed: z.array(z.string().max(64)).max(300).default([]) }).parse(ai);
+    const left = p.filled.filter((k) => !p.confirmed.includes(k));
+    if (left.length) {
+      const label = (k: string) => def.fields.find((f) => f.key === k)?.labelZh ?? (def.lineColumns ?? []).find((c) => k.endsWith(`.${c.key}`))?.labelZh ?? k;
+      throw new BizException('ai.unconfirmed', 400, { fields: [...new Set(left.map(label))].slice(0, 10).join('、') });
+    }
+    return p.filled.length ? { aiFilled: p.filled } : null;
+  }
+
   async create(def: DocDef, user: AuthUser, body: unknown) {
     this.assertPerm(user, def, 'create');
+    const ai = this.aiMark(def, body);
     const fp = await this.fieldPerms.forUser(user);
     // 由下推打开的新单据会带 _source;保存时重新校验来源并建立关联
     const raw = (body ?? {}) as Record<string, unknown>;
@@ -430,7 +447,7 @@ export class DocEngineService {
         ]);
       }
     }
-    await this.afterChange(def, user, id, `${def.code}.create`, { docNo: doc.docNo, source });
+    await this.afterChange(def, user, id, `${def.code}.create`, { docNo: doc.docNo, source, ...(ai ?? {}) });
     return { id, docNo: doc.docNo };
   }
 
@@ -440,6 +457,7 @@ export class DocEngineService {
     if (!old) throw new BizException('common.notFound', 404);
     if (old.createdById !== user.id) throw new BizException('doc.notOwner', 403);
     if (!EDITABLE.includes(old.status)) throw new BizException('doc.notEditable');
+    const ai = this.aiMark(def, body);
     const fp = await this.fieldPerms.forUser(user);
     let changes: { field: string; label: string; from: unknown; to: unknown }[] = [];
     await this.prisma.$transaction(async (tx) => {
@@ -454,7 +472,7 @@ export class DocEngineService {
         await this.delegate(def, tx).update({ where: { id }, data: header });
       }
     }).catch(friendlyDbError);
-    await this.afterChange(def, user, id, `${def.code}.update`, changes.length ? { changes, source: (body as { _source?: string })?._source === 'ai' ? 'ai' : 'user' } : undefined);
+    await this.afterChange(def, user, id, `${def.code}.update`, changes.length ? { changes, source: ai ? 'ai' : 'user', ...(ai ?? {}) } : undefined);
     return { id };
   }
 

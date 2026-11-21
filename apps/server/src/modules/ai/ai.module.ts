@@ -22,6 +22,8 @@ import { formatReviewComment, resultInputSchema, reviewContract } from './contra
 import { suggestHs } from './hs-suggest';
 import { INVOICE_MAX, recognizeInvoice } from './invoice';
 import { LlmService } from './llm.service';
+import { AiAssistController } from './ai-assist';
+import { AiFillService } from './ai-fill';
 
 const chatSchema = z.object({
   messages: z.array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().max(8000) })).min(1).max(40),
@@ -207,5 +209,5 @@ class AiController {
   }
 }
 
-@Module({ imports: [KbModule, SystemModule], controllers: [AiController] })
+@Module({ imports: [KbModule, SystemModule], controllers: [AiController, AiAssistController], providers: [AiFillService] })
 export class AiModule {}
