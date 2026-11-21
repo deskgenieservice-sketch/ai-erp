@@ -1,14 +1,18 @@
-import { Body, Controller, Get, Logger, Module, OnModuleDestroy, OnModuleInit, Param, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Logger, Module, OnModuleDestroy, OnModuleInit, Param, Post, Put, Query } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
-import { AuthUser, CurrentUser, RequirePerm } from '../../common/auth';
+import { AuthUser, CurrentUser, hasPerm, RequirePerm } from '../../common/auth';
 import { BizException, pageQuery, ZodPipe } from '../../common/http';
 import { PrismaService } from '../../common/prisma';
 import { AuditService } from '../../core/core.module';
 import { Registry } from '../../core/registry';
-import { DEFAULT_REMINDER, ReminderSettings, WorkflowService } from './workflow.service';
+import { ASSIGNEE_TYPES, DEFAULT_REMINDER, STEP_KINDS, ReminderSettings, WorkflowService } from './workflow.service';
 
-const actSchema = z.object({ comment: z.string().trim().max(500).optional() });
+const actSchema = z.object({
+  comment: z.string().trim().max(500).optional(),
+  /** 经办 / 备案节点提交的办理结果字段 */
+  data: z.record(z.string().max(64), z.unknown()).optional(),
+});
 const transferSchema = z.object({ toUserId: z.string().min(1).max(40), comment: z.string().trim().max(500).optional() });
 
 const addSignSchema = z.object({
@@ -41,10 +45,14 @@ const stepSchema = z.object({
   nameZh: z.string().trim().min(1).max(40),
   nameEn: z.string().trim().min(1).max(80),
   assignee: z.object({
-    type: z.enum(['deptLeader', 'role', 'user']),
+    type: z.enum(ASSIGNEE_TYPES),
     value: z.string().max(40).optional(),
     mode: z.enum(['any', 'all']).optional(),
-  }),
+  }).refine((a) => !['role', 'user', 'position'].includes(a.type) || !!a.value, { message: 'value required', path: ['value'] }),
+  kind: z.enum(STEP_KINDS).optional(),
+  stage: z.string().max(40).nullish(),
+  actionZh: z.string().trim().max(20).nullish(),
+  actionEn: z.string().trim().max(40).nullish(),
   condition: z.object({
     field: z.string().max(40),
     op: z.enum(['>', '>=', '<', '<=', '==', '!=']),
@@ -88,6 +96,7 @@ class WorkflowController {
     return this.registry.listDocTypes().map((d) => ({
       docType: d.code, typeNameZh: d.nameZh, typeNameEn: d.nameEn,
       conditionFields: d.conditionFields ?? fallbackFields,
+      stages: d.stages ?? [],
       definition: defs.find((x) => x.docType === d.code) ?? null,
     }));
   }
@@ -218,7 +227,7 @@ class WorkflowController {
 
   @Post('tasks/:id/approve')
   approve(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body(new ZodPipe(actSchema)) dto: z.infer<typeof actSchema>) {
-    return this.wf.approve(id, u, dto.comment);
+    return this.wf.approve(id, u, dto.comment, dto.data ?? {});
   }
 
   @Post('tasks/:id/reject')
@@ -227,7 +236,64 @@ class WorkflowController {
   }
 }
 
-@Module({ controllers: [WorkflowController], providers: [WorkflowService], exports: [WorkflowService] })
+
+// ---------------- 审批代理 ----------------
+
+const delegationSchema = z.object({
+  /** 不填 = 本人;为他人设置需流程管理权限 */
+  fromUserId: z.string().max(40).optional(),
+  toUserId: z.string().min(1).max(40),
+  startAt: z.coerce.date(),
+  endAt: z.coerce.date(),
+  docTypes: z.array(z.string().max(64)).max(50).default([]),
+  reason: z.string().trim().max(200).nullish(),
+}).refine((d) => d.endAt > d.startAt, { message: 'endAt must be after startAt', path: ['endAt'] });
+
+@Controller('workflow/delegations')
+class DelegationController {
+  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService) {}
+
+  /** 我的代理设置(我委托别人的 + 别人委托我的);流程管理员可看全部 */
+  @Get()
+  async list(@CurrentUser() u: AuthUser, @Query('all') all?: string) {
+    const admin = all === '1' && hasPerm(u, 'system:workflow');
+    const rows = await this.prisma.delegation.findMany({
+      where: admin ? {} : { OR: [{ fromUserId: u.id }, { toUserId: u.id }] },
+      orderBy: { startAt: 'desc' }, take: 200,
+    });
+    const users = await this.prisma.user.findMany({ where: { id: { in: [...new Set(rows.flatMap((r) => [r.fromUserId, r.toUserId]))] } }, select: { id: true, nameZh: true, nameEn: true } });
+    const name = (id: string) => users.find((x) => x.id === id) ?? null;
+    const now = new Date();
+    return rows.map((r) => ({ ...r, from: name(r.fromUserId), to: name(r.toUserId), effective: r.isActive && r.startAt <= now && r.endAt >= now }));
+  }
+
+  @Post()
+  async create(@CurrentUser() u: AuthUser, @Body(new ZodPipe(delegationSchema)) dto: z.infer<typeof delegationSchema>) {
+    const fromUserId = dto.fromUserId ?? u.id;
+    if (fromUserId !== u.id && !hasPerm(u, 'system:workflow')) throw new BizException('common.forbidden', 403);
+    if (fromUserId === dto.toUserId) throw new BizException('validation.failed', 400, undefined, [{ path: 'toUserId', message: 'cannot delegate to self' }]);
+    const to = await this.prisma.user.findFirst({ where: { id: dto.toUserId, isActive: true }, select: { id: true } });
+    if (!to) throw new BizException('wf.noAssignee', 400, { step: '-' });
+    const row = await this.prisma.delegation.create({
+      data: { fromUserId, toUserId: dto.toUserId, startAt: dto.startAt, endAt: dto.endAt, docTypes: dto.docTypes, reason: dto.reason ?? null, createdById: u.id },
+    });
+    await this.audit.log(u.id, 'workflow.delegation.create', `delegation:${row.id}`, { fromUserId, toUserId: dto.toUserId });
+    return row;
+  }
+
+  /** 取消代理(只影响之后产生的待办;已转给代理人的待办不收回) */
+  @Delete(':id')
+  async cancel(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    const row = await this.prisma.delegation.findUnique({ where: { id } });
+    if (!row) throw new BizException('common.notFound', 404);
+    if (row.fromUserId !== u.id && !hasPerm(u, 'system:workflow')) throw new BizException('common.forbidden', 403);
+    await this.prisma.delegation.update({ where: { id }, data: { isActive: false } });
+    await this.audit.log(u.id, 'workflow.delegation.cancel', `delegation:${id}`);
+    return true;
+  }
+}
+
+@Module({ controllers: [WorkflowController, DelegationController], providers: [WorkflowService], exports: [WorkflowService] })
 export class WorkflowModule implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger('WorkflowReminder');
   private timer?: NodeJS.Timeout;

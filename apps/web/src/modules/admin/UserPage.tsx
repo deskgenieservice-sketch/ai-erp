@@ -2,7 +2,7 @@
 // 分配角色属于安全管理员职责(system:role:assign),没有该权限时按钮不显示
 import { PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
 import {
-  Alert, App, Badge, Button, Card, Checkbox, Col, Drawer, Form, Input, Modal, Row, Select, Space, Table, Tag, Tree, TreeSelect, Typography,
+  Alert, App, Badge, Button, Card, Checkbox, Col, Drawer, Form, Input, Modal, Row, Select, Space, Table, Tag, Tooltip, Tree, TreeSelect, Typography,
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useMemo, useState } from 'react';
@@ -16,8 +16,10 @@ import { useApi } from '../../utils/useApi';
 interface UserRow extends Named {
   id: string; username: string; email: string | null; phone: string | null; bankName?: string | null; bankAccount?: string | null; position: string | null; deptId: string | null;
   locale: string; isActive: boolean; locked: boolean; lastLoginAt: string | null;
-  dept: (Named & { id: string }) | null; partTimeDepts: (Named & { id: string })[]; isPartTime?: boolean; roles: (Named & { id: string; code: string })[];
+  dept: (Named & { id: string }) | null; partTimeDepts: (Named & { id: string })[]; isPartTime?: boolean; roles: (Named & { id: string; code: string; source?: 'manual' | 'position' })[];
+  positions?: (Named & { id: string; code: string; isPrimary: boolean })[];
 }
+interface PositionLite extends Named { id: string; code: string; deptId: string; isActive: boolean }
 interface RoleRow extends Named { id: string; code: string; description: string | null; dataScope: string; isSystem: boolean }
 
 export default function UserPage() {
@@ -30,13 +32,19 @@ export default function UserPage() {
   const [editing, setEditing] = useState<UserRow | 'new' | null>(null);
   const [assigning, setAssigning] = useState<UserRow | null>(null);
   const [roleIds, setRoleIds] = useState<string[]>([]);
+  const [posFor, setPosFor] = useState<UserRow | null>(null);
+  const [primaryPosId, setPrimaryPosId] = useState<string>();
+  const [otherPosIds, setOtherPosIds] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
 
   const orgs = useApi(() => api<OrgRow[]>('/iam/orgs'), []);
   const roles = useApi(() => api<RoleRow[]>('/iam/roles'), []);
+  const positions = useApi(() => api<PositionLite[]>('/iam/positions'), []);
   const list = useApi(() => api<Paged<UserRow>>('/iam/users', { query }), [JSON.stringify(query)]);
   const tree = useMemo(() => buildOrgTree(orgs.data ?? []), [orgs.data]);
   const canAssign = can('system:role:assign');
+  const deptNameOf = (id: string) => pickName(orgs.data?.find((o) => o.id === id));
+  const posOptions = (positions.data ?? []).filter((p) => p.isActive).map((p) => ({ value: p.id, label: `${pickName(p)} · ${deptNameOf(p.deptId)}` }));
 
   const showTempPassword = (pwd: string) => modal.info({
     title: t('iam.tempPwdTitle'),
@@ -96,13 +104,29 @@ export default function UserPage() {
     { title: t('iam.dept'), width: 140, render: (_, u) => <>{pickName(u.dept)}{u.isPartTime && <Tag className="ml-1">{t('iam.partTimeTagShort')}</Tag>}</> },
     { title: t('iam.partTimeDepts'), width: 160, render: (_, u) => u.partTimeDepts.map((d) => <Tag key={d.id}>{pickName(d)}</Tag>) },
     { title: t('iam.position'), dataIndex: 'position', width: 120 },
-    { title: t('iam.roles'), render: (_, u) => u.roles.map((r) => <Tag key={r.id} color="blue">{pickName(r)}</Tag>) },
+    {
+      title: t('org2.userPositions'), width: 200,
+      render: (_, u) => (u.positions ?? []).map((p) => (p.isPrimary
+        ? <Tag key={p.id} color="processing"><b>{pickName(p)}</b></Tag>
+        : <Tag key={p.id} style={{ color: '#8c8c8c' }}>{pickName(p)}</Tag>)),
+    },
+    {
+      title: t('iam.roles'),
+      render: (_, u) => u.roles.map((r) => (r.source === 'position'
+        ? <Tooltip key={r.id} title={t('org2.roleFromPos')}><Tag color="purple">{pickName(r)}</Tag></Tooltip>
+        : <Tag key={r.id} color="blue">{pickName(r)}</Tag>)),
+    },
     { title: t('iam.status'), width: 100, render: (_, u) => status(u) },
     { title: t('iam.lastLogin'), width: 160, render: (_, u) => dateTime(u.lastLoginAt) },
     {
-      title: t('common.actions'), width: 300, fixed: 'right', render: (_, u) => (
+      title: t('common.actions'), width: 360, fixed: 'right', render: (_, u) => (
         <Space size={0} wrap>
           <Button type="link" size="small" onClick={() => openEdit(u)}>{t('common.edit')}</Button>
+          <Button type="link" size="small" onClick={() => {
+            setPosFor(u);
+            setPrimaryPosId(u.positions?.find((p) => p.isPrimary)?.id);
+            setOtherPosIds((u.positions ?? []).filter((p) => !p.isPrimary).map((p) => p.id));
+          }}>{t('org2.assignPos')}</Button>
           {canAssign && <Button type="link" size="small" onClick={() => { setAssigning(u); setRoleIds(u.roles.map((r) => r.id)); }}>{t('iam.assignRoles')}</Button>}
           <Button type="link" size="small" onClick={() => modal.confirm({
             title: t('iam.resetPwd'), content: t('iam.confirmReset'),
@@ -189,6 +213,26 @@ export default function UserPage() {
           )}
         </Form>
       </Drawer>
+
+      <Modal
+        title={`${t('org2.assignPosTitle')} - ${posFor ? pickName(posFor) : ''}`} open={!!posFor} onCancel={() => setPosFor(null)} width={520} destroyOnHidden
+        onOk={async () => {
+          await run(
+            () => api(`/iam/positions/assign/${posFor!.id}`, { method: 'PUT', body: { primaryId: primaryPosId ?? null, otherIds: otherPosIds.filter((id) => id !== primaryPosId) } }),
+            t('org2.posAssigned'),
+          );
+          setPosFor(null);
+        }}
+      >
+        <Form layout="vertical">
+          <Form.Item label={t('org2.primaryPos')} extra={t('org2.primaryPosHint')}>
+            <Select allowClear showSearch optionFilterProp="label" value={primaryPosId} onChange={setPrimaryPosId} options={posOptions} />
+          </Form.Item>
+          <Form.Item label={t('org2.otherPos')}>
+            <Select mode="multiple" allowClear showSearch optionFilterProp="label" value={otherPosIds} onChange={setOtherPosIds} options={posOptions.filter((o) => o.value !== primaryPosId)} />
+          </Form.Item>
+        </Form>
+      </Modal>
 
       <Modal
         title={`${t('iam.assignRoles')} - ${assigning ? pickName(assigning) : ''}`} open={!!assigning} onCancel={() => setAssigning(null)} width={560}

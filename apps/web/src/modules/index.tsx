@@ -55,6 +55,10 @@ const MyPayslipsPage = lazy(() => import('./payroll/MyPayslipsPage'));
 const CodeRulesPage = lazy(() => import('./admin/CodeRulesPage'));
 const PrintTemplatesPage = lazy(() => import('./admin/PrintTemplatesPage'));
 const IntegrationPage = lazy(() => import('./admin/IntegrationPage'));
+const PositionPage = lazy(() => import('./admin/PositionPage'));
+const DirectoryPage = lazy(() => import('./office/DirectoryPage'));
+const SealPage = lazy(() => import('./office/SealPage'));
+const EmployeeDocumentPage = lazy(() => import('./hr/EmployeeDocumentPage'));
 
 export interface MenuDef {
   key: string;
@@ -104,6 +108,7 @@ const flow: FrontModule = {
     { path: '/flow/done', element: <FlowListPage mode="done" />, titleKey: 'menu.done' },
     { path: '/flow/mine', element: <FlowListPage mode="mine" />, titleKey: 'menu.mine' },
     { path: '/flow/cc', element: <FlowListPage mode="cc" />, titleKey: 'menu.cc' },
+    { path: '/flow/delegation', element: <FlowListPage mode="delegation" />, titleKey: 'org2.delTab' },
     { path: '/flow/launch', element: <LaunchPage />, titleKey: 'menu.launch' },
     { path: '/messages', element: <MessagesPage />, titleKey: 'menu.messages' },
   ],
@@ -253,8 +258,18 @@ const office: FrontModule = {
   code: 'office',
   menus: [{
     key: 'office', labelKey: 'menu.office', icon: <SolutionOutlined />,
-    children: OA_DOCS.map((d) => ({ key: `biz-${d.code}`, labelKey: `doctype.${d.code}`, path: `/biz/${d.code}`, perm: `${d.perm}:view` })),
+    children: [
+      { key: 'directory', labelKey: 'org2.menuDirectory', path: '/directory' },
+      { key: 'office-seals', labelKey: 'org2.menuSeals', path: '/office/seals' },
+      { key: 'hr-docs', labelKey: 'org2.menuDocs', path: '/hr/employee-documents' },
+      ...OA_DOCS.map((d) => ({ key: `biz-${d.code}`, labelKey: `doctype.${d.code}`, path: `/biz/${d.code}`, perm: `${d.perm}:view` })),
+    ],
   }],
+  routes: [
+    { path: '/directory', element: <DirectoryPage />, titleKey: 'org2.menuDirectory' },
+    { path: '/office/seals', element: <SealPage />, titleKey: 'org2.menuSeals' },
+    { path: '/hr/employee-documents', element: <EmployeeDocumentPage />, titleKey: 'org2.menuDocs' },
+  ],
   docRoutes: Object.fromEntries(OA_DOCS.map((d) => [d.code, (id: string) => `/biz/${d.code}/${id}`])),
 };
 
@@ -310,6 +325,7 @@ const admin: FrontModule = {
     {
       key: 'iam', labelKey: 'menu.iam', icon: <SafetyCertificateOutlined />, children: [
         { key: 'admin-orgs', labelKey: 'menu.orgs', path: '/admin/orgs', perm: 'system:org:manage' },
+        { key: 'admin-positions', labelKey: 'org2.menuPositions', path: '/admin/positions', perm: 'system:org:manage' },
         { key: 'admin-users', labelKey: 'menu.users', path: '/admin/users', perm: 'system:user:manage' },
         { key: 'admin-roles', labelKey: 'menu.roles', path: '/admin/roles', perm: 'system:role:manage' },
         { key: 'admin-audit', labelKey: 'menu.audit', path: '/admin/audit', perm: 'system:audit' },
@@ -329,6 +345,7 @@ const admin: FrontModule = {
   ],
   routes: [
     { path: '/admin/orgs', element: <OrgPage />, titleKey: 'menu.orgs', perm: 'system:org:manage' },
+    { path: '/admin/positions', element: <PositionPage />, titleKey: 'org2.menuPositions' },
     { path: '/admin/users', element: <UserPage />, titleKey: 'menu.users', perm: 'system:user:manage' },
     { path: '/admin/roles', element: <RolePage />, titleKey: 'menu.roles', perm: 'system:role:manage' },
     { path: '/admin/audit', element: <AuditPage />, titleKey: 'menu.audit', perm: 'system:audit' },

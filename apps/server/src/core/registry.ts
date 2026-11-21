@@ -65,6 +65,15 @@ export interface SearchDoc {
 
 export type WfResult = 'approved' | 'rejected' | 'withdrawn';
 
+/** 经办 / 备案节点提交结果:记录的里程碑与金额 */
+export interface StageResult {
+  event: string;
+  amount?: unknown;
+  baseAmount?: unknown;
+  currency?: string | null;
+  data?: Record<string, unknown>;
+}
+
 export interface DocTypeDef {
   code: string; // 如 expense_claim
   nameZh: string;
@@ -75,8 +84,19 @@ export interface DocTypeDef {
   launchGroup?: { code: string; nameZh: string; nameEn: string; color: string };
   /** 新建页路由(业务发起入口) */
   createRoute?: string;
-  /** 审批流结束时回调,在审批流的同一个事务里执行 */
+  /** 审批结果回调(审批环节全部通过 / 驳回 / 撤回),在审批流的同一个事务里执行;之后可能还有经办 / 备案节点 */
   onWorkflowFinished?: (db: Db, docId: string, result: WfResult) => Promise<void>;
+  /**
+   * 经办 / 备案节点提交:校验并写入阶段结果字段、检查必传附件、执行阶段动作,返回里程碑(在审批事务内)。
+   * stage 为流程节点配置的办理阶段(单据定义 stages 里的 key),可为空(只确认不填字段)
+   */
+  onStage?: (db: Db, docId: string, input: { stage: string | null; kind: 'handle' | 'file'; data: Record<string, unknown>; user: AuthUser; taskId: string }) => Promise<StageResult>;
+  /** 流程全部节点完成(含经办 / 备案)时回调 */
+  onCompleted?: (db: Db, docId: string) => Promise<void>;
+  /** 可供经办 / 备案节点选择的办理阶段(流程配置页用) */
+  stages?: { key: string; nameZh: string; nameEn: string; kind: 'handle' | 'file' }[];
+  /** 凭证在哪个里程碑生成(默认 approved = 审批通过即生成;付款类可设为 paid 等经办里程碑) */
+  postOn?: string;
   /** 给 AI 审批助手用:把单据转成可读文本 */
   describeForAi?: (docId: string, lang: 'zh-CN' | 'en-US') => Promise<string>;
   /** 数据权限判断(本人 + 数据范围);流程参与人、被抄送/被@ 的授权由框架统一补充 */

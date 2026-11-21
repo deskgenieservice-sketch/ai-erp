@@ -16,7 +16,7 @@ const OPS: Op[] = ['>', '>=', '<', '<=', '==', '!='];
 
 interface WfStep extends Named {
   key: string;
-  assignee: { type: 'deptLeader' | 'role' | 'user'; value?: string; mode?: 'any' | 'all' };
+  assignee: { type: 'deptLeader' | 'role' | 'user' | 'position' | 'superior' | 'initiator'; value?: string; mode?: 'any' | 'all' };
   condition?: { field: string; op: Op; value: number } | null;
   /** 超时提醒小时数,空 = 用全局设置 */
   timeoutHours?: number | null;
@@ -28,6 +28,7 @@ interface DocTypeRow {
   definition: Definition | null;
 }
 interface RoleLite extends Named { id: string; code: string }
+interface PositionLite extends Named { id: string; code: string; deptId: string; isActive: boolean }
 
 const emptyStep = (): WfStep => ({ key: '', nameZh: '', nameEn: '', assignee: { type: 'deptLeader' }, condition: null });
 
@@ -37,6 +38,7 @@ function DefinitionsTab() {
   const md = useMasterdata();
   const defs = useApi(() => api<DocTypeRow[]>('/workflow/definitions'), []);
   const roles = useApi(() => api<RoleLite[]>('/iam/roles'), []);
+  const positions = useApi(() => api<PositionLite[]>('/iam/positions'), []);
   const [selected, setSelected] = useState<string>();
   const [draft, setDraft] = useState<Definition>({ nameZh: '', nameEn: '', enabled: true, steps: [] });
   const [busy, setBusy] = useState(false);
@@ -81,7 +83,7 @@ function DefinitionsTab() {
     if (!draft.steps.length) { message.warning(t('wfcfg.needStep')); return; }
     for (const [i, s] of draft.steps.entries()) {
       const bad = !s.nameZh.trim() || !s.nameEn.trim()
-        || (s.assignee.type !== 'deptLeader' && !s.assignee.value)
+        || (['role', 'user', 'position'].includes(s.assignee.type) && !s.assignee.value)
         || (s.condition && (!s.condition.field || s.condition.value === null || s.condition.value === undefined));
       if (bad) { message.warning(t('wfcfg.stepInvalid', { row: i + 1 })); return; }
     }
@@ -115,7 +117,12 @@ function DefinitionsTab() {
     { value: 'deptLeader', label: t('wfcfg.deptLeader') },
     { value: 'role', label: t('wfcfg.role') },
     { value: 'user', label: t('wfcfg.user') },
+    { value: 'position', label: t('org2.wfPosition') },
+    { value: 'superior', label: t('org2.wfSuperior') },
+    { value: 'initiator', label: t('org2.wfInitiator') },
   ];
+  const deptName = (id: string) => pickName(md?.orgs.find((o) => o.id === id));
+  const positionOptions = (positions.data ?? []).filter((p) => p.isActive).map((p) => ({ value: p.code, label: `${pickName(p)} · ${deptName(p.deptId)}` }));
 
   return (
     <Row gutter={12}>
@@ -214,6 +221,15 @@ function DefinitionsTab() {
                             options={[{ value: 'any', label: t('wfcfg.modeAny') }, { value: 'all', label: t('wfcfg.modeAll') }]}
                           />
                         </Space>
+                      </Col>
+                    )}
+                    {s.assignee.type === 'position' && (
+                      <Col xs={24} md={8} className="mt-2">
+                        <Select
+                          showSearch optionFilterProp="label" className="w-full" placeholder={t('org2.pickPosition')}
+                          options={positionOptions} value={s.assignee.value}
+                          onChange={(value) => setStep(i, { assignee: { type: 'position', value } })}
+                        />
                       </Col>
                     )}
                     {s.assignee.type === 'user' && (

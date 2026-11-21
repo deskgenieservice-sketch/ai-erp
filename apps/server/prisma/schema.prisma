@@ -32,6 +32,7 @@ model Org {
 
   users         User[]             @relation("UserDept")
   partTimeUsers UserPartTimeDept[] @relation("PartTimeDeptOrg")
+  positions     Position[]         @relation("PositionDept")
 
   // 被业务单据引用(外键 Restrict:有单据引用的组织不能删)
   claimsAsCompany ExpenseClaim[]     @relation("ClaimCompany")
@@ -80,11 +81,13 @@ model User {
   createdAt     DateTime   @default(now())
   updatedAt     DateTime   @updatedAt
 
-  claimsAsClaimant ExpenseClaim[]   @relation("ClaimClaimant")
-  claimsAsCreator  ExpenseClaim[]   @relation("ClaimCreator")
-  projectMembers   ProjectMember[]  @relation("ProjectMemberUser")
+  claimsAsClaimant ExpenseClaim[]     @relation("ClaimClaimant")
+  claimsAsCreator  ExpenseClaim[]     @relation("ClaimCreator")
+  projectMembers   ProjectMember[]    @relation("ProjectMemberUser")
   employeeProfile  EmployeeProfile?
   partTimeDepts    UserPartTimeDept[] @relation("PartTimeDeptUser")
+  positions        UserPosition[]     @relation("UserPositionUser")
+  documents        EmployeeDocument[] @relation("EmployeeDocUser")
 }
 
 // 员工兼职部门(主部门仍在 User.deptId)
@@ -119,6 +122,8 @@ model Role {
 model UserRole {
   userId String
   roleId String
+  /// manual 手工分配 / position 岗位带出(随任职自动增减,手工分配优先)
+  source String @default("manual")
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
   role   Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
 
@@ -248,6 +253,8 @@ model WfInstance {
   steps       Json // 发起时冻结的流程定义快照,后续改定义不影响在途单据
   createdAt   DateTime  @default(now())
   finishedAt  DateTime?
+  /// 审批环节全部通过的时间(之后可能还有经办 / 备案节点;单据此时已是 approved)
+  approvedAt  DateTime?
   tasks       WfTask[]
 
   @@index([docType, docId])
@@ -255,24 +262,26 @@ model WfInstance {
 }
 
 model WfTask {
-  id           String     @id @default(cuid())
-  instanceId   String
-  instance     WfInstance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
-  stepIndex    Int
-  stepNameZh   String
-  stepNameEn   String
-  assigneeId   String
-  status       String // pending | approved | rejected | cancelled | transferred | waiting(前加签等待中)
+  id              String     @id @default(cuid())
+  instanceId      String
+  instance        WfInstance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
+  stepIndex       Int
+  stepNameZh      String
+  stepNameEn      String
+  assigneeId      String
+  status          String // pending | approved | rejected | cancelled | transferred | waiting(前加签等待中)
   /// normal 正常节点待办 / addsign_before 前加签(征询,通过后原待办恢复)/ addsign_after 后加签(本节点须其也通过才流转)
-  kind         String     @default("normal")
-  parentTaskId String? // 加签来源待办
-  comment      String?
-  actedAt      DateTime?
-  createdAt    DateTime   @default(now())
+  kind            String     @default("normal")
+  parentTaskId    String? // 加签来源待办
+  /// 由代理生成的待办:原处理人(请假/出差期间待办自动转给代理人)
+  delegatedFromId String?
+  comment         String?
+  actedAt         DateTime?
+  createdAt       DateTime   @default(now())
   /// 开始等待处理的时间(新建,或前加签结束后恢复),超时提醒从这里计时
-  activatedAt  DateTime   @default(now())
-  remindedAt   DateTime?
-  remindCount  Int        @default(0)
+  activatedAt     DateTime   @default(now())
+  remindedAt      DateTime?
+  remindCount     Int        @default(0)
 
   @@index([assigneeId, status])
   @@index([status, activatedAt])
@@ -398,6 +407,10 @@ model Attachment {
   id           String   @id @default(cuid())
   docType      String
   docId        String
+  /// 附件分类(单据定义里声明,如 body 合同正文 / signed 签署版 / approval 批复件);空 = 普通附件
+  category     String?
+  /// 在哪个流程待办里上传的(经办 / 备案节点上传的结果文件)
+  taskId       String?
   fileName     String
   mime         String
   size         Int
@@ -2354,4 +2367,251 @@ model WebhookDelivery {
 
   @@index([status, nextAttemptAt])
   @@index([createdAt])
+}
+
+// ============================================================
+// 组织底座:岗位、任职、代理、印章、员工证件
+// ============================================================
+
+/// 岗位:人员任职后自动获得岗位默认角色;审批节点可按岗位 / 直属上级(汇报岗位)指定处理人
+model Position {
+  id          String         @id @default(cuid())
+  code        String         @unique
+  nameZh      String
+  nameEn      String
+  deptId      String
+  dept        Org            @relation("PositionDept", fields: [deptId], references: [id])
+  reportsToId String?
+  reportsTo   Position?      @relation("PositionReport", fields: [reportsToId], references: [id])
+  reports     Position[]     @relation("PositionReport")
+  /// 编制数,空 = 不限
+  headcount   Int?
+  /// 默认角色编码(由安全管理员维护,任职人自动获得)
+  roleCodes   String[]       @default([])
+  description String?
+  isActive    Boolean        @default(true)
+  sort        Int            @default(0)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  holders     UserPosition[] @relation("UserPositionPos")
+
+  @@index([deptId])
+}
+
+/// 任职:一人可任多岗,isPrimary 为主岗(直属上级按主岗汇报关系取)
+model UserPosition {
+  userId     String
+  positionId String
+  isPrimary  Boolean  @default(true)
+  startDate  DateTime @default(now()) @db.Date
+  user       User     @relation("UserPositionUser", fields: [userId], references: [id], onDelete: Cascade)
+  position   Position @relation("UserPositionPos", fields: [positionId], references: [id], onDelete: Cascade)
+
+  @@id([userId, positionId])
+  @@index([positionId])
+}
+
+/// 审批代理:时间段内 fromUser 的新待办自动交给 toUser(请假审批通过自动生成,也可本人设置)
+model Delegation {
+  id          String   @id @default(cuid())
+  fromUserId  String
+  toUserId    String
+  startAt     DateTime
+  endAt       DateTime
+  /// 限定单据类型,空 = 全部
+  docTypes    String[] @default([])
+  reason      String?
+  isActive    Boolean  @default(true)
+  sourceType  String?
+  sourceId    String?
+  createdById String
+  createdAt   DateTime @default(now())
+
+  @@index([fromUserId, isActive])
+}
+
+/// 印章台账:保管岗位的任职人负责用印经办
+model Seal {
+  id               String   @id @default(cuid())
+  code             String   @unique
+  nameZh           String
+  nameEn           String
+  /// company 公章 / contract 合同章 / finance 财务章 / legal 法人章 / project 项目章
+  kind             String
+  companyId        String?
+  keeperPositionId String?
+  isActive         Boolean  @default(true)
+  remark           String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([kind])
+}
+
+/// 员工证件(护照、签证、工作许可、CERPAC 等),到期前提醒
+model EmployeeDocument {
+  id          String    @id @default(cuid())
+  userId      String
+  user        User      @relation("EmployeeDocUser", fields: [userId], references: [id], onDelete: Cascade)
+  /// passport / visa / work_permit / cerpac / residence / id_card / driver / other
+  kind        String
+  docNo       String
+  country     String?
+  issuedAt    DateTime? @db.Date
+  expiresAt   DateTime? @db.Date
+  remark      String?
+  createdById String
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+/// 入职单:审批通过后开通账号、建员工档案、任职到岗位
+model HrOnboard {
+  id              String   @id @default(cuid())
+  docNo           String   @unique
+  docDate         DateTime @db.Date
+  status          String   @default("draft")
+  deptId          String
+  ownerId         String
+  createdById     String
+  wfInstanceId    String?
+  nameZh          String
+  nameEn          String
+  username        String
+  gender          String?
+  nationality     String
+  employmentType  String
+  phone           String?
+  email           String?
+  targetDeptId    String
+  positionId      String
+  hireDate        DateTime @db.Date
+  probationMonths Int?
+  hiringRequestId String?
+  /// 审批通过后开通的账号
+  createdUserId   String?
+  currency        String
+  rate            Decimal  @db.Decimal(18, 6)
+  totalAmount     Decimal  @default(0) @db.Decimal(18, 2)
+  baseAmount      Decimal  @default(0) @db.Decimal(18, 2)
+  remark          String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([deptId, docDate])
+}
+
+/// 调岗单:生效日起切换部门 / 主岗(岗位角色随之变化),可把原待办移交给交接人
+model HrTransfer {
+  id             String    @id @default(cuid())
+  docNo          String    @unique
+  docDate        DateTime  @db.Date
+  status         String    @default("draft")
+  deptId         String
+  ownerId        String
+  createdById    String
+  wfInstanceId   String?
+  employeeId     String
+  fromDeptId     String?
+  fromPositionId String?
+  toDeptId       String
+  toPositionId   String
+  effectiveDate  DateTime  @db.Date
+  handoverId     String?
+  reason         String
+  /// 实际生效时间(生效日在审批之后的,由定时任务到期执行)
+  appliedAt      DateTime?
+  currency       String
+  rate           Decimal   @db.Decimal(18, 6)
+  totalAmount    Decimal   @default(0) @db.Decimal(18, 2)
+  baseAmount     Decimal   @default(0) @db.Decimal(18, 2)
+  remark         String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([deptId, docDate])
+}
+
+/// 离职单:最后工作日后停用账号、解除任职、待办移交交接人
+model HrResign {
+  id              String    @id @default(cuid())
+  docNo           String    @unique
+  docDate         DateTime  @db.Date
+  status          String    @default("draft")
+  deptId          String
+  ownerId         String
+  createdById     String
+  wfInstanceId    String?
+  employeeId      String
+  resignType      String
+  lastDay         DateTime  @db.Date
+  handoverId      String
+  reason          String
+  /// 提交时的未清借款(本位币),提醒审批人
+  outstandingLoan Decimal   @default(0) @db.Decimal(18, 2)
+  appliedAt       DateTime?
+  currency        String
+  rate            Decimal   @db.Decimal(18, 6)
+  totalAmount     Decimal   @default(0) @db.Decimal(18, 2)
+  baseAmount      Decimal   @default(0) @db.Decimal(18, 2)
+  remark          String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([deptId, docDate])
+}
+
+// ============================================================
+// 通用能力:单据里程碑、暂存稿、提醒日志
+// ============================================================
+
+/// 单据里程碑:提交 / 批复 / 签订 / 付款 / 备案 / 作废等关键时点与当时金额,数据中心按时间段统计用
+model DocEvent {
+  id         String   @id @default(cuid())
+  docType    String
+  docId      String
+  docNo      String?
+  /// submitted / approved / rejected / withdrawn / completed / 经办节点里程碑(signed、paid、filed……)
+  event      String
+  at         DateTime @default(now())
+  /// 原币金额:批复取单据金额;经办里程碑取结果金额(如实付、签认金额),没有则取单据金额
+  amount     Decimal? @db.Decimal(18, 2)
+  baseAmount Decimal? @db.Decimal(18, 2)
+  currency   String?
+  deptId     String?
+  userId     String?
+  data       Json?
+
+  @@index([docType, event, at])
+  @@index([docType, docId])
+  @@index([event, at])
+}
+
+/// 暂存稿:必填未填完时也能保存,进入「未完成填报」待办并定期提醒;填完保存后转为正式单据并删除暂存稿
+model DocDraft {
+  id          String    @id @default(cuid())
+  docType     String
+  userId      String
+  title       String?
+  data        Json
+  /// 缺少的必填字段(字段标签)
+  missing     String[]  @default([])
+  remindedAt  DateTime?
+  remindCount Int       @default(0)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([userId, docType])
+}
+
+/// 提醒日志:同一提醒(key)按规则的间隔与次数去重
+model ReminderLog {
+  key       String   @id
+  rule      String
+  count     Int      @default(1)
+  sentAt    DateTime @default(now())
+  createdAt DateTime @default(now())
 }

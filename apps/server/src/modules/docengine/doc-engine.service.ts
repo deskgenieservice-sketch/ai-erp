@@ -20,7 +20,9 @@ import { Registry, SearchDoc, WfResult } from '../../core/registry';
 import { DocLinkService } from '../collab/collab.module';
 import { SearchService } from '../search/search.module';
 import { WorkflowService } from '../workflow/workflow.service';
-import { DocDef, DocRecord } from './doc-def';
+import { AttachmentType, DocDef, DocRecord, StageDef } from './doc-def';
+import { GENERIC_ATTACHMENT_TYPES, GENERIC_STAGES } from './doc-stages';
+import { DocEventService } from '../../core/doc-events';
 import { applyTax } from './doc-tax';
 
 const EDITABLE = ['draft', 'rejected', 'withdrawn'];
@@ -83,6 +85,7 @@ export class DocEngineService {
     private readonly links: DocLinkService,
     private readonly events: DomainEvents,
     private readonly audit: AuditService,
+    private readonly docEvents: DocEventService,
   ) {}
 
   // ---------------- 注册 ----------------
@@ -104,7 +107,63 @@ export class DocEngineService {
       onWorkflowFinished: (db, id, result) => this.onWorkflowFinished(def, db, id, result),
       describeForAi: (id) => this.describe(def, id),
       conditionFields: def.conditionFields,
+      stages: this.stagesOf(def).map((st) => ({ key: st.key, nameZh: st.nameZh, nameEn: st.nameEn, kind: st.kind })),
+      onStage: (db, id, input) => this.onStage(def, db, id, input),
+      postOn: def.postOn,
     });
+  }
+
+  /** 单据可用的办理阶段:自身声明的 + 通用阶段(同 key 以自身为准) */
+  stagesOf(def: DocDef): StageDef[] {
+    const own = def.stages ?? [];
+    return [...own, ...GENERIC_STAGES.filter((g) => !own.some((o) => o.key === g.key))];
+  }
+
+  attachmentTypesOf(def: DocDef): AttachmentType[] {
+    const own = def.attachmentTypes ?? [];
+    return [...own, ...GENERIC_ATTACHMENT_TYPES.filter((g) => !own.some((o) => o.key === g.key))];
+  }
+
+  /**
+   * 经办 / 备案节点提交:校验结果字段(必填、格式)与必传附件(须在本次待办生成之后上传),
+   * 写入单据(或只记在里程碑上),执行阶段动作;返回里程碑
+   */
+  private async onStage(def: DocDef, db: Db, id: string, input: { stage: string | null; kind: 'handle' | 'file'; data: Record<string, unknown>; user: AuthUser; taskId: string }) {
+    const tx = db as Prisma.TransactionClient;
+    const doc = await this.load(def, id, tx);
+    if (!doc) throw new BizException('common.notFound', 404);
+    if (!input.stage) return { event: input.kind === 'file' ? 'filed' : 'handled' };
+    const st = this.stagesOf(def).find((x) => x.key === input.stage);
+    if (!st) throw new BizException('validation.failed', 400, undefined, [{ path: 'stage', message: `unknown stage ${input.stage}` }]);
+    // 必填
+    const empty = (v: unknown) => v === undefined || v === null || v === '';
+    const missing = (st.fields ?? []).filter((f) => f.required && empty(input.data[f.key]));
+    if (missing.length) throw new BizException('wf.stageFieldRequired', 400, { fields: missing.map((f) => f.labelZh).join('、') });
+    const parsed = st.schema ? st.schema.parse(input.data) as Record<string, unknown> : {};
+    // 必传附件:本次待办生成后上传的(退回重办时须重新上传)
+    if (st.attachments?.length) {
+      const task = await tx.wfTask.findUnique({ where: { id: input.taskId }, select: { createdAt: true } });
+      const lacking: string[] = [];
+      for (const cat of st.attachments) {
+        const n = await tx.attachment.count({ where: { docType: def.code, docId: id, category: cat, OR: [{ taskId: input.taskId }, { createdAt: { gte: task?.createdAt ?? new Date(0) } }] } });
+        if (!n) lacking.push(this.attachmentTypesOf(def).find((a) => a.key === cat)?.labelZh ?? cat);
+      }
+      if (lacking.length) throw new BizException('wf.stageAttachmentRequired', 400, { names: lacking.join('、') });
+    }
+    let updated = doc;
+    if ((st.store ?? 'doc') === 'doc' && Object.keys(parsed).length) {
+      const data: Record<string, unknown> = { ...parsed };
+      for (const f of st.fields ?? []) if (f.type === 'date' && f.key in data) data[f.key] = data[f.key] ? new Date(String(data[f.key])) : null;
+      await this.delegate(def, tx).update({ where: { id }, data });
+      updated = (await this.load(def, id, tx))!;
+    }
+    await st.onDone?.(tx, updated, input.user);
+    const amount = st.amountField ? updated[st.amountField] : undefined;
+    return {
+      event: st.event ?? st.key,
+      ...(amount !== undefined ? { amount: amount as Prisma.Decimal, currency: String(updated.currency ?? '') || null } : {}),
+      data: (st.store ?? 'doc') === 'event' ? parsed : Object.fromEntries(Object.entries(parsed).map(([k, v]) => [k, v instanceof Date ? v.toISOString().slice(0, 10) : v])),
+    };
   }
 
   def(code: string): DocDef {
@@ -136,6 +195,9 @@ export class DocEngineService {
       code: def.code, nameZh: def.nameZh, nameEn: def.nameEn, prefix: def.prefix,
       sections: def.sections, fields: def.fields, lineColumns: def.lineColumns ?? [], amountFromHeader: !!def.amountFromHeader,
       plainLines: !!def.plainLines, aiReview: def.aiReview ?? null, totalFlag: def.totalFlag ?? null, tax: def.tax ?? null,
+      stages: this.stagesOf(def).map(({ schema: _s, onDone: _d, ...st }) => st),
+      attachmentTypes: this.attachmentTypesOf(def),
+      pushRequires: def.pushRequires ?? null,
       pushTo: (def.pushTo ?? []).filter((p) => hasPerm(user, `${this.def(p.target).perm}:create`)).map((p) => ({ target: p.target, labelZh: p.labelZh, labelEn: p.labelEn })),
       canCreate: hasPerm(user, `${def.perm}:create`),
       fieldPerms: fp.forResource(def.code),
@@ -189,6 +251,9 @@ export class DocEngineService {
     await this.access.assertCanView(user, def.code, id);
     const fp = await this.fieldPerms.forUser(user);
     const pendingTask = await this.wf.pendingTaskFor(def.code, id, user.id);
+    const progress = await this.wf.docProgress(def.code, id, user.id);
+    const milestones = await this.docEvents.list(this.prisma, def.code, id);
+    const pushable = doc.status === 'approved' && (!def.pushRequires || (await this.docEvents.reached(this.prisma, def.code, id, def.pushRequires)));
     const isOwner = doc.createdById === user.id;
     const canCreate = hasPerm(user, `${def.perm}:create`);
     const out = fp.mask(def.code, this.serialize(doc));
@@ -207,12 +272,14 @@ export class DocEngineService {
       refDocs,
       lines: (doc.lines ?? []).map((l) => fp.mask(def.code, this.serialize(l))),
       progress: def.progress?.(doc) ?? [],
+      wf: progress,
+      milestones: milestones.map((m) => ({ event: m.event, at: m.at, amount: m.amount?.toString() ?? null, baseAmount: m.baseAmount?.toString() ?? null, currency: m.currency, userId: m.userId, data: m.data })),
       actions: {
         edit: isOwner && canCreate && EDITABLE.includes(doc.status),
         submit: isOwner && canCreate && EDITABLE.includes(doc.status),
         delete: isOwner && doc.status === 'draft',
         withdraw: isOwner && doc.status === 'approving',
-        push: doc.status === 'approved',
+        push: pushable,
         approveTaskId: pendingTask?.id ?? null,
       },
     };
@@ -339,6 +406,17 @@ export class DocEngineService {
     }).catch(friendlyDbError);
     const id = String(doc.id);
     if (source) await this.links.link(source, { type: def.code, id }, 'push');
+    // 由暂存稿转正式:暂存期间上传的附件转挂到正式单据,删除暂存稿
+    const draftId = typeof raw._draftId === 'string' ? raw._draftId.slice(0, 40) : null;
+    if (draftId) {
+      const draft = await this.prisma.docDraft.findUnique({ where: { id: draftId } });
+      if (draft && draft.userId === user.id && draft.docType === def.code) {
+        await this.prisma.$transaction([
+          this.prisma.attachment.updateMany({ where: { docType: 'doc_draft', docId: draftId }, data: { docType: def.code, docId: id } }),
+          this.prisma.docDraft.delete({ where: { id: draftId } }),
+        ]);
+      }
+    }
     await this.afterChange(def, user, id, `${def.code}.create`, { docNo: doc.docNo, source });
     return { id, docNo: doc.docNo };
   }
@@ -350,8 +428,10 @@ export class DocEngineService {
     if (old.createdById !== user.id) throw new BizException('doc.notOwner', 403);
     if (!EDITABLE.includes(old.status)) throw new BizException('doc.notEditable');
     const fp = await this.fieldPerms.forUser(user);
+    let changes: { field: string; label: string; from: unknown; to: unknown }[] = [];
     await this.prisma.$transaction(async (tx) => {
       const { header, lines } = await this.build(def, tx, body, fp, old);
+      changes = this.diff(def, old, header, lines);
       // 部门变更才校验,避免人员调岗后无法修改历史单据
       if (String(header.deptId) !== String(old.deptId)) await this.dataScope.assertDeptAllowed(user, String(header.deptId), def.code);
       if (def.lineModel) {
@@ -361,7 +441,7 @@ export class DocEngineService {
         await this.delegate(def, tx).update({ where: { id }, data: header });
       }
     }).catch(friendlyDbError);
-    await this.afterChange(def, user, id, `${def.code}.update`);
+    await this.afterChange(def, user, id, `${def.code}.update`, changes.length ? { changes, source: (body as { _source?: string })?._source === 'ai' ? 'ai' : 'user' } : undefined);
     return { id };
   }
 
@@ -388,6 +468,12 @@ export class DocEngineService {
       if (doc.createdById !== user.id) throw new BizException('doc.notOwner', 403);
       if (!EDITABLE.includes(doc.status)) throw new BizException('doc.notEditable');
       await def.validate?.(tx, doc);
+      const required = this.attachmentTypesOf(def).filter((a) => a.requiredOnSubmit && !a.stage);
+      if (required.length) {
+        const have = new Set((await tx.attachment.findMany({ where: { docType: def.code, docId: id, category: { in: required.map((a) => a.key) } }, select: { category: true } })).map((a) => a.category));
+        const lacking = required.filter((a) => !have.has(a.key));
+        if (lacking.length) throw new BizException('doc.attachmentRequired', 400, { names: lacking.map((a) => a.labelZh).join('、') });
+      }
       const inst = await this.wf.start(tx, {
         docType: def.code, docId: id, docNo: doc.docNo, title: def.title(doc),
         amount: D(doc.baseAmount), currency: 'CNY', initiator: user, deptId: String(doc.deptId), ccUserIds,
@@ -425,6 +511,10 @@ export class DocEngineService {
     const src = await this.load(srcDef, id);
     if (!src) throw new BizException('common.notFound', 404);
     if (src.status !== 'approved') throw new BizException('doc.pushNeedApproved');
+    if (srcDef.pushRequires && !(await this.docEvents.reached(this.prisma, srcDef.code, id, srcDef.pushRequires))) {
+      const st = this.stagesOf(srcDef).find((x) => (x.event ?? x.key) === srcDef.pushRequires);
+      throw new BizException('doc.pushNeedMilestone', 400, { name: st?.nameZh ?? srcDef.pushRequires });
+    }
     const { header, lines } = await rule.map(src, this.prisma as unknown as Prisma.TransactionClient);
     // 来源有明细但已全部执行完,才算「无可下推」;来源本身无明细(如投标转合同)允许空明细
     if (this.def(target).lineSchema && !lines.length && (src.lines?.length ?? 0) > 0) throw new BizException('doc.pushNothingLeft');
@@ -539,7 +629,7 @@ export class DocEngineService {
     const ids = new Set<string>();
     for (const r of rows) for (const f of [...def.fields, ...(def.lineColumns ?? [])]) if (f.ref && r[f.key]) ids.add(String(r[f.key]));
     const list = [...ids];
-    const [partners, items, projects, warehouses, orgs, users, accounts, banks, taxCodes] = await Promise.all([
+    const [partners, items, projects, warehouses, orgs, users, accounts, banks, taxCodes, positions] = await Promise.all([
       this.prisma.partner.findMany({ where: { id: { in: list } }, select: { id: true, nameZh: true } }),
       this.prisma.item.findMany({ where: { id: { in: list } }, select: { id: true, nameZh: true } }),
       this.prisma.project.findMany({ where: { id: { in: list } }, select: { id: true, nameZh: true } }),
@@ -549,8 +639,53 @@ export class DocEngineService {
       this.prisma.account.findMany({ where: { code: { in: list } }, select: { code: true, nameZh: true } }),
       this.prisma.bankAccount.findMany({ where: { id: { in: list } }, select: { id: true, nameZh: true } }),
       this.prisma.taxCode.findMany({ where: { code: { in: list } }, select: { code: true, nameZh: true } }),
+      this.prisma.position.findMany({ where: { id: { in: list } }, select: { id: true, nameZh: true } }),
     ]);
-    return new Map([...partners, ...items, ...projects, ...warehouses, ...orgs, ...users, ...accounts.map((x) => ({ id: x.code, nameZh: `${x.code} ${x.nameZh}` })), ...banks, ...taxCodes.map((x) => ({ id: x.code, nameZh: x.nameZh }))].map((x) => [x.id, x.nameZh]));
+    return new Map([...partners, ...items, ...projects, ...warehouses, ...orgs, ...users, ...accounts.map((x) => ({ id: x.code, nameZh: `${x.code} ${x.nameZh}` })), ...banks, ...taxCodes.map((x) => ({ id: x.code, nameZh: x.nameZh })), ...positions].map((x) => [x.id, x.nameZh]));
+  }
+
+  /** 某人已保存未提交(制单 / 驳回 / 撤回)的单据 */
+  unsubmittedOf(def: DocDef, userId: string) {
+    return this.delegate(def).findMany({
+      where: { ...def.fixed, createdById: userId, status: { in: ['draft', 'rejected', 'withdrawn'] } },
+      orderBy: { updatedAt: 'desc' }, take: 100,
+    });
+  }
+
+  /** 全部人员在某时间之前保存、至今未提交的单据(提醒用) */
+  staleUnsubmitted(def: DocDef, before: Date) {
+    return this.delegate(def).findMany({
+      where: { ...def.fixed, status: { in: ['draft', 'rejected', 'withdrawn'] }, updatedAt: { lt: before } },
+      select: { id: true, docNo: true, createdById: true, updatedAt: true }, take: 2000,
+    });
+  }
+
+  /** 修改留痕:表头字段前后值 + 明细行数 / 金额变化 */
+  private diff(def: DocDef, old: DocRecord, header: Record<string, unknown>, lines: Record<string, unknown>[]) {
+    const norm = (v: unknown) => (v instanceof Prisma.Decimal ? v.toString() : v instanceof Date ? v.toISOString().slice(0, 10) : v === undefined ? null : v);
+    const o = this.serialize(old);
+    const keys: { key: string; label: string }[] = [
+      { key: 'docDate', label: '单据日期' }, { key: 'deptId', label: '部门' }, { key: 'ownerId', label: '业务员' }, { key: 'currency', label: '币种' },
+      { key: 'remark', label: '备注' }, ...def.fields.map((f) => ({ key: f.key, label: f.labelZh })), { key: 'totalAmount', label: '金额' },
+    ];
+    const out: { field: string; label: string; from: unknown; to: unknown }[] = [];
+    for (const k of keys) {
+      if (!(k.key in header)) continue;
+      const a = norm(o[k.key]);
+      const b = norm(header[k.key]);
+      const same = typeof a === 'string' && typeof b === 'string' && !Number.isNaN(Number(a)) && !Number.isNaN(Number(b)) && a !== '' && b !== '' ? Number(a) === Number(b) : String(a ?? '') === String(b ?? '');
+      if (!same) out.push({ field: k.key, label: k.label, from: a, to: b });
+    }
+    if (def.lineModel && (old.lines?.length ?? 0) !== lines.length) out.push({ field: 'lines', label: '明细行数', from: old.lines?.length ?? 0, to: lines.length });
+    return out;
+  }
+
+  /** 修改记录(审计日志里的字段变更) */
+  async changeLog(def: DocDef, user: AuthUser, id: string) {
+    await this.access.assertCanView(user, def.code, id);
+    const rows = await this.prisma.auditLog.findMany({ where: { target: `${def.code}:${id}` }, orderBy: { createdAt: 'desc' }, take: 200 });
+    const users = await this.prisma.user.findMany({ where: { id: { in: rows.map((r) => r.userId).filter(Boolean) as string[] } }, select: { id: true, nameZh: true, nameEn: true } });
+    return rows.map((r) => ({ id: r.id, action: r.action.replace(`${def.code}.`, ''), at: r.createdAt, user: users.find((u) => u.id === r.userId) ?? null, detail: r.detail }));
   }
 
   // ---------------- 检索 / AI / 审批条件 ----------------

@@ -14,20 +14,43 @@ import { BizException } from '../../common/http';
 import { Db, PrismaService } from '../../common/prisma';
 import { DocAccessService } from '../../core/doc-access';
 import { DomainEvents } from '../../core/events';
-import { Registry, WfResult } from '../../core/registry';
+import { OrgService } from '../../core/org';
+import { DocEventService } from '../../core/doc-events';
+import { Registry, StageResult, WfResult } from '../../core/registry';
 import { NotifyService } from '../collab/collab.module';
 
 export interface WfStep {
   key: string;
   nameZh: string;
   nameEn: string;
-  /** mode:角色节点有多人时,any = 或签(任一人通过即可),all = 会签(全部通过) */
-  assignee: { type: 'deptLeader' | 'role' | 'user'; value?: string; mode?: 'any' | 'all' };
+  /**
+   * 处理人:deptLeader 部门负责人 / role 角色 / user 指定人 / position 岗位(value = 岗位编码)/
+   *         superior 发起人直属上级(主岗汇报岗位,空缺上溯;找不到时退回部门负责人)/ initiator 发起人本人
+   * mode:多人时 any = 或签(任一人通过即可),all = 会签(全部通过)
+   */
+  assignee: { type: AssigneeType; value?: string; mode?: 'any' | 'all' };
   /** 条件节点:不满足则跳过,如 { field: 'baseAmount', op: '>', value: 500000 } */
   condition?: { field: string; op: '>' | '>=' | '<' | '<=' | '==' | '!='; value: number | string } | null;
   /** 超时提醒小时数(空 = 用全局设置) */
   timeoutHours?: number | null;
+  /**
+   * 节点类型:approve 审批(同意 / 驳回)/ handle 经办(办理并提交结果,如签订、用印、付款)/ file 备案(核查经办结果,可退回重办)。
+   * 审批节点全部通过即视为「批复」(单据变为已审批、可下推、按规则记账);经办 / 备案在批复之后继续流转。
+   */
+  kind?: StepKind;
+  /** 经办 / 备案节点的办理阶段(对应单据定义 stages 的 key):决定要填的结果字段、必传附件与记录的里程碑 */
+  stage?: string | null;
+  /** 按钮文字(如「确认签订」「确认备案」),空则按节点类型默认 */
+  actionZh?: string | null;
+  actionEn?: string | null;
 }
+
+export const STEP_KINDS = ['approve', 'handle', 'file'] as const;
+export type StepKind = (typeof STEP_KINDS)[number];
+export const kindOf = (s: WfStep | undefined): StepKind => s?.kind ?? 'approve';
+
+export const ASSIGNEE_TYPES = ['deptLeader', 'role', 'user', 'position', 'superior', 'initiator'] as const;
+export type AssigneeType = (typeof ASSIGNEE_TYPES)[number];
 
 /** 超时提醒设置(Setting workflow:reminder) */
 export interface ReminderSettings {
@@ -78,12 +101,16 @@ export interface StartInput {
 
 @Injectable()
 export class WorkflowService {
+  /** 当前事务内产生的经办里程碑,提交后统一发事件 */
+  private readonly pendingMilestones: { docType: string; docId: string; event: string }[] = [];
   constructor(
     private readonly prisma: PrismaService,
     private readonly registry: Registry,
     private readonly events: DomainEvents,
     private readonly notify: NotifyService,
     private readonly access: DocAccessService,
+    private readonly org: OrgService,
+    private readonly docEvents: DocEventService,
   ) {}
 
   /** 在调用方事务里发起流程,返回实例 id;事件由调用方提交后 emitStarted() */
@@ -109,6 +136,14 @@ export class WorkflowService {
         steps: { deptId: input.deptId, list: steps } as unknown as Prisma.InputJsonValue,
       },
     });
+    await this.docEvents.record(db, {
+      docType: input.docType, docId: input.docId, docNo: input.docNo, event: 'submitted',
+      baseAmount: input.amount ?? null, deptId: input.deptId, userId: input.initiator.id,
+    });
+    // 第一个节点就是经办 / 备案(没有审批节点)时,发起即视为批复
+    if (kindOf(steps[0]) !== 'approve') {
+      await this.markApproved(db, instance);
+    }
     await this.createTasks(db, instance.id, steps, 0, input.deptId, input.initiator.id);
 
     const cc = (input.ccUserIds ?? []).filter((id) => id !== input.initiator.id);
@@ -123,12 +158,10 @@ export class WorkflowService {
     return instance;
   }
 
-  /** 解析节点审批人:部门负责人 / 指定人 / 角色(角色下所有在职人员) */
+  /** 解析节点处理人:部门负责人 / 指定人 / 角色 / 岗位 / 直属上级 / 发起人本人 */
   private async resolveAssignees(db: Db, step: WfStep, deptId: string, initiatorId: string): Promise<string[]> {
     let ids: string[] = [];
-    if (step.assignee.type === 'user' && step.assignee.value) {
-      ids = [step.assignee.value];
-    } else if (step.assignee.type === 'deptLeader') {
+    const deptLeader = async () => {
       // 部门负责人就是发起人、未设置、或已停用 / 不存在时,逐级上溯到上级部门的负责人,避免自己审自己或任务落给停用账号
       const isActive = async (userId: string | null) =>
         Boolean(userId && (await db.user.findFirst({ where: { id: userId, isActive: true }, select: { id: true } })));
@@ -136,59 +169,153 @@ export class WorkflowService {
       while (org && (org.leaderId === initiatorId || !(await isActive(org.leaderId))) && org.parentId) {
         org = await db.org.findUnique({ where: { id: org.parentId } });
       }
-      if (org?.leaderId && (await isActive(org.leaderId))) ids = [org.leaderId];
-    } else if (step.assignee.type === 'role') {
-      const rows = await db.userRole.findMany({
-        where: { role: { code: step.assignee.value }, user: { isActive: true } },
-        orderBy: { userId: 'asc' },
-      });
-      ids = rows.map((r) => r.userId);
-      // 角色审批时排除发起人本人(避免自己审自己);排除后无人则保留原名单
-      const others = ids.filter((id) => id !== initiatorId);
-      if (others.length) ids = others;
+      return org?.leaderId && (await isActive(org.leaderId)) ? [org.leaderId] : [];
+    };
+    const notSelf = (list: string[]) => {
+      // 角色 / 岗位审批时排除发起人本人(避免自己审自己);排除后无人则保留原名单
+      const others = list.filter((id) => id !== initiatorId);
+      return others.length ? others : list;
+    };
+    switch (step.assignee.type) {
+      case 'user':
+        if (step.assignee.value) ids = [step.assignee.value];
+        break;
+      case 'deptLeader':
+        ids = await deptLeader();
+        break;
+      case 'role': {
+        const rows = await db.userRole.findMany({
+          where: { role: { code: step.assignee.value }, user: { isActive: true } },
+          orderBy: { userId: 'asc' },
+        });
+        ids = notSelf([...new Set(rows.map((r) => r.userId))]);
+        break;
+      }
+      case 'position':
+        ids = notSelf(step.assignee.value ? await this.org.holdersByCode(db, step.assignee.value) : []);
+        break;
+      case 'superior':
+        ids = await this.org.superiorsOf(db, initiatorId);
+        if (!ids.length) ids = await deptLeader();
+        break;
+      case 'initiator':
+        ids = [initiatorId];
+        break;
     }
     if (!ids.length) throw new BizException('wf.noAssignee', 400, { step: step.nameZh });
     return [...new Set(ids)];
   }
 
-  /** 为某个节点创建待办(会签/或签时每人一条)并发消息 */
+  /** 为某个节点创建待办(会签/或签时每人一条)并发消息;处理人设了生效中的代理时,待办直接交给代理人 */
   private async createTasks(db: Db, instanceId: string, steps: WfStep[], index: number, deptId: string, initiatorId: string) {
     const step = steps[index];
     const assignees = await this.resolveAssignees(db, step, deptId, initiatorId);
     const inst = await db.wfInstance.findUniqueOrThrow({ where: { id: instanceId } });
     const tasks = [];
-    for (const assigneeId of assignees) {
+    const notified: string[] = [];
+    const delegatedFrom: { from: string; to: string }[] = [];
+    for (const original of assignees) {
+      // 经办节点(发起人本人办理)不代理
+      const delegate = step.assignee.type === 'initiator' ? null : await this.org.delegateOf(db, original, inst.docType, initiatorId);
+      const assigneeId = delegate && !assignees.includes(delegate) ? delegate : original;
+      if (assigneeId !== original) delegatedFrom.push({ from: original, to: assigneeId });
       tasks.push(await db.wfTask.create({
-        data: { instanceId, stepIndex: index, stepNameZh: step.nameZh, stepNameEn: step.nameEn, assigneeId, status: 'pending' },
+        data: {
+          instanceId, stepIndex: index, stepNameZh: step.nameZh, stepNameEn: step.nameEn, assigneeId, status: 'pending',
+          delegatedFromId: assigneeId !== original ? original : null,
+        },
       }));
+      notified.push(assigneeId);
     }
     const def = this.registry.docType(inst.docType);
     await this.notify.send({
-      userIds: assignees, kind: 'todo', docType: inst.docType, docId: inst.docId,
-      title: `【待办】${def?.nameZh ?? ''} ${inst.docNo} 待您审批(${step.nameZh})`, content: inst.title,
+      userIds: notified, kind: 'todo', docType: inst.docType, docId: inst.docId,
+      title: `【待办】${def?.nameZh ?? ''} ${inst.docNo} 待您${{ approve: '审批', handle: '办理', file: '备案核查' }[kindOf(step)]}(${step.nameZh})`, content: inst.title,
     });
+    for (const d of delegatedFrom) {
+      await this.notify.send({
+        userIds: [d.from], kind: 'system', docType: inst.docType, docId: inst.docId,
+        title: `【代理】${def?.nameZh ?? ''} ${inst.docNo}(${step.nameZh})已按您的代理设置转交代理人处理`, content: inst.title,
+      });
+    }
     return tasks;
   }
 
+  /** 审批驳回 / 撤回:结束流程,回调单据,记录里程碑 */
   private async finish(db: Db, instanceId: string, docType: string, docId: string, result: WfResult, comment?: string) {
+    if (result === 'approved') {
+      // 只有审批节点、最后一个审批通过:批复 + 完结
+      const inst = await db.wfInstance.findUniqueOrThrow({ where: { id: instanceId } });
+      if (!inst.approvedAt) await this.markApproved(db, inst, comment);
+      await this.complete(db, inst);
+      return;
+    }
     const inst = await db.wfInstance.update({ where: { id: instanceId }, data: { status: result, finishedAt: new Date() } });
     const def = this.registry.docType(docType);
     await def?.onWorkflowFinished?.(db, docId, result);
+    await this.docEvents.record(db, { docType, docId, docNo: inst.docNo, event: result, baseAmount: inst.amount, deptId: this.deptOf(inst), userId: inst.initiatorId, data: comment ? { comment } : null });
     if (result !== 'withdrawn') {
-      const label = result === 'approved' ? '已审批通过' : '被驳回';
       await this.notify.send({
         userIds: [inst.initiatorId], kind: 'result', docType, docId,
-        title: `【结果】您的${def?.nameZh ?? ''} ${inst.docNo} ${label}`, content: comment,
+        title: `【结果】您的${def?.nameZh ?? ''} ${inst.docNo} 被驳回`, content: comment,
       });
     }
   }
 
-  async approve(taskId: string, user: AuthUser, comment?: string) {
+  private deptOf(inst: { steps: unknown }) {
+    return (inst.steps as { deptId?: string })?.deptId ?? null;
+  }
+
+  /**
+   * 批复:审批节点全部通过。单据变为已审批(执行过账等 onApproved 动作)、记录里程碑、通知发起人;
+   * 之后若还有经办 / 备案节点,流程继续(实例仍为 running)。
+   */
+  private async markApproved(db: Db, inst: { id: string; docType: string; docId: string; docNo: string; amount: Prisma.Decimal | null; initiatorId: string; steps: unknown }, comment?: string) {
+    await db.wfInstance.update({ where: { id: inst.id }, data: { approvedAt: new Date() } });
+    const def = this.registry.docType(inst.docType);
+    await def?.onWorkflowFinished?.(db, inst.docId, 'approved');
+    await this.docEvents.record(db, { docType: inst.docType, docId: inst.docId, docNo: inst.docNo, event: 'approved', baseAmount: inst.amount, deptId: this.deptOf(inst), userId: inst.initiatorId });
+    const list = (inst.steps as { list: WfStep[] }).list;
+    const pendingHandle = list.some((st) => kindOf(st) !== 'approve');
+    await this.notify.send({
+      userIds: [inst.initiatorId], kind: 'result', docType: inst.docType, docId: inst.docId,
+      title: `【结果】您的${def?.nameZh ?? ''} ${inst.docNo} 已审批通过${pendingHandle ? ',请按流程继续办理' : ''}`, content: comment,
+    });
+  }
+
+  /** 全部节点完成:实例结束、记录完结里程碑 */
+  private async complete(db: Db, inst: { id: string; docType: string; docId: string; docNo: string; amount: Prisma.Decimal | null; initiatorId: string; steps: unknown }) {
+    await db.wfInstance.update({ where: { id: inst.id }, data: { status: 'approved', finishedAt: new Date() } });
+    const def = this.registry.docType(inst.docType);
+    await def?.onCompleted?.(db, inst.docId);
+    await this.docEvents.record(db, { docType: inst.docType, docId: inst.docId, docNo: inst.docNo, event: 'completed', baseAmount: inst.amount, deptId: this.deptOf(inst), userId: inst.initiatorId });
+  }
+
+  /**
+   * 同意 / 办理:审批节点为同意;经办 / 备案节点为提交办理结果(data = 阶段结果字段),
+   * 由单据回调校验字段与必传附件并记录里程碑(如 signed、paid、filed)
+   */
+  async approve(taskId: string, user: AuthUser, comment?: string, data: Record<string, unknown> = {}) {
     const out = await this.prisma.$transaction(async (tx) => {
       const task = await this.lockPendingTask(tx, taskId, user);
-      await tx.wfTask.update({ where: { id: taskId }, data: { status: 'approved', comment, actedAt: new Date() } });
       const inst = task.instance;
       const snap = inst.steps as unknown as { deptId: string; list: WfStep[] };
+      const stepDef = snap.list[task.stepIndex];
+      const kind = kindOf(stepDef);
+      if (kind !== 'approve' && task.kind === 'normal') {
+        const def = this.registry.docType(inst.docType);
+        const r: StageResult = def?.onStage
+          ? await def.onStage(tx, inst.docId, { stage: stepDef.stage ?? null, kind, data, user, taskId })
+          : { event: kind === 'file' ? 'filed' : stepDef.stage || 'handled' };
+        type Num = Prisma.Decimal | number | string | null;
+        await this.docEvents.record(tx, {
+          docType: inst.docType, docId: inst.docId, docNo: inst.docNo, event: r.event,
+          amount: (r.amount ?? null) as Num, baseAmount: (r.baseAmount ?? (r.amount === undefined ? inst.amount : null)) as Num, currency: r.currency ?? null,
+          deptId: snap.deptId, userId: user.id, data: { ...(r.data ?? {}), step: stepDef.key, ...(comment ? { comment } : {}) },
+        });
+        this.pendingMilestones.push({ docType: inst.docType, docId: inst.docId, event: r.event });
+      }
+      await tx.wfTask.update({ where: { id: taskId }, data: { status: 'approved', comment, actedAt: new Date() } });
 
       // 前加签(征询)通过:同一来源待办的征询都处理完,则恢复来源待办,不流转节点
       if (task.kind === 'addsign_before') {
@@ -198,7 +325,7 @@ export class WorkflowService {
         const resumed = left === 0
           ? await tx.wfTask.update({ where: { id: task.parentTaskId! }, data: { status: 'pending', activatedAt: new Date(), remindedAt: null, remindCount: 0 } })
           : null;
-        return { inst, finished: false, advanced: false, resumed };
+        return { inst, finished: false, advanced: false, approvedNow: false, resumed };
       }
 
       // 或签:正常待办任一通过即取消本节点其他人的正常待办(含征询中的)及其征询
@@ -214,7 +341,9 @@ export class WorkflowService {
         }
       }
       return { ...(await this.tryAdvance(tx, inst, snap, task.stepIndex, comment)), resumed: null };
-    });
+    }).finally(() => undefined);
+    // 经办里程碑事件在事务提交后发出(如付款里程碑触发生成凭证)
+    for (const m of this.pendingMilestones.splice(0)) this.events.emit('workflow.milestone', m);
     if (out.resumed) {
       const def = this.registry.docType(out.inst.docType);
       await this.notify.send({
@@ -223,28 +352,34 @@ export class WorkflowService {
       });
     }
     if (out.advanced) {
-      this.events.emit(out.finished ? 'workflow.finished' : 'workflow.task_created', {
-        instanceId: out.inst.id, docType: out.inst.docType, docId: out.inst.docId, result: out.finished ? 'approved' : undefined,
-      });
+      // 批复(审批环节全部通过)时发 workflow.finished(凭证、报销回写等沿用);之后的经办节点只发 task_created
+      if (out.approvedNow) this.events.emit('workflow.finished', { instanceId: out.inst.id, docType: out.inst.docType, docId: out.inst.docId, result: 'approved' });
+      if (!out.finished) this.events.emit('workflow.task_created', { instanceId: out.inst.id, docType: out.inst.docType, docId: out.inst.docId });
+      else this.events.emit('workflow.completed', { instanceId: out.inst.id, docType: out.inst.docType, docId: out.inst.docId });
     }
-    return { finished: out.finished };
+    return { finished: out.finished, approved: out.approvedNow || undefined };
   }
 
-  /** 本节点没有待处理 / 等待中的待办(含加签)时进入下一节点或结束流程 */
+  /** 本节点没有待处理 / 等待中的待办(含加签)时进入下一节点或结束流程;审批节点全部走完的那一刻为「批复」 */
   private async tryAdvance(
-    tx: Prisma.TransactionClient, inst: { id: string; docType: string; docId: string; initiatorId: string },
+    tx: Prisma.TransactionClient, inst: { id: string; docType: string; docId: string; docNo: string; amount: Prisma.Decimal | null; initiatorId: string; steps: unknown; approvedAt: Date | null },
     snap: { deptId: string; list: WfStep[] }, stepIndex: number, comment?: string,
   ) {
     const left = await tx.wfTask.count({ where: { instanceId: inst.id, stepIndex, status: { in: ACTIVE } } });
-    if (left > 0) return { inst, finished: false, advanced: false };
+    if (left > 0) return { inst, finished: false, advanced: false, approvedNow: false };
     const nextIndex = stepIndex + 1;
+    let approvedNow = false;
+    if (!inst.approvedAt && !snap.list.slice(nextIndex).some((st) => kindOf(st) === 'approve')) {
+      await this.markApproved(tx, inst, comment);
+      approvedNow = true;
+    }
     if (nextIndex < snap.list.length) {
       await tx.wfInstance.update({ where: { id: inst.id }, data: { currentStep: nextIndex } });
       await this.createTasks(tx, inst.id, snap.list, nextIndex, snap.deptId, inst.initiatorId);
-      return { inst, finished: false, advanced: true };
+      return { inst, finished: false, advanced: true, approvedNow };
     }
-    await this.finish(tx, inst.id, inst.docType, inst.docId, 'approved', comment);
-    return { inst, finished: true, advanced: true };
+    await this.complete(tx, inst);
+    return { inst, finished: true, advanced: true, approvedNow };
   }
 
   /**
@@ -344,6 +479,9 @@ export class WorkflowService {
 
   async reject(taskId: string, user: AuthUser, comment: string) {
     if (!comment?.trim()) throw new BizException('wf.rejectNeedComment');
+    // 批复之后的节点(经办 / 备案)不能驳回整单,只能退回上一个经办节点重办
+    const probe = await this.prisma.wfTask.findUnique({ where: { id: taskId }, include: { instance: true } });
+    if (probe?.instance.approvedAt) return this.sendBack(taskId, user, comment);
     const inst = await this.prisma.$transaction(async (tx) => {
       const task = await this.lockPendingTask(tx, taskId, user);
       await tx.wfTask.update({ where: { id: taskId }, data: { status: 'rejected', comment, actedAt: new Date() } });
@@ -353,6 +491,31 @@ export class WorkflowService {
       return task.instance;
     });
     this.events.emit('workflow.finished', { instanceId: inst.id, docType: inst.docType, docId: inst.docId, result: 'rejected' });
+    return true;
+  }
+
+  /**
+   * 退回重办(批复之后的备案 / 经办节点):退回到之前最近的经办节点,重新生成待办;
+   * 本节点其他待办取消,记录 returned 里程碑。没有可退回的经办节点时报错。
+   */
+  async sendBack(taskId: string, user: AuthUser, comment: string) {
+    const inst = await this.prisma.$transaction(async (tx) => {
+      const task = await this.lockPendingTask(tx, taskId, user);
+      const snap = task.instance.steps as unknown as { deptId: string; list: WfStep[] };
+      let back = -1;
+      for (let i = task.stepIndex - 1; i >= 0; i--) if (kindOf(snap.list[i]) === 'handle') { back = i; break; }
+      if (back < 0) throw new BizException('wf.noHandleToReturn');
+      await tx.wfTask.update({ where: { id: taskId }, data: { status: 'returned', comment, actedAt: new Date() } });
+      await tx.wfTask.updateMany({ where: { instanceId: task.instanceId, status: { in: ACTIVE } }, data: { status: 'cancelled', actedAt: new Date() } });
+      await tx.wfInstance.update({ where: { id: task.instanceId }, data: { currentStep: back } });
+      await this.docEvents.record(tx, {
+        docType: task.instance.docType, docId: task.instance.docId, docNo: task.instance.docNo, event: 'returned',
+        deptId: snap.deptId, userId: user.id, data: { from: snap.list[task.stepIndex].key, to: snap.list[back].key, comment },
+      });
+      await this.createTasks(tx, task.instanceId, snap.list, back, snap.deptId, task.instance.initiatorId);
+      return task.instance;
+    });
+    this.events.emit('workflow.task_created', { instanceId: inst.id, docType: inst.docType, docId: inst.docId });
     return true;
   }
 
@@ -388,6 +551,7 @@ export class WorkflowService {
     const inst = await db.wfInstance.findFirst({ where: { docType, docId, status: 'running' }, orderBy: { createdAt: 'desc' } });
     if (!inst) throw new BizException('wf.notRunning');
     if (inst.initiatorId !== user.id) throw new BizException('doc.notOwner', 403);
+    if (inst.approvedAt) throw new BizException('wf.notRunning');
     await db.wfTask.updateMany({ where: { instanceId: inst.id, status: { in: ACTIVE } }, data: { status: 'cancelled', actedAt: new Date() } });
     await this.finish(db, inst.id, docType, docId, 'withdrawn');
     return inst;
@@ -425,10 +589,13 @@ export class WorkflowService {
     const users = await this.userMap(tasks.map((t) => t.instance.initiatorId));
     return {
       total,
-      items: tasks.map((t) => ({
-        taskId: t.id, stepNameZh: t.stepNameZh, stepNameEn: t.stepNameEn, receivedAt: t.createdAt,
-        ...this.instanceView(t.instance, users),
-      })),
+      items: tasks.map((t) => {
+        const st = (t.instance.steps as unknown as { list: WfStep[] }).list[t.stepIndex];
+        return {
+          taskId: t.id, stepNameZh: t.stepNameZh, stepNameEn: t.stepNameEn, receivedAt: t.createdAt, stepKind: kindOf(st),
+          ...this.instanceView(t.instance, users),
+        };
+      }),
     };
   }
 
@@ -523,13 +690,43 @@ export class WorkflowService {
       createdAt: inst.createdAt,
       finishedAt: inst.finishedAt,
       initiator: users.get(inst.initiatorId),
-      steps: snap.list.map((s, idx) => ({ index: idx, nameZh: s.nameZh, nameEn: s.nameEn })),
+      approvedAt: inst.approvedAt,
+      currentStep: inst.currentStep,
+      steps: snap.list.map((s, idx) => ({
+        index: idx, key: s.key, nameZh: s.nameZh, nameEn: s.nameEn, kind: kindOf(s), stage: s.stage ?? null,
+        actionZh: s.actionZh ?? null, actionEn: s.actionEn ?? null, assigneeType: s.assignee.type,
+      })),
       tasks: inst.tasks.map((t) => ({
         id: t.id, stepIndex: t.stepIndex, stepNameZh: t.stepNameZh, stepNameEn: t.stepNameEn,
-        kind: t.kind, parentTaskId: t.parentTaskId,
+        kind: t.kind, parentTaskId: t.parentTaskId, delegatedFromId: t.delegatedFromId,
         status: t.status, comment: t.comment, actedAt: t.actedAt, createdAt: t.createdAt,
         assignee: users.get(t.assigneeId),
       })),
+    };
+  }
+
+  /**
+   * 单据当前办理状态(详情页用):审批中 / 批复后办理中(当前节点名称、类型、办理阶段)/ 已完结,
+   * 以及当前用户在该单据上的待办(节点类型与阶段决定页面上可填的结果字段)
+   */
+  async docProgress(docType: string, docId: string, userId: string) {
+    const inst = await this.prisma.wfInstance.findFirst({ where: { docType, docId }, orderBy: { createdAt: 'desc' } });
+    if (!inst) return null;
+    const list = (inst.steps as unknown as { list: WfStep[] }).list;
+    const cur = inst.status === 'running' ? list[inst.currentStep] : undefined;
+    const task = inst.status === 'running'
+      ? await this.prisma.wfTask.findFirst({ where: { instanceId: inst.id, assigneeId: userId, status: 'pending' } })
+      : null;
+    const taskStep = task ? list[task.stepIndex] : undefined;
+    return {
+      instanceStatus: inst.status,
+      approvedAt: inst.approvedAt,
+      handling: inst.status === 'running' && inst.approvedAt && cur ? { nameZh: cur.nameZh, nameEn: cur.nameEn, kind: kindOf(cur), stage: cur.stage ?? null } : null,
+      myTask: task && taskStep ? {
+        id: task.id, kind: task.kind === 'normal' ? kindOf(taskStep) : 'approve', stage: task.kind === 'normal' ? taskStep.stage ?? null : null,
+        nameZh: taskStep.nameZh, nameEn: taskStep.nameEn, actionZh: taskStep.actionZh ?? null, actionEn: taskStep.actionEn ?? null,
+        canSendBack: Boolean(inst.approvedAt) && list.slice(0, task.stepIndex).some((st) => kindOf(st) === 'handle'),
+      } : null,
     };
   }
 

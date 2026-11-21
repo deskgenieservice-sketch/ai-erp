@@ -12,7 +12,7 @@ import type { AuthUser } from '../../common/auth';
 export type FieldType = 'text' | 'textarea' | 'number' | 'money' | 'date' | 'select' | 'ref' | 'boolean';
 
 /** 引用类型:主数据或上游单据;'doc:@字段名' 表示单据类型取自该字段(如收付款单的 sourceType) */
-export type RefType = 'partner' | 'item' | 'project' | 'warehouse' | 'dept' | 'user' | 'currency' | 'expenseAccount' | 'bankAccount' | 'taxCode' | `doc:${string}`;
+export type RefType = 'partner' | 'item' | 'project' | 'warehouse' | 'dept' | 'user' | 'position' | 'currency' | 'expenseAccount' | 'bankAccount' | 'taxCode' | `doc:${string}`;
 
 export interface FieldMeta {
   key: string;
@@ -58,6 +58,41 @@ export interface PushTarget {
   map: (src: DocRecord, db: Prisma.TransactionClient) =>
     | { header: Record<string, unknown>; lines: Record<string, unknown>[] }
     | Promise<{ header: Record<string, unknown>; lines: Record<string, unknown>[] }>;
+}
+
+/**
+ * 办理阶段(流程中审批之后的经办 / 备案节点要做的事):如签订、用印、付款、对方签认、备案。
+ * 流程配置里经办 / 备案节点选择一个阶段;节点处理人提交时按这里校验结果字段与必传附件,记录里程碑。
+ */
+export interface StageDef {
+  key: string;
+  nameZh: string;
+  nameEn: string;
+  kind: 'handle' | 'file';
+  /** 里程碑事件名,默认 = key(如 signed、paid、filed) */
+  event?: string;
+  /** 本阶段填写的结果字段(单据表上的列);required 的必须填。这些字段平时只读,只在该阶段的待办里可填 */
+  fields?: FieldMeta[];
+  /** 结果字段校验 */
+  schema?: z.ZodObject<z.ZodRawShape>;
+  /** 必须上传的附件分类(attachmentTypes 的 key) */
+  attachments?: string[];
+  /** 里程碑金额取哪个字段(如实付金额),默认单据金额 */
+  amountField?: string;
+  /** 结果字段存哪里:doc 单据表的列(默认)/ event 只记在里程碑上(通用阶段用,如批复文号) */
+  store?: 'doc' | 'event';
+  /** 阶段完成后的业务动作(在审批事务内,如付款生成水单关联、签认回写) */
+  onDone?: (db: Prisma.TransactionClient, doc: DocRecord, user: AuthUser) => Promise<void>;
+}
+
+/** 附件分类:如合同正文、签署版、批复件;requiredOnSubmit 的提交前必须上传 */
+export interface AttachmentType {
+  key: string;
+  labelZh: string;
+  labelEn: string;
+  requiredOnSubmit?: boolean;
+  /** 只在某个办理阶段上传(如签署版只在签订阶段传) */
+  stage?: string;
 }
 
 export interface ProgressItem {
@@ -118,6 +153,14 @@ export interface DocDef {
   app: { category: string; icon: string; color: string; sort: number };
   launchGroup?: { code: string; nameZh: string; nameEn: string; color: string };
   conditionFields?: { key: string; nameZh: string; nameEn: string }[];
+  /** 办理阶段(经办 / 备案节点可选);所有单据另有通用的「办理确认」「备案」阶段(见 doc-stages.ts) */
+  stages?: StageDef[];
+  /** 附件分类 */
+  attachmentTypes?: AttachmentType[];
+  /** 凭证生成时点:默认 approved(批复即生成);付款类可设为经办里程碑如 paid */
+  postOn?: string;
+  /** 下推后续单据需要来源已到达的里程碑(如合同须已签订 signed),默认只要求已审批 */
+  pushRequires?: string;
   /** 支持合同条款智能审查,取值决定使用哪份审查清单 */
   aiReview?: 'construction' | 'subcontract' | 'trade_sale' | 'trade_purchase';
 }

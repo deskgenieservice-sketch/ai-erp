@@ -19,6 +19,7 @@ import { PrismaService } from '../../common/prisma';
 import { AuditService } from '../../core/core.module';
 import { DocAccessService } from '../../core/doc-access';
 import { DomainEvents } from '../../core/events';
+import { ReminderController, ReminderService } from './reminders';
 import { Registry } from '../../core/registry';
 
 // ---------------- 消息 ----------------
@@ -297,10 +298,19 @@ class AttachmentController {
   async upload(
     @CurrentUser() u: AuthUser,
     @UploadedFile() file: Express.Multer.File | undefined,
-    @Body() body: { docType?: string; docId?: string },
+    @Body() body: { docType?: string; docId?: string; category?: string; taskId?: string },
   ) {
     const { docType, docId } = body;
     if (!file || !docType || !docId) throw new BizException('validation.failed');
+    // 分类(如合同正文、签署版、批复件)由单据定义声明,这里只校验格式;taskId 须是本人在该单据上的待办
+    const category = body.category ? String(body.category) : null;
+    if (category && !/^[a-z][a-z0-9_]{0,39}$/.test(category)) throw new BizException('validation.failed', 400, undefined, [{ path: 'category', message: 'invalid' }]);
+    let taskId: string | null = null;
+    if (body.taskId) {
+      const t = await this.prisma.wfTask.findFirst({ where: { id: String(body.taskId), assigneeId: u.id, instance: { docType, docId } }, select: { id: true } });
+      if (!t) throw new BizException('validation.failed', 400, undefined, [{ path: 'taskId', message: 'invalid' }]);
+      taskId = t.id;
+    }
     await this.access.assertCanView(u, docType, docId);
     // multer 默认按 latin1 解析文件名,中文名需转回 utf8
     const fileName = Buffer.from(file.originalname, 'latin1').toString('utf8').slice(0, 200);
@@ -314,7 +324,7 @@ class AttachmentController {
     await writeFile(abs, file.buffer);
     const row = await this.prisma.attachment.create({
       data: {
-        docType, docId, fileName, mime: file.mimetype, size: file.size, storagePath: rel,
+        docType, docId, category, taskId, fileName, mime: file.mimetype, size: file.size, storagePath: rel,
         sha256: createHash('sha256').update(file.buffer).digest('hex'), uploadedById: u.id,
       },
     });
@@ -397,8 +407,8 @@ class LinkController {
 
 @Global()
 @Module({
-  controllers: [NotificationController, CommentController, AttachmentController, LinkController],
-  providers: [NotifyService, NotifyStreamService, DocLinkService],
-  exports: [NotifyService, DocLinkService],
+  controllers: [NotificationController, CommentController, AttachmentController, LinkController, ReminderController],
+  providers: [NotifyService, NotifyStreamService, DocLinkService, ReminderService],
+  exports: [NotifyService, DocLinkService, ReminderService],
 })
 export class CollabModule {}

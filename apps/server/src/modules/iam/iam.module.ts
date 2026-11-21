@@ -20,6 +20,8 @@ import { passwordSchema } from '../auth/auth.module';
 import { DocEngineService } from '../docengine/doc-engine.service';
 import { ENTITIES } from '../masterdata/entities';
 import { STOCK_FIELD_RESOURCE } from '../trade/stock-cost';
+import { DirectoryController, EmployeeDocController, PositionController, SealController } from './org-extra';
+import { ReminderService } from '../collab/reminders';
 
 const DATA_SCOPES = ['self', 'dept', 'deptTree', 'company', 'all', 'custom', 'project'] as const;
 const code = z.string().trim().min(1).max(40).regex(/^[A-Za-z0-9_-]+$/, 'letters, digits, _ or -');
@@ -152,18 +154,19 @@ class UserController {
       this.prisma.user.count({ where }),
       this.prisma.user.findMany({
         where, orderBy: { username: 'asc' }, skip: (q.page - 1) * q.pageSize, take: q.pageSize,
-        include: { dept: true, roles: { include: { role: true } }, partTimeDepts: { include: { dept: true } } },
+        include: { dept: true, roles: { include: { role: true } }, partTimeDepts: { include: { dept: true } }, positions: { include: { position: { select: { id: true, code: true, nameZh: true, nameEn: true } } } } },
       }),
     ]);
     return {
       total,
-      items: rows.map(({ passwordHash: _h, roles, dept, partTimeDepts, ...x }) => ({
+      items: rows.map(({ passwordHash: _h, roles, dept, partTimeDepts, positions, ...x }) => ({
+        positions: positions.map((p) => ({ ...p.position, isPrimary: p.isPrimary })),
         ...x,
         dept: dept && { id: dept.id, nameZh: dept.nameZh, nameEn: dept.nameEn },
         partTimeDepts: partTimeDepts.map((p) => ({ id: p.dept.id, nameZh: p.dept.nameZh, nameEn: p.dept.nameEn })),
         // 筛选部门时,主部门不在范围内(靠兼职命中)的标记为兼职
         isPartTime: Boolean(tree && !(x.deptId && tree.includes(x.deptId))),
-        roles: roles.map((r) => ({ id: r.role.id, code: r.role.code, nameZh: r.role.nameZh, nameEn: r.role.nameEn })),
+        roles: roles.map((r) => ({ id: r.role.id, code: r.role.code, nameZh: r.role.nameZh, nameEn: r.role.nameEn, source: r.source })),
         locked: Boolean(x.lockedUntil && x.lockedUntil > new Date()),
       })),
     };
@@ -259,10 +262,12 @@ class UserController {
     // 防止越权:只有超级管理员能分配含 "*" 的角色
     const roles = await this.prisma.role.findMany({ where: { id: { in: dto.roleIds } } });
     if (roles.some((r) => r.permissions.includes('*')) && !u.permissions.includes('*')) throw new BizException('common.forbidden', 403);
-    await this.prisma.$transaction([
-      this.prisma.userRole.deleteMany({ where: { userId: id } }),
-      this.prisma.userRole.createMany({ data: dto.roleIds.map((roleId) => ({ userId: id, roleId })) }),
-    ]);
+    // 只重置手工分配的角色;岗位带出的角色(source = position)随任职变化,不在这里改
+    await this.prisma.$transaction(async (tx) => {
+      await tx.userRole.deleteMany({ where: { userId: id, source: 'manual' } });
+      const viaPosition = new Set((await tx.userRole.findMany({ where: { userId: id, source: 'position' } })).map((r) => r.roleId));
+      await tx.userRole.createMany({ data: dto.roleIds.filter((r) => !viaPosition.has(r)).map((roleId) => ({ userId: id, roleId, source: 'manual' })) });
+    });
     await this.audit.log(u.id, 'iam.user.assign_roles', `user:${id}`, { roles: roles.map((r) => r.code) });
     return true;
   }
@@ -412,11 +417,43 @@ class AuditController {
   }
 }
 
-@Module({ controllers: [OrgController, UserController, RoleController, AuditController] })
+@Module({ controllers: [OrgController, UserController, RoleController, AuditController, PositionController, DirectoryController, SealController, EmployeeDocController] })
 export class IamModule implements OnModuleInit {
-  constructor(private readonly registry: Registry) {}
+  constructor(private readonly registry: Registry, private readonly prisma: PrismaService, private readonly reminders: ReminderService) {}
 
   onModuleInit() {
+    // 提醒:员工证件到期前 N 天起提醒本人与人事
+    this.reminders.register({
+      code: 'employee_doc_expiry', nameZh: '员工证件到期提醒', nameEn: 'Employee document expiry',
+      defaults: { enabled: true, days: 60, repeatDays: 14, maxTimes: 5 },
+      collect: async (st, now) => {
+        const today = new Date(now.toISOString().slice(0, 10));
+        const rows = await this.prisma.employeeDocument.findMany({
+          where: { expiresAt: { not: null, lte: new Date(today.getTime() + st.days * 864e5), gte: new Date(today.getTime() - 30 * 864e5) }, user: { isActive: true } },
+          include: { user: { select: { nameZh: true } } },
+        });
+        if (!rows.length) return [];
+        const hr = await this.prisma.userRole.findMany({ where: { user: { isActive: true }, role: { permissions: { has: 'hr:employee:manage' } } }, select: { userId: true } });
+        const hrIds = [...new Set(hr.map((h) => h.userId))];
+        return rows.map((d) => {
+          const left = Math.round((d.expiresAt!.getTime() - today.getTime()) / 864e5);
+          return {
+            key: `${d.id}:${d.expiresAt!.toISOString().slice(0, 10)}`, userIds: [d.userId, ...hrIds], docType: 'employee_document', docId: d.id,
+            title: left >= 0 ? `【证件到期】${d.user.nameZh} 的证件 ${d.docNo} 将于 ${left} 天后到期,请及时办理续签` : `【证件过期】${d.user.nameZh} 的证件 ${d.docNo} 已过期 ${-left} 天`,
+          };
+        });
+      },
+    });
+    // 员工证件挂附件(证件扫描件):本人或人事可见
+    this.registry.registerDocType({
+      code: 'employee_document', nameZh: '员工证件', nameEn: 'Employee Document', prefix: 'ZJ',
+      route: () => '/hr/employee-documents',
+      canViewByScope: async (user, id) => {
+        if (hasPerm(user, 'hr:employee:manage')) return true;
+        const row = await this.prisma.employeeDocument.findUnique({ where: { id }, select: { userId: true } });
+        return row?.userId === user.id;
+      },
+    });
     this.registry.registerModule({
       code: 'iam',
       nameZh: '权限管理',
@@ -427,11 +464,17 @@ export class IamModule implements OnModuleInit {
         { code: 'system:role:manage', nameZh: '角色定义(权限点/数据范围)', nameEn: 'Define roles' },
         { code: 'system:role:assign', nameZh: '为用户分配角色', nameEn: 'Assign roles to users' },
         { code: 'system:audit', nameZh: '查看审计日志', nameEn: 'View audit log' },
+        { code: 'hr:employee:manage', nameZh: '人事:岗位任职与员工证件维护', nameEn: 'HR: positions & employee documents' },
+        { code: 'office:seal:manage', nameZh: '印章台账维护', nameEn: 'Manage seal register' },
       ],
       apps: [
         { code: 'org', category: 'system', nameZh: '组织架构', nameEn: 'Organization', icon: 'ApartmentOutlined', color: '#fa8c16', route: '/admin/orgs', status: 'ready', perm: 'system:org:manage', sort: 3 },
         { code: 'users', category: 'system', nameZh: '用户管理', nameEn: 'Users', icon: 'TeamOutlined', color: '#2f54eb', route: '/admin/users', status: 'ready', perm: 'system:user:manage', sort: 4 },
         { code: 'roles', category: 'system', nameZh: '角色权限', nameEn: 'Roles & Permissions', icon: 'SafetyCertificateOutlined', color: '#eb2f96', route: '/admin/roles', status: 'ready', perm: 'system:role:manage', sort: 5 },
+        { code: 'directory', category: 'office', nameZh: '通讯录', nameEn: 'Directory', icon: 'ContactsOutlined', color: '#13c2c2', route: '/directory', status: 'ready', sort: 1 },
+        { code: 'positions', category: 'system', nameZh: '岗位管理', nameEn: 'Positions', icon: 'ClusterOutlined', color: '#fa541c', route: '/admin/positions', status: 'ready', sort: 3 },
+        { code: 'seals', category: 'office', nameZh: '印章台账', nameEn: 'Seal Register', icon: 'SafetyOutlined', color: '#cf1322', route: '/office/seals', status: 'ready', sort: 20 },
+        { code: 'employee-documents', category: 'office', nameZh: '员工证件', nameEn: 'Employee Documents', icon: 'IdcardOutlined', color: '#eb2f96', route: '/hr/employee-documents', status: 'ready', sort: 21 },
         { code: 'audit', category: 'system', nameZh: '审计日志', nameEn: 'Audit Log', icon: 'FileSearchOutlined', color: '#595959', route: '/admin/audit', status: 'ready', perm: 'system:audit', sort: 9 },
       ],
     });

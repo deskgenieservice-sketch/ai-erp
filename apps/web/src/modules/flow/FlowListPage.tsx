@@ -10,8 +10,9 @@ import { FlowStatusTag } from '../../components/StatusTag';
 import { DOC_ROUTES } from '..';
 import { dateTime, money, Named, pickName } from '../../utils/format';
 import { useApi } from '../../utils/useApi';
+import DelegationPanel from './DelegationPanel';
 
-type Mode = 'todo' | 'done' | 'mine' | 'cc';
+type Mode = 'todo' | 'done' | 'mine' | 'cc' | 'delegation';
 
 interface Row {
   taskId?: string;
@@ -45,7 +46,11 @@ export default function FlowListPage({ mode }: { mode: Mode }) {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const counts = useApi(() => api<{ todo: number; done: number; mine: number; toRead: number }>('/workflow/counts'), [mode]);
-  const list = useApi(() => api<Paged<Row>>(`/workflow/${mode}`, { query: { page, pageSize } }), [mode, page, pageSize]);
+  // 审批代理页签有自己的数据,不走分页列表接口
+  const list = useApi(
+    () => (mode === 'delegation' ? Promise.resolve(undefined) : api<Paged<Row>>(`/workflow/${mode}`, { query: { page, pageSize } })),
+    [mode, page, pageSize],
+  );
 
   const openDoc = (r: Row) => {
     // 打开待阅即视为已读
@@ -104,9 +109,10 @@ export default function FlowListPage({ mode }: { mode: Mode }) {
           { key: 'done', label: tabLabel(t('flow.done'), counts.data?.done) },
           { key: 'mine', label: tabLabel(t('flow.mine'), counts.data?.mine) },
           { key: 'cc', label: tabLabel(t('menu.cc'), counts.data?.toRead, true) },
+          { key: 'delegation', label: t('org2.delTab') },
         ]}
       />
-      <Table<Row>
+      {mode === 'delegation' ? <DelegationPanel /> : <Table<Row>
         rowKey={(r) => r.taskId ?? r.notificationId ?? r.instanceId}
         size="middle"
         loading={list.loading}
@@ -119,7 +125,7 @@ export default function FlowListPage({ mode }: { mode: Mode }) {
           onChange: (p, s) => { setPage(p); setPageSize(s); },
           showTotal: (n) => `${t('common.total')} ${n}`,
         }}
-      />
+      />}
     </Card>
   );
 }

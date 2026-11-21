@@ -42,6 +42,7 @@ const REF_JOIN: Record<string, { table: string; label: string; search: string; k
   dept: { table: 'Org', label: `{a}."nameZh"`, search: `concat_ws(' ', {a}."code", {a}."nameZh", {a}."nameEn")` },
   user: { table: 'User', label: `{a}."nameZh"`, search: `concat_ws(' ', {a}."username", {a}."nameZh", {a}."nameEn")` },
   item: { table: 'Item', label: `{a}."code" || ' ' || {a}."nameZh"`, search: `concat_ws(' ', {a}."code", {a}."nameZh", {a}."nameEn")` },
+  position: { table: 'Position', label: `{a}."nameZh"`, search: `concat_ws(' ', {a}."code", {a}."nameZh", {a}."nameEn")` },
   warehouse: { table: 'Warehouse', label: `{a}."nameZh"`, search: `concat_ws(' ', {a}."code", {a}."nameZh", {a}."nameEn")` },
   // 费用科目 = 会计科目,按科目编码关联
   expenseAccount: { table: 'Account', key: 'code', label: `{a}."code" || ' ' || {a}."nameZh"`, search: `concat_ws(' ', {a}."code", {a}."nameZh", {a}."nameEn")` },

@@ -148,6 +148,18 @@ export const leaveRequest: DocDef = {
     leaveDays: z.coerce.number().min(0.5).max(365).refine((v) => Number.isInteger(v * 2), 'step 0.5'),
   }),
   title: (d) => `请假 ${LEAVE_TYPES.find((t) => t.value === d.leaveType)?.labelZh ?? ''} ${Number(d.leaveDays)} 天`,
+  // 审批通过且指定了交接人:请假期间申请人的新待办自动交给交接人(审批代理)
+  onApproved: async (db, d) => {
+    if (!d.handoverId || d.handoverId === d.ownerId) return;
+    const start = new Date(String((d.startDate as Date).toISOString().slice(0, 10)) + 'T00:00:00.000Z');
+    const end = new Date(String((d.endDate as Date).toISOString().slice(0, 10)) + 'T23:59:59.999Z');
+    await db.delegation.create({
+      data: {
+        fromUserId: String(d.ownerId), toUserId: String(d.handoverId), startAt: start, endAt: end,
+        reason: `请假 ${d.docNo}`, sourceType: 'leave_request', sourceId: d.id, createdById: String(d.createdById),
+      },
+    });
+  },
   validate: async (_db, d) => {
     assertRange(d.startDate, d.endDate);
     if (Number(d.leaveDays) > daysBetween(d.startDate, d.endDate)) throw new BizException('oa.leaveDays');

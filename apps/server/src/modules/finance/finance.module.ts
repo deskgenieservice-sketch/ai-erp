@@ -420,13 +420,23 @@ export class FinanceModule implements OnModuleInit {
     [...FINANCE_DEFS, ...INVOICE_DEFS, assetChange].forEach((d) => this.engine.register(d));
 
     // 业务单据审批通过 → 自动生成凭证(失败只记日志,可在凭证管理里「补生成」)
+    // 记账时点:默认批复即生成;单据定义了 postOn(如付款类 = 出纳付款里程碑)时,到该里程碑才生成
+    const gen = async (docType: string, docId: string) => {
+      try {
+        await this.vouchers.generate(docType, docId);
+      } catch (e) {
+        this.logger.warn(`voucher for ${docType}:${docId} failed: ${e instanceof BizException ? e.key : e}`);
+      }
+    };
     this.events.on('workflow.finished', async (p) => {
       if (p.result !== 'approved') return;
-      try {
-        await this.vouchers.generate(String(p.docType), String(p.docId));
-      } catch (e) {
-        this.logger.warn(`voucher for ${p.docType}:${p.docId} failed: ${e instanceof BizException ? e.key : e}`);
-      }
+      const postOn = this.registry.docType(String(p.docType))?.postOn;
+      if (postOn && postOn !== 'approved') return;
+      await gen(String(p.docType), String(p.docId));
+    });
+    this.events.on('workflow.milestone', async (p) => {
+      const postOn = this.registry.docType(String(p.docType))?.postOn;
+      if (postOn && postOn === p.event) await gen(String(p.docType), String(p.docId));
     });
 
     this.registry.registerModule({

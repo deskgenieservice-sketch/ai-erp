@@ -27,6 +27,7 @@ export function refOptions(md: Masterdata | undefined, f: FieldMeta) {
     case 'warehouse': return md.warehouses.map((w) => ({ value: w.id, label: label(w) }));
     case 'taxCode': return md.taxCodes.filter((c) => !f.refFilter?.kind || c.kind === f.refFilter.kind).map((c) => ({ value: c.code, label: `${c.code} ${pickName(c)}` }));
     case 'bankAccount': return md.bankAccounts.filter((b) => b.kind === 'bank').map((b) => ({ value: b.id, label: `${label(b)} · ${b.currency}${b.accountNo ? ` · ${b.accountNo}` : ''}` }));
+    case 'position': return md.positions.map((p) => ({ value: p.id, label: `${pickName(p)} · ${pickName(md.orgs.find((o) => o.id === p.deptId))}` }));
     case 'dept': return md.orgs.filter((o) => o.type === 'dept').map((o) => ({ value: o.id, label: pickName(o) }));
     case 'user': return md.users.map((u) => ({ value: u.id, label: pickName(u) }));
     case 'currency': return md.currencies.map((c) => ({ value: c.code, label: `${c.code}-${pickName(c)}` }));
