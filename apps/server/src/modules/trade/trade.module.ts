@@ -1,10 +1,13 @@
 // 贸易业务模块:注册单据定义、权限点、工作台应用;提供库存查询
-import { Controller, Get, Module, OnModuleInit, Query } from '@nestjs/common';
+import { Controller, Get, Module, OnModuleInit, Param, Query, Res, StreamableFile } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import ExcelJS from 'exceljs';
+import type { Response } from 'express';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, RequirePerm } from '../../common/auth';
-import { ZodPipe } from '../../common/http';
+import { BizException, ZodPipe } from '../../common/http';
 import { PrismaService } from '../../common/prisma';
+import { DocAccessService } from '../../core/doc-access';
 import { FieldPermsService } from '../../core/field-perms';
 import { Registry } from '../../core/registry';
 import { DocEngineService } from '../docengine/doc-engine.service';
@@ -17,9 +20,11 @@ const stockQuery = z.object({
   keyword: z.string().trim().max(60).optional(),
 });
 
+const customsQuery = z.object({ origin: z.string().trim().max(40).default('中国') });
+
 @Controller('trade')
 class TradeController {
-  constructor(private readonly prisma: PrismaService, private readonly fieldPerms: FieldPermsService) {}
+  constructor(private readonly prisma: PrismaService, private readonly fieldPerms: FieldPermsService, private readonly access: DocAccessService) {}
 
   /** 库存余额:按物料 + 仓库汇总台账;结存单价 = 结存金额 / 结存数量(移动加权平均) */
   @Get('stock')
@@ -49,6 +54,90 @@ class TradeController {
         warehouse: whs.find((w) => w.id === r.warehouseId),
       };
     });
+  }
+
+  /**
+   * 报关单草稿导出:表头 + 明细 + 按 HS 编码汇总页;缺 HS 编码的行标红并提示(仍可导出)
+   * 只是填报草稿,以实际报关资料为准
+   */
+  @Get('delivery-notes/:id/customs-draft')
+  @RequirePerm('trade:dn:view')
+  async customsDraft(
+    @CurrentUser() u: AuthUser, @Param('id') id: string, @Query(new ZodPipe(customsQuery)) q: z.infer<typeof customsQuery>,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    await this.access.assertCanView(u, 'delivery_note', id);
+    const dn = await this.prisma.deliveryNote.findUnique({
+      where: { id },
+      include: { lines: { orderBy: { seq: 'asc' }, include: { item: true } }, customer: { select: { nameZh: true, nameEn: true } } },
+    });
+    if (!dn) throw new BizException('common.notFound', 404);
+    const sc = dn.contractId ? await this.prisma.salesContract.findUnique({ where: { id: dn.contractId }, select: { docNo: true, incoterm: true } }) : null;
+    // 单价 / 金额受字段权限控制,被隐藏时导出留空
+    const fp = await this.fieldPerms.forUser(u);
+    const hidePrice = fp.isHidden('delivery_note', 'price') || fp.isHidden('delivery_note', 'amount');
+
+    const rows = dn.lines.map((l, i) => ({
+      seq: i + 1, hs: l.item.hsCode?.trim() ?? '', nameZh: l.item.nameZh, nameEn: l.item.nameEn, spec: l.item.spec ?? '',
+      qty: Number(l.qty), uom: l.item.uom, price: Number(l.price), amount: Number(l.amount),
+    }));
+    const missing = rows.filter((r) => !r.hs).length;
+
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('报关单草稿');
+    const info: [string, string][] = [
+      ['发货单号', dn.docNo], ['客户', `${dn.customer.nameZh} / ${dn.customer.nameEn}`], ['目的港', dn.destPort ?? ''],
+      ['贸易术语', sc?.incoterm ?? ''], ['来源销售合同', sc?.docNo ?? ''], ['提单号', dn.blNo ?? ''], ['船名航次', dn.vessel ?? ''], ['币种', dn.currency],
+    ];
+    if (missing) {
+      const r = ws.addRow([`${missing} 行缺 HS 编码,请到物料主数据补充或使用智能建议`]);
+      r.font = { bold: true, color: { argb: 'FFFF0000' } };
+    }
+    info.forEach(([k, v]) => {
+      const r = ws.addRow([k, v]);
+      r.getCell(1).font = { bold: true };
+    });
+    ws.addRow([]);
+    const head = ws.addRow(['序号', 'HS 编码', '品名(中文)', '品名(英文)', '规格', '数量', '单位', '单价', '总价', '原产国']);
+    head.font = { bold: true };
+    const RED = { type: 'pattern' as const, pattern: 'solid' as const, fgColor: { argb: 'FFFFC7CE' } };
+    for (const r of rows) {
+      const row = ws.addRow([r.seq, r.hs, r.nameZh, r.nameEn, r.spec, r.qty, r.uom, hidePrice ? null : r.price, hidePrice ? null : r.amount, q.origin]);
+      if (!r.hs) row.eachCell({ includeEmpty: true }, (c) => { c.fill = RED; });
+    }
+    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].forEach((n, i) => (ws.getColumn(n).width = [8, 16, 24, 28, 22, 12, 8, 14, 16, 10][i]));
+    ws.getColumn(8).numFmt = '#,##0.0000';
+    ws.getColumn(9).numFmt = '#,##0.00';
+
+    // 汇总页:按 HS 编码合并(缺编码的归为一组)
+    const sum = wb.addWorksheet('按HS汇总');
+    if (missing) {
+      const r = sum.addRow([`${missing} 行缺 HS 编码,请到物料主数据补充或使用智能建议`]);
+      r.font = { bold: true, color: { argb: 'FFFF0000' } };
+    }
+    const sh = sum.addRow(['HS 编码', '品名(中文)', '品名(英文)', '数量', '总价', '原产国']);
+    sh.font = { bold: true };
+    const groups = new Map<string, { hs: string; zh: Set<string>; en: Set<string>; qty: number; amount: number }>();
+    for (const r of rows) {
+      const g = groups.get(r.hs) ?? { hs: r.hs, zh: new Set<string>(), en: new Set<string>(), qty: 0, amount: 0 };
+      g.zh.add(r.nameZh);
+      g.en.add(r.nameEn);
+      g.qty += r.qty;
+      g.amount += r.amount;
+      groups.set(r.hs, g);
+    }
+    for (const g of groups.values()) {
+      const row = sum.addRow([g.hs, [...g.zh].join(';'), [...g.en].join(';'), g.qty, hidePrice ? null : Math.round(g.amount * 100) / 100, q.origin]);
+      if (!g.hs) row.eachCell({ includeEmpty: true }, (c) => { c.fill = RED; });
+    }
+    [16, 28, 32, 12, 16, 10].forEach((w, i) => (sum.getColumn(i + 1).width = w));
+    sum.getColumn(5).numFmt = '#,##0.00';
+
+    res.set({
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(`报关单草稿-${dn.docNo}.xlsx`)}`,
+    });
+    return new StreamableFile(Buffer.from(await wb.xlsx.writeBuffer()));
   }
 
   /** 库存流水 */

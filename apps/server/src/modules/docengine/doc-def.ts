@@ -118,6 +118,8 @@ export interface DocDef {
   app: { category: string; icon: string; color: string; sort: number };
   launchGroup?: { code: string; nameZh: string; nameEn: string; color: string };
   conditionFields?: { key: string; nameZh: string; nameEn: string }[];
+  /** 支持合同条款智能审查,取值决定使用哪份审查清单 */
+  aiReview?: 'construction' | 'subcontract' | 'trade_sale' | 'trade_purchase';
 }
 
 /** 引擎内置的表头字段(所有单据都有) */

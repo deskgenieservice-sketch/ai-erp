@@ -12,7 +12,7 @@ export interface Notice {
   id: string; kind: string; title: string; content: string | null; link: string | null; isRead: boolean; createdAt: string;
 }
 
-export const KIND_COLORS: Record<string, string> = { todo: 'red', result: 'green', cc: 'cyan', mention: 'purple', system: 'default' };
+export const KIND_COLORS: Record<string, string> = { todo: 'red', result: 'green', cc: 'cyan', mention: 'purple', system: 'default', remind: 'orange' };
 
 export function NotificationBell() {
   const { t } = useTranslation();

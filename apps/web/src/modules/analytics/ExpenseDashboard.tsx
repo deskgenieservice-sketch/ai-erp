@@ -1,7 +1,7 @@
 // 费用分析看板:KPI + 趋势 + 部门/科目/项目分布 + 审批效率 + AI 解读
 // 统计范围由后端按当前用户数据权限决定
 import { ReloadOutlined, RobotOutlined } from '@ant-design/icons';
-import { App, Button, Card, Col, DatePicker, Drawer, Empty, Row, Select, Skeleton, Space, Statistic, Table, Typography, TreeSelect } from 'antd';
+import { App, Button, Card, Col, DatePicker, Drawer, Empty, Row, Select, Skeleton, Space, Statistic, Table, Tabs, Typography, TreeSelect } from 'antd';
 import dayjs, { Dayjs } from 'dayjs';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -13,6 +13,7 @@ import { money, Named, pickName, shade } from '../../utils/format';
 import { useMasterdata } from '../../utils/masterdata';
 import { buildOrgTree } from '../../utils/org';
 import { useApi } from '../../utils/useApi';
+import FxExposurePanel from './FxExposurePanel';
 
 interface Item extends Named { id: string | null; amount: number; count?: number }
 interface ExpenseStats {
@@ -114,7 +115,7 @@ export default function ExpenseDashboard() {
     <Card size="small"><Statistic title={title} value={value ?? 0} precision={precision} suffix={suffix} loading={loading} /></Card>
   );
 
-  return (
+  const expensePanel = (
     <div>
       <Card size="small" className="mb-3">
         <Space wrap>
@@ -165,5 +166,13 @@ export default function ExpenseDashboard() {
         {insightBusy ? <Skeleton active paragraph={{ rows: 8 }} /> : <Markdown>{insight ?? ''}</Markdown>}
       </Drawer>
     </div>
+  );
+
+  // 费用分析 + 汇率风险敞口两个页签(敞口页签首次切换时才请求数据)
+  return (
+    <Tabs items={[
+      { key: 'expense', label: t('analytics.title'), children: expensePanel },
+      { key: 'fx', label: t('aitrade.fx.tab'), children: <FxExposurePanel /> },
+    ]} />
   );
 }

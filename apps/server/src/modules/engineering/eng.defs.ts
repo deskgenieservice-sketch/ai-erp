@@ -202,7 +202,7 @@ export const bid: DocDef = {
 
 export const mainContract: DocDef = {
   code: 'main_contract', nameZh: '主合同', nameEn: 'Main Contract', prefix: 'MC', perm: 'eng:mc',
-  model: 'mainContract', lineModel: 'mainContractLine', sections: SECTIONS,
+  model: 'mainContract', lineModel: 'mainContractLine', sections: SECTIONS, aiReview: 'construction',
   validate: (db, d) => assertProjectActive(db, d.projectId),
   onApproved: (db, d) => assignContractCode(db, 'mainContract', d),
   fields: [
@@ -413,7 +413,7 @@ export const subVariation = variationDef('sub');
 
 export const subContract: DocDef = {
   code: 'sub_contract', nameZh: '分包合同', nameEn: 'Subcontract', prefix: 'SB', perm: 'eng:sub',
-  model: 'subContract', lineModel: 'subContractLine', sections: SECTIONS,
+  model: 'subContract', lineModel: 'subContractLine', sections: SECTIONS, aiReview: 'subcontract',
   validate: (db, d) => assertProjectActive(db, d.projectId),
   onApproved: (db, d) => assignContractCode(db, 'subContract', d),
   fields: [

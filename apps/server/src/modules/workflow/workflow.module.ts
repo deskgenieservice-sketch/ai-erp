@@ -1,18 +1,43 @@
-import { Body, Controller, Get, Module, OnModuleInit, Param, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Get, Logger, Module, OnModuleDestroy, OnModuleInit, Param, Post, Put, Query } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, RequirePerm } from '../../common/auth';
-import { pageQuery, ZodPipe } from '../../common/http';
+import { BizException, pageQuery, ZodPipe } from '../../common/http';
 import { PrismaService } from '../../common/prisma';
 import { AuditService } from '../../core/core.module';
 import { Registry } from '../../core/registry';
-import { WorkflowService } from './workflow.service';
+import { DEFAULT_REMINDER, ReminderSettings, WorkflowService } from './workflow.service';
 
 const actSchema = z.object({ comment: z.string().trim().max(500).optional() });
 const transferSchema = z.object({ toUserId: z.string().min(1).max(40), comment: z.string().trim().max(500).optional() });
 
+const addSignSchema = z.object({
+  mode: z.enum(['before', 'after']),
+  userIds: z.array(z.string().min(1).max(40)).min(1).max(10),
+  comment: z.string().trim().max(500).optional(),
+});
+const reassignSchema = z.object({
+  fromUserId: z.string().min(1).max(40),
+  toUserId: z.string().min(1).max(40),
+  taskIds: z.array(z.string().min(1).max(40)).max(500).optional(),
+});
+const reminderSchema = z.object({
+  enabled: z.boolean(),
+  hours: z.number().int().min(1).max(720),
+  repeatHours: z.number().int().min(1).max(720),
+  maxTimes: z.number().int().min(1).max(20),
+});
+const REMINDER_KEY = 'workflow:reminder';
+
+/** 读取催办设置,与默认值合并 */
+async function loadReminder(prisma: PrismaService): Promise<ReminderSettings> {
+  const row = await prisma.setting.findUnique({ where: { key: REMINDER_KEY } });
+  return { ...DEFAULT_REMINDER, ...((row?.value as Partial<ReminderSettings> | undefined) ?? {}) };
+}
+
 const stepSchema = z.object({
   key: z.string().trim().min(1).max(40),
+  timeoutHours: z.number().int().min(1).max(720).nullish(),
   nameZh: z.string().trim().min(1).max(40),
   nameEn: z.string().trim().min(1).max(80),
   assignee: z.object({
@@ -85,6 +110,66 @@ class WorkflowController {
     return this.wf.transfer(id, u, dto.toUserId, dto.comment);
   }
 
+  @Post('tasks/:id/add-sign')
+  addSign(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body(new ZodPipe(addSignSchema)) dto: z.infer<typeof addSignSchema>) {
+    return this.wf.addSign(id, u, dto.mode, dto.userIds, dto.comment);
+  }
+
+  /** 某人的在途待办(待处理 + 等待中),供改派页选择 */
+  @Get('admin/tasks')
+  @RequirePerm('system:workflow')
+  async adminTasks(@Query('assigneeId') assigneeId?: string) {
+    if (!assigneeId) throw new BizException('validation.failed');
+    const tasks = await this.prisma.wfTask.findMany({
+      where: { assigneeId, status: { in: ['pending', 'waiting'] }, instance: { status: 'running' } },
+      include: { instance: true }, orderBy: { activatedAt: 'asc' }, take: 500,
+    });
+    const now = Date.now();
+    return tasks.map((t) => {
+      const dt = this.registry.docType(t.instance.docType);
+      return {
+        taskId: t.id, docNo: t.instance.docNo, docType: t.instance.docType, docTypeNameZh: dt?.nameZh, docTypeNameEn: dt?.nameEn,
+        title: t.instance.title, stepNameZh: t.stepNameZh, stepNameEn: t.stepNameEn, status: t.status, kind: t.kind,
+        waitedHours: Math.floor((now - t.activatedAt.getTime()) / 3600e3),
+      };
+    });
+  }
+
+  @Post('admin/reassign')
+  @RequirePerm('system:workflow')
+  async reassign(@CurrentUser() u: AuthUser, @Body(new ZodPipe(reassignSchema)) dto: z.infer<typeof reassignSchema>) {
+    const r = await this.wf.reassign(dto.fromUserId, dto.toUserId, dto.taskIds);
+    await this.audit.log(u.id, 'workflow.reassign', `user:${dto.fromUserId}`, {
+      from: dto.fromUserId, to: dto.toUserId, count: r.count, docNos: 'docNos' in r ? r.docNos : [],
+    });
+    return { count: r.count };
+  }
+
+  @Get('reminder-settings')
+  @RequirePerm('system:workflow')
+  reminderSettings() {
+    return loadReminder(this.prisma);
+  }
+
+  @Put('reminder-settings')
+  @RequirePerm('system:workflow')
+  async saveReminderSettings(@CurrentUser() u: AuthUser, @Body(new ZodPipe(reminderSchema)) dto: z.infer<typeof reminderSchema>) {
+    await this.prisma.setting.upsert({
+      where: { key: REMINDER_KEY },
+      create: { key: REMINDER_KEY, value: dto as Prisma.InputJsonValue, updatedBy: u.id },
+      update: { value: dto as Prisma.InputJsonValue, updatedBy: u.id },
+    });
+    await this.audit.log(u.id, 'workflow.reminder.update', `setting:${REMINDER_KEY}`, dto);
+    return dto;
+  }
+
+  /** 立即执行一次超时提醒扫描(运维 / 测试用) */
+  @Post('admin/remind-now')
+  @RequirePerm('system:workflow')
+  async remindNow() {
+    return this.wf.remindOverdue(await loadReminder(this.prisma));
+  }
+
   @Get('counts')
   counts(@CurrentUser() u: AuthUser) {
     return this.wf.counts(u.id);
@@ -143,9 +228,32 @@ class WorkflowController {
 }
 
 @Module({ controllers: [WorkflowController], providers: [WorkflowService], exports: [WorkflowService] })
-export class WorkflowModule implements OnModuleInit {
-  constructor(private readonly registry: Registry) {}
+export class WorkflowModule implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger('WorkflowReminder');
+  private timer?: NodeJS.Timeout;
+  private first?: NodeJS.Timeout;
+
+  constructor(private readonly registry: Registry, private readonly wf: WorkflowService, private readonly prisma: PrismaService) {}
+
+  /** 超时提醒:每 10 分钟扫一次(启动 1 分钟后先扫一次),异常只记日志 */
+  private async tick() {
+    try {
+      await this.wf.remindOverdue(await loadReminder(this.prisma));
+    } catch (e) {
+      this.logger.error(`remindOverdue failed: ${e}`);
+    }
+  }
+
+  onModuleDestroy() {
+    if (this.timer) clearInterval(this.timer);
+    if (this.first) clearTimeout(this.first);
+  }
+
   onModuleInit() {
+    this.first = setTimeout(() => void this.tick(), 60_000);
+    this.timer = setInterval(() => void this.tick(), 10 * 60_000);
+    this.first.unref();
+    this.timer.unref();
     this.registry.registerModule({
       code: 'workflow',
       nameZh: '流程中心',

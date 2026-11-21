@@ -1,5 +1,5 @@
 // 系统管理:品牌与主题(管理员定制,全员生效)、Webhook 配置
-import { Body, Controller, Delete, Get, Injectable, Module, OnModuleInit, Param, Put } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Injectable, Module, OnModuleInit, Param, Post, Put, Query } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, Public, RequirePerm } from '../../common/auth';
@@ -7,6 +7,7 @@ import { BizException, ZodPipe } from '../../common/http';
 import { PrismaService } from '../../common/prisma';
 import { AuditService } from '../../core/core.module';
 import { CodeRule, DEFAULT_CODE_RULES, docRule, getCodeRule } from '../../core/code-rules';
+import { WebhookOutbox } from '../../core/events';
 import { Registry } from '../../core/registry';
 
 const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'must be #RRGGBB');
@@ -93,6 +94,12 @@ const codeRuleSchema = z.record(z.string().max(60), z.object({
   seqWidth: z.number().int().min(3).max(8),
 }));
 
+const deliveryQuery = z.object({
+  status: z.enum(['pending', 'sent', 'dead']).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(20),
+});
+
 @Controller()
 class SystemController {
   constructor(
@@ -100,6 +107,7 @@ class SystemController {
     private readonly audit: AuditService,
     private readonly prisma: PrismaService,
     private readonly registry: Registry,
+    private readonly outbox: WebhookOutbox,
   ) {}
 
   /** 编码规则:主数据/项目/合同 + 各业务单据 */
@@ -189,6 +197,44 @@ class SystemController {
   async saveWebhooks(@CurrentUser() u: AuthUser, @Body(new ZodPipe(webhookSchema)) dto: z.infer<typeof webhookSchema>) {
     await this.settings.set('webhooks', dto, u.id);
     return dto;
+  }
+
+  /** Webhook 投递记录(发件箱),body 截断 500 字 */
+  @Get('system/webhook-deliveries')
+  @RequirePerm('system:integration')
+  async webhookDeliveries(@Query(new ZodPipe(deliveryQuery)) q: z.infer<typeof deliveryQuery>) {
+    const where = q.status ? { status: q.status } : {};
+    const [total, rows] = await Promise.all([
+      this.prisma.webhookDelivery.count({ where }),
+      this.prisma.webhookDelivery.findMany({ where, orderBy: { createdAt: 'desc' }, skip: (q.page - 1) * q.pageSize, take: q.pageSize }),
+    ]);
+    return { total, items: rows.map((r) => ({ ...r, body: r.body.length > 500 ? `${r.body.slice(0, 500)}…` : r.body })) };
+  }
+
+  /** 立即投递一次到期记录(运维 / 测试用) */
+  @Post('system/webhook-deliveries/deliver-now')
+  @RequirePerm('system:integration')
+  async deliverNow() {
+    return { processed: await this.outbox.deliverDue() };
+  }
+
+  /** 清理 30 天前已成功的记录 */
+  @Post('system/webhook-deliveries/purge')
+  @RequirePerm('system:integration')
+  async purgeDeliveries(@CurrentUser() u: AuthUser) {
+    const r = await this.prisma.webhookDelivery.deleteMany({ where: { status: 'sent', createdAt: { lt: new Date(Date.now() - 30 * 86400e3) } } });
+    await this.audit.log(u.id, 'system.webhook_deliveries.purge', 'webhook', { count: r.count });
+    return { count: r.count };
+  }
+
+  /** 手动重试:dead / pending 记录立即重新排队,次数不清零 */
+  @Post('system/webhook-deliveries/:id/retry')
+  @RequirePerm('system:integration')
+  async retryDelivery(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    const r = await this.prisma.webhookDelivery.updateMany({ where: { id, status: { in: ['dead', 'pending'] } }, data: { status: 'pending', nextAttemptAt: new Date() } });
+    if (!r.count) throw new BizException('common.notFound', 404);
+    await this.audit.log(u.id, 'system.webhook_deliveries.retry', `webhook:${id}`);
+    return true;
   }
 }
 

@@ -11,6 +11,7 @@ import { langFromHeader } from '../../common/i18n';
 import { ZodPipe } from '../../common/http';
 import { PrismaService } from '../../common/prisma';
 import { DataScopeService } from '../../core/datascope';
+import { rateOn } from '../../core/fx';
 import { Registry } from '../../core/registry';
 import { LlmService } from '../ai/llm.service';
 
@@ -99,6 +100,78 @@ export class AnalyticsService {
     };
   }
 
+  /**
+   * 汇率风险敞口(确定性计算):已审批、未收 / 未付完的外币单据,按币种汇总应收、应付、净敞口(原币)
+   * 来源:销售合同(应收)、业主计量单(应收,净额口径)、采购订单(应付)、对下结算单(应付,净额口径)
+   * 每笔未实现汇兑损益 = 敞口 ×(最新汇率 − 单据汇率),应收为正向、应付取反;只是估算,不入账
+   */
+  async fxExposure(user: AuthUser) {
+    const base = await this.prisma.currency.findFirst({ where: { isBase: true }, select: { code: true } });
+    const baseCode = base?.code ?? 'CNY';
+    const today = new Date().toISOString().slice(0, 10);
+    const scoped = async (docType: string) => ({
+      status: 'approved',
+      currency: { not: baseCode },
+      ...(this.dataScope.where(await this.dataScope.resolve(user, docType), user, { ownerFields: ['createdById', 'ownerId'], deptField: 'deptId' })),
+    });
+    const [sc, po, om, ss] = await Promise.all([
+      this.prisma.salesContract.findMany({ where: await scoped('sales_contract'), select: { id: true, docNo: true, currency: true, rate: true, totalAmount: true, receivedAmount: true, customerId: true } }),
+      this.prisma.purchaseOrder.findMany({ where: await scoped('purchase_order'), select: { id: true, docNo: true, currency: true, rate: true, totalAmount: true, paidAmount: true, supplierId: true } }),
+      this.prisma.ownerMeasurement.findMany({ where: await scoped('owner_measurement'), select: { id: true, docNo: true, currency: true, rate: true, netAmount: true, receivedAmount: true } }),
+      this.prisma.subSettlement.findMany({ where: await scoped('sub_settlement'), select: { id: true, docNo: true, currency: true, rate: true, netAmount: true, paidAmount: true, subcontractorId: true } }),
+    ]);
+    const partnerIds = [...new Set([...sc.map((r) => r.customerId), ...po.map((r) => r.supplierId), ...ss.map((r) => r.subcontractorId)])];
+    const partners = await this.prisma.partner.findMany({ where: { id: { in: partnerIds } }, select: { id: true, nameZh: true, nameEn: true } });
+    const pname = new Map(partners.map((p) => [p.id, p]));
+
+    type Raw = { docType: string; docId: string; docNo: string; direction: 'receivable' | 'payable'; currency: string; docRate: number; amount: number; partnerId?: string };
+    const raws: Raw[] = [
+      ...sc.map((r) => ({ docType: 'sales_contract', docId: r.id, docNo: r.docNo, direction: 'receivable' as const, currency: r.currency, docRate: num(r.rate), amount: num(r.totalAmount) - num(r.receivedAmount), partnerId: r.customerId })),
+      ...om.map((r) => ({ docType: 'owner_measurement', docId: r.id, docNo: r.docNo, direction: 'receivable' as const, currency: r.currency, docRate: num(r.rate), amount: num(r.netAmount) - num(r.receivedAmount) })),
+      ...po.map((r) => ({ docType: 'purchase_order', docId: r.id, docNo: r.docNo, direction: 'payable' as const, currency: r.currency, docRate: num(r.rate), amount: num(r.totalAmount) - num(r.paidAmount), partnerId: r.supplierId })),
+      ...ss.map((r) => ({ docType: 'sub_settlement', docId: r.id, docNo: r.docNo, direction: 'payable' as const, currency: r.currency, docRate: num(r.rate), amount: num(r.netAmount) - num(r.paidAmount), partnerId: r.subcontractorId })),
+    ].filter((r) => r.amount > 0.005);
+
+    const latest = new Map<string, number>();
+    for (const c of new Set(raws.map((r) => r.currency))) {
+      const fx = await rateOn(this.prisma, c, today);
+      if (fx) latest.set(c, num(fx.rate));
+    }
+    const r2 = (n: number) => Math.round(n * 100) / 100;
+    // 币种已停用或查不到最新汇率时,按单据汇率计(差额为 0),避免整体报错
+    const details = raws.map((r) => {
+      const latestRate = latest.get(r.currency) ?? r.docRate;
+      const baseDiff = r.amount * (latestRate - r.docRate);
+      const p = r.partnerId ? pname.get(r.partnerId) : undefined;
+      return {
+        docType: r.docType, docId: r.docId, docNo: r.docNo, direction: r.direction, currency: r.currency,
+        partnerNameZh: p?.nameZh ?? null, partnerNameEn: p?.nameEn ?? null,
+        amount: r2(r.amount), docRate: r.docRate, latestRate, baseDiff: r2(baseDiff),
+        unrealized: r2(r.direction === 'receivable' ? baseDiff : -baseDiff),
+      };
+    });
+
+    const byCur = new Map<string, { currency: string; receivable: number; payable: number; latestRate: number; unrealized: number }>();
+    for (const d of details) {
+      const cur = byCur.get(d.currency) ?? { currency: d.currency, receivable: 0, payable: 0, latestRate: d.latestRate, unrealized: 0 };
+      if (d.direction === 'receivable') cur.receivable += d.amount;
+      else cur.payable += d.amount;
+      cur.unrealized += d.unrealized;
+      byCur.set(d.currency, cur);
+    }
+    const byCurrency = [...byCur.values()]
+      .map((c) => ({ currency: c.currency, receivable: r2(c.receivable), payable: r2(c.payable), net: r2(c.receivable - c.payable), latestRate: c.latestRate, unrealized: r2(c.unrealized) }))
+      .sort((a, b) => Math.abs(b.net) - Math.abs(a.net));
+    return {
+      baseCurrency: baseCode,
+      asOf: today,
+      byCurrency,
+      totalUnrealized: r2(byCurrency.reduce((s, c) => s + c.unrealized, 0)),
+      detailCount: details.length,
+      details: details.sort((a, b) => b.amount - a.amount).slice(0, 200),
+    };
+  }
+
   /** 审批效率:各环节平均耗时(小时)与整单平均审批时长 */
   private async workflowStats(claimWhere: Prisma.ExpenseClaimWhereInput) {
     const ids = (await this.prisma.expenseClaim.findMany({ where: claimWhere, select: { id: true } })).map((c) => c.id);
@@ -138,6 +211,13 @@ class AnalyticsController {
   @RequirePerm('analytics:view')
   expense(@CurrentUser() u: AuthUser, @Query(new ZodPipe(filterSchema)) f: Filter) {
     return this.svc.expense(u, f);
+  }
+
+  /** 汇率风险敞口:外币应收 / 应付未结清部分的汇兑影响估算 */
+  @Get('fx-exposure')
+  @RequirePerm('analytics:view')
+  fxExposure(@CurrentUser() u: AuthUser) {
+    return this.svc.fxExposure(u);
   }
 
   /** AI 解读:只把聚合数字给模型,不传单据明细 */

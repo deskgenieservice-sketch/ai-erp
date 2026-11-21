@@ -16,7 +16,9 @@ type MapT = Record<string, [string, string]>;
 
 const amt = (v: number) => <span style={{ color: v < 0 ? '#ff4d4f' : undefined }}>{money(v)}</span>;
 
-export function CashFlowTab({ q }: { q: { bookId: string; period: string; includeChildren: number } | null }) {
+type CfQuery = { bookId: string; period: string; includeChildren: number; standard?: string; presentCurrency?: string };
+
+export function CashFlowTab({ q }: { q: CfQuery | null }) {
   const { t } = useTranslation();
   const { can } = useAuth();
   const key = JSON.stringify(q);
@@ -28,7 +30,8 @@ export function CashFlowTab({ q }: { q: { bookId: string; period: string; includ
   const cell = (r: CfRow, ytd: boolean) => {
     if (r.header) return '';
     const v = ytd ? r.ytd : r.current;
-    if (r.total || !v) return r.total ? <b>{amt(v)}</b> : amt(v);
+    // 展示币种下金额是逐月折算值,明细仍是本位币凭证分录,不提供下钻
+    if (r.total || !v || q?.presentCurrency) return r.total ? <b>{amt(v)}</b> : amt(v);
     return <Typography.Link onClick={() => setDetail({ row: r, ytd })}>{amt(v)}</Typography.Link>;
   };
   const cols: ColumnsType<CfRow> = [
@@ -56,7 +59,7 @@ export function CashFlowTab({ q }: { q: { bookId: string; period: string; includ
   );
 }
 
-function DetailModal({ q, row, ytd, onClose }: { q: { bookId: string; period: string; includeChildren: number }; row: CfRow; ytd: boolean; onClose: () => void }) {
+function DetailModal({ q, row, ytd, onClose }: { q: CfQuery; row: CfRow; ytd: boolean; onClose: () => void }) {
   const { t } = useTranslation();
   const from = ytd ? `${q.period.slice(0, 4)}-01` : q.period;
   const d = useApi(() => api<DetailRow[]>('/finance/statements/cash-flow/detail', { query: { bookId: q.bookId, includeChildren: q.includeChildren, from, to: q.period, item: row.code } }), []);

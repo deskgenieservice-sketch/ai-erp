@@ -341,7 +341,16 @@ Use "Standard" at the top of the Financial Statements page to switch between Chi
 3. To report in another currency select "Presentation currency"; leave empty for the base currency;
 4. Export to Excel if needed.
 
-Notes: translation is simplified (closing / monthly rates) and does not replace formal consolidation; switching the standard does not change ledger data.
+Translation method (IAS 21 presentation-currency translation; functional currency = base currency; presented amount = base amount / rate):
+
+- Assets and liabilities use the closing rate at the reporting date (the opening column uses the prior year-end rate);
+- Income and expenses are translated month by month at each month-end rate and summed (current = that month, year to date = sum of the monthly values), approximating transaction-date rates;
+- Share capital, capital reserve and surplus reserve use the historical rate at the voucher date; retained earnings = translated opening balance + monthly profit translated - distributions (at voucher-date rates);
+- Translated assets - liabilities - the equity above = "Foreign currency translation reserve", shown separately in equity; its movement for the period appears in Other comprehensive income in the income statement;
+- The cash flow statement is also translated month by month, with an extra line "Effect of exchange rate changes on cash (translation)" (closing cash - opening cash - translated net increase); no voucher drill-down is offered in a presentation currency;
+- With base-currency reporting both the reserve and OCI are 0.
+
+Notes: rates come from Master Data > Daily FX Rates (latest effective on or before the date, falling back to the currency default rate); month-end rates approximate transaction-date rates and this does not replace formal consolidation; switching the standard does not change ledger data.
 
 ## Payroll
 

@@ -13,9 +13,13 @@ import { BizException, ZodPipe } from '../../common/http';
 import { PrismaService } from '../../common/prisma';
 import { DocAccessService } from '../../core/doc-access';
 import { Registry } from '../../core/registry';
+import { DocEngineService } from '../docengine/doc-engine.service';
+import { uploadDir } from '../collab/collab.module';
 import { KbModule } from '../kb/kb.module';
 import { KbService } from '../kb/kb.service';
 import { SettingsService, SystemModule } from '../system/system.module';
+import { formatReviewComment, resultInputSchema, reviewContract } from './contract-review';
+import { suggestHs } from './hs-suggest';
 import { INVOICE_MAX, recognizeInvoice } from './invoice';
 import { LlmService } from './llm.service';
 
@@ -25,6 +29,13 @@ const chatSchema = z.object({
 });
 const parseSchema = z.object({ text: z.string().trim().min(1).max(4000) });
 const reviewSchema = z.object({ docType: z.string().max(64), docId: z.string().max(64) });
+const hsSchema = z.object({
+  nameZh: z.string().trim().min(1).max(200),
+  nameEn: z.string().trim().max(200).optional(),
+  spec: z.string().trim().max(300).optional(),
+  category: z.string().trim().max(60).optional(),
+});
+const reviewSaveSchema = reviewSchema.extend({ result: resultInputSchema });
 const translateSchema = z.object({ text: z.string().trim().min(1).max(4000), to: z.enum(['zh-CN', 'en-US']) });
 const overrideSchema = z.object({
   baseUrl: z.union([z.url(), z.literal('')]).optional(),
@@ -41,6 +52,7 @@ class AiController {
     private readonly settings: SettingsService,
     private readonly access: DocAccessService,
     private readonly kb: KbService,
+    private readonly engine: DocEngineService,
   ) {}
 
   @Get('status')
@@ -144,6 +156,43 @@ class AiController {
       { role: 'user', content: doc },
     ]);
     return { reply };
+  }
+
+  /** 合同条款智能审查:单据查看权 + 该单据类型的查看权限;结果不落库 */
+  @Post('contract-review')
+  async contractReview(@CurrentUser() u: AuthUser, @Body(new ZodPipe(reviewSchema)) dto: z.infer<typeof reviewSchema>) {
+    const def = this.reviewDef(u, dto.docType);
+    await this.access.assertCanView(u, dto.docType, dto.docId);
+    const dt = this.registry.docType(dto.docType);
+    if (!dt?.describeForAi) throw new BizException('common.notFound', 404);
+    const describe = await dt.describeForAi(dto.docId, 'zh-CN');
+    if (!describe) throw new BizException('common.notFound', 404);
+    return reviewContract(this.llm, this.prisma, uploadDir(), { kind: def.aiReview!, docType: dto.docType, docId: dto.docId, describe });
+  }
+
+  /** 把审查结果存为该单据的一条讨论记录(留痕) */
+  @Post('contract-review/save')
+  async contractReviewSave(@CurrentUser() u: AuthUser, @Body(new ZodPipe(reviewSaveSchema)) dto: z.infer<typeof reviewSaveSchema>) {
+    this.reviewDef(u, dto.docType);
+    await this.access.assertCanView(u, dto.docType, dto.docId);
+    return this.prisma.docComment.create({
+      data: { docType: dto.docType, docId: dto.docId, userId: u.id, content: formatReviewComment(dto.result), mentionIds: [] },
+    });
+  }
+
+  /** HS 编码智能建议:物料主数据查看权限即可 */
+  @Post('hs-suggest')
+  @RequirePerm('masterdata:view')
+  hsSuggest(@Body(new ZodPipe(hsSchema)) dto: z.infer<typeof hsSchema>) {
+    return suggestHs(this.llm, dto);
+  }
+
+  /** 校验单据类型支持智能审查,且用户有该类单据的查看权限 */
+  private reviewDef(u: AuthUser, docType: string) {
+    const def = this.engine.def(docType);
+    if (!def.aiReview) throw new BizException('common.notFound', 404);
+    if (!hasPerm(u, `${def.perm}:view`)) throw new BizException('common.forbidden', 403);
+    return def;
   }
 
   /** 中英互译:主数据双语字段、单据事由等 */

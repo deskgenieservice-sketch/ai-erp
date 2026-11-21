@@ -23,7 +23,7 @@ import { Registry } from '../../core/registry';
 
 // ---------------- 消息 ----------------
 
-export type NotifyKind = 'todo' | 'result' | 'cc' | 'mention' | 'system';
+export type NotifyKind = 'todo' | 'result' | 'cc' | 'mention' | 'system' | 'remind';
 
 export interface NotifyInput {
   userIds: string[];

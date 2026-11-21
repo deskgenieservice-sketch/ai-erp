@@ -242,19 +242,27 @@ model WfInstance {
 }
 
 model WfTask {
-  id         String     @id @default(cuid())
-  instanceId String
-  instance   WfInstance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
-  stepIndex  Int
-  stepNameZh String
-  stepNameEn String
-  assigneeId String
-  status     String // pending | approved | rejected | cancelled
-  comment    String?
-  actedAt    DateTime?
-  createdAt  DateTime   @default(now())
+  id           String     @id @default(cuid())
+  instanceId   String
+  instance     WfInstance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
+  stepIndex    Int
+  stepNameZh   String
+  stepNameEn   String
+  assigneeId   String
+  status       String // pending | approved | rejected | cancelled | transferred | waiting(前加签等待中)
+  /// normal 正常节点待办 / addsign_before 前加签(征询,通过后原待办恢复)/ addsign_after 后加签(本节点须其也通过才流转)
+  kind         String     @default("normal")
+  parentTaskId String? // 加签来源待办
+  comment      String?
+  actedAt      DateTime?
+  createdAt    DateTime   @default(now())
+  /// 开始等待处理的时间(新建,或前加签结束后恢复),超时提醒从这里计时
+  activatedAt  DateTime   @default(now())
+  remindedAt   DateTime?
+  remindCount  Int        @default(0)
 
   @@index([assigneeId, status])
+  @@index([status, activatedAt])
 }
 
 // ============ 业务:通用报销单 ============
@@ -336,7 +344,7 @@ model AuditLog {
 model Notification {
   id        String   @id @default(cuid())
   userId    String
-  kind      String // todo | result | cc | mention | system
+  kind      String // todo | result | cc | mention | system | remind
   title     String
   content   String?
   docType   String?
@@ -618,7 +626,7 @@ model SalesContract {
   taxInclusive   Boolean             @default(false) // 单价含税
   netAmount      Decimal             @default(0) @db.Decimal(18, 2) // 不含税金额(totalAmount 为价税合计)
   taxAmount      Decimal             @default(0) @db.Decimal(18, 2) // 税额
-  invoicedAmount Decimal @default(0) @db.Decimal(18, 2) // 已开票(价税合计口径,发票登记审批后回写)
+  invoicedAmount Decimal             @default(0) @db.Decimal(18, 2) // 已开票(价税合计口径,发票登记审批后回写)
   receivedAmount Decimal             @default(0) @db.Decimal(18, 2) // 已收款(原币,收款单审批后回写)
   remark         String?
   createdAt      DateTime            @default(now())
@@ -654,33 +662,33 @@ model SalesContractLine {
 
 /// 采购订单
 model PurchaseOrder {
-  id           String              @id @default(cuid())
-  docNo        String              @unique
-  contractCode String?             @unique // 合同编码 CT + 年份 + 4 位流水,审批通过时生成;必须归属某个 PJ 项目
-  docDate      DateTime            @db.Date
-  status       String              @default("draft")
-  deptId       String
-  ownerId      String
-  createdById  String
-  wfInstanceId String?
-  supplierId   String
-  projectId    String?
-  contractId   String? // 来源销售合同(以销定采)
-  deliveryDate DateTime?           @db.Date
-  paymentTerm  String?
-  currency     String
-  rate         Decimal             @db.Decimal(18, 6)
-  totalAmount  Decimal             @default(0) @db.Decimal(18, 2)
-  baseAmount   Decimal             @default(0) @db.Decimal(18, 2)
-  taxInclusive Boolean             @default(false) // 单价含税
-  netAmount    Decimal             @default(0) @db.Decimal(18, 2) // 不含税金额(totalAmount 为价税合计)
-  taxAmount    Decimal             @default(0) @db.Decimal(18, 2) // 税额
-  invoicedAmount Decimal @default(0) @db.Decimal(18, 2) // 已开票(价税合计口径,发票登记审批后回写)
-  paidAmount   Decimal             @default(0) @db.Decimal(18, 2)
-  remark       String?
-  createdAt    DateTime            @default(now())
-  updatedAt    DateTime            @updatedAt
-  lines        PurchaseOrderLine[]
+  id             String              @id @default(cuid())
+  docNo          String              @unique
+  contractCode   String?             @unique // 合同编码 CT + 年份 + 4 位流水,审批通过时生成;必须归属某个 PJ 项目
+  docDate        DateTime            @db.Date
+  status         String              @default("draft")
+  deptId         String
+  ownerId        String
+  createdById    String
+  wfInstanceId   String?
+  supplierId     String
+  projectId      String?
+  contractId     String? // 来源销售合同(以销定采)
+  deliveryDate   DateTime?           @db.Date
+  paymentTerm    String?
+  currency       String
+  rate           Decimal             @db.Decimal(18, 6)
+  totalAmount    Decimal             @default(0) @db.Decimal(18, 2)
+  baseAmount     Decimal             @default(0) @db.Decimal(18, 2)
+  taxInclusive   Boolean             @default(false) // 单价含税
+  netAmount      Decimal             @default(0) @db.Decimal(18, 2) // 不含税金额(totalAmount 为价税合计)
+  taxAmount      Decimal             @default(0) @db.Decimal(18, 2) // 税额
+  invoicedAmount Decimal             @default(0) @db.Decimal(18, 2) // 已开票(价税合计口径,发票登记审批后回写)
+  paidAmount     Decimal             @default(0) @db.Decimal(18, 2)
+  remark         String?
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+  lines          PurchaseOrderLine[]
 
   supplier Partner  @relation("PoSupplier", fields: [supplierId], references: [id])
   project  Project? @relation("PoProject", fields: [projectId], references: [id])
@@ -711,29 +719,29 @@ model PurchaseOrderLine {
 
 /// 入库单
 model GoodsReceipt {
-  id           String             @id @default(cuid())
-  docNo        String             @unique
-  docDate      DateTime           @db.Date
-  status       String             @default("draft")
-  deptId       String
-  ownerId      String
-  createdById  String
-  wfInstanceId String?
-  warehouseId  String
-  supplierId   String?
-  orderId      String? // 来源采购订单
-  currency     String
-  rate         Decimal            @db.Decimal(18, 6)
-  totalAmount  Decimal            @default(0) @db.Decimal(18, 2)
-  baseAmount   Decimal            @default(0) @db.Decimal(18, 2)
-  taxInclusive Boolean            @default(false) // 单价含税
-  netAmount    Decimal            @default(0) @db.Decimal(18, 2) // 不含税金额(totalAmount 为价税合计)
-  taxAmount    Decimal            @default(0) @db.Decimal(18, 2) // 税额
-  invoicedAmount Decimal @default(0) @db.Decimal(18, 2) // 已开票(价税合计口径,发票登记审批后回写)
-  remark       String?
-  createdAt    DateTime           @default(now())
-  updatedAt    DateTime           @updatedAt
-  lines        GoodsReceiptLine[]
+  id             String             @id @default(cuid())
+  docNo          String             @unique
+  docDate        DateTime           @db.Date
+  status         String             @default("draft")
+  deptId         String
+  ownerId        String
+  createdById    String
+  wfInstanceId   String?
+  warehouseId    String
+  supplierId     String?
+  orderId        String? // 来源采购订单
+  currency       String
+  rate           Decimal            @db.Decimal(18, 6)
+  totalAmount    Decimal            @default(0) @db.Decimal(18, 2)
+  baseAmount     Decimal            @default(0) @db.Decimal(18, 2)
+  taxInclusive   Boolean            @default(false) // 单价含税
+  netAmount      Decimal            @default(0) @db.Decimal(18, 2) // 不含税金额(totalAmount 为价税合计)
+  taxAmount      Decimal            @default(0) @db.Decimal(18, 2) // 税额
+  invoicedAmount Decimal            @default(0) @db.Decimal(18, 2) // 已开票(价税合计口径,发票登记审批后回写)
+  remark         String?
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+  lines          GoodsReceiptLine[]
 
   warehouse Warehouse @relation("GrWarehouse", fields: [warehouseId], references: [id])
   supplier  Partner?  @relation("GrSupplier", fields: [supplierId], references: [id])
@@ -762,34 +770,34 @@ model GoodsReceiptLine {
 
 /// 发货单(含报关信息)
 model DeliveryNote {
-  id            String             @id @default(cuid())
-  docNo         String             @unique
-  docDate       DateTime           @db.Date
-  status        String             @default("draft")
-  deptId        String
-  ownerId       String
-  createdById   String
-  wfInstanceId  String?
-  warehouseId   String
-  customerId    String
-  contractId    String? // 来源销售合同
-  blNo          String? // 提单号
-  vessel        String? // 船名航次
-  customsDeclNo String? // 报关单号
-  destPort      String?
-  etd           DateTime?          @db.Date // 预计开船日
-  currency      String
-  rate          Decimal            @db.Decimal(18, 6)
-  totalAmount   Decimal            @default(0) @db.Decimal(18, 2)
-  baseAmount    Decimal            @default(0) @db.Decimal(18, 2)
-  taxInclusive  Boolean            @default(false) // 单价含税
-  netAmount     Decimal            @default(0) @db.Decimal(18, 2) // 不含税金额(totalAmount 为价税合计)
-  taxAmount     Decimal            @default(0) @db.Decimal(18, 2) // 税额
-  invoicedAmount Decimal @default(0) @db.Decimal(18, 2) // 已开票(价税合计口径,发票登记审批后回写)
-  remark        String?
-  createdAt     DateTime           @default(now())
-  updatedAt     DateTime           @updatedAt
-  lines         DeliveryNoteLine[]
+  id             String             @id @default(cuid())
+  docNo          String             @unique
+  docDate        DateTime           @db.Date
+  status         String             @default("draft")
+  deptId         String
+  ownerId        String
+  createdById    String
+  wfInstanceId   String?
+  warehouseId    String
+  customerId     String
+  contractId     String? // 来源销售合同
+  blNo           String? // 提单号
+  vessel         String? // 船名航次
+  customsDeclNo  String? // 报关单号
+  destPort       String?
+  etd            DateTime?          @db.Date // 预计开船日
+  currency       String
+  rate           Decimal            @db.Decimal(18, 6)
+  totalAmount    Decimal            @default(0) @db.Decimal(18, 2)
+  baseAmount     Decimal            @default(0) @db.Decimal(18, 2)
+  taxInclusive   Boolean            @default(false) // 单价含税
+  netAmount      Decimal            @default(0) @db.Decimal(18, 2) // 不含税金额(totalAmount 为价税合计)
+  taxAmount      Decimal            @default(0) @db.Decimal(18, 2) // 税额
+  invoicedAmount Decimal            @default(0) @db.Decimal(18, 2) // 已开票(价税合计口径,发票登记审批后回写)
+  remark         String?
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+  lines          DeliveryNoteLine[]
 
   warehouse Warehouse @relation("DnWarehouse", fields: [warehouseId], references: [id])
   customer  Partner   @relation("DnCustomer", fields: [customerId], references: [id])
@@ -2117,46 +2125,46 @@ model FixedAsset {
 
 /// 资产变更单:追加原值 / 调整年限与残值率 / 计提减值 / 调拨;审批后回写卡片并生成凭证,折旧从生效期间起分段计算
 model AssetChange {
-  id                   String   @id @default(cuid())
-  docNo                String   @unique
-  docDate              DateTime @db.Date
-  status               String   @default("draft")
-  deptId               String
-  ownerId              String
-  createdById          String
-  wfInstanceId         String?
-  assetId              String
-  effectivePeriod      String // 生效期间 YYYY-MM
-  reason               String
-  addCost              Decimal  @default(0) @db.Decimal(18, 2) // 追加原值(原币)
-  addCostBase          Decimal  @default(0) @db.Decimal(18, 2) // 追加原值(本位币)
-  fundingSource        String   @default("bank")
-  partnerId            String?
-  newUsefulLifeMonths  Int?
-  newSalvageRate       Decimal? @db.Decimal(6, 2)
-  impairment           Decimal  @default(0) @db.Decimal(18, 2) // 本次计提减值(本位币)
-  toDeptId             String?
-  toProjectId          String?
-  clearProject         Boolean  @default(false)
-  toOwnerId            String?
-  toLocation           String?
-  fromDeptId           String? // 变更前归属(审批时刷新)
-  fromProjectId        String?
-  fromOwnerId          String?
-  fromLocation         String?
-  projectChanged       Boolean  @default(false)
-  costBefore           Decimal  @default(0) @db.Decimal(18, 2) // 生效前一期末快照
-  accumBefore          Decimal  @default(0) @db.Decimal(18, 2)
-  impairBefore         Decimal  @default(0) @db.Decimal(18, 2)
-  netBefore            Decimal  @default(0) @db.Decimal(18, 2)
-  monthsDoneBefore     Int      @default(0)
-  currency             String
-  rate                 Decimal  @db.Decimal(18, 6)
-  totalAmount          Decimal  @default(0) @db.Decimal(18, 2)
-  baseAmount           Decimal  @default(0) @db.Decimal(18, 2)
-  remark               String?
-  createdAt            DateTime @default(now())
-  updatedAt            DateTime @updatedAt
+  id                  String   @id @default(cuid())
+  docNo               String   @unique
+  docDate             DateTime @db.Date
+  status              String   @default("draft")
+  deptId              String
+  ownerId             String
+  createdById         String
+  wfInstanceId        String?
+  assetId             String
+  effectivePeriod     String // 生效期间 YYYY-MM
+  reason              String
+  addCost             Decimal  @default(0) @db.Decimal(18, 2) // 追加原值(原币)
+  addCostBase         Decimal  @default(0) @db.Decimal(18, 2) // 追加原值(本位币)
+  fundingSource       String   @default("bank")
+  partnerId           String?
+  newUsefulLifeMonths Int?
+  newSalvageRate      Decimal? @db.Decimal(6, 2)
+  impairment          Decimal  @default(0) @db.Decimal(18, 2) // 本次计提减值(本位币)
+  toDeptId            String?
+  toProjectId         String?
+  clearProject        Boolean  @default(false)
+  toOwnerId           String?
+  toLocation          String?
+  fromDeptId          String? // 变更前归属(审批时刷新)
+  fromProjectId       String?
+  fromOwnerId         String?
+  fromLocation        String?
+  projectChanged      Boolean  @default(false)
+  costBefore          Decimal  @default(0) @db.Decimal(18, 2) // 生效前一期末快照
+  accumBefore         Decimal  @default(0) @db.Decimal(18, 2)
+  impairBefore        Decimal  @default(0) @db.Decimal(18, 2)
+  netBefore           Decimal  @default(0) @db.Decimal(18, 2)
+  monthsDoneBefore    Int      @default(0)
+  currency            String
+  rate                Decimal  @db.Decimal(18, 6)
+  totalAmount         Decimal  @default(0) @db.Decimal(18, 2)
+  baseAmount          Decimal  @default(0) @db.Decimal(18, 2)
+  remark              String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
 
   @@index([assetId, status])
 }
@@ -2306,4 +2314,23 @@ model Invoice {
   @@index([direction, partnerId, invoiceNo])
   @@index([sourceType, sourceId])
   @@index([invoiceDate])
+}
+
+/// Webhook 发件箱:事件先落库再投递,失败按指数退避重试,超过次数转 dead 可人工重试
+model WebhookDelivery {
+  id            String    @id @default(cuid())
+  event         String
+  url           String
+  body          String // 已序列化的 JSON(签名针对它)
+  signature     String
+  status        String    @default("pending") // pending | sent | dead
+  attempts      Int       @default(0)
+  nextAttemptAt DateTime  @default(now())
+  lastStatus    Int?
+  lastError     String?
+  createdAt     DateTime  @default(now())
+  sentAt        DateTime?
+
+  @@index([status, nextAttemptAt])
+  @@index([createdAt])
 }

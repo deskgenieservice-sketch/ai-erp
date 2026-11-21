@@ -177,7 +177,7 @@ async function markQuotationWon(db: Prisma.TransactionClient, contractId: string
 
 export const salesContract: DocDef = {
   code: 'sales_contract', nameZh: '销售合同', nameEn: 'Sales Contract', prefix: 'SC', perm: 'trade:sc',
-  model: 'salesContract', lineModel: 'salesContractLine', sections: SECTIONS,
+  model: 'salesContract', lineModel: 'salesContractLine', sections: SECTIONS, aiReview: 'trade_sale',
   validate: (db, d) => assertProjectActive(db, d.projectId),
   onApproved: async (db, d) => {
     await assignContractCode(db, 'salesContract', d);
@@ -361,7 +361,7 @@ export const purchaseInquiry: DocDef = {
 
 export const purchaseOrder: DocDef = {
   code: 'purchase_order', nameZh: '采购订单', nameEn: 'Purchase Order', prefix: 'PO', perm: 'trade:po',
-  model: 'purchaseOrder', lineModel: 'purchaseOrderLine', sections: SECTIONS,
+  model: 'purchaseOrder', lineModel: 'purchaseOrderLine', sections: SECTIONS, aiReview: 'trade_purchase',
   validate: (db, d) => assertProjectActive(db, d.projectId),
   onApproved: (db, d) => assignContractCode(db, 'purchaseOrder', d),
   fields: [

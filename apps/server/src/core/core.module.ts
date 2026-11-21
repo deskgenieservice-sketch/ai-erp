@@ -5,7 +5,7 @@ import type { Db } from '../common/prisma';
 import { PrismaService } from '../common/prisma';
 import { DataScopeService } from './datascope';
 import { DocAccessService } from './doc-access';
-import { DomainEvents } from './events';
+import { DomainEvents, WebhookOutbox } from './events';
 import { FieldPermsService } from './field-perms';
 import { Registry } from './registry';
 
@@ -30,7 +30,7 @@ export class AuditService {
 
 @Global()
 @Module({
-  providers: [Registry, DomainEvents, NumberingService, AuditService, DataScopeService, DocAccessService, FieldPermsService],
-  exports: [Registry, DomainEvents, NumberingService, AuditService, DataScopeService, DocAccessService, FieldPermsService],
+  providers: [Registry, WebhookOutbox, DomainEvents, NumberingService, AuditService, DataScopeService, DocAccessService, FieldPermsService],
+  exports: [Registry, WebhookOutbox, DomainEvents, NumberingService, AuditService, DataScopeService, DocAccessService, FieldPermsService],
 })
 export class CoreModule {}

@@ -17,9 +17,9 @@ const CAPABILITIES = [
   { done: true, nameZh: '中英互译接口', nameEn: 'Translation API', descZh: '主数据双语字段、单据事由一键翻译', descEn: 'Bilingual master data & text' },
   { done: true, nameZh: '发票/单据 OCR(多模态)', nameEn: 'Invoice OCR (multimodal)', descZh: '拍照识别发票、行程单、海关单据', descEn: 'Photo → invoice / customs data', phase: 'P4' },
   { done: true, nameZh: '自然语言查数', nameEn: 'Ask your data', descZh: '"本月尼日利亚项目差旅费多少" → 只读视图 Text-to-SQL', descEn: 'NL → read-only SQL over views', phase: 'P2' },
-  { done: false, nameZh: '合同条款审查', nameEn: 'Contract review', descZh: '工程主合同/分包/贸易合同风险条款识别', descEn: 'Risk clauses in EPC / trade contracts', phase: 'P3' },
+  { done: true, nameZh: '合同条款审查', nameEn: 'Contract review', descZh: '工程主合同/分包/贸易合同风险条款识别', descEn: 'Risk clauses in EPC / trade contracts', phase: 'P3' },
   { done: true, nameZh: '制度知识库(RAG)', nameEn: 'Policy knowledge base (RAG)', descZh: 'pgvector 已就位:报销标准、外事制度、技术规范检索问答', descEn: 'pgvector ready: policies & specs Q&A', phase: 'P2' },
-  { done: false, nameZh: '贸易智能', nameEn: 'Trade intelligence', descZh: 'HS 编码建议、汇率风险提示、报关单预填', descEn: 'HS code hints, FX risk, customs prefill', phase: 'P2' },
+  { done: true, nameZh: '贸易智能', nameEn: 'Trade intelligence', descZh: 'HS 编码建议(物料主数据)、汇率风险敞口(数据分析)、报关草稿导出(发货单)', descEn: 'HS code hints (items), FX exposure (analytics), customs draft (delivery notes)', phase: 'P2' },
 ];
 
 export default function AiSettingsPage() {

@@ -30,7 +30,7 @@ const pack = {
     },
     msg: {
       title: '消息中心', all: '全部', unread: '未读', read: '已读', readAll: '全部已读', markRead: '标为已读', empty: '暂无消息', viewAll: '查看全部消息',
-      kind: { todo: '待办', result: '审批结果', cc: '抄送', mention: '@我', system: '系统' },
+      kind: { todo: '待办', result: '审批结果', cc: '抄送', mention: '@我', system: '系统', remind: '催办' },
     },
     search: {
       placeholder: '搜索单据号、事由、应用、知识库…', docs: '单据', apps: '应用', kb: '知识库', empty: '没有找到相关内容', resultTitle: '“{{q}}” 的搜索结果',
@@ -81,7 +81,7 @@ const pack = {
     },
     msg: {
       title: 'Messages', all: 'All', unread: 'Unread', read: 'Read', readAll: 'Mark all read', markRead: 'Mark read', empty: 'No messages', viewAll: 'View all messages',
-      kind: { todo: 'To-do', result: 'Result', cc: 'CC', mention: 'Mention', system: 'System' },
+      kind: { todo: 'To-do', result: 'Result', cc: 'CC', mention: 'Mention', system: 'System', remind: 'Reminder' },
     },
     search: {
       placeholder: 'Search documents, apps, knowledge…', docs: 'Documents', apps: 'Apps', kb: 'Knowledge', empty: 'Nothing found', resultTitle: 'Results for “{{q}}”',

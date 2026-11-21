@@ -31,6 +31,8 @@ export interface DocMeta extends Named {
   totalFlag: string | null;
   /** 带税单据(销售 / 采购);无则为空 */
   tax?: { side: 'sales' | 'purchase' } | null;
+  /** 支持合同条款智能审查的合同类型 */
+  aiReview?: 'construction' | 'subcontract' | 'trade_sale' | 'trade_purchase' | null;
   pushTo: ({ target: string } & { labelZh: string; labelEn: string })[];
   canCreate: boolean;
   fieldPerms: Record<string, 'hidden' | 'readonly'>;

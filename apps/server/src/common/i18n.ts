@@ -22,6 +22,7 @@ const messages: Dict = {
   'wf.taskNotPending': { zh: '该待办已处理', en: 'This task has already been handled' },
   'wf.notAssignee': { zh: '您不是该待办的审批人', en: 'You are not the approver of this task' },
   'wf.notRunning': { zh: '流程不在审批中', en: 'The workflow is not running' },
+  'wf.alreadyAssigned': { zh: '所选人员在本节点已有待办', en: 'Selected user already has a task in this step' },
   'wf.rejectNeedComment': { zh: '驳回时请填写意见', en: 'Please provide a comment when rejecting' },
   'auth.locked': { zh: '账号已锁定,请 {minutes} 分钟后再试或联系管理员解锁', en: 'Account locked. Try again in {minutes} minutes or ask an administrator to unlock it' },
   'auth.mustChangePwd': { zh: '请先修改初始密码', en: 'Please change your initial password first' },

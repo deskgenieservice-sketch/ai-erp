@@ -5,7 +5,7 @@
 //  字段权限:隐藏字段显示「无权查看」,只读字段不可编辑(服务端同样校验)
 // ============================================================
 import {
-  ArrowDownOutlined, ArrowUpOutlined, CloseOutlined, CopyOutlined, DeleteOutlined, DownOutlined, EditOutlined,
+  ArrowDownOutlined, AuditOutlined, ExportOutlined, ArrowUpOutlined, CloseOutlined, CopyOutlined, DeleteOutlined, DownOutlined, EditOutlined,
   ForkOutlined, PlusOutlined, PrinterOutlined, RollbackOutlined, SaveOutlined, SendOutlined,
 } from '@ant-design/icons';
 import {
@@ -15,7 +15,7 @@ import type { ColumnsType } from 'antd/es/table';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate, useParams } from 'react-router';
-import { api, ApiError } from '../../api/client';
+import { api, ApiError, download } from '../../api/client';
 import { ApprovalTimeline } from '../../components/ApprovalTimeline';
 import { ApprovePanel } from '../../components/ApprovePanel';
 import { DocAttachments, DocComments, DocLinks } from '../../components/DocCollab';
@@ -25,6 +25,7 @@ import { useTabs, useTabTitle } from '../../layout/tabs';
 import { money, pickName } from '../../utils/format';
 import { useFxRates, useMasterdata } from '../../utils/masterdata';
 import { FieldInput, FieldText } from './BizField';
+import { ContractReviewDrawer } from './ContractReviewDrawer';
 import type { DocDetail, DocLine, DocMeta, FieldMeta } from './types';
 
 let keySeq = 0;
@@ -64,6 +65,7 @@ export default function BizFormPage() {
   const [editing, setEditing] = useState(isNew);
   const [busy, setBusy] = useState<string | null>(null);
   const [flowOpen, setFlowOpen] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
   const [ccOpen, setCcOpen] = useState(false);
   const [ccUserIds, setCcUserIds] = useState<string[]>([]);
   const [version, setVersion] = useState(0);
@@ -309,6 +311,12 @@ export default function BizFormPage() {
           </Button>
           <Button icon={<PrinterOutlined />} disabled={isNew} onClick={() => window.open(`/print/${docType}/${id}`, '_blank')}>{t('biz.print')}</Button>
           <Button disabled={isNew} onClick={() => setFlowOpen(true)}>{t('flow.viewFlow')}</Button>
+          {meta.aiReview && !isNew && <Button icon={<AuditOutlined />} onClick={() => setReviewOpen(true)}>{t('aitrade.review')}</Button>}
+          {docType === 'delivery_note' && !isNew && (
+            <Button icon={<ExportOutlined />} onClick={() => download(`/trade/delivery-notes/${id}/customs-draft`, `customs-draft-${doc.docNo}.xlsx`).catch((e) => message.error((e as ApiError).message))}>
+              {t('aitrade.customsDraft')}
+            </Button>
+          )}
           {!!meta.pushTo.length && (
             <Dropdown disabled={!a?.push} menu={{ items: meta.pushTo.map((p) => ({ key: p.target, label: pickName({ nameZh: p.labelZh, nameEn: p.labelEn }) })), onClick: ({ key }) => push(key) }}>
               <Button icon={<ForkOutlined />} disabled={!a?.push}>{t('biz.push')} <DownOutlined /></Button>
@@ -394,6 +402,8 @@ export default function BizFormPage() {
           ]}
         />
       </Form>
+
+      {meta.aiReview && id && <ContractReviewDrawer docType={docType} docId={id} open={reviewOpen} onClose={() => setReviewOpen(false)} />}
 
       <Drawer title={t('flow.viewFlow')} open={flowOpen} onClose={() => setFlowOpen(false)} size={420}>
         {id && <ApprovalTimeline docType={docType} docId={id} refreshKey={version} />}

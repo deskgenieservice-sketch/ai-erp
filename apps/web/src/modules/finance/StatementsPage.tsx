@@ -116,8 +116,7 @@ export default function StatementsPage() {
             key: 'cf', label: t('cf.title'),
             children: (
               <>
-                {standard === 'ifrs' && presentCurrency && <Alert className="mb-3" type="info" showIcon title={t('ifrs.cashFlowBase')} />}
-                <CashFlowTab q={q ? { bookId: q.bookId, period: q.period, includeChildren: q.includeChildren } : null} />
+                <CashFlowTab q={q ? { bookId: q.bookId, period: q.period, includeChildren: q.includeChildren, ...(standard === 'ifrs' && presentCurrency ? { standard, presentCurrency } : {}) } : null} />
               </>
             ),
           },

@@ -1,6 +1,6 @@
 // 审批轨迹:发起 → 已处理节点 → 当前节点 → 未到达节点
 import { CheckCircleFilled, ClockCircleOutlined, CloseCircleFilled, MinusCircleOutlined, SendOutlined, SwapOutlined } from '@ant-design/icons';
-import { Empty, Spin, Timeline, Typography } from 'antd';
+import { Empty, Spin, Tag, Timeline, Typography } from 'antd';
 import { useTranslation } from 'react-i18next';
 import { api } from '../api/client';
 import { dateTime, Named, pickName } from '../utils/format';
@@ -12,7 +12,7 @@ interface History {
   createdAt: string;
   initiator: Named;
   steps: ({ index: number } & Named)[];
-  tasks: { id: string; stepIndex: number; stepNameZh: string; stepNameEn: string; status: string; comment: string | null; actedAt: string | null; createdAt: string; assignee?: Named }[];
+  tasks: { id: string; kind?: string; parentTaskId?: string | null; stepIndex: number; stepNameZh: string; stepNameEn: string; status: string; comment: string | null; actedAt: string | null; createdAt: string; assignee?: Named }[];
 }
 
 export function ApprovalTimeline({ docType, docId, refreshKey }: { docType: string; docId: string; refreshKey?: unknown }) {
@@ -28,6 +28,7 @@ export function ApprovalTimeline({ docType, docId, refreshKey }: { docType: stri
     pending: <ClockCircleOutlined style={{ color: 'var(--erp-primary)' }} />,
     cancelled: <MinusCircleOutlined style={{ color: '#bfbfbf' }} />,
     transferred: <SwapOutlined style={{ color: '#faad14' }} />,
+    waiting: <ClockCircleOutlined style={{ color: '#fa8c16' }} />,
   })[s];
 
   const items = [
@@ -38,10 +39,20 @@ export function ApprovalTimeline({ docType, docId, refreshKey }: { docType: stri
     },
     ...data.tasks.map((task) => ({
       icon: icon(task.status),
-      title: <b>{pickName({ nameZh: task.stepNameZh, nameEn: task.stepNameEn })}</b>,
+      title: (
+        <span>
+          <b>{pickName({ nameZh: task.stepNameZh, nameEn: task.stepNameEn })}</b>
+          {task.kind === 'addsign_before' && <Tag color="gold" className="!ml-2">{t('wfx.kindBefore')}</Tag>}
+          {task.kind === 'addsign_after' && <Tag color="geekblue" className="!ml-2">{t('wfx.kindAfter')}</Tag>}
+        </span>
+      ),
       content: (
         <div>
-          <div>{pickName(task.assignee)} · <span style={{ color: task.status === 'rejected' ? '#ff4d4f' : undefined }}>{t(`flow.${task.status}`)}</span></div>
+          <div>
+            {pickName(task.assignee)} · {task.status === 'waiting'
+              ? <Tag color="orange" className="!m-0">{t('wfx.waitingConsult')}</Tag>
+              : <span style={{ color: task.status === 'rejected' ? '#ff4d4f' : undefined }}>{t(`flow.${task.status}`)}</span>}
+          </div>
           {task.comment && <div className="text-gray-600">「{task.comment}」</div>}
           <Typography.Text type="secondary">{dateTime(task.actedAt ?? task.createdAt)}</Typography.Text>
         </div>

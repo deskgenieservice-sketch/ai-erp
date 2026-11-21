@@ -31,6 +31,8 @@ interface EntityMeta {
 type Row = Record<string, unknown> & { _id: string | number; _active: boolean };
 interface ImportResult { created: number; updated: number; errors: { row: number; message: string }[] }
 
+interface HsCandidate { code: string; description: string; confidence: number; reason: string }
+
 const optionLabel = (o: Option) => pickName({ nameZh: o.labelZh, nameEn: o.labelEn });
 const fieldLabel = (f: FieldDef) => pickName({ nameZh: f.labelZh, nameEn: f.labelEn });
 
@@ -58,6 +60,10 @@ export default function MasterDataPage() {
   const [editing, setEditing] = useState<Row | 'new' | null>(null);
   const [saving, setSaving] = useState(false);
   const [translating, setTranslating] = useState<string | null>(null);
+  // 物料 HS 编码智能建议
+  const [hsOpen, setHsOpen] = useState(false);
+  const [hsBusy, setHsBusy] = useState(false);
+  const [hsResult, setHsResult] = useState<{ candidates: HsCandidate[]; notice: { zh: string; en: string } } | null>(null);
   const [importing, setImporting] = useState(false);
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
   const [form] = Form.useForm();
@@ -174,6 +180,23 @@ export default function MasterDataPage() {
       message.error((e as ApiError).message);
     } finally {
       setTranslating(null);
+    }
+  };
+
+  /** HS 编码智能建议:取表单里的名称 / 规格 / 分类请求候选,点选回填 */
+  const suggestHs = async () => {
+    const v = form.getFieldsValue(true) as Record<string, string | undefined>;
+    if (!v.nameZh?.trim()) { message.warning(t('aitrade.hsNeedName')); return; }
+    setHsOpen(true);
+    setHsBusy(true);
+    setHsResult(null);
+    try {
+      setHsResult(await api('/ai/hs-suggest', { body: { nameZh: v.nameZh.trim(), nameEn: v.nameEn?.trim() || undefined, spec: v.spec?.trim() || undefined, category: v.category?.trim() || undefined } }));
+    } catch (e) {
+      message.error((e as ApiError).message);
+      setHsOpen(false);
+    } finally {
+      setHsBusy(false);
     }
   };
 
@@ -330,10 +353,36 @@ export default function MasterDataPage() {
                 </Form.Item>
               );
             }
+            // 物料 HS 编码:输入框旁加智能建议按钮
+            if (entity === 'item' && f.key === 'hsCode') {
+              return (
+                <Form.Item key={f.key} label={fieldLabel(f)} required={f.required}>
+                  <Space.Compact style={{ width: '100%' }}>
+                    <Form.Item name={f.key} noStyle rules={rules}>{renderControl(f)}</Form.Item>
+                    <Button icon={<RobotOutlined />} onClick={suggestHs}>{t('aitrade.hsSuggest')}</Button>
+                  </Space.Compact>
+                </Form.Item>
+              );
+            }
             return <Form.Item key={f.key} name={f.key} label={fieldLabel(f)} rules={rules}>{renderControl(f)}</Form.Item>;
           })}
         </Form>
       </Drawer>
+
+      <Modal title={t('aitrade.hsTitle')} open={hsOpen} onCancel={() => setHsOpen(false)} footer={null} width={720} destroyOnHidden>
+        <Table<HsCandidate>
+          size="small" rowKey="code" loading={hsBusy} pagination={false} dataSource={hsResult?.candidates ?? []}
+          locale={{ emptyText: hsBusy ? ' ' : t('aitrade.hsEmpty') }}
+          columns={[
+            { title: t('aitrade.hsCode'), dataIndex: 'code', width: 120 },
+            { title: t('aitrade.hsDesc'), dataIndex: 'description' },
+            { title: t('aitrade.hsConf'), width: 80, align: 'right', render: (_, r) => `${Math.round(r.confidence * 100)}%` },
+            { title: t('aitrade.hsReason'), dataIndex: 'reason' },
+            { title: '', width: 70, render: (_, r) => <Button size="small" type="link" onClick={() => { form.setFieldValue('hsCode', r.code); setHsOpen(false); }}>{t('aitrade.hsPick')}</Button> },
+          ]}
+        />
+        {hsResult && <Typography.Paragraph type="secondary" className="mt-3" style={{ fontSize: 12 }}>{pickName({ nameZh: hsResult.notice.zh, nameEn: hsResult.notice.en })}</Typography.Paragraph>}
+      </Modal>
     </Card>
   );
 }

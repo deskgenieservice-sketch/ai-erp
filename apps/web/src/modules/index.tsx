@@ -54,6 +54,7 @@ const PayrollSettingsPage = lazy(() => import('./payroll/PayrollSettingsPage'));
 const MyPayslipsPage = lazy(() => import('./payroll/MyPayslipsPage'));
 const CodeRulesPage = lazy(() => import('./admin/CodeRulesPage'));
 const PrintTemplatesPage = lazy(() => import('./admin/PrintTemplatesPage'));
+const IntegrationPage = lazy(() => import('./admin/IntegrationPage'));
 
 export interface MenuDef {
   key: string;
@@ -321,6 +322,7 @@ const admin: FrontModule = {
         { key: 'admin-workflows', labelKey: 'menu.workflows', path: '/admin/workflows', perm: 'system:workflow' },
         { key: 'admin-coderules', labelKey: 'menu.codeRules', path: '/admin/code-rules', perm: 'system:coderule' },
         { key: 'admin-print', labelKey: 'menu.printTemplates', path: '/admin/print-templates', perm: 'system:print' },
+        { key: 'admin-integration', labelKey: 'wfx.hook.menu', path: '/admin/integration', perm: 'system:integration' },
         { key: 'admin-maint', labelKey: 'menu.maintenance', path: '/admin/maintenance', perm: 'system:maintenance' },
       ],
     },
@@ -335,6 +337,7 @@ const admin: FrontModule = {
     { path: '/admin/maintenance', element: <MaintenancePage />, titleKey: 'menu.maintenance', perm: 'system:maintenance' },
     { path: '/admin/workflows', element: <WorkflowConfigPage />, titleKey: 'menu.workflows', perm: 'system:workflow' },
     { path: '/admin/code-rules', element: <CodeRulesPage />, titleKey: 'menu.codeRules', perm: 'system:coderule' },
+    { path: '/admin/integration', element: <IntegrationPage />, titleKey: 'wfx.hook.menu', perm: 'system:integration' },
     { path: '/admin/print-templates', element: <PrintTemplatesPage />, titleKey: 'menu.printTemplates', perm: 'system:print' },
   ],
 };

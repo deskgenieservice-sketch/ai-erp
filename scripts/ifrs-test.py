@@ -4,8 +4,11 @@
 用法:python3 scripts/ifrs-test.py [API地址]
 前提:已执行 pnpm db:seed,server 已启动。每次运行新建一个独立的测试帐套(启用期间 2025-01),可重复跑。
 覆盖:IFRS 资产负债表平衡 / 与 CAS 合计一致 / 本年利润 = CAS 净利润 / 1221.03 单列到 WHT 行
-      → 展示币种(NGN)折算 → 非法 standard 拦截 → IFRS Excel 导出。
+      → 展示币种(NGN)折算 → 非法 standard 拦截 → IFRS Excel 导出
+      → IAS 21 折算(⑥⑦):启用前股本按历史汇率 / 损益按月末汇率逐月折算 / 折算储备 F_Q04 / 其他综合收益 F_R14 / 现金流量表汇率影响。
+说明:测试会新增三条 NGN 日期汇率(2024-12-31 / 2025-01-31 / 2025-02-28),结束时删除;若这些日期已有汇率则跳过 IAS 21 部分。
 """
+import atexit
 import json
 import random
 import sys
@@ -46,6 +49,17 @@ code = f"IF{random.randint(1000, 9999)}"
 book = ok(call("POST", "/finance/books", T["wangwu"], {"code": code, "nameZh": "IFRS 测试帐套", "nameEn": "IFRS Test Ledger", "startPeriod": "2025-01", "parentId": None, "externalCode": None, "closedPeriod": None, "isActive": True}))
 B = book["id"]
 P = "2025-01"
+P2 = "2025-02"
+# NGN 月末汇率(本位币 / NGN):启用前一月、1 月、2 月各不相同
+R = {"2024-12": 0.0050, "2025-01": 0.0048, "2025-02": 0.0045}
+RATE_DATES = {"2024-12": "2024-12-31", "2025-01": "2025-01-31", "2025-02": "2025-02-28"}
+fx_ids = []
+atexit.register(lambda: [call("DELETE", f"/masterdata/admin/exchange-rate/{i}", T["wangwu"]) for i in fx_ids])
+for m, day in RATE_DATES.items():
+    st, res = call("POST", "/masterdata/admin/exchange-rate", T["wangwu"], {"currency": "NGN", "effectiveDate": day, "rate": R[m], "remark": "IFRS 折算测试"})
+    if st in (200, 201):
+        fx_ids.append(res["data"]["id"])
+HAS_FX = len(fx_ids) == len(RATE_DATES)
 
 
 def line(summary, acc, side, amount, **kw):
@@ -61,6 +75,9 @@ for date, summary, lines in [
     # 用无辅助核算要求的科目(营业外收入 → IFRS 其他收益),避免为测试准备项目 / 合同
     ("2025-01-10", "其他收入", [line("收款", "1002", "debit", 20000), line("收入", "6301", "credit", 20000)]),
     ("2025-01-15", "办公费", [line("办公费", "6602.03", "debit", 2000, deptId=orgs["FIN"]), line("付款", "1002", "credit", 2000)]),
+    # 2 月:用于 IAS 21 逐月折算(两个月汇率不同)
+    ("2025-02-10", "其他收入", [line("收款", "1002", "debit", 30000), line("收入", "6301", "credit", 30000)]),
+    ("2025-02-20", "办公费", [line("办公费", "6602.03", "debit", 5000, deptId=orgs["FIN"]), line("付款", "1002", "credit", 5000)]),
 ]:
     v = ok(call("POST", "/finance/vouchers/manual", T["wangwu"], {"bookId": B, "date": date, "summary": summary, "attachments": 1, "lines": lines}))
     ok(call("POST", f"/finance/vouchers/{v['id']}/approve", T["qianqi"]))
@@ -101,6 +118,57 @@ status, data, ctype = call("GET", f"/finance/statements/export?{q}&standard=ifrs
 check("IFRS 导出 xlsx:200 + spreadsheet 类型", status == 200 and "spreadsheetml" in ctype and data[:2] == b"PK", (status, ctype))
 pkg = ok(call("GET", f"/finance/report-package?{q}&standard=ifrs&presentCurrency=NGN", T["wangwu"]))
 check("报送包记录 standard 与 presentCurrency", pkg["standard"] == "ifrs" and pkg["presentCurrency"] == "NGN", (pkg.get("standard"), pkg.get("presentCurrency")))
+
+print("⑥ IAS 21 折算(NGN)")
+if not HAS_FX:
+    print("  - 跳过:测试用 NGN 日期汇率未能新增(日期已有汇率?)")
+else:
+    q2 = f"bookId={B}&period={P2}"
+    g = lambda path, extra="": ok(call("GET", f"/finance/statements/{path}?{q2}&standard=ifrs{extra}", T["wangwu"]))
+    nb, ni = g("balance-sheet", "&presentCurrency=NGN"), g("income", "&presentCurrency=NGN")
+    lb, li = g("balance-sheet"), g("income")
+    c1 = ok(call("GET", f"/finance/statements/income?{q}", T["wangwu"]))
+    c2 = ok(call("GET", f"/finance/statements/income?{q2}", T["wangwu"]))
+    cas_bs2 = ok(call("GET", f"/finance/statements/balance-sheet?{q2}", T["wangwu"]))
+    tol = lambda a, b: abs(a - b) <= 0.02
+    check("① 展示币种资产负债表折算后平衡", nb["balanced"], nb["diff"])
+    rates = nb.get("translationRates") or {}
+    check("translationRates 含 closing / opening / monthly", rates.get("closing") == R["2025-02"] and rates.get("opening") == R["2024-12"]
+          and (rates.get("monthly") or {}).get("2025-01") == R["2025-01"], rates)
+    cap = item(nb["liabilities"], "F_Q01")["closing"]
+    check(f"② 股本 == 103000 ÷ 启用前月末汇率({R['2024-12']})", tol(cap, 103000 / R["2024-12"]), (cap, 103000 / R["2024-12"]))
+    net_local = [item(c1["rows"], "P30")["current"], item(c2["rows"], "P30")["current"]]
+    net_t = net_local[0] / R["2025-01"] + net_local[1] / R["2025-02"]
+    ytd = item(ni["rows"], "F_R13")["ytd"]
+    check("③ 本年净利润 == Σ各月本位币利润 ÷ 各月月末汇率", tol(ytd, net_t), (ytd, net_t))
+    check("   本期净利润 == 当月利润 ÷ 当月月末汇率", tol(item(ni["rows"], "F_R13")["current"], net_local[1] / R["2025-02"]), item(ni["rows"], "F_R13"))
+    check("   留存收益 == 各月净利润折算累计(无期初留存)", tol(item(nb["liabilities"], "F_Q03")["closing"], net_t), item(nb["liabilities"], "F_Q03"))
+    f = lambda code, key="closing": item(nb["liabilities"], code)[key]
+    other_eq = f("F_Q01") + f("F_Q02") + f("F_Q03")
+    q04 = f("F_Q04")
+    check("④ F_Q04 == 资产 − 负债 − 其他权益", tol(q04, item(nb["assets"], "F_A99")["closing"] - f("F_L30") - other_eq), (q04, other_eq))
+    check("   F_Q10 权益合计包含 F_Q04", tol(f("F_Q10"), other_eq + q04), (f("F_Q10"), other_eq, q04))
+    check("   年初列折算储备为 0(年初资产 / 权益同按上年末汇率)", abs(f("F_Q04", "yearStart")) <= 0.02, f("F_Q04", "yearStart"))
+    r14 = item(ni["rows"], "F_R14")
+    check("⑤ F_R14 本年累计 == F_Q04 期末 − 年初", tol(r14["ytd"], q04 - f("F_Q04", "yearStart")), (r14, q04))
+    check("   F_R15 综合收益 == 利润 + OCI", tol(item(ni["rows"], "F_R15")["ytd"], ytd + r14["ytd"]), item(ni["rows"], "F_R15"))
+    pk = ok(call("GET", f"/finance/report-package?{q2}&standard=ifrs&presentCurrency=NGN", T["wangwu"]))
+    check("   报送包 checks.translationReserve 通过", pk["checks"].get("translationReserve") is True, pk["checks"])
+    check("⑥ 本位币列报时 F_Q04 == 0 且 F_R14 == 0", (item(lb["liabilities"], "F_Q04")["closing"] == 0 and item(li["rows"], "F_R14")["ytd"] == 0 and item(li["rows"], "F_R14")["current"] == 0),
+          (item(lb["liabilities"], "F_Q04"), item(li["rows"], "F_R14")))
+
+    print("⑦ 现金流量表折算(NGN)")
+    cf = g("cash-flow", "&presentCurrency=NGN")
+    cr = lambda code, key="ytd": item(cf["rows"], code)[key]
+    cash_end_local = item(cas_bs2["assets"], "A01")["closing"]
+    check("期初现金 == 启用前现金 ÷ 启用前月末汇率", tol(cr("C81"), 100000 / R["2024-12"]), cr("C81"))
+    check("折算净增加额 == Σ各月净增加 ÷ 各月月末汇率", tol(cr("C80"), 18000 / R["2025-01"] + 25000 / R["2025-02"]), cr("C80"))
+    check("⑦ 期初现金折算 + 折算净增加 + 汇率影响 == 期末现金折算", tol(cr("C81") + cr("C80") + cr("C85"), cr("C90")), (cr("C81"), cr("C80"), cr("C85"), cr("C90")))
+    check("   期末现金折算 == 期末现金 ÷ 期末汇率", tol(cr("C90"), cash_end_local / R["2025-02"]), (cr("C90"), cash_end_local))
+    cur_sum = cr("C81", "current") + cr("C80", "current") + cr("C85", "current")
+    check("   本期列同样成立", tol(cur_sum, cr("C90", "current")), cur_sum)
+    cf_base = ok(call("GET", f"/finance/statements/cash-flow?{q2}", T["wangwu"]))
+    check("   不带展示币种时现金流量表无汇率折算行", not any(r["code"] == "C85" for r in cf_base["rows"]))
 
 # 停用本次测试帐套,避免帐套下拉越来越长
 ok(call("PUT", f"/finance/books/{B}", T["wangwu"], {"code": code, "nameZh": "IFRS 测试帐套", "nameEn": "IFRS Test Ledger", "startPeriod": "2025-01", "parentId": None,

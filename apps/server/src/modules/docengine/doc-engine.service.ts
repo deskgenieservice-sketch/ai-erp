@@ -135,7 +135,7 @@ export class DocEngineService {
     return {
       code: def.code, nameZh: def.nameZh, nameEn: def.nameEn, prefix: def.prefix,
       sections: def.sections, fields: def.fields, lineColumns: def.lineColumns ?? [], amountFromHeader: !!def.amountFromHeader,
-      plainLines: !!def.plainLines, totalFlag: def.totalFlag ?? null, tax: def.tax ?? null,
+      plainLines: !!def.plainLines, aiReview: def.aiReview ?? null, totalFlag: def.totalFlag ?? null, tax: def.tax ?? null,
       pushTo: (def.pushTo ?? []).filter((p) => hasPerm(user, `${this.def(p.target).perm}:create`)).map((p) => ({ target: p.target, labelZh: p.labelZh, labelEn: p.labelEn })),
       canCreate: hasPerm(user, `${def.perm}:create`),
       fieldPerms: fp.forResource(def.code),

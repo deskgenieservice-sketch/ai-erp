@@ -6,7 +6,7 @@
 //   利润表发生额剔除「结转损益」凭证(否则结转后收入费用都变成 0)
 //   任何有余额却没归到报表项目的科目都会列在「未归类科目」里,防止漏数
 //   standard=ifrs 时按尼日利亚 IFRS(IAS 1)格式出 Statement of Financial Position / Profit or Loss and OCI,取数层与 CAS 共用;
-//   可选按展示币种折算(简化折算,见 translate 处说明)
+//   可选按展示币种折算(IAS 21 列报货币折算:资产负债期末汇率、损益按月末汇率逐月折算、权益按历史汇率,差额进外币报表折算差额,见 translation 处说明)
 // 报送包:科目余额表 + 两张报表的标准 JSON,预留给将来向上级 / 集团报送(可签名推送到配置的地址)
 // ============================================================
 import { Injectable } from '@nestjs/common';
@@ -15,8 +15,7 @@ import { createHmac } from 'node:crypto';
 import ExcelJS from 'exceljs';
 import { BizException } from '../../common/http';
 import { PrismaService } from '../../common/prisma';
-import { rateOn } from '../../core/fx';
-import { GlService } from './gl.service';
+import { GlService, prevPeriod } from './gl.service';
 import { CF_ITEMS, CASH_PREFIXES, cashFlowItemFor, DEFAULT_CASH_FLOW_MAP, isCashAccount } from './cash-flow';
 import { PL_CATEGORIES, POSTED } from './pl-closing';
 import { VoucherService } from './voucher.service';
@@ -112,7 +111,9 @@ const IFRS_LIAB: Item[] = [
   { code: 'F_Q01', nameZh: '股本', nameEn: 'Share capital', accounts: ['4001'], side: 'credit' },
   { code: 'F_Q02', nameZh: '其他储备', nameEn: 'Other reserves', accounts: ['4002', '4101'], side: 'credit' },
   { code: 'F_Q03', nameZh: '留存收益', nameEn: 'Retained earnings', accounts: ['4103', '4104'], side: 'credit', withOpenPl: true },
-  { code: 'F_Q10', nameZh: '权益合计', nameEn: 'Total equity', total: true, sum: [['F_Q01', 1], ['F_Q02', 1], ['F_Q03', 1]] },
+  // 外币报表折算差额(折算储备):仅展示币种折算时有值,本位币列报恒为 0
+  { code: 'F_Q04', nameZh: '外币报表折算差额', nameEn: 'Foreign currency translation reserve', accounts: [], side: 'credit' },
+  { code: 'F_Q10', nameZh: '权益合计', nameEn: 'Total equity', total: true, sum: [['F_Q01', 1], ['F_Q02', 1], ['F_Q03', 1], ['F_Q04', 1]] },
   { code: 'F_M01', nameZh: '长期借款', nameEn: 'Borrowings (non-current)', accounts: ['2501'], side: 'credit' },
   { code: 'F_M02', nameZh: '其他非流动负债', nameEn: 'Other non-current liabilities', accounts: ['2701'], side: 'credit' },
   { code: 'F_M10', nameZh: '非流动负债合计', nameEn: 'Total non-current liabilities', total: true, sum: [['F_M01', 1], ['F_M02', 1]] },
@@ -140,7 +141,7 @@ const IFRS_IS: Item[] = [
   { code: 'F_R11', nameZh: '税前利润', nameEn: 'Profit before tax', total: true, sum: [['F_R08', 1], ['F_R09', 1], ['F_R10', -1]] },
   { code: 'F_R12', nameZh: '所得税费用', nameEn: 'Income tax expense', accounts: ['6801'], side: 'debit' },
   { code: 'F_R13', nameZh: '本年利润', nameEn: 'Profit for the year', total: true, sum: [['F_R11', 1], ['F_R12', -1]] },
-  // 其他综合收益:目前科目表没有对应科目,固定为 0,预留
+  // 其他综合收益:科目表没有对应科目,本位币列报为 0;展示币种折算时 = 本期折算储备变动
   { code: 'F_R14', nameZh: '其他综合收益', nameEn: 'Other comprehensive income', accounts: [], side: 'credit' },
   { code: 'F_R15', nameZh: '综合收益总额', nameEn: 'Total comprehensive income', total: true, sum: [['F_R13', 1], ['F_R14', 1]] },
 ];
@@ -151,9 +152,27 @@ const hit = (code: string, it: Item) => matches(code, it.accounts ?? []) && !(it
 const r2 = (v: number) => Math.round(v * 100) / 100;
 /** 期间最后一天 YYYY-MM-DD */
 const monthEnd = (p: string) => new Date(Date.UTC(Number(p.slice(0, 4)), Number(p.slice(5, 7)), 0)).toISOString().slice(0, 10);
+const nextPeriod = (p: string) => new Date(Date.UTC(Number(p.slice(0, 4)), Number(p.slice(5, 7)), 1)).toISOString().slice(0, 7);
+/** 按历史汇率折算的权益科目(股本 / 资本公积 / 盈余公积)与留存收益科目 */
+const EQ_HISTORICAL = ['4001', '4002', '4101'];
+const EQ_RETAINED = ['4103', '4104'];
+/** 展示币种折算现金流量表多出的一行:期末 − 期初 − 折算后净增加额(紧跟「期初现金」之后) */
+const CF_TRANSLATION_ROW = { code: 'C85', nameZh: '汇率折算变动对现金的影响', nameEn: 'Effect of exchange rate changes on cash (translation)' };
 
-/** 展示币种折算结果:factor = 1 / 汇率(展示金额 = 本位币金额 ÷ rate) */
-interface Translation { presentCurrency: string; translationRates: Record<string, number>; fCur: number; fYtd: number }
+/** 折算用分录:权益科目与损益科目(已剔除结转损益凭证),net = 贷 − 借(本位币),按 期间 / 凭证日 / 科目 汇总 */
+interface TrLine { period: string; date: string; code: string; net: number }
+/** 展示币种折算上下文:汇率已一次取齐,折算计算全部同步 */
+interface Translation {
+  presentCurrency: string;
+  translationRates: { closing: number; opening: number; monthly: Record<string, number> };
+  yearStart: string;
+  /** 月末汇率 */
+  monthly: Record<string, number>;
+  /** 凭证日期汇率 */
+  dated: Map<string, number>;
+  lines: TrLine[];
+  plCodes: Set<string>;
+}
 
 @Injectable()
 export class StatementsService {
@@ -170,9 +189,10 @@ export class StatementsService {
   }
 
   /** 按模板计算一列 */
-  private compute(items: Item[], bal: Map<string, number>, openPl = 0) {
+  private compute(items: Item[], bal: Map<string, number>, openPl = 0, override?: Map<string, number>) {
     const out = new Map<string, number>();
     for (const it of items) {
+      if (override?.has(it.code)) { out.set(it.code, r2(override.get(it.code) ?? 0)); continue; }
       if (it.sum) {
         out.set(it.code, r2(it.sum.reduce((s, [c, k]) => s + k * (out.get(c) ?? 0), 0)));
         continue;
@@ -195,26 +215,88 @@ export class StatementsService {
   }
 
   /**
-   * 展示币种折算(仅 IFRS;为空或等于本位币不折算)
-   * ponytail: 这是简化折算(便利折算):资产负债表所有行(含年初列)按期末日汇率,利润表本期按当月月末汇率、
-   * 本年累计按本年各月月末汇率的简单平均。未按 IAS 21 对权益按历史汇率折算、也没有把差额计入外币报表折算差额(OCI)。
-   * 需要时的升级路径:权益项按出资 / 发生日历史汇率,损益按月度发生额逐月折算后累加,资产负债表差额进 OCI 储备并在 F_R14 列示。
+   * 展示币种折算(仅 IFRS;为空或等于本位币不折算),按 IAS 21.39-41 列报货币折算:
+   *   资产、负债按报表日(期末)汇率;收入、费用按月末汇率逐月折算后相加;
+   *   股本 / 资本公积 / 盈余公积按凭证日期的历史汇率;留存收益 = 期初折算 + 各月净利润折算 ± 非结转损益的利润分配分录(按凭证日汇率);
+   *   差额计入外币报表折算差额(折算储备,F_Q04),本期变动列示在其他综合收益(F_R14)。
+   * ponytail: 仍是近似:① 月末汇率近似交易日汇率;② 权益历史汇率按凭证日期而非出资日;
+   * ③ 汇率一次性取全量日期汇率表在内存里匹配、分录一次性读入内存聚合(数据量大时改为 SQL 按期间 / 日期聚合)。
+   * 若需逐笔交易日汇率,可把损益改为按凭证日期折算(把 plBalance 里的月末汇率换成 dated 汇率)。
    */
-  private async translation(standard: Standard, presentCurrency: string | undefined, p: string): Promise<Translation | null> {
+  private async translation(bookIds: string[], standard: Standard, presentCurrency: string | undefined, p: string): Promise<Translation | null> {
     if (standard !== 'ifrs' || !presentCurrency) return null;
     const base = await this.prisma.currency.findFirst({ where: { isBase: true } });
     if (presentCurrency === (base?.code ?? 'CNY')) return null;
-    const rateAt = async (date: string) => {
-      const fx = await rateOn(this.prisma, presentCurrency, date);
-      const rate = fx ? Number(fx.rate) : 0;
-      if (!(rate > 0)) throw new BizException('common.notFound', 404, { reason: `no exchange rate for ${presentCurrency}` });
-      return rate;
+    const noRate = () => new BizException('common.notFound', 404, { reason: `no exchange rate for ${presentCurrency}` });
+    const cur = await this.prisma.currency.findUnique({ where: { code: presentCurrency } });
+    if (!cur || !cur.isActive) throw noRate();
+    const daily = (await this.prisma.exchangeRate.findMany({ where: { currency: presentCurrency, isActive: true }, orderBy: { effectiveDate: 'asc' }, select: { effectiveDate: true, rate: true } }))
+      .map((d) => ({ day: d.effectiveDate.toISOString().slice(0, 10), rate: Number(d.rate) }));
+    // 与 core/fx.rateOn 同口径:生效日 ≤ 该日的最近一条,没有则用币种默认汇率
+    const rateAt = (date: string) => {
+      let r = Number(cur.rateToBase);
+      for (const d of daily) { if (d.day <= date) r = d.rate; else break; }
+      if (!(r > 0)) throw noRate();
+      return r;
     };
-    const months = Array.from({ length: Number(p.slice(5, 7)) }, (_, i) => `${p.slice(0, 4)}-${String(i + 1).padStart(2, '0')}`);
-    const rates = await Promise.all(months.map((m) => rateAt(monthEnd(m))));
-    const closing = rates[rates.length - 1];
-    const avg = rates.reduce((s, r) => s + r, 0) / rates.length;
-    return { presentCurrency, translationRates: { closing, average: avg }, fCur: 1 / closing, fYtd: 1 / avg };
+    const yearStart = `${p.slice(0, 4)}-01`;
+    const plCodes = new Set(await this.plAccounts());
+    const rows = await this.prisma.voucherLine.findMany({
+      where: {
+        voucher: { bookId: { in: bookIds }, status: { in: POSTED }, period: { lte: p }, sourceType: { not: 'pl_closing' } },
+        OR: [{ accountCode: { in: [...plCodes] } }, ...[...EQ_HISTORICAL, ...EQ_RETAINED].map((c) => ({ accountCode: { startsWith: c } }))],
+      },
+      select: { accountCode: true, debit: true, credit: true, voucher: { select: { period: true, voucherDate: true } } },
+    });
+    const agg = new Map<string, TrLine>();
+    for (const r of rows) {
+      const code = r.accountCode;
+      if (!plCodes.has(code) && !matches(code, EQ_HISTORICAL) && !matches(code, EQ_RETAINED)) continue;
+      const date = r.voucher.voucherDate.toISOString().slice(0, 10);
+      const key = `${r.voucher.period}|${date}|${code}`;
+      const l = agg.get(key) ?? { period: r.voucher.period, date, code, net: 0 };
+      l.net += Number(r.credit) - Number(r.debit);
+      agg.set(key, l);
+    }
+    const lines = [...agg.values()];
+    // 需要月末汇率的期间:最早有数据的期间(含启用前的期初)到报表期间,外加年初前一月
+    const first = lines.reduce((m, l) => (l.period < m ? l.period : m), prevPeriod(yearStart));
+    const monthly: Record<string, number> = {};
+    for (let m = first; m <= p; m = nextPeriod(m)) monthly[m] = rateAt(monthEnd(m));
+    const dated = new Map<string, number>();
+    for (const l of lines) if (!dated.has(l.date)) dated.set(l.date, rateAt(l.date));
+    return { presentCurrency, translationRates: { closing: monthly[p], opening: monthly[prevPeriod(yearStart)], monthly }, yearStart, monthly, dated, lines, plCodes };
+  }
+
+  /** 损益科目按月末汇率逐月折算后的累计发生额(借 − 贷,与 balances 同符号) */
+  private plBalance(tr: Translation, from: string, to: string) {
+    const out = new Map<string, number>();
+    for (const l of tr.lines) {
+      if (!tr.plCodes.has(l.code) || l.period < from || l.period > to) continue;
+      out.set(l.code, (out.get(l.code) ?? 0) - l.net / tr.monthly[l.period]);
+    }
+    return out;
+  }
+
+  /**
+   * 展示币种下 upTo 期末的资产负债表各行(含 F_Q04 折算差额);reserve 为折算差额。
+   * 资产 / 负债按 upTo 月末汇率;股本 / 储备按凭证日历史汇率;留存收益 = 历史汇率的非损益分录 + 各月损益折算累计。
+   */
+  private async translatedBs(bookIds: string[], tr: Translation, upTo: string) {
+    const rate = tr.monthly[upTo];
+    const local = await this.balances(bookIds, { lte: upTo });
+    const scaled = new Map([...local].map(([c, b]) => [c, b / rate] as [string, number]));
+    const histo = (prefixes: string[]) => tr.lines.reduce((s, l) => (l.period <= upTo && !tr.plCodes.has(l.code) && matches(l.code, prefixes) ? s + l.net / (tr.dated.get(l.date) ?? rate) : s), 0);
+    const openPl = [...this.plBalance(tr, '0000-00', upTo).values()].reduce((s, v) => s - v, 0);
+    const equity = new Map<string, number>([
+      ['F_Q01', histo(['4001'])], ['F_Q02', histo(['4002', '4101'])], ['F_Q03', histo(EQ_RETAINED) + openPl], ['F_Q04', 0],
+    ]);
+    const cA = this.compute(IFRS_ASSETS, scaled);
+    const pass1 = this.compute(IFRS_LIAB, scaled, 0, equity);
+    const reserve = r2((cA.get('F_A99') ?? 0) - (pass1.get('F_L30') ?? 0) - (pass1.get('F_Q01') ?? 0) - (pass1.get('F_Q02') ?? 0) - (pass1.get('F_Q03') ?? 0));
+    equity.set('F_Q04', reserve);
+    const cL = this.compute(IFRS_LIAB, scaled, 0, equity);
+    return { values: new Map([...cA, ...cL]), reserve };
   }
 
   async balanceSheet(bookId: string, p: string, includeChildren: boolean, standard: Standard = 'cas', presentCurrency?: string) {
@@ -223,15 +305,23 @@ export class StatementsService {
     const ifrs = standard === 'ifrs';
     const [assets, liab] = ifrs ? [IFRS_ASSETS, IFRS_LIAB] : [BS_ASSETS, BS_LIAB];
     const [tA, tL] = ifrs ? ['F_A99', 'F_E99'] : ['A99', 'E99'];
-    const [end, begin, pl, tr] = await Promise.all([this.balances(bookIds, { lte: p }), this.balances(bookIds, { lt: yearStart }), this.plAccounts(), this.translation(standard, presentCurrency, p)]);
+    const [end, begin, pl, tr] = await Promise.all([this.balances(bookIds, { lte: p }), this.balances(bookIds, { lt: yearStart }), this.plAccounts(), this.translation(bookIds, standard, presentCurrency, p)]);
     const openPl = (b: Map<string, number>) => [...b].filter(([c]) => pl.includes(c)).reduce((s, [, v]) => s - v, 0);
     const items = [...assets, ...liab];
     const cEnd = this.compute(items, end, openPl(end));
     const cBegin = this.compute(items, begin, openPl(begin));
-    const f = tr?.fCur ?? 1;
-    const conv = (v: number) => (tr ? r2(v * f) : v);
-    const row = (it: Item) => ({ code: it.code, nameZh: it.nameZh, nameEn: it.nameEn, total: !!it.total, closing: conv(cEnd.get(it.code) ?? 0), yearStart: conv(cBegin.get(it.code) ?? 0) });
-    const diff = conv(r2((cEnd.get(tA) ?? 0) - (cEnd.get(tL) ?? 0)));
+    let vEnd = cEnd;
+    let vBegin = cBegin;
+    if (tr) {
+      // 年初列按上年末(年初前一月月末)汇率
+      const [e, b] = await Promise.all([this.translatedBs(bookIds, tr, p), this.translatedBs(bookIds, tr, prevPeriod(yearStart))]);
+      vEnd = e.values;
+      vBegin = b.values;
+    }
+    const row = (it: Item) => ({ code: it.code, nameZh: it.nameZh, nameEn: it.nameEn, total: !!it.total, closing: vEnd.get(it.code) ?? 0, yearStart: vBegin.get(it.code) ?? 0 });
+    // 平衡检查用本位币差额(折算差额是平衡项,折算后恒平衡,会掩盖本位币不平),展示币种下按期末汇率折算
+    const localDiff = r2((cEnd.get(tA) ?? 0) - (cEnd.get(tL) ?? 0));
+    const diff = tr ? r2(localDiff / tr.translationRates.closing) : localDiff;
     return {
       period: p, assets: assets.map(row), liabilities: liab.map(row), balanced: Math.abs(diff) < 0.01, diff,
       unmapped: this.unmapped(end, items, (c) => pl.includes(c)),
@@ -243,16 +333,24 @@ export class StatementsService {
     const bookIds = await this.gl.bookIds(bookId, includeChildren);
     const ifrs = standard === 'ifrs';
     const tpl = ifrs ? IFRS_IS : IS;
+    const yearStart = `${p.slice(0, 4)}-01`;
     const [cur, ytd, pl, tr] = await Promise.all([
-      this.balances(bookIds, { equals: p }, true), this.balances(bookIds, { gte: `${p.slice(0, 4)}-01`, lte: p }, true), this.plAccounts(), this.translation(standard, presentCurrency, p),
+      this.balances(bookIds, { equals: p }, true), this.balances(bookIds, { gte: yearStart, lte: p }, true), this.plAccounts(), this.translation(bookIds, standard, presentCurrency, p),
     ]);
-    const cCur = this.compute(tpl, cur);
-    const cYtd = this.compute(tpl, ytd);
-    // 本期用当月月末汇率,本年累计用各月月末汇率平均(closing 即当月月末汇率)
-    const conv = (v: number, k: 'fCur' | 'fYtd') => (tr ? r2(v * tr[k]) : v);
+    let cCur: Map<string, number>;
+    let cYtd: Map<string, number>;
+    if (tr) {
+      // 损益按月末汇率逐月折算后相加;其他综合收益 = 折算储备变动(本期 = 期末 − 上月末,本年累计 = 期末 − 年初)
+      const [rEnd, rPrev, rYear] = await Promise.all([p, prevPeriod(p), prevPeriod(yearStart)].map((u) => this.translatedBs(bookIds, tr, u)));
+      cCur = this.compute(tpl, this.plBalance(tr, p, p), 0, new Map([['F_R14', rEnd.reserve - rPrev.reserve]]));
+      cYtd = this.compute(tpl, this.plBalance(tr, yearStart, p), 0, new Map([['F_R14', rEnd.reserve - rYear.reserve]]));
+    } else {
+      cCur = this.compute(tpl, cur);
+      cYtd = this.compute(tpl, ytd);
+    }
     return {
       period: p,
-      rows: tpl.map((it) => ({ code: it.code, nameZh: it.nameZh, nameEn: it.nameEn, total: !!it.total, current: conv(cCur.get(it.code) ?? 0, 'fCur'), ytd: conv(cYtd.get(it.code) ?? 0, 'fYtd') })),
+      rows: tpl.map((it) => ({ code: it.code, nameZh: it.nameZh, nameEn: it.nameEn, total: !!it.total, current: cCur.get(it.code) ?? 0, ytd: cYtd.get(it.code) ?? 0 })),
       unmapped: this.unmapped(ytd, tpl, (c) => !pl.includes(c)),
       ...(ifrs ? { standard, presentCurrency: tr?.presentCurrency ?? null, translationRates: tr?.translationRates ?? null } : {}),
     };
@@ -313,12 +411,59 @@ export class StatementsService {
     return { vals, opening, net: r2(net), detail };
   }
 
-  async cashFlow(bookId: string, p: string, includeChildren: boolean) {
+  /**
+   * 展示币种下的现金流量表:按月调用 cashFlowRange 取本位币数,各项目按当月月末汇率折算后相加(IAS 21 / IAS 7.25-26);
+   * 期初现金按上期末汇率、期末现金按报表期末汇率;两者之差扣除折算后净增加额 = 汇率折算变动对现金的影响(C85)。
+   */
+  private async cashFlowTranslated(bookIds: string[], p: string, tr: Translation) {
+    const months: string[] = [];
+    for (let m = tr.yearStart; m <= p; m = nextPeriod(m)) months.push(m);
+    const res = await Promise.all(months.map((m) => this.cashFlowRange(bookIds, m, m)));
+    const column = (from: number) => {
+      const idx = res.map((_, i) => i).filter((i) => i >= from);
+      const sums = new Map<string, number>();
+      let netLocal = 0;
+      for (const i of idx) {
+        const r = res[i];
+        for (const it of CF_ITEMS) if (!it.sum) sums.set(it.code, (sums.get(it.code) ?? 0) + (r.vals.get(it.code) ?? 0) / tr.monthly[months[i]]);
+        netLocal += r.net;
+      }
+      const openingT = r2(res[from].opening / tr.monthly[prevPeriod(months[from])]);
+      const closingT = r2((res[from].opening + netLocal) / tr.monthly[months[months.length - 1]]);
+      const vals = new Map<string, number>();
+      for (const it of CF_ITEMS) {
+        if (it.code === 'C81') vals.set(it.code, openingT);
+        else if (it.sum) vals.set(it.code, r2(it.sum.reduce((x, [c, sign]) => x + sign * (vals.get(c) ?? 0), 0)));
+        else vals.set(it.code, r2(sums.get(it.code) ?? 0));
+      }
+      const effect = r2(closingT - openingT - (vals.get('C80') ?? 0));
+      vals.set('C85', effect);
+      vals.set('C90', r2((vals.get('C80') ?? 0) + openingT + effect));
+      return { vals, openingT, closingT };
+    };
+    const cur = column(months.length - 1);
+    const ytd = column(0);
+    const last = res[res.length - 1];
+    const localDiff = r2((last.vals.get('C80') ?? 0) - last.net);
+    const rows = CF_ITEMS.flatMap((it) => {
+      const row = { code: it.code, nameZh: it.nameZh, nameEn: it.nameEn, total: !!it.total, header: !!it.sum && !it.sum.length && it.code !== 'C81', current: cur.vals.get(it.code) ?? 0, ytd: ytd.vals.get(it.code) ?? 0 };
+      return it.code === 'C81' ? [row, { ...CF_TRANSLATION_ROW, total: false, header: false, current: cur.vals.get('C85') ?? 0, ytd: ytd.vals.get('C85') ?? 0 }] : [row];
+    });
+    return {
+      period: p, presentCurrency: tr.presentCurrency, translationRates: tr.translationRates, rows,
+      // 核对在本位币口径(折算差额是平衡项);展示金额按展示币种
+      check: { netIncrease: cur.vals.get('C80') ?? 0, cashChange: r2(cur.closingT - cur.openingT), balanced: Math.abs(localDiff) < 0.01, diff: localDiff },
+    };
+  }
+
+  async cashFlow(bookId: string, p: string, includeChildren: boolean, standard: Standard = 'cas', presentCurrency?: string) {
     const bookIds = await this.gl.bookIds(bookId, includeChildren);
+    const tr = await this.translation(bookIds, standard, presentCurrency, p);
+    if (tr) return this.cashFlowTranslated(bookIds, p, tr);
     const [cur, ytd] = await Promise.all([this.cashFlowRange(bookIds, p, p), this.cashFlowRange(bookIds, `${p.slice(0, 4)}-01`, p)]);
     const diff = r2((cur.vals.get('C80') ?? 0) - cur.net);
     return {
-      period: p,
+      period: p, presentCurrency: null, translationRates: null,
       rows: CF_ITEMS.map((it) => ({ code: it.code, nameZh: it.nameZh, nameEn: it.nameEn, total: !!it.total, header: !!it.sum && !it.sum.length && it.code !== 'C81', current: cur.vals.get(it.code) ?? 0, ytd: ytd.vals.get(it.code) ?? 0 })),
       // 核对:现金流量净增加额 = 现金科目期末 − 期初
       check: { netIncrease: cur.vals.get('C80') ?? 0, cashChange: cur.net, balanced: Math.abs(diff) < 0.01, diff },
@@ -334,7 +479,7 @@ export class StatementsService {
   async exportExcel(bookId: string, p: string, includeChildren: boolean, standard: Standard = 'cas', presentCurrency?: string) {
     const ifrs = standard === 'ifrs';
     const [bs, is, cf, book, base] = await Promise.all([
-      this.balanceSheet(bookId, p, includeChildren, standard, presentCurrency), this.incomeStatement(bookId, p, includeChildren, standard, presentCurrency), this.cashFlow(bookId, p, includeChildren),
+      this.balanceSheet(bookId, p, includeChildren, standard, presentCurrency), this.incomeStatement(bookId, p, includeChildren, standard, presentCurrency), this.cashFlow(bookId, p, includeChildren, standard, presentCurrency),
       this.prisma.accountBook.findUnique({ where: { id: bookId } }), this.prisma.currency.findFirst({ where: { isBase: true } }),
     ]);
     const baseCode = base?.code ?? 'CNY';
@@ -355,9 +500,7 @@ export class StatementsService {
     if (ifrs) {
       sheet('Statement of Financial Position', 'Statement of Financial Position', ['Item', 'Closing', 'Opening of year'], [...bs.assets, ...bs.liabilities].map((r) => [n(r), r.closing, r.yearStart]), `Currency: ${shown}`);
       sheet('Profit or Loss and OCI', 'Statement of Profit or Loss and OCI', ['Item', 'Current period', 'Year to date'], is.rows.map((r) => [n(r), r.current, r.ytd]), `Currency: ${shown}`);
-      // 现金流量表沿用直接法数据,不折算;展示币种有值时注明为本位币
-      const cfUnit = shown === baseCode ? `Currency: ${baseCode}` : `Currency: ${baseCode} (cash flow not translated to ${shown})`;
-      sheet('Statement of Cash Flows', 'Statement of Cash Flows (IAS 7, direct method)', ['Item', 'Current period', 'Year to date'], cf.rows.map((r) => [n(r), r.header ? '' : r.current, r.header ? '' : r.ytd]), cfUnit);
+      sheet('Statement of Cash Flows', 'Statement of Cash Flows (IAS 7, direct method)', ['Item', 'Current period', 'Year to date'], cf.rows.map((r) => [n(r), r.header ? '' : r.current, r.header ? '' : r.ytd]), `Currency: ${shown}`);
     } else {
       sheet('资产负债表', '资产负债表', ['项目', '期末余额', '年初余额'], [...bs.assets, ...bs.liabilities].map((r) => [n(r), r.closing, r.yearStart]), '');
       sheet('利润表', '利润表', ['项目', '本期金额', '本年累计'], is.rows.map((r) => [n(r), r.current, r.ytd]), '');
@@ -373,8 +516,12 @@ export class StatementsService {
     if (!book) throw new BizException('common.notFound', 404);
     const [tb, bs, is, cf, base] = await Promise.all([
       this.gl.summary({ bookId, from: p, to: p, includeChildren }), this.balanceSheet(bookId, p, includeChildren, standard, presentCurrency),
-      this.incomeStatement(bookId, p, includeChildren, standard, presentCurrency), this.cashFlow(bookId, p, includeChildren), this.prisma.currency.findFirst({ where: { isBase: true } }),
+      this.incomeStatement(bookId, p, includeChildren, standard, presentCurrency), this.cashFlow(bookId, p, includeChildren, standard, presentCurrency), this.prisma.currency.findFirst({ where: { isBase: true } }),
     ]);
+    // 自检:折算储备(F_Q04)期末 − 年初 == 利润表本年累计其他综合收益(F_R14)
+    const q04 = bs.liabilities.find((r) => r.code === 'F_Q04');
+    const r14 = is.rows.find((r) => r.code === 'F_R14');
+    const translationReserve = standard === 'ifrs' && bs.translationRates && q04 && r14 ? Math.abs(q04.closing - q04.yearStart - r14.ytd) <= 0.01 : undefined;
     return {
       schema: 'ai-erp.report-package/v1',
       book: { code: book.code, externalCode: book.externalCode, name: book.nameZh, includeChildren, closed: !!book.closedPeriod && p <= book.closedPeriod },
@@ -383,7 +530,7 @@ export class StatementsService {
       balanceSheet: [...bs.assets, ...bs.liabilities].map((r) => ({ item: r.code, name: standard === 'ifrs' ? r.nameEn : r.nameZh, closing: r.closing, yearStart: r.yearStart })),
       incomeStatement: is.rows.map((r) => ({ item: r.code, name: standard === 'ifrs' ? r.nameEn : r.nameZh, current: r.current, ytd: r.ytd })),
       cashFlowStatement: cf.rows.filter((r) => !r.header).map((r) => ({ item: r.code, name: r.nameZh, current: r.current, ytd: r.ytd })),
-      checks: { balanced: bs.balanced, cashFlowBalanced: cf.check.balanced, unmappedAccounts: [...bs.unmapped, ...is.unmapped].map((x) => x.code) },
+      checks: { balanced: bs.balanced, cashFlowBalanced: cf.check.balanced, ...(translationReserve === undefined ? {} : { translationReserve }), unmappedAccounts: [...bs.unmapped, ...is.unmapped].map((x) => x.code) },
     };
   }
 

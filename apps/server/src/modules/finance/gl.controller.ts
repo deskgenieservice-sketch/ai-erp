@@ -116,8 +116,8 @@ export class GlController {
 
   @Get('statements/cash-flow')
   @RequirePerm('finance:voucher:view')
-  cashFlow(@Query(new ZodPipe(bookPeriod)) q: z.infer<typeof bookPeriod>) {
-    return this.statements.cashFlow(q.bookId, q.period, !!q.includeChildren);
+  cashFlow(@Query(new ZodPipe(statementQuery)) q: z.infer<typeof statementQuery>) {
+    return this.statements.cashFlow(q.bookId, q.period, !!q.includeChildren, q.standard, q.presentCurrency);
   }
 
   @Get('statements/cash-flow/detail')

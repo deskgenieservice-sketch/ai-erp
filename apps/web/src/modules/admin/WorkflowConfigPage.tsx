@@ -1,13 +1,15 @@
-// 审批流程配置:左侧选单据类型,右侧编辑该类型的审批节点(顺序、审批人、触发条件)
+// 审批流程配置:左侧选单据类型,右侧编辑该类型的审批节点(顺序、审批人、触发条件、超时提醒)
+// 另有「催办设置」「待办改派」两个页签(见 WorkflowAdminTabs)
 // 保存后只影响之后提交的单据,审批中的单据按提交时的流程快照继续
 import { ArrowDownOutlined, ArrowUpOutlined, DeleteOutlined, PlusOutlined, SaveOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Card, Col, Empty, Input, InputNumber, Radio, Row, Select, Space, Switch, Tag, Typography } from 'antd';
+import { Alert, App, Button, Card, Col, Empty, Input, InputNumber, Radio, Row, Select, Space, Switch, Tabs, Tag, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, ApiError } from '../../api/client';
 import { Named, pickName } from '../../utils/format';
 import { useMasterdata } from '../../utils/masterdata';
 import { useApi } from '../../utils/useApi';
+import { ReassignTab, ReminderTab } from './WorkflowAdminTabs';
 
 type Op = '>' | '>=' | '<' | '<=' | '==' | '!=';
 const OPS: Op[] = ['>', '>=', '<', '<=', '==', '!='];
@@ -16,6 +18,8 @@ interface WfStep extends Named {
   key: string;
   assignee: { type: 'deptLeader' | 'role' | 'user'; value?: string; mode?: 'any' | 'all' };
   condition?: { field: string; op: Op; value: number } | null;
+  /** 超时提醒小时数,空 = 用全局设置 */
+  timeoutHours?: number | null;
 }
 interface Definition extends Named { enabled: boolean; steps: WfStep[] }
 interface DocTypeRow {
@@ -27,7 +31,7 @@ interface RoleLite extends Named { id: string; code: string }
 
 const emptyStep = (): WfStep => ({ key: '', nameZh: '', nameEn: '', assignee: { type: 'deptLeader' }, condition: null });
 
-export default function WorkflowConfigPage() {
+function DefinitionsTab() {
   const { t } = useTranslation();
   const { message } = App.useApp();
   const md = useMasterdata();
@@ -225,6 +229,15 @@ export default function WorkflowConfigPage() {
 
                   <div className="mt-3">
                     <Space>
+                      <span>{t('wfx.timeoutHours')}</span>
+                      <InputNumber
+                        min={1} max={720} precision={0} style={{ width: 180 }} placeholder={t('wfx.timeoutPh')}
+                        value={s.timeoutHours ?? null} onChange={(v) => setStep(i, { timeoutHours: v === null ? null : Number(v) })}
+                      />
+                    </Space>
+                  </div>
+                  <div className="mt-3">
+                    <Space>
                       <Switch
                         size="small" checked={!!s.condition}
                         onChange={(on) => setStep(i, { condition: on ? { field: row.conditionFields[0]?.key ?? '', op: '>', value: 0 } : null })}
@@ -259,5 +272,18 @@ export default function WorkflowConfigPage() {
         </Card>
       </Col>
     </Row>
+  );
+}
+
+export default function WorkflowConfigPage() {
+  const { t } = useTranslation();
+  return (
+    <Tabs
+      items={[
+        { key: 'defs', label: t('wfx.tabDefs'), children: <DefinitionsTab /> },
+        { key: 'reminder', label: t('wfx.tabReminder'), children: <ReminderTab /> },
+        { key: 'reassign', label: t('wfx.tabReassign'), children: <ReassignTab /> },
+      ]}
+    />
   );
 }
