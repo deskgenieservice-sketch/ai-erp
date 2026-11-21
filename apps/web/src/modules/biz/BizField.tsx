@@ -1,5 +1,5 @@
 // 按字段定义渲染输入控件 / 只读文本(表头与明细共用)
-import { DatePicker, Input, InputNumber, Select, Switch } from 'antd';
+import { DatePicker, Form, Input, InputNumber, Select, Switch } from 'antd';
 import i18n from '../../i18n';
 import dayjs from 'dayjs';
 import { money, pickName } from '../../utils/format';
@@ -70,6 +70,10 @@ export function FieldText({ f, value, md, refDoc }: { f: FieldMeta; value: unkno
 export function FieldInput({ f, md, value, onChange, disabled, size, status, placeholder, ownDeptIds }: {
   f: FieldMeta; md?: Masterdata; ownDeptIds?: string[]; value?: unknown; onChange?: (v: unknown) => void; disabled?: boolean; size?: 'small' | 'middle'; status?: 'error'; placeholder?: string;
 }) {
+  // 岗位按同表单里的部门字段过滤(refFilter.deptField,如入职部门 → 只列该部门岗位)
+  const form = Form.useFormInstance();
+  const deptField = f.ref === 'position' ? f.refFilter?.deptField : undefined;
+  const deptValue = Form.useWatch(deptField ? [deptField] : ['__noDeptFilter__'], form) as string | undefined;
   // 只在需要禁用时传 true;传 false 会覆盖表单整体的只读状态
   const common = { disabled: disabled || f.readonly ? true : undefined, size, status, className: 'w-full' };
   switch (f.type) {
@@ -83,7 +87,7 @@ export function FieldInput({ f, md, value, onChange, disabled, size, status, pla
           />
         );
       }
-      return <Select {...common} showSearch allowClear={!f.required} optionFilterProp="label" placeholder={placeholder} value={value ?? undefined} onChange={(v) => onChange?.(v ?? null)} options={f.ref === 'dept' && ownDeptIds ? deptSelectOptions(md, ownDeptIds) : refOptions(md, f)} />;
+      return <Select {...common} showSearch allowClear={!f.required} optionFilterProp="label" placeholder={placeholder} value={value ?? undefined} onChange={(v) => onChange?.(v ?? null)} options={f.ref === 'dept' && ownDeptIds ? deptSelectOptions(md, ownDeptIds) : refOptions(md, f).filter((o) => !deptField || !deptValue || md?.positions.find((p) => p.id === o.value)?.deptId === deptValue)} />;
     case 'select':
       return <Select {...common} allowClear={!f.required} value={value ?? undefined} onChange={(v) => onChange?.(v ?? null)} options={f.options?.map((o) => ({ value: o.value, label: pickName({ nameZh: o.labelZh, nameEn: o.labelEn }) }))} />;
     case 'boolean':
