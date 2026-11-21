@@ -15,6 +15,8 @@ const auxDim = z.enum(['deptId', 'projectId', 'partnerId', 'employeeId', 'contra
 const cfItem = z.enum(CF_ITEMS.filter((i) => i.kind).map((i) => i.code) as [string, ...string[]]);
 const cashFlowMapSchema = z.record(z.string().regex(/^[0-9.]{1,40}$/), z.tuple([cfItem, cfItem])).refine((m) => Object.keys(m).length <= 500, 'too many');
 const bookPeriod = z.object({ bookId: z.string().min(1).max(40), period, includeChildren: flag.optional() });
+// 报表口径:standard=cas|ifrs(默认 cas);presentCurrency 仅 ifrs 生效,留空不折算
+const statementQuery = bookPeriod.extend({ standard: z.enum(['cas', 'ifrs']).default('cas'), presentCurrency: z.string().regex(/^[A-Z]{3}$/).optional() });
 
 @Controller('finance')
 export class GlController {
@@ -102,14 +104,14 @@ export class GlController {
   // ---- 报表 ----
   @Get('statements/balance-sheet')
   @RequirePerm('finance:voucher:view')
-  balanceSheet(@Query(new ZodPipe(bookPeriod)) q: z.infer<typeof bookPeriod>) {
-    return this.statements.balanceSheet(q.bookId, q.period, !!q.includeChildren);
+  balanceSheet(@Query(new ZodPipe(statementQuery)) q: z.infer<typeof statementQuery>) {
+    return this.statements.balanceSheet(q.bookId, q.period, !!q.includeChildren, q.standard, q.presentCurrency);
   }
 
   @Get('statements/income')
   @RequirePerm('finance:voucher:view')
-  income(@Query(new ZodPipe(bookPeriod)) q: z.infer<typeof bookPeriod>) {
-    return this.statements.incomeStatement(q.bookId, q.period, !!q.includeChildren);
+  income(@Query(new ZodPipe(statementQuery)) q: z.infer<typeof statementQuery>) {
+    return this.statements.incomeStatement(q.bookId, q.period, !!q.includeChildren, q.standard, q.presentCurrency);
   }
 
   @Get('statements/cash-flow')
@@ -139,8 +141,8 @@ export class GlController {
 
   @Get('statements/export')
   @RequirePerm('finance:voucher:view')
-  async exportStatements(@Query(new ZodPipe(bookPeriod)) q: z.infer<typeof bookPeriod>, @Res({ passthrough: true }) res: Response) {
-    const buf = await this.statements.exportExcel(q.bookId, q.period, !!q.includeChildren);
+  async exportStatements(@Query(new ZodPipe(statementQuery)) q: z.infer<typeof statementQuery>, @Res({ passthrough: true }) res: Response) {
+    const buf = await this.statements.exportExcel(q.bookId, q.period, !!q.includeChildren, q.standard, q.presentCurrency);
     res.set({
       'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(`财务报表-${q.period}.xlsx`)}`,
@@ -151,13 +153,13 @@ export class GlController {
   /** 报送包(标准 JSON):预留给将来向上级 / 集团报送,也可供外部系统拉取 */
   @Get('report-package')
   @RequirePerm('finance:voucher:view')
-  reportPackage(@Query(new ZodPipe(bookPeriod)) q: z.infer<typeof bookPeriod>) {
-    return this.statements.reportPackage(q.bookId, q.period, !!q.includeChildren);
+  reportPackage(@Query(new ZodPipe(statementQuery)) q: z.infer<typeof statementQuery>) {
+    return this.statements.reportPackage(q.bookId, q.period, !!q.includeChildren, q.standard, q.presentCurrency);
   }
 
   @Post('report-package/push')
   @RequirePerm('finance:settings')
-  pushReportPackage(@Body(new ZodPipe(bookPeriod)) dto: z.infer<typeof bookPeriod>) {
-    return this.statements.pushReportPackage(dto.bookId, dto.period, !!dto.includeChildren);
+  pushReportPackage(@Body(new ZodPipe(statementQuery)) dto: z.infer<typeof statementQuery>) {
+    return this.statements.pushReportPackage(dto.bookId, dto.period, !!dto.includeChildren, dto.standard, dto.presentCurrency);
   }
 }
