@@ -39,6 +39,7 @@ interface Dataset {
 const REF_JOIN: Record<string, { table: string; label: string; search: string; key?: string }> = {
   partner: { table: 'Partner', label: `{a}."code" || ' ' || {a}."nameZh"`, search: `concat_ws(' ', {a}."code", {a}."nameZh", {a}."nameEn")` },
   project: { table: 'Project', label: `{a}."code" || ' ' || {a}."nameZh"`, search: `concat_ws(' ', {a}."code", {a}."nameZh", {a}."nameEn")` },
+  company: { table: 'Org', label: `{a}."nameZh"`, search: `concat_ws(' ', {a}."code", {a}."nameZh", {a}."nameEn")` },
   dept: { table: 'Org', label: `{a}."nameZh"`, search: `concat_ws(' ', {a}."code", {a}."nameZh", {a}."nameEn")` },
   user: { table: 'User', label: `{a}."nameZh"`, search: `concat_ws(' ', {a}."username", {a}."nameZh", {a}."nameEn")` },
   item: { table: 'Item', label: `{a}."code" || ' ' || {a}."nameZh"`, search: `concat_ws(' ', {a}."code", {a}."nameZh", {a}."nameEn")` },

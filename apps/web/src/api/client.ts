@@ -86,3 +86,11 @@ export async function download(path: string, fileName: string) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+/** 取文件内容生成临时预览地址(带令牌请求,令牌不出现在 URL 中);用完应 URL.revokeObjectURL */
+export async function fetchBlobUrl(path: string): Promise<string> {
+  const token = tokenStore.get();
+  const res = await fetch(`/api${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  if (!res.ok) throw new ApiError(`HTTP ${res.status}`, res.status);
+  return URL.createObjectURL(await res.blob());
+}

@@ -48,7 +48,7 @@ const stepSchema = z.object({
     type: z.enum(ASSIGNEE_TYPES),
     value: z.string().max(40).optional(),
     mode: z.enum(['any', 'all']).optional(),
-  }).refine((a) => !['role', 'user', 'position'].includes(a.type) || !!a.value, { message: 'value required', path: ['value'] }),
+  }).refine((a) => !['role', 'user', 'position', 'deptLeaderOf', 'sealKeeper'].includes(a.type) || !!a.value, { message: 'value required', path: ['value'] }),
   kind: z.enum(STEP_KINDS).optional(),
   stage: z.string().max(40).nullish(),
   actionZh: z.string().trim().max(20).nullish(),

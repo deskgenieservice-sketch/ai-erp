@@ -59,6 +59,14 @@ const KIND_OPTIONS = [
   { value: 'subcontractor', labelZh: '分包商', labelEn: 'Subcontractor' },
 ];
 
+/** 往来单位风险等级:黑名单禁止发起任何引用它的业务单据 */
+const RISK_OPTIONS = [
+  { value: 'normal', labelZh: '正常', labelEn: 'Normal' },
+  { value: 'watch', labelZh: '关注', labelEn: 'Watch' },
+  { value: 'high', labelZh: '高风险', labelEn: 'High Risk' },
+  { value: 'blacklist', labelZh: '黑名单', labelEn: 'Blacklisted' },
+];
+
 export const ENTITIES: EntityDef[] = [
   {
     key: 'currency', model: 'currency', idField: 'code', nameZh: '币种与汇率', nameEn: 'Currencies & FX',
@@ -126,11 +134,17 @@ export const ENTITIES: EntityDef[] = [
       { key: 'address', type: 'textarea', labelZh: '地址', labelEn: 'Address' },
       { key: 'bankName', type: 'text', labelZh: '开户银行', labelEn: 'Bank' },
       { key: 'bankAccount', type: 'text', labelZh: '银行账号', labelEn: 'Account No.' },
+      { key: 'regNo', type: 'text', labelZh: '注册号(CAC 等)', labelEn: 'Registration No. (CAC)' },
+      { key: 'riskLevel', type: 'select', labelZh: '风险等级', labelEn: 'Risk Level', list: true, width: 100, options: RISK_OPTIONS },
+      { key: 'qualificationExpiry', type: 'date', labelZh: '资质到期日', labelEn: 'Qualification Expiry' },
+      { key: 'creditNote', type: 'textarea', labelZh: '资信说明', labelEn: 'Credit Notes' },
       { key: 'remark', type: 'textarea', labelZh: '备注', labelEn: 'Remark' },
     ],
     schema: z.object({
       code: codeField, nameZh: str(100).min(1), nameEn: str(200).min(1),
       kinds: z.array(z.enum(['customer', 'supplier', 'subcontractor'])).min(1),
+      regNo: opt(60), riskLevel: z.enum(['normal', 'watch', 'high', 'blacklist']).default('normal'),
+      qualificationExpiry: dateField.nullish().transform((v) => v ?? null), creditNote: opt(1000),
       country: opt(60), taxNo: opt(60), contact: opt(60), phone: opt(40),
       email: z.union([z.email(), z.literal('')]).nullish().transform((v) => v || null),
       address: opt(300), bankName: opt(100), bankAccount: opt(64), remark: opt(500),

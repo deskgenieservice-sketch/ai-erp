@@ -97,6 +97,8 @@ export interface DocTypeDef {
   stages?: { key: string; nameZh: string; nameEn: string; kind: 'handle' | 'file' }[];
   /** 凭证在哪个里程碑生成(默认 approved = 审批通过即生成;付款类可设为 paid 等经办里程碑) */
   postOn?: string;
+  /** 该单据的流程里是否有会产生某里程碑的节点(记账时点、下推门槛只在配置了对应节点时生效) */
+  flowIncludes?: (docId: string, event: string) => Promise<boolean>;
   /** 给 AI 审批助手用:把单据转成可读文本 */
   describeForAi?: (docId: string, lang: 'zh-CN' | 'en-US') => Promise<string>;
   /** 数据权限判断(本人 + 数据范围);流程参与人、被抄送/被@ 的授权由框架统一补充 */

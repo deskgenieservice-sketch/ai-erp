@@ -9,6 +9,7 @@ import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { BizException } from '../../common/http';
 import { DocDef, DocRecord, SectionMeta } from '../docengine/doc-def';
+import { ATT, BID_RESULT_STAGE, contractAttachments, INSPECT_STAGE, ISSUE_STAGE, LEAVE_BACK_STAGE, OWNER_CONFIRM_STAGE, OWNER_REPLY_STAGE, PAY_ATTACHMENTS, PAY_STAGE, POA_ISSUE_STAGE, POD_STAGE, RECEIVE_FUND_STAGE, SIGN_STAGE, SUB_CONFIRM_STAGE, TRIP_BACK_STAGE, TRIP_READY_STAGE } from '../docengine/stage-kits';
 import { assetChangePush } from './asset-change.defs';
 
 const D = (v: unknown) => new Prisma.Decimal(String(v ?? 0));
@@ -48,6 +49,7 @@ export const loanBill: DocDef = {
   title: (d) => String(d.purpose),
   validate: async (db, d) => checkPayBank(db, d),
   progress: (d) => [{ labelZh: '核销进度', labelEn: 'Settled', done: num(d.offsetAmount), total: num(d.totalAmount) }],
+  stages: [PAY_STAGE], attachmentTypes: PAY_ATTACHMENTS, postOn: 'paid',
   app: { category: 'finance', icon: 'WalletOutlined', color: '#ff7a45', sort: 3 },
   launchGroup: FIN_GROUP,
 };
@@ -173,6 +175,7 @@ export const paymentRequest: DocDef = {
     }
   },
   conditionFields: [{ key: 'baseAmount', nameZh: '本位币金额', nameEn: 'Base amount' }, { key: 'payType', nameZh: '支付类型', nameEn: 'Payment type' }],
+  stages: [PAY_STAGE], attachmentTypes: [...PAY_ATTACHMENTS, ATT.quotation], postOn: 'paid',
   app: { category: 'finance', icon: 'PayCircleOutlined', color: '#1677ff', sort: 4 },
   launchGroup: FIN_GROUP,
 };
@@ -214,6 +217,7 @@ export const depositPayment: DocDef = {
     }),
   }],
   conditionFields: [{ key: 'baseAmount', nameZh: '本位币金额', nameEn: 'Base amount' }, { key: 'depositType', nameZh: '保证金类型', nameEn: 'Deposit type' }],
+  stages: [PAY_STAGE], attachmentTypes: PAY_ATTACHMENTS, postOn: 'paid',
   app: { category: 'finance', icon: 'SafetyCertificateOutlined', color: '#faad14', sort: 5 },
   launchGroup: FIN_GROUP,
 };

@@ -312,6 +312,8 @@ class AttachmentController {
       taskId = t.id;
     }
     await this.access.assertCanView(u, docType, docId);
+    // 个人签名所有人可看,但只能本人上传
+    if (docType === 'user_signature' && docId !== u.id) throw new BizException('common.forbidden', 403);
     // multer 默认按 latin1 解析文件名,中文名需转回 utf8
     const fileName = Buffer.from(file.originalname, 'latin1').toString('utf8').slice(0, 200);
     const ext = extname(fileName).toLowerCase();

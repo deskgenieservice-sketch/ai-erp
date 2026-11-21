@@ -25,7 +25,8 @@ export interface WfStep {
   nameEn: string;
   /**
    * 处理人:deptLeader 部门负责人 / role 角色 / user 指定人 / position 岗位(value = 岗位编码)/
-   *         superior 发起人直属上级(主岗汇报岗位,空缺上溯;找不到时退回部门负责人)/ initiator 发起人本人
+   *         superior 发起人直属上级(主岗汇报岗位,空缺上溯;找不到时退回部门负责人)/ initiator 发起人本人 /
+   *         deptLeaderOf 指定部门的负责人(value = 部门编码,如备案到综合办公室)/ sealKeeper 印章保管人(value = 印章类型,按印章台账的保管岗位)
    * mode:多人时 any = 或签(任一人通过即可),all = 会签(全部通过)
    */
   assignee: { type: AssigneeType; value?: string; mode?: 'any' | 'all' };
@@ -49,7 +50,7 @@ export const STEP_KINDS = ['approve', 'handle', 'file'] as const;
 export type StepKind = (typeof STEP_KINDS)[number];
 export const kindOf = (s: WfStep | undefined): StepKind => s?.kind ?? 'approve';
 
-export const ASSIGNEE_TYPES = ['deptLeader', 'role', 'user', 'position', 'superior', 'initiator'] as const;
+export const ASSIGNEE_TYPES = ['deptLeader', 'role', 'user', 'position', 'superior', 'initiator', 'deptLeaderOf', 'sealKeeper'] as const;
 export type AssigneeType = (typeof ASSIGNEE_TYPES)[number];
 
 /** 超时提醒设置(Setting workflow:reminder) */
@@ -155,7 +156,8 @@ export class WorkflowService {
         title: `【抄送】${input.initiator.nameZh} 的${def?.nameZh ?? ''} ${input.docNo}`, content: input.title,
       });
     }
-    return instance;
+    // 返回最新状态(发起即批复时 approvedAt 已有值,调用方据此不再把单据改回审批中)
+    return db.wfInstance.findUniqueOrThrow({ where: { id: instance.id } });
   }
 
   /** 解析节点处理人:部门负责人 / 指定人 / 角色 / 岗位 / 直属上级 / 发起人本人 */
@@ -201,6 +203,17 @@ export class WorkflowService {
       case 'initiator':
         ids = [initiatorId];
         break;
+      case 'deptLeaderOf': {
+        const org = step.assignee.value ? await db.org.findUnique({ where: { code: step.assignee.value }, select: { leaderId: true } }) : null;
+        if (org?.leaderId && (await db.user.findFirst({ where: { id: org.leaderId, isActive: true }, select: { id: true } }))) ids = [org.leaderId];
+        break;
+      }
+      case 'sealKeeper': {
+        const seals = await db.seal.findMany({ where: { kind: step.assignee.value, isActive: true, keeperPositionId: { not: null } }, select: { keeperPositionId: true } });
+        const holders = await db.userPosition.findMany({ where: { positionId: { in: seals.map((x) => x.keeperPositionId!) }, user: { isActive: true } }, select: { userId: true } });
+        ids = [...new Set(holders.map((h) => h.userId))];
+        break;
+      }
     }
     if (!ids.length) throw new BizException('wf.noAssignee', 400, { step: step.nameZh });
     return [...new Set(ids)];

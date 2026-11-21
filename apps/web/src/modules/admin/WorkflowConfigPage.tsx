@@ -9,7 +9,7 @@ import { api, ApiError } from '../../api/client';
 import { Named, pickName } from '../../utils/format';
 import { useMasterdata } from '../../utils/masterdata';
 import { useApi } from '../../utils/useApi';
-import { ReassignTab, ReminderTab } from './WorkflowAdminTabs';
+import { ReassignTab, ReminderTab, RulesTab } from './WorkflowAdminTabs';
 
 type Op = '>' | '>=' | '<' | '<=' | '==' | '!=';
 const OPS: Op[] = ['>', '>=', '<', '<=', '==', '!='];
@@ -20,11 +20,18 @@ interface WfStep extends Named {
   condition?: { field: string; op: Op; value: number } | null;
   /** 超时提醒小时数,空 = 用全局设置 */
   timeoutHours?: number | null;
+  /** 节点类型:审批(默认)/ 经办 / 备案 */
+  kind?: 'approve' | 'handle' | 'file';
+  /** 办理阶段 key(经办 / 备案节点) */
+  stage?: string | null;
+  actionZh?: string | null;
+  actionEn?: string | null;
 }
 interface Definition extends Named { enabled: boolean; steps: WfStep[] }
 interface DocTypeRow {
   docType: string; typeNameZh: string; typeNameEn: string;
   conditionFields: { key: string; nameZh: string; nameEn: string }[];
+  stages?: { key: string; nameZh: string; nameEn: string; kind: 'handle' | 'file' }[];
   definition: Definition | null;
 }
 interface RoleLite extends Named { id: string; code: string }
@@ -96,11 +103,17 @@ function DefinitionsTab() {
       used.add(`step${seq}`);
       return { ...s, key: `step${seq}` };
     });
+    // 审批节点不带办理阶段与按钮文字;经办 / 备案节点的空值不提交
+    const clean = (s: WfStep): WfStep => {
+      const { stage, actionZh, actionEn, ...rest } = s;
+      if (!s.kind || s.kind === 'approve') return { ...rest, kind: 'approve' };
+      return { ...rest, ...(stage ? { stage } : {}), ...(actionZh?.trim() ? { actionZh: actionZh.trim() } : {}), ...(actionEn?.trim() ? { actionEn: actionEn.trim() } : {}) };
+    };
     setBusy(true);
     try {
       await api(`/workflow/definitions/${row.docType}`, {
         method: 'PUT',
-        body: { nameZh: draft.nameZh.trim(), nameEn: draft.nameEn.trim(), enabled: draft.enabled, steps },
+        body: { nameZh: draft.nameZh.trim(), nameEn: draft.nameEn.trim(), enabled: draft.enabled, steps: steps.map(clean) },
       });
       message.success(t('common.saved'));
       await defs.reload();
@@ -243,6 +256,38 @@ function DefinitionsTab() {
                     )}
                   </Row>
 
+                  <Row gutter={12} className="mt-2">
+                    <Col xs={24} md={8}>
+                      <div className="mb-1">{t('p2.nodeKind')}</div>
+                      <Select
+                        className="w-full" value={s.kind ?? 'approve'}
+                        options={(['approve', 'handle', 'file'] as const).map((k) => ({ value: k, label: t(`p2.kind.${k}`) }))}
+                        // 切换类型时清掉不再适用的阶段(类型不同,阶段列表也不同)
+                        onChange={(kind) => setStep(i, { kind, stage: null })}
+                      />
+                    </Col>
+                    {s.kind && s.kind !== 'approve' && (
+                      <>
+                        <Col xs={24} md={8}>
+                          <div className="mb-1">{t('p2.stage')}</div>
+                          <Select
+                            className="w-full" allowClear placeholder={t('p2.stageNone')} value={s.stage ?? undefined}
+                            options={(row.stages ?? []).filter((x) => x.kind === s.kind).map((x) => ({ value: x.key, label: pickName(x) }))}
+                            onChange={(stage) => setStep(i, { stage: stage ?? null })}
+                          />
+                        </Col>
+                        <Col xs={12} md={4}>
+                          <div className="mb-1">{t('p2.btnZh')}</div>
+                          <Input value={s.actionZh ?? ''} maxLength={20} placeholder={t('p2.btnPh')} onChange={(e) => setStep(i, { actionZh: e.target.value })} />
+                        </Col>
+                        <Col xs={12} md={4}>
+                          <div className="mb-1">{t('p2.btnEn')}</div>
+                          <Input value={s.actionEn ?? ''} maxLength={40} placeholder={t('p2.btnPh')} onChange={(e) => setStep(i, { actionEn: e.target.value })} />
+                        </Col>
+                      </>
+                    )}
+                  </Row>
+
                   <div className="mt-3">
                     <Space>
                       <span>{t('wfx.timeoutHours')}</span>
@@ -298,6 +343,7 @@ export default function WorkflowConfigPage() {
       items={[
         { key: 'defs', label: t('wfx.tabDefs'), children: <DefinitionsTab /> },
         { key: 'reminder', label: t('wfx.tabReminder'), children: <ReminderTab /> },
+        { key: 'rules', label: t('p2.tabRules'), children: <RulesTab /> },
         { key: 'reassign', label: t('wfx.tabReassign'), children: <ReassignTab /> },
       ]}
     />

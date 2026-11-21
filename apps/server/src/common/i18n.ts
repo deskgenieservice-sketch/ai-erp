@@ -31,6 +31,7 @@ const messages: Dict = {
   'auth.oldPwdWrong': { zh: '原密码不正确', en: 'Current password is incorrect' },
   'auth.pwdSame': { zh: '新密码不能与原密码相同', en: 'New password must differ from the current one' },
   'iam.orgCycle': { zh: '不能把部门移动到自己的下级部门下', en: 'Cannot move a unit under its own descendant' },
+  'doc.partnerBlacklisted': { zh: '往来单位「{name}」在黑名单中,不能发起业务', en: 'Business partner "{name}" is blacklisted' },
   'wf.noHandleToReturn': { zh: '前面没有可退回重办的经办节点', en: 'There is no handling step to send back to' },
   'wf.stageFieldRequired': { zh: '请填写:{fields}', en: 'Please fill in: {fields}' },
   'wf.stageAttachmentRequired': { zh: '请上传:{names}', en: 'Please upload: {names}' },

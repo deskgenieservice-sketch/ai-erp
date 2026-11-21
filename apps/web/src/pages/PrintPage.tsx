@@ -1,12 +1,13 @@
 // 通用单据打印页:A4 纵向,不套主框架;数据加载完成后自动调起浏览器打印
-// 版式:抬头 → 表头字段(按分组,4 列) → 明细表 + 合计 → 金额大写 → 审批记录 → 签字栏
+// 版式:抬头 → 表头字段(按分组,4 列) → 明细表 + 合计 → 金额大写 → 审批记录 → 审批意见(含签名图)→ 办理记录 → 签字栏
 import { CloseOutlined, PrinterOutlined } from '@ant-design/icons';
 import { Alert, Button, Spin } from 'antd';
-import { Fragment, useEffect, useRef } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router';
-import { api } from '../api/client';
+import { api, fetchBlobUrl } from '../api/client';
 import { useTheme } from '../theme/ThemeProvider';
+import type { Milestone } from '../components/wf';
 import { dateTime, money, Named, pickName } from '../utils/format';
 import { Masterdata, refLabel, useMasterdata } from '../utils/masterdata';
 import { toChineseAmount } from '../utils/rmb';
@@ -20,17 +21,19 @@ interface FieldMeta {
 interface Meta extends Named {
   sections: { key: string; titleZh: string; titleEn: string }[];
   fields: FieldMeta[]; lineColumns: FieldMeta[]; amountFromHeader: boolean;
+  stages?: { fields?: FieldMeta[] }[];
 }
 type Doc = Record<string, unknown> & {
   docNo: string; docDate: string; status: string; currency: string; totalAmount: string | number | null;
   lines?: Record<string, unknown>[]; refDocs?: Record<string, { docType: string; id: string; docNo: string }>;
+  milestones?: Milestone[];
 };
 interface PrintTpl {
   title: string | null; orientation: 'portrait' | 'landscape'; showApprovals: boolean; showAmountInWords: boolean;
   hiddenFields: string[]; hiddenColumns: string[]; signatures: string[]; headerNote: string | null; footerNote: string | null;
 }
 interface History {
-  tasks: { id: string; stepNameZh: string; stepNameEn: string; status: string; comment: string | null; actedAt: string | null; assignee?: Named }[];
+  tasks: { id: string; stepNameZh: string; stepNameEn: string; status: string; comment: string | null; actedAt: string | null; assignee?: Named & { id?: string } }[];
 }
 
 const DASH = '—';
@@ -81,12 +84,38 @@ const PRINT_CSS = `
 .print-paper tr { page-break-inside: avoid; }
 .print-label { width: 15%; background: #f5f5f5; font-weight: 600; white-space: nowrap; }
 .print-h { font-weight: 700; margin: 12px 0 4px; font-size: 13px; }
+.print-sign-img { height: 80px; max-width: 100%; object-fit: contain; display: block; }
 @media print {
   .print-hide { display: none !important; }
   .print-screen { background: #fff; }
   .print-paper { width: auto; margin: 0; padding: 0; }
+  /* 黑白打印:签名图转灰度并加对比度,保证清晰 */
+  .print-sign-img { filter: grayscale(1) contrast(1.4); }
 }
 `;
+
+/** 取一批用户的个人签名图(各取最新一张);返回 userId → 预览地址,loading 表示还没取完 */
+function useSignatures(userIds: string[]) {
+  const key = userIds.join(',');
+  const [loaded, setLoaded] = useState<{ key: string; map: Record<string, string> }>();
+  useEffect(() => {
+    let alive = true;
+    const urls: string[] = [];
+    (async () => {
+      const map: Record<string, string> = {};
+      await Promise.all(userIds.map(async (uid) => {
+        try {
+          const list = await api<{ id: string; createdAt: string }[]>('/attachments', { query: { docType: 'user_signature', docId: uid } });
+          const latest = [...list].sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+          if (latest) { const u = await fetchBlobUrl(`/attachments/${latest.id}/download`); urls.push(u); map[uid] = u; }
+        } catch { /* 取不到签名就显示姓名 */ }
+      }));
+      if (alive) setLoaded({ key, map });
+    })();
+    return () => { alive = false; urls.forEach((u) => URL.revokeObjectURL(u)); };
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  return { map: loaded?.key === key ? loaded.map : {}, loading: loaded?.key !== key };
+}
 
 export default function PrintPage() {
   const { t } = useTranslation();
@@ -101,7 +130,10 @@ export default function PrintPage() {
   // 审批记录取不到(如未走流程)时按空处理,不影响打印
   const history = useApi(() => api<History | null>(`/workflow/history/${docType}/${id}`).catch(() => null), [docType, id]);
 
-  const ready = !!(md && meta.data && doc.data) && !history.loading && !tplApi.loading;
+  // 审批意见处的签名图:处理人有签名就显示图,没有显示姓名
+  const sigUserIds = [...new Set((history.data?.tasks ?? []).map((k) => k.assignee?.id).filter((x): x is string => !!x))].sort();
+  const sigs = useSignatures(history.loading ? [] : sigUserIds);
+  const ready = !!(md && meta.data && doc.data) && !history.loading && !tplApi.loading && !sigs.loading;
   const printed = useRef(false);
   // 数据加载完成后稍等一下让页面渲染完,再自动调起打印
   useEffect(() => {
@@ -127,6 +159,9 @@ export default function PrintPage() {
   const d = doc.data;
   const lines = d.lines ?? [];
   const tasks = tpl?.showApprovals === false ? [] : history.data?.tasks ?? [];
+  // 办理记录:里程碑里除「提交」以外的事件;data 的键显示名取各办理阶段的字段定义
+  const handleRecords = (d.milestones ?? []).filter((m) => m.event !== 'submitted');
+  const dataLabels = Object.fromEntries((meta.data.stages ?? []).flatMap((x) => (x.fields ?? []).map((f) => [f.key, label(f)])));
   const landscape = tpl?.orientation === 'landscape';
   const signatures = tpl?.signatures?.length ? tpl.signatures : [t('print.maker'), t('print.reviewer'), t('print.sigApprove'), t('print.date')];
 
@@ -255,6 +290,68 @@ export default function PrintPage() {
                     <td>{t(`print.st.${k.status}`, { defaultValue: k.status })}</td>
                     <td>{k.comment || ''}</td>
                     <td>{dateTime(k.actedAt)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </>
+        )}
+
+        {tasks.length > 0 && (
+          <>
+            <div className="print-h">{t('p2.printOpinions')}</div>
+            <table>
+              <thead>
+                <tr>
+                  <th style={{ width: '18%' }}>{t('p2.printNode')}</th>
+                  <th style={{ width: '16%' }}>{t('p2.printPerson')}</th>
+                  <th>{t('common.comment')}</th>
+                  <th style={{ width: '22%' }}>{t('common.time')}</th>
+                  <th style={{ width: '20%' }}>{t('p2.printSign')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {tasks.filter((k) => k.actedAt).map((k) => {
+                  const sig = k.assignee?.id ? sigs.map[k.assignee.id] : undefined;
+                  return (
+                    <tr key={k.id}>
+                      <td>{pickName({ nameZh: k.stepNameZh, nameEn: k.stepNameEn })}</td>
+                      <td>{pickName(k.assignee)}</td>
+                      <td>{k.comment || ''}</td>
+                      <td>{dateTime(k.actedAt)}</td>
+                      <td>{sig ? <img className="print-sign-img" src={sig} alt={pickName(k.assignee)} /> : pickName(k.assignee)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </>
+        )}
+
+        {handleRecords.length > 0 && (
+          <>
+            <div className="print-h">{t('p2.printHandle')}</div>
+            <table>
+              <thead>
+                <tr>
+                  <th style={{ width: '16%' }}>{t('p2.printEvent')}</th>
+                  <th style={{ width: '16%' }}>{t('p2.printPerson')}</th>
+                  <th style={{ width: '22%' }}>{t('common.time')}</th>
+                  <th>{t('p2.printDetail')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {handleRecords.map((m, i) => (
+                  <tr key={i}>
+                    <td>{t(`p2.ms.${m.event}`, { defaultValue: m.event })}</td>
+                    <td>{pickName(md.users.find((u) => u.id === m.userId))}</td>
+                    <td>{dateTime(m.at)}</td>
+                    <td>
+                      {m.amount !== null && m.amount !== undefined && m.amount !== '' && <div>{t('common.amount')}:{money(m.amount)} {m.currency ?? ''}</div>}
+                      {Object.entries(m.data ?? {}).filter(([, v]) => v !== null && v !== undefined && v !== '').map(([k, v]) => (
+                        <div key={k}>{dataLabels[k] ?? k}:{typeof v === 'object' ? JSON.stringify(v) : String(v)}</div>
+                      ))}
+                    </td>
                   </tr>
                 ))}
               </tbody>

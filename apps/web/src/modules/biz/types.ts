@@ -1,4 +1,5 @@
 // 通用单据引擎:前端类型(与后端 doc-def.ts 对应)
+import type { Milestone } from '../../components/wf';
 import type { Named } from '../../utils/format';
 
 export interface FieldMeta {
@@ -16,7 +17,36 @@ export interface FieldMeta {
   list?: boolean;
   width?: number;
   precision?: number;
+  /** 条件成立才显示该字段(表头字段);隐藏时提交 null */
+  showWhen?: { field: string; equals?: unknown; notEquals?: unknown };
+  /** 显示时必填 */
+  requiredWhenShown?: boolean;
 }
+
+/** 字段当前是否显示(按 showWhen 与表单值判断) */
+export function fieldShown(f: FieldMeta, values: Record<string, unknown>): boolean {
+  const w = f.showWhen;
+  if (!w) return true;
+  const v = values[w.field];
+  if (w.equals !== undefined && v !== w.equals) return false;
+  if (w.notEquals !== undefined && v === w.notEquals) return false;
+  return true;
+}
+
+/** 流程的办理 / 备案阶段(经办人在该阶段填写的结果字段与必传附件分类) */
+export interface StageMeta {
+  key: string;
+  nameZh: string;
+  nameEn: string;
+  kind: 'handle' | 'file';
+  event?: string;
+  fields?: FieldMeta[];
+  attachments?: string[];
+  amountField?: string;
+  store?: string;
+}
+
+export interface AttachmentTypeMeta { key: string; labelZh: string; labelEn: string; requiredOnSubmit?: boolean; stage?: string }
 
 export interface DocMeta extends Named {
   code: string;
@@ -36,6 +66,10 @@ export interface DocMeta extends Named {
   pushTo: ({ target: string } & { labelZh: string; labelEn: string })[];
   canCreate: boolean;
   fieldPerms: Record<string, 'hidden' | 'readonly'>;
+  stages?: StageMeta[];
+  attachmentTypes?: AttachmentTypeMeta[];
+  /** 下推要求来源已到达的里程碑事件 */
+  pushRequires?: string | string[] | null;
 }
 
 export type DocLine = Record<string, unknown> & { key: string };
@@ -49,4 +83,15 @@ export interface DocDetail extends Record<string, unknown> {
   progress?: ({ done: number; total: number } & { labelZh: string; labelEn: string })[];
   actions?: { edit: boolean; submit: boolean; delete: boolean; withdraw: boolean; push: boolean; approveTaskId: string | null };
   _source?: { type: string; id: string; docNo: string };
+  /** 流程办理状态:办理中节点、当前用户在该单据上的待办 */
+  wf?: {
+    instanceStatus: string;
+    approvedAt: string | null;
+    handling: { nameZh: string; nameEn: string; kind: 'approve' | 'handle' | 'file'; stage: string | null } | null;
+    myTask: {
+      id: string; kind: 'approve' | 'handle' | 'file'; stage: string | null; nameZh: string; nameEn: string;
+      actionZh?: string | null; actionEn?: string | null; canSendBack?: boolean;
+    } | null;
+  } | null;
+  milestones?: Milestone[];
 }

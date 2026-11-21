@@ -89,11 +89,16 @@ export class ReminderService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** 扫描全部规则并发提醒;多实例用 advisory lock 只跑一份。返回各规则发送条数 */
-  async run(now = new Date(), only?: string) {
+  /** wait = true(手动执行)时等待正在进行的扫描结束;定时扫描抢不到锁直接跳过 */
+  async run(now = new Date(), only?: string, wait = false) {
     // 事务级 advisory lock 持有到扫描结束(锁跟随事务连接,不会跨连接错放)
     return this.prisma.$transaction(async (tx) => {
-      const [{ locked }] = await tx.$queryRaw<{ locked: boolean }[]>`SELECT pg_try_advisory_xact_lock(hashtext('reminder-run')) AS locked`;
-      if (!locked) return {};
+      if (wait) {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('reminder-run'))`;
+      } else {
+        const [{ locked }] = await tx.$queryRaw<{ locked: boolean }[]>`SELECT pg_try_advisory_xact_lock(hashtext('reminder-run')) AS locked`;
+        if (!locked) return {};
+      }
       const all = await this.settings();
       const sent: Record<string, number> = {};
       for (const rule of this.rules.values()) {
@@ -113,7 +118,7 @@ export class ReminderService implements OnModuleInit, OnModuleDestroy {
         sent[rule.code] = n;
       }
       return sent;
-    }, { timeout: 300_000 });
+    }, { timeout: 300_000, maxWait: 60_000 });
   }
 }
 
@@ -142,6 +147,6 @@ export class ReminderController {
   @Put('run')
   @RequirePerm('system:workflow')
   run(@Body(new ZodPipe(z.object({ rule: z.string().max(64).optional() }))) dto: { rule?: string }) {
-    return this.reminders.run(new Date(), dto.rule);
+    return this.reminders.run(new Date(), dto.rule, true);
   }
 }

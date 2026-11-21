@@ -430,8 +430,9 @@ export class FinanceModule implements OnModuleInit {
     };
     this.events.on('workflow.finished', async (p) => {
       if (p.result !== 'approved') return;
-      const postOn = this.registry.docType(String(p.docType))?.postOn;
-      if (postOn && postOn !== 'approved') return;
+      const dt = this.registry.docType(String(p.docType));
+      // 单据定义了记账时点、且本单流程确实配了对应经办节点:等到该里程碑再生成
+      if (dt?.postOn && dt.postOn !== 'approved' && (await dt.flowIncludes?.(String(p.docId), dt.postOn))) return;
       await gen(String(p.docType), String(p.docId));
     });
     this.events.on('workflow.milestone', async (p) => {

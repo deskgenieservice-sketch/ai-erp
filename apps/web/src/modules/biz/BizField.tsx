@@ -29,6 +29,7 @@ export function refOptions(md: Masterdata | undefined, f: FieldMeta) {
     case 'bankAccount': return md.bankAccounts.filter((b) => b.kind === 'bank').map((b) => ({ value: b.id, label: `${label(b)} · ${b.currency}${b.accountNo ? ` · ${b.accountNo}` : ''}` }));
     case 'position': return md.positions.map((p) => ({ value: p.id, label: `${pickName(p)} · ${pickName(md.orgs.find((o) => o.id === p.deptId))}` }));
     case 'dept': return md.orgs.filter((o) => o.type === 'dept').map((o) => ({ value: o.id, label: pickName(o) }));
+    case 'company': return md.orgs.filter((o) => o.type === 'company').map((o) => ({ value: o.id, label: pickName(o) }));
     case 'user': return md.users.map((u) => ({ value: u.id, label: pickName(u) }));
     case 'currency': return md.currencies.map((c) => ({ value: c.code, label: `${c.code}-${pickName(c)}` }));
     case 'expenseAccount': return md.expenseAccounts.filter((a) => a.isLeaf).map((a) => ({ value: a.code, label: `${a.code} ${pickName(a)}` }));

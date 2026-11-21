@@ -11,8 +11,9 @@ import { DOC_ROUTES } from '..';
 import { dateTime, money, Named, pickName } from '../../utils/format';
 import { useApi } from '../../utils/useApi';
 import DelegationPanel from './DelegationPanel';
+import DraftsPanel, { DraftsData } from './DraftsPanel';
 
-type Mode = 'todo' | 'done' | 'mine' | 'cc' | 'delegation';
+type Mode = 'todo' | 'done' | 'mine' | 'cc' | 'delegation' | 'drafts';
 
 interface Row {
   taskId?: string;
@@ -30,6 +31,7 @@ interface Row {
   initiator?: Named;
   stepNameZh?: string;
   stepNameEn?: string;
+  stepKind?: 'approve' | 'handle' | 'file';
   receivedAt?: string;
   action?: string;
   actedAt?: string;
@@ -46,11 +48,14 @@ export default function FlowListPage({ mode }: { mode: Mode }) {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const counts = useApi(() => api<{ todo: number; done: number; mine: number; toRead: number }>('/workflow/counts'), [mode]);
-  // 审批代理页签有自己的数据,不走分页列表接口
+  // 未完成填报页签角标:暂存稿 + 已保存未提交
+  const draftCount = useApi(() => api<{ drafts: number; unsubmitted: number; total: number }>('/drafts/count'), [mode]);
+  // 审批代理 / 未完成填报页签有自己的数据,不走分页列表接口
   const list = useApi(
-    () => (mode === 'delegation' ? Promise.resolve(undefined) : api<Paged<Row>>(`/workflow/${mode}`, { query: { page, pageSize } })),
+    () => (mode === 'delegation' || mode === 'drafts' ? Promise.resolve(undefined) : api<Paged<Row>>(`/workflow/${mode}`, { query: { page, pageSize } })),
     [mode, page, pageSize],
   );
+  const drafts = useApi(() => (mode === 'drafts' ? api<DraftsData>('/drafts') : Promise.resolve(undefined)), [mode]);
 
   const openDoc = (r: Row) => {
     // 打开待阅即视为已读
@@ -68,7 +73,15 @@ export default function FlowListPage({ mode }: { mode: Mode }) {
     { title: t('flow.docNo'), dataIndex: 'docNo', width: 160 },
     { title: t('common.amount'), width: 140, align: 'right', render: (_, r) => `${money(r.amount)} ${r.currency ?? ''}` },
     ...(mode === 'todo' ? [
-      { title: t('flow.currentStep'), width: 150, render: (_: unknown, r: Row) => <Tag color="processing">{pickName({ nameZh: r.stepNameZh ?? '', nameEn: r.stepNameEn ?? '' })}</Tag> },
+      {
+        title: t('flow.currentStep'), width: 200,
+        render: (_: unknown, r: Row) => (
+          <span>
+            <Tag color={r.stepKind === 'handle' ? 'orange' : r.stepKind === 'file' ? 'green' : 'blue'}>{t(`p2.kind.${r.stepKind ?? 'approve'}`)}</Tag>
+            <Tag color="processing">{pickName({ nameZh: r.stepNameZh ?? '', nameEn: r.stepNameEn ?? '' })}</Tag>
+          </span>
+        ),
+      },
       { title: t('flow.receivedAt'), width: 170, render: (_: unknown, r: Row) => dateTime(r.receivedAt) },
     ] : []),
     ...(mode === 'done' ? [
@@ -103,16 +116,19 @@ export default function FlowListPage({ mode }: { mode: Mode }) {
       <Tabs
         activeKey={mode}
         onChange={(k) => { setPage(1); navigate(`/flow/${k}`); }}
-        tabBarExtraContent={<Button icon={<ReloadOutlined />} size="small" onClick={() => { void list.reload(); void counts.reload(); }}>{t('common.refresh')}</Button>}
+        tabBarExtraContent={<Button icon={<ReloadOutlined />} size="small" onClick={() => { void list.reload(); void counts.reload(); void draftCount.reload(); void drafts.reload(); }}>{t('common.refresh')}</Button>}
         items={[
           { key: 'todo', label: tabLabel(t('flow.todo'), counts.data?.todo, true) },
           { key: 'done', label: tabLabel(t('flow.done'), counts.data?.done) },
           { key: 'mine', label: tabLabel(t('flow.mine'), counts.data?.mine) },
           { key: 'cc', label: tabLabel(t('menu.cc'), counts.data?.toRead, true) },
+          { key: 'drafts', label: tabLabel(t('p2.tabDrafts'), draftCount.data?.total, true) },
           { key: 'delegation', label: t('org2.delTab') },
         ]}
       />
-      {mode === 'delegation' ? <DelegationPanel /> : <Table<Row>
+      {mode === 'delegation' ? <DelegationPanel /> : mode === 'drafts' ? (
+        <DraftsPanel data={drafts.data} loading={drafts.loading} onChanged={() => { void drafts.reload(); void draftCount.reload(); }} />
+      ) : <Table<Row>
         rowKey={(r) => r.taskId ?? r.notificationId ?? r.instanceId}
         size="middle"
         loading={list.loading}

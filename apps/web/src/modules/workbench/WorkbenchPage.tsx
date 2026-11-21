@@ -37,6 +37,7 @@ export default function WorkbenchPage() {
   const navigate = useNavigate();
   const catalog = useApi(() => api<Catalog>('/workbench/catalog'), []);
   const summary = useApi(() => api<Summary>('/workbench/summary'), []);
+  const draftCount = useApi(() => api<{ total: number }>('/drafts/count').catch(() => undefined), []);
   const [q, setQ] = useState('');
   const [managing, setManaging] = useState(false);
 
@@ -153,6 +154,7 @@ export default function WorkbenchPage() {
             {stat(t('workbench.running'), c?.running, '/flow/mine')}
             {stat(t('workbench.done'), c?.done, '/flow/done')}
             {stat(t('workbench.mine'), c?.mine, '/flow/mine')}
+            {stat(t('p2.tabDrafts'), draftCount.data?.total, '/flow/drafts', true)}
           </div>
         </Card>
 

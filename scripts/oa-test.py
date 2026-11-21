@@ -63,6 +63,17 @@ def update(doc_type, doc_id, user, patch):
     ok(call("PUT", f"/biz/{doc_type}/{doc_id}", T[user], d))
 
 
+def upload_file(doc_type, doc_id, user, category=None, task_id=None):
+    import uuid
+    boundary = uuid.uuid4().hex
+    parts = [("docType", doc_type), ("docId", doc_id)] + ([("category", category)] if category else []) + ([("taskId", task_id)] if task_id else [])
+    data = b"".join(f"--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n".encode() for k, v in parts)
+    data += f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"doc.pdf\"\r\nContent-Type: application/pdf\r\n\r\n".encode() + b"%PDF-1.4 test" + f"\r\n--{boundary}--\r\n".encode()
+    req = urllib.request.Request(API + "/attachments", data=data, method="POST", headers={"Content-Type": f"multipart/form-data; boundary={boundary}", "Authorization": f"Bearer {T[user]}"})
+    with urllib.request.urlopen(req) as r:
+        return json.load(r)["data"]
+
+
 def submit(doc_type, doc_id, user):
     return call("POST", f"/biz/{doc_type}/{doc_id}/submit", T[user], {})
 
@@ -77,7 +88,9 @@ def approve(doc_type, doc_id, max_rounds=6):
             if status != 200:
                 continue
             task = res["data"]["actions"]["approveTaskId"]
-            if task:
+            # 批复之后的经办 / 备案节点不在这里处理(要填办理结果),只走审批节点
+            my = (res["data"].get("wf") or {}).get("myTask") or {}
+            if task and my.get("kind", "approve") == "approve":
                 ok(call("POST", f"/workflow/tasks/{task}/approve", T[u], {"comment": "同意"}))
                 who.append(u)
                 progressed = True
@@ -150,8 +163,21 @@ _, who = flow("hiring_request", "zhangsan", {"position": "测量员", "headcount
 check("用工审批经部门负责人 + 总经理", who == ["lisi", "zhoushi"], who)
 
 print("③ 合同审批 / 授权委托")
-_, who = flow("contract_approval", "zhangsan", {"currency": "NGN", "totalAmount": 24_000_000, "contractName": "阿布贾营地租赁合同", "contractType": "lease", "counterpartyId": partners["S-NG-001"], "termMonths": 24, "keyTerms": "押二付六;提前退租须提前 90 天通知"})
+ca = create("contract_approval", "zhangsan", {
+    "currency": "NGN", "totalAmount": 24_000_000, "contractName": "阿布贾营地租赁合同", "contractType": "lease", "counterpartyId": partners["S-NG-001"],
+    "termMonths": 24, "keyTerms": "押二付六;提前退租须提前 90 天通知", "language": "en", "incomeExpense": "expense", "ourCompanyId": orgs.get("HQ"),
+    "performancePlace": "Abuja", "disputeMethod": "arbitration", "summary": "阿布贾营地两年租赁", "templateUsage": "standard",
+    "lines": [{"partyType": "counterparty", "partnerId": partners["S-NG-001"], "creditNote": "合作两年,履约良好"}],
+})
+st, res = submit("contract_approval", ca, "zhangsan")
+check("合同审批单未传合同正文不能提交", st == 400 and "合同正文" in str(res.get("message")), res.get("message"))
+upload_file("contract_approval", ca, "zhangsan", "body")
+ok(submit("contract_approval", ca, "zhangsan"))
+who = approve("contract_approval", ca)
 check("合同审批:负责人 → 财务(本位币 < 50 万不经总经理)", who[0] == "lisi" and "zhoushi" not in who and len(who) == 2, who)
+cad = get("contract_approval", ca)
+check("合同审批批复后进入用印经办(示范流程)", cad["status"] == "approved" and (cad["wf"]["handling"] or {}).get("stage") == "seal", cad.get("wf"))
+check("当事方明细保存", len(cad["lines"]) == 1 and cad["lines"][0]["partyType"] == "counterparty")
 poa = create("poa_request", "zhangsan", {"agentId": users["lisi"], "matter": "代表公司参加 FCDA 开标", "startDate": "2026-12-01", "endDate": "2028-01-01", "scope": "递交投标文件、签署开标记录"})
 status, res = submit("poa_request", poa, "zhangsan")
 check("授权期限超过一年被拒绝", status == 400 and "一年" in str(res.get("message")), res.get("message"))

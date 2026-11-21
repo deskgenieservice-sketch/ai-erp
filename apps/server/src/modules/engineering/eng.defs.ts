@@ -17,6 +17,7 @@ import { BizException } from '../../common/http';
 import { generateCode } from '../../core/code-rules';
 import { DocDef, DocRecord, FieldMeta, PushTarget, SectionMeta } from '../docengine/doc-def';
 import { issueCost, lockStock, stockBalance, unitCostOf } from '../trade/stock-cost';
+import { ATT, BID_RESULT_STAGE, contractAttachments, INSPECT_STAGE, ISSUE_STAGE, LEAVE_BACK_STAGE, OWNER_CONFIRM_STAGE, OWNER_REPLY_STAGE, PAY_ATTACHMENTS, PAY_STAGE, POA_ISSUE_STAGE, POD_STAGE, RECEIVE_FUND_STAGE, SIGN_STAGE, SUB_CONFIRM_STAGE, TRIP_BACK_STAGE, TRIP_READY_STAGE } from '../docengine/stage-kits';
 import { assertProjectActive, assignContractCode, CONTRACT_CODE_FIELD } from './contract-code';
 
 const D = (v: unknown) => new Prisma.Decimal(String(v ?? 0));
@@ -194,6 +195,7 @@ export const bid: DocDef = {
     target: 'main_contract', labelZh: '中标转主合同', labelEn: 'Create Main Contract',
     map: (d) => ({ header: { projectId: d.projectId, clientId: d.clientId }, lines: [] }),
   }],
+  stages: [BID_RESULT_STAGE], attachmentTypes: [ATT.bidFile],
   app: app('TrophyOutlined', '#fa8c16', 2),
   launchGroup: { code: 'market', nameZh: '市场开发部', nameEn: 'Business Development', color: '#fa8c16' },
 };
@@ -206,6 +208,7 @@ export const mainContract: DocDef = {
   validate: (db, d) => assertProjectActive(db, d.projectId),
   onApproved: (db, d) => assignContractCode(db, 'mainContract', d),
   fields: [
+    { key: 'signedDate', labelZh: '签订日期', labelEn: 'Signed Date', type: 'date', readonly: true, section: 'basic', list: true },
     CONTRACT_CODE_FIELD,
     { key: 'projectId', labelZh: '项目', labelEn: 'Project', type: 'ref', ref: 'project', required: true, section: 'basic', list: true },
     { key: 'clientId', labelZh: '业主', labelEn: 'Client', type: 'ref', ref: 'partner', refFilter: { kind: 'customer' }, required: true, section: 'basic', list: true },
@@ -229,6 +232,7 @@ export const mainContract: DocDef = {
     target: 'owner_measurement', labelZh: '生成业主计量单', labelEn: 'Create Owner Measurement',
     map: (d) => ({ header: { contractId: d.id, projectId: d.projectId, period: new Date().toISOString().slice(0, 7) }, lines: periodLines(d.lines, 'measuredQty') }),
   }, pushVariation('variation_order', '生成变更签证', 'Create Variation Order')],
+  stages: [SIGN_STAGE], attachmentTypes: contractAttachments(false), pushRequires: 'signed',
   app: app('AuditOutlined', '#1677ff', 3),
   launchGroup: ENG_GROUP,
 };
@@ -271,6 +275,7 @@ export const ownerMeasurement: DocDef = {
       };
     },
   }],
+  stages: [OWNER_CONFIRM_STAGE], attachmentTypes: [ATT.ownerConfirmation], postOn: 'confirmed',
   app: app('CalculatorOutlined', '#722ed1', 5),
   launchGroup: ENG_GROUP,
 };
@@ -401,6 +406,7 @@ function variationDef(kind: VoKind): DocDef {
     title: (d) => `${isMain ? '变更签证' : '分包变更'} ${VO_TYPES.find((t) => t.value === d.voType)?.labelZh ?? ''} ${d.clientRef ?? ''}`.trim(),
     validate: (db, d) => checkVariation(db, d, kind),
     onApproved: (db, d) => applyVariation(db, d, kind),
+    stages: [OWNER_REPLY_STAGE], attachmentTypes: [{ key: 'approval', labelZh: isMain ? '业主批复' : '批复文件', labelEn: 'Approval', stage: 'owner_reply' }],
     app: app('DiffOutlined', isMain ? '#eb2f96' : '#9254de', isMain ? 4 : 7),
     launchGroup: ENG_GROUP,
   };
@@ -417,6 +423,8 @@ export const subContract: DocDef = {
   validate: (db, d) => assertProjectActive(db, d.projectId),
   onApproved: (db, d) => assignContractCode(db, 'subContract', d),
   fields: [
+    { key: 'signedDate', labelZh: '签订日期', labelEn: 'Signed Date', type: 'date', readonly: true, section: 'basic', list: true },
+    { key: 'endDate', labelZh: '合同到期日', labelEn: 'Expiry Date', type: 'date', section: 'basic' },
     CONTRACT_CODE_FIELD,
     { key: 'projectId', labelZh: '项目', labelEn: 'Project', type: 'ref', ref: 'project', required: true, section: 'basic', list: true },
     { key: 'subcontractorId', labelZh: '分包商', labelEn: 'Subcontractor', type: 'ref', ref: 'partner', refFilter: { kind: 'subcontractor' }, required: true, section: 'basic', list: true },
@@ -425,7 +433,7 @@ export const subContract: DocDef = {
     { key: 'retentionRate', labelZh: '质保金比例(%)', labelEn: 'Retention (%)', type: 'number', section: 'biz', precision: 2 },
   ],
   lineColumns: boqColumns([...qtyPriceAmount(), { key: 'settledQty', labelZh: '累计已结算', labelEn: 'Settled', type: 'number', readonly: true, width: 110, precision: 3 }]),
-  headerSchema: z.object({
+  headerSchema: z.object({ endDate: optDate,
     projectId: z.string().min(1).max(40), subcontractorId: z.string().min(1).max(40), contractNo: optStr(60), scope: optStr(300),
     retentionRate: pct.default(5),
   }),
@@ -441,6 +449,7 @@ export const subContract: DocDef = {
       lines: periodLines(d.lines, 'settledQty'),
     }),
   }, pushVariation('sub_variation', '生成分包变更签证', 'Create Subcontract Variation')],
+  stages: [SIGN_STAGE], attachmentTypes: contractAttachments(false), pushRequires: 'signed',
   app: app('ReconciliationOutlined', '#13c2c2', 4),
   launchGroup: ENG_GROUP,
 };
@@ -483,6 +492,7 @@ export const subSettlement: DocDef = {
       lines: [],
     }),
   }],
+  stages: [SUB_CONFIRM_STAGE], attachmentTypes: [ATT.subConfirmation],
   app: app('FileDoneOutlined', '#eb2f96', 6),
   launchGroup: ENG_GROUP,
 };

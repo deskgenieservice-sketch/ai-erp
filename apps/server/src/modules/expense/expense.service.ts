@@ -235,13 +235,15 @@ export class ExpenseService {
         docType: DOC_TYPE, docId: c.id, docNo: c.docNo, title: c.reason,
         amount: c.totalAmount, currency: c.currency, initiator: user, deptId: c.deptId, ccUserIds,
       });
-      await tx.expenseClaim.update({ where: { id }, data: { status: 'approving', wfInstanceId: instance.id } });
+      // 流程没有审批节点时发起即批复,状态已由批复回调更新
+      await tx.expenseClaim.update({ where: { id }, data: instance.approvedAt ? { wfInstanceId: instance.id } : { status: 'approving', wfInstanceId: instance.id } });
       return instance;
     });
     await this.audit.log(user.id, `${DOC_TYPE}.submit`, `${DOC_TYPE}:${id}`, { ccUserIds });
     await this.search.index(DOC_TYPE, id);
     this.events.emit(`${DOC_TYPE}.submitted`, { id, instanceId: inst.id });
     this.events.emit('workflow.task_created', { instanceId: inst.id, docType: DOC_TYPE, docId: id });
+    if (inst.approvedAt) this.events.emit('workflow.finished', { instanceId: inst.id, docType: DOC_TYPE, docId: id, result: 'approved' });
     return { instanceId: inst.id };
   }
 

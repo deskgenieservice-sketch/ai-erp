@@ -12,7 +12,7 @@ export interface Org extends Named { id: string; code: string; type: string; par
 export interface UserLite extends Named { id: string; username: string; deptId: string | null; position: string | null }
 /** 岗位(单据引用 ref:'position',值为岗位 id) */
 export interface PositionLite extends Named { id: string; code: string; deptId: string; isActive: boolean }
-export interface Partner extends Named { id: string; code: string; kinds: string[]; country: string | null; bankName?: string | null; bankAccount?: string | null }
+export interface Partner extends Named { id: string; code: string; kinds: string[]; country: string | null; bankName?: string | null; bankAccount?: string | null; riskLevel?: string | null }
 export interface ItemLite extends Named { id: string; code: string; spec: string | null; uom: string; hsCode: string | null; salesTaxCode?: string | null; purchaseTaxCode?: string | null }
 export interface Warehouse extends Named { id: string; code: string; location: string | null }
 export interface TaxCodeLite extends Named { id: string; code: string; jurisdiction: string; kind: string; rate: string; glAccountCode: string }
@@ -64,6 +64,7 @@ export function refLabel(md: Masterdata | undefined, ref: string | undefined, id
     case 'bankAccount': { const b = find(md.bankAccounts); return b ? `${named(b)} · ${b.currency}` : key; }
     case 'position': { const p = find(md.positions); return p ? `${pickName(p)} · ${pickName(md.orgs.find((o) => o.id === p.deptId))}` : key; }
     case 'dept': return pickName(find(md.orgs)) || key;
+    case 'company': return pickName(find(md.orgs)) || key;
     case 'user': return pickName(find(md.users)) || key;
     case 'currency': { const c = md.currencies.find((x) => x.code === key); return c ? `${c.code}-${pickName(c)}` : key; }
     default: return key;

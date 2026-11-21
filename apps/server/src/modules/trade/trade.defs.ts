@@ -12,6 +12,7 @@ import { BizException } from '../../common/http';
 import { DocDef, DocRecord, FieldMeta, SectionMeta } from '../docengine/doc-def';
 import { invoicePush } from '../finance/invoice.defs';
 import { assertProjectActive, assignContractCode, CONTRACT_CODE_FIELD } from '../engineering/contract-code';
+import { ATT, BID_RESULT_STAGE, contractAttachments, INSPECT_STAGE, ISSUE_STAGE, LEAVE_BACK_STAGE, OWNER_CONFIRM_STAGE, OWNER_REPLY_STAGE, PAY_ATTACHMENTS, PAY_STAGE, POA_ISSUE_STAGE, POD_STAGE, RECEIVE_FUND_STAGE, SIGN_STAGE, SUB_CONFIRM_STAGE, TRIP_BACK_STAGE, TRIP_READY_STAGE } from '../docengine/stage-kits';
 import { issueCost, lockStock, stockBalance, unitCostOf } from './stock-cost';
 
 const D = (v: unknown) => new Prisma.Decimal(String(v ?? 0));
@@ -184,6 +185,8 @@ export const salesContract: DocDef = {
     await markQuotationWon(db, d.id);
   },
   fields: [
+    { key: 'signedDate', labelZh: '签订日期', labelEn: 'Signed Date', type: 'date', readonly: true, section: 'basic', list: true },
+    { key: 'endDate', labelZh: '合同到期日', labelEn: 'Expiry Date', type: 'date', section: 'basic' },
     CONTRACT_CODE_FIELD,
     { key: 'customerId', labelZh: '客户', labelEn: 'Customer', type: 'ref', ref: 'partner', refFilter: { kind: 'customer' }, required: true, section: 'basic', list: true },
     { key: 'contractNo', labelZh: '客户合同号', labelEn: 'Customer Contract No.', type: 'text', section: 'basic', list: true },
@@ -198,7 +201,7 @@ export const salesContract: DocDef = {
   ],
   tax: { side: 'sales' },
   lineColumns: itemLines([{ key: 'shippedQty', labelZh: '已发货', labelEn: 'Shipped', type: 'number', readonly: true, width: 100, precision: 3 }], 'sales'),
-  headerSchema: z.object({
+  headerSchema: z.object({ endDate: optDate,
     ...taxHeaderSchema,
     customerId: z.string().min(1).max(40), contractNo: optStr(60), projectId: z.string().min(1).max(40), incoterm: optStr(10),
     paymentTerm: optStr(200), destPort: optStr(100), deliveryDate: optDate,
@@ -240,6 +243,7 @@ export const salesContract: DocDef = {
     },
     invoicePush('sales_contract'),
   ],
+  stages: [SIGN_STAGE], attachmentTypes: [...contractAttachments(false), ATT.pi], pushRequires: 'signed',
   app: { category: 'trade', icon: 'FileProtectOutlined', color: '#13c2c2', sort: 2 },
   launchGroup: { code: 'trade', nameZh: '国际贸易部', nameEn: 'International Trade', color: '#1677ff' },
 };
@@ -365,6 +369,7 @@ export const purchaseOrder: DocDef = {
   validate: (db, d) => assertProjectActive(db, d.projectId),
   onApproved: (db, d) => assignContractCode(db, 'purchaseOrder', d),
   fields: [
+    { key: 'signedDate', labelZh: '签订日期', labelEn: 'Signed Date', type: 'date', readonly: true, section: 'basic', list: true },
     CONTRACT_CODE_FIELD,
     { key: 'supplierId', labelZh: '供应商', labelEn: 'Supplier', type: 'ref', ref: 'partner', refFilter: { kind: 'supplier' }, required: true, section: 'basic', list: true },
     { key: 'projectId', labelZh: '所属项目(PJ)', labelEn: 'Project (PJ)', type: 'ref', ref: 'project', required: true, section: 'basic' },
@@ -402,6 +407,7 @@ export const purchaseOrder: DocDef = {
     },
     invoicePush('purchase_order'),
   ],
+  stages: [SIGN_STAGE], attachmentTypes: [...contractAttachments(false), ATT.pi], pushRequires: 'signed',
   app: { category: 'trade', icon: 'ShoppingCartOutlined', color: '#fa8c16', sort: 3 },
   launchGroup: { code: 'trade', nameZh: '国际贸易部', nameEn: 'International Trade', color: '#1677ff' },
 };
@@ -441,6 +447,7 @@ export const goodsReceipt: DocDef = {
   },
   progress: (d) => [{ labelZh: '开票进度', labelEn: 'Invoiced', done: num(d.invoicedAmount), total: num(d.totalAmount) }],
   pushTo: [invoicePush('goods_receipt')],
+  stages: [INSPECT_STAGE], attachmentTypes: [ATT.shipping, ATT.customs, ATT.inspection],
   app: { category: 'trade', icon: 'InboxOutlined', color: '#722ed1', sort: 4 },
   launchGroup: { code: 'trade', nameZh: '国际贸易部', nameEn: 'International Trade', color: '#1677ff' },
 };
@@ -501,6 +508,7 @@ export const deliveryNote: DocDef = {
   },
   progress: (d) => [{ labelZh: '开票进度', labelEn: 'Invoiced', done: num(d.invoicedAmount), total: num(d.totalAmount) }],
   pushTo: [invoicePush('delivery_note')],
+  stages: [POD_STAGE], attachmentTypes: [ATT.shipping, ATT.customs, ATT.pod],
   app: { category: 'trade', icon: 'GlobalOutlined', color: '#2f54eb', sort: 5 },
   launchGroup: { code: 'trade', nameZh: '国际贸易部', nameEn: 'International Trade', color: '#1677ff' },
 };
@@ -575,6 +583,7 @@ function fundBill(kind: 'receipt' | 'payment'): DocDef {
       if (!cfg || !d.sourceId) return;
       await (db[cfg.model] as unknown as Finder).update({ where: { id: String(d.sourceId) }, data: { [cfg.done]: { increment: D(d.totalAmount) } } });
     },
+    stages: [isReceipt ? RECEIVE_FUND_STAGE : PAY_STAGE], attachmentTypes: PAY_ATTACHMENTS, postOn: 'paid',
     app: { category: 'trade', icon: 'TransactionOutlined', color: isReceipt ? '#52c41a' : '#f5222d', sort: isReceipt ? 6 : 7 },
     launchGroup: { code: 'finance', nameZh: '财务部', nameEn: 'Finance', color: '#13c2c2' },
   };

@@ -6,27 +6,37 @@
 // ============================================================
 import {
   ArrowDownOutlined, AuditOutlined, ExportOutlined, ArrowUpOutlined, CloseOutlined, CopyOutlined, DeleteOutlined, DownOutlined, EditOutlined,
-  ForkOutlined, PlusOutlined, PrinterOutlined, RollbackOutlined, SaveOutlined, SendOutlined,
+  ForkOutlined, PlusOutlined, PrinterOutlined, RollbackOutlined, SaveOutlined, SendOutlined, SnippetsOutlined,
 } from '@ant-design/icons';
 import {
-  Alert, App, Button, Card, Col, ConfigProvider, Drawer, Dropdown, Form, Input, Modal, Progress, Row, Select, Space, Spin, Table, Tabs, Typography,
+  Alert, App, Button, Card, Col, Drawer, Dropdown, Form, Input, Modal, Progress, Row, Select, Space, Spin, Table, Tabs, Tag, Typography,
 } from 'antd';
+import type { FormInstance } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useLocation, useNavigate, useParams } from 'react-router';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { api, ApiError, download } from '../../api/client';
 import { ApprovalTimeline } from '../../components/ApprovalTimeline';
 import { ApprovePanel } from '../../components/ApprovePanel';
-import { DocAttachments, DocComments, DocLinks } from '../../components/DocCollab';
+import { AttachmentGroups } from '../../components/AttachmentGroups';
+import { DocComments, DocLinks } from '../../components/DocCollab';
 import { DocSection } from '../../components/DocSection';
 import { DocStatusTag } from '../../components/StatusTag';
+import { FlowChart } from '../../components/FlowChart';
+import { OpinionBar } from '../../components/OpinionBar';
+import type { WfHistory } from '../../components/wf';
 import { useTabs, useTabTitle } from '../../layout/tabs';
 import { money, pickName } from '../../utils/format';
-import { useFxRates, useMasterdata } from '../../utils/masterdata';
+import { Masterdata, useFxRates, useMasterdata } from '../../utils/masterdata';
+import { useApi } from '../../utils/useApi';
 import { useAuth } from '../../auth/AuthProvider';
+import { PartnerRiskNote } from '../../components/PartnerRisk';
 import { FieldInput, FieldText } from './BizField';
+import { ChangesTab } from './ChangesTab';
 import { ContractReviewDrawer } from './ContractReviewDrawer';
+import { HandlePanel } from './HandlePanel';
+import { fieldShown } from './types';
 import type { DocDetail, DocLine, DocMeta, FieldMeta } from './types';
 
 let keySeq = 0;
@@ -46,6 +56,24 @@ function builtinFields(t: (k: string) => string, amountFromHeader: boolean): Fie
     f('totalAmount', 'biz.totalAmount', { type: 'money', readonly: !amountFromHeader, required: amountFromHeader, section: 'biz' }),
     f('baseAmount', 'biz.baseAmount', { type: 'money', readonly: true, section: 'biz' }),
   ];
+}
+
+/** 按 showWhen 条件显示字段:监听条件字段的值,实时随表单变化 */
+function WhenShown({ form, f, children }: { form: FormInstance; f: FieldMeta; children: ReactNode }) {
+  const v = Form.useWatch(f.showWhen?.field ?? '_', form);
+  return fieldShown(f, { [f.showWhen?.field ?? '_']: v }) ? <>{children}</> : null;
+}
+
+/** 表头往来单位字段下方的风险提示(监听字段值) */
+function WatchedPartnerRisk({ form, name, md }: { form: FormInstance; name: string; md?: Masterdata }) {
+  const v = Form.useWatch(name, form);
+  return <PartnerRiskNote partnerId={v as string | undefined} md={md} />;
+}
+
+/** 提交前把当前不显示的字段(showWhen 不成立)置 null */
+function nullHidden(fields: FieldMeta[], v: Record<string, unknown>) {
+  for (const f of fields) if (f.showWhen && !fieldShown(f, v)) v[f.key] = null;
+  return v;
 }
 
 export default function BizFormPage() {
@@ -72,6 +100,13 @@ export default function BizFormPage() {
   const [ccUserIds, setCcUserIds] = useState<string[]>([]);
   const [version, setVersion] = useState(0);
   const [taxDefaults, setTaxDefaults] = useState<{ sales: string; purchase: string }>({ sales: '', purchase: '' });
+  // 暂存稿:URL 的 ?draft=id 打开;首次暂存后写回 URL
+  const [searchParams] = useSearchParams();
+  const urlDraft = isNew ? searchParams.get('draft') : null;
+  const [draftId, setDraftId] = useState<string | null>(urlDraft);
+  const loadedDraft = useRef<string | null>(null);
+  // 流程历史:意见栏与流程图共用
+  const history = useApi(() => (id ? api<WfHistory | null>(`/workflow/history/${docType}/${id}`).catch(() => null) : Promise.resolve(null)), [docType, id, version]);
 
   const draft = (location.state as { draft?: DocDetail } | null)?.draft;
   useTabTitle(meta ? `${pickName(meta)}${doc?.docNo ? ` ${doc.docNo}` : ''}` : undefined);
@@ -79,7 +114,25 @@ export default function BizFormPage() {
   const load = useCallback(async () => {
     try {
       const m = await api<DocMeta>(`/biz/${docType}/meta`);
-      const d = id ? await api<DocDetail>(`/biz/${docType}/${id}`) : draft ?? await api<DocDetail>(`/biz/${docType}/defaults`);
+      let d: DocDetail;
+      if (id) {
+        d = await api<DocDetail>(`/biz/${docType}/${id}`);
+      } else if (urlDraft) {
+        const defaults = await api<DocDetail>(`/biz/${docType}/defaults`);
+        try {
+          const dr = await api<{ data: Record<string, unknown> }>(`/drafts/${urlDraft}`);
+          d = { ...defaults, ...dr.data, lines: (dr.data.lines as DocDetail['lines'] | undefined) ?? defaults.lines } as DocDetail;
+          setDraftId(urlDraft);
+        } catch {
+          message.error(t('p2.draftNotFound'));
+          d = defaults;
+          setDraftId(null);
+        }
+        loadedDraft.current = urlDraft;
+      } else {
+        d = draft ?? await api<DocDetail>(`/biz/${docType}/defaults`);
+        setDraftId(null);
+      }
       setMeta(m);
       setDoc(d);
       setLines((d.lines ?? []).map((l) => ({ ...l, key: String(l.id ?? newKey()) })));
@@ -88,9 +141,13 @@ export default function BizFormPage() {
     } catch (e) {
       message.error((e as ApiError).message);
     }
-  }, [docType, id, draft, message]);
+  }, [docType, id, draft, urlDraft, message, t]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    // 刚暂存完把 ?draft= 写回 URL 时,内容已在页面上,不必重新加载
+    if (isNew && urlDraft && urlDraft === loadedDraft.current) return;
+    void load();
+  }, [load, isNew, urlDraft]);
 
   // 带税单据:取财务设置里的默认税码(用于行税码留空时的预览)
   const taxSide = meta?.tax?.side;
@@ -165,10 +222,40 @@ export default function BizFormPage() {
   // —— 保存 / 提交 / 撤回 / 删除 / 下推 ——
   const payload = async () => {
     await form.validateFields();
-    const v = form.getFieldsValue(true);
+    const v = nullHidden(allFields, { ...form.getFieldsValue(true) });
     const body: Record<string, unknown> = { ...v, lines: lines.map(({ key: _k, amount: _a, ...l }) => l) };
     if (doc?._source) body._source = doc._source;
+    if (isNew && draftId) body._draftId = draftId;
     return body;
+  };
+
+  /** 校验失败是否全部是「必填未填」 */
+  const onlyRequiredMissing = (e: unknown) => {
+    const fields = (e as { errorFields?: { errors: string[] }[] }).errorFields;
+    return !!fields?.length && fields.every((f) => f.errors.every((m) => m === t('common.required')));
+  };
+
+  /** 暂存:不做必填校验;已有暂存稿则更新,否则新建并把 URL 换成 ?draft=id */
+  const saveDraft = async () => {
+    setBusy('draft');
+    try {
+      const v = nullHidden(allFields, { ...form.getFieldsValue(true) });
+      const data: Record<string, unknown> = { ...v, lines: lines.map(({ key: _k, amount: _a, ...l }) => l) };
+      if (doc?._source) data._source = doc._source;
+      const r = draftId
+        ? await api<{ id: string; missing: string[] }>(`/drafts/${draftId}`, { method: 'PUT', body: { data } })
+        : await api<{ id: string; missing: string[] }>('/drafts', { body: { docType, data } });
+      message.success(r.missing.length ? t('p2.draftMissing', { n: r.missing.length, fields: r.missing.join('、') }) : t('p2.draftSaved'));
+      setDraftId(r.id);
+      if (r.id !== urlDraft) {
+        loadedDraft.current = r.id;
+        navigate(`/biz/${docType}/new?draft=${r.id}`, { replace: true, state: location.state });
+      }
+    } catch (e) {
+      message.error((e as ApiError).message);
+    } finally {
+      setBusy(null);
+    }
   };
 
   const save = async (silent = false): Promise<string | undefined> => {
@@ -188,6 +275,9 @@ export default function BizFormPage() {
       return docId;
     } catch (e) {
       if (e instanceof ApiError) message.error(e.message + (Array.isArray(e.data) ? `:${(e.data as { path: string }[]).map((x) => x.path).join(', ')}` : ''));
+      else if (isNew && onlyRequiredMissing(e)) {
+        modal.confirm({ title: t('p2.askDraftTitle'), content: t('p2.askDraftContent'), okText: t('p2.askDraftOk'), onOk: saveDraft });
+      }
       return undefined;
     } finally {
       setBusy(null);
@@ -227,9 +317,13 @@ export default function BizFormPage() {
 
   if (!doc || !meta || !md) return <Card><Spin /></Card>;
   const a = doc.actions;
+  const myTask = doc.wf?.myTask;
+  const attachTypes = meta.attachmentTypes ?? [];
+  // 里程碑 data 的键显示名:取各办理阶段的字段定义
+  const dataLabels = Object.fromEntries((meta.stages ?? []).flatMap((x) => (x.fields ?? []).map((f) => [f.key, pickName({ nameZh: f.labelZh, nameEn: f.labelEn })])));
 
   // —— 表头字段 ——
-  const renderField = (f: FieldMeta) => {
+  const renderFieldInner = (f: FieldMeta) => {
     const access = fp[f.key];
     const label = pickName({ nameZh: f.labelZh, nameEn: f.labelEn });
     const span = { xs: 24, md: 12, xl: f.span ?? (f.type === 'textarea' ? 24 : 6) };
@@ -253,17 +347,23 @@ export default function BizFormPage() {
     }
     return (
       <Col key={f.key} {...span}>
-        <Form.Item name={f.key} label={label} rules={f.required && !f.readonly ? [{ required: true, message: t('common.required') }] : undefined}>
+        <Form.Item
+          name={f.key} label={label} rules={(f.required || f.requiredWhenShown) && !f.readonly ? [{ required: true, message: t('common.required') }] : undefined}
+          extra={f.type === 'ref' && f.ref === 'partner' ? <WatchedPartnerRisk form={form} name={f.key} md={md} /> : undefined}
+        >
           <FieldInput f={{ ...f, readonly: f.readonly || access === 'readonly' }} md={md} ownDeptIds={f.key === 'deptId' ? me?.deptIds : undefined} />
         </Form.Item>
       </Col>
     );
   };
 
+  const renderField = (f: FieldMeta) => (f.showWhen ? <WhenShown key={f.key} form={form} f={f}>{renderFieldInner(f)}</WhenShown> : renderFieldInner(f));
+
   const sectionFields = (key: string) => allFields.filter((f) => (f.section ?? 'basic') === key);
 
   // —— 明细列 ——
   const ro = !editing;
+  const hasCreditCol = meta.lineColumns.some((c) => c.key === 'creditNote');
   const cols: ColumnsType<DocLine> = [
     { title: t('common.seq'), width: 56, align: 'center', render: (_, __, i) => i + 1 },
     ...meta.lineColumns.map((c) => ({
@@ -280,8 +380,17 @@ export default function BizFormPage() {
           taxHint = code ? t('taxDoc.defaultHint', { code, rate: tc ? Number(tc.rate) : 0 }) : t('taxDoc.noTax');
         }
         if (taxHint && (ro || c.readonly || fp[c.key] === 'readonly')) return <span className="text-gray-400">{taxHint}</span>;
-        if (ro || c.readonly || fp[c.key] === 'readonly') return <FieldText f={c} value={value} md={md} />;
-        return <FieldInput f={c} md={md} size="small" placeholder={taxHint} value={value} onChange={(v) => patchLine(r.key, { [c.key]: v })} status={c.required && (value === null || value === undefined || value === '') ? 'error' : undefined} />;
+        // 往来单位列:下方带风险提示与履约概况;有「资信情况」列时可一键填入
+        const partnerNote = c.type === 'ref' && c.ref === 'partner'
+          ? <PartnerRiskNote partnerId={value as string | undefined} md={md} onFill={!ro && hasCreditCol ? (text) => patchLine(r.key, { creditNote: text }) : undefined} />
+          : null;
+        if (ro || c.readonly || fp[c.key] === 'readonly') return <><FieldText f={c} value={value} md={md} />{partnerNote}</>;
+        return (
+          <>
+            <FieldInput f={c} md={md} size="small" placeholder={taxHint} value={value} onChange={(v) => patchLine(r.key, { [c.key]: v })} status={c.required && (value === null || value === undefined || value === '') ? 'error' : undefined} />
+            {partnerNote}
+          </>
+        );
       },
     })),
   ];
@@ -294,13 +403,16 @@ export default function BizFormPage() {
         <Typography.Title level={5} style={{ margin: 0 }} className="flex items-center gap-2">
           {pickName(meta)}
           {doc.docNo && <span className="text-gray-400 font-normal" style={{ fontSize: 13 }}>{doc.docNo}</span>}
-          <DocStatusTag status={doc.status} />
+          {doc.wf?.handling
+            ? <Tag color="processing" className="!m-0">{t('p2.handling', { name: pickName(doc.wf.handling) })}</Tag>
+            : <DocStatusTag status={doc.status} />}
         </Typography.Title>
         <div className="flex-1" />
         <Space wrap size={6}>
           <Button icon={<PlusOutlined />} disabled={isNew || !meta.canCreate} onClick={() => navigate(`/biz/${docType}/new`)}>{t('common.add')}</Button>
           <Button icon={<EditOutlined />} disabled={editing || !a?.edit} onClick={() => setEditing(true)}>{t('common.edit')}</Button>
           <Button icon={<CloseOutlined />} disabled={!editing || isNew} onClick={() => load()}>{t('common.cancel')}</Button>
+          {isNew && editing && <Button icon={<SnippetsOutlined />} loading={busy === 'draft'} onClick={saveDraft}>{t('p2.draftBtn')}</Button>}
           <Button icon={<SaveOutlined />} disabled={!editing} loading={busy === 'save'} onClick={() => save()}>{t('common.save')}</Button>
           <Button icon={<DeleteOutlined />} danger disabled={!a?.delete}
             onClick={() => confirmThen(t('common.delete'), t('common.confirmDelete'), async () => { await api(`/biz/${docType}/${id}`, { method: 'DELETE' }); closeTab(location.pathname); navigate(`/biz/${docType}`); }, true)}>
@@ -329,7 +441,10 @@ export default function BizFormPage() {
       </div>
 
       {doc._source && isNew && <Alert className="mt-3" type="info" showIcon title={t('biz.fromSource', { docNo: doc._source.docNo })} />}
-      {a?.approveTaskId && <ApprovePanel taskId={a.approveTaskId} docType={docType} docId={id!} onDone={load} />}
+      <OpinionBar history={history.data} />
+      {myTask && myTask.kind !== 'approve'
+        ? <HandlePanel task={myTask} stage={meta.stages?.find((x) => x.key === myTask.stage)} attachmentTypes={meta.attachmentTypes ?? []} docType={docType} docId={id!} onDone={load} />
+        : a?.approveTaskId && <ApprovePanel taskId={a.approveTaskId} docType={docType} docId={id!} onDone={load} />}
 
       {/* 执行进度 */}
       {!!doc.progress?.length && (
@@ -343,67 +458,80 @@ export default function BizFormPage() {
         </Row>
       )}
 
-      {/* 表头 */}
-      <Form form={form} disabled={!editing} labelCol={{ flex: '118px' }} labelWrap colon={false} className="erp-doc-form">
-        {meta.sections.map((s) => (
-          <DocSection key={s.key} title={pickName({ nameZh: s.titleZh, nameEn: s.titleEn })}>
-            <Row gutter={16}>
-              {sectionFields(s.key).map(renderField)}
-              {s.key === 'basic' && (
-                <Col xs={24} md={12} xl={6}><Form.Item label={t('biz.status')}><Input disabled value={t(`doc.status.${doc.status}`)} /></Form.Item></Col>
-              )}
-              {s.key === meta.sections[meta.sections.length - 1].key && (
-                <Col span={24}><Form.Item name="remark" label={t('biz.remark')}><Input.TextArea maxLength={1000} showCount autoSize={{ minRows: 1, maxRows: 4 }} /></Form.Item></Col>
-              )}
-            </Row>
-          </DocSection>
-        ))}
-
-        {/* 页签 */}
-        <Tabs
-          className="mt-2"
-          items={[
-            ...(meta.lineColumns.length ? [{
-              key: 'lines', label: t('biz.lines'),
-              children: (
-                <>
-                  {editing && (
-                    <Space size={6} className="mb-2 erp-no-print" style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                      <Button size="small" icon={<PlusOutlined />} onClick={addLine}>{t('common.add')}</Button>
-                      <Button size="small" icon={<CopyOutlined />} disabled={!selected.length} onClick={copyLines}>{t('common.copy')}</Button>
-                      <Button size="small" icon={<DeleteOutlined />} disabled={!selected.length} onClick={removeLines}>{t('common.delete')}</Button>
-                      <Button size="small" icon={<ArrowUpOutlined />} disabled={!selected.length} onClick={() => move(-1)}>{t('common.moveUp')}</Button>
-                      <Button size="small" icon={<ArrowDownOutlined />} disabled={!selected.length} onClick={() => move(1)}>{t('common.moveDown')}</Button>
-                    </Space>
-                  )}
-                  <Table<DocLine>
-                    className="erp-lines" size="small" bordered rowKey="key" pagination={false} dataSource={lines} columns={cols}
-                    scroll={{ x: 900 }}
-                    rowSelection={editing ? { selectedRowKeys: selected, onChange: (k) => setSelected(k as string[]), columnWidth: 40 } : undefined}
-                    summary={() => amountIdx < 0 || fp.amount === 'hidden' ? null : (
-                      <Table.Summary.Row>
-                        <Table.Summary.Cell index={0} colSpan={amountIdx + 1 + (editing ? 1 : 0)} align="right">{t('common.total')}</Table.Summary.Cell>
-                        {/* 带税单据:金额列合计按明细金额(与行口径一致),价税合计看表头 */}
-                        <Table.Summary.Cell index={1} align="right">{money(meta.tax ? round2(countedLines.reduce((s, l) => s + lineAmount(l), 0)) : total)}</Table.Summary.Cell>
-                        {meta.lineColumns.slice(amountIdx + 1).map((c, i) => (
-                          <Table.Summary.Cell key={c.key} index={2 + i} align="right">{meta.tax && c.key === 'taxAmount' && fp.taxAmount !== 'hidden' ? money(taxTotals.tax) : null}</Table.Summary.Cell>
-                        ))}
-                      </Table.Summary.Row>
+      {/* 页签:表单 / 流程图 / 附件 / 修改记录(新建页只有表单与附件) */}
+      <Tabs
+        className="mt-2"
+        items={[
+          {
+            key: 'form', label: t('p2.tabForm'),
+            children: (
+              <Form form={form} disabled={!editing} labelCol={{ flex: '118px' }} labelAlign="left" labelWrap colon={false} className="erp-doc-form">
+                {meta.sections.map((s) => (
+                  <DocSection key={s.key} title={pickName({ nameZh: s.titleZh, nameEn: s.titleEn })}>
+                    <Row gutter={16}>
+                      {sectionFields(s.key).map(renderField)}
+                      {s.key === 'basic' && (
+                        <Col xs={24} md={12} xl={6}><Form.Item label={t('biz.status')}><Input disabled value={doc.wf?.handling ? t('p2.handling', { name: pickName(doc.wf.handling) }) : t(`doc.status.${doc.status}`)} /></Form.Item></Col>
+                      )}
+                      {s.key === meta.sections[meta.sections.length - 1].key && (
+                        <Col span={24}><Form.Item name="remark" label={t('biz.remark')}><Input.TextArea maxLength={1000} showCount autoSize={{ minRows: 1, maxRows: 4 }} /></Form.Item></Col>
+                      )}
+                    </Row>
+                  </DocSection>
+                ))}
+                {meta.lineColumns.length > 0 && (
+                  <DocSection title={t('biz.lines')}>
+                    {editing && (
+                      <Space size={6} className="mb-2 erp-no-print" style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                        <Button size="small" icon={<PlusOutlined />} onClick={addLine}>{t('common.add')}</Button>
+                        <Button size="small" icon={<CopyOutlined />} disabled={!selected.length} onClick={copyLines}>{t('common.copy')}</Button>
+                        <Button size="small" icon={<DeleteOutlined />} disabled={!selected.length} onClick={removeLines}>{t('common.delete')}</Button>
+                        <Button size="small" icon={<ArrowUpOutlined />} disabled={!selected.length} onClick={() => move(-1)}>{t('common.moveUp')}</Button>
+                        <Button size="small" icon={<ArrowDownOutlined />} disabled={!selected.length} onClick={() => move(1)}>{t('common.moveDown')}</Button>
+                      </Space>
                     )}
-                  />
-                </>
-              ),
-            }] : []),
-            ...(isNew ? [] : [
-              // 协同页签不受单据只读状态影响
-              { key: 'attachments', label: t('collab.attachments'), children: <ConfigProvider componentDisabled={false}><DocAttachments docType={docType} docId={id!} /></ConfigProvider> },
-              { key: 'comments', label: t('collab.comments'), children: <ConfigProvider componentDisabled={false}><DocComments docType={docType} docId={id!} /></ConfigProvider> },
-              { key: 'links', label: t('collab.links'), children: <DocLinks docType={docType} docId={id!} /> },
-              { key: 'flow', label: t('expense.tabs.flow'), children: <ApprovalTimeline docType={docType} docId={id!} refreshKey={version} /> },
-            ]),
-          ]}
-        />
-      </Form>
+                    <Table<DocLine>
+                      className="erp-lines" size="small" bordered rowKey="key" pagination={false} dataSource={lines} columns={cols}
+                      scroll={{ x: 900 }}
+                      rowSelection={editing ? { selectedRowKeys: selected, onChange: (k) => setSelected(k as string[]), columnWidth: 40 } : undefined}
+                      summary={() => amountIdx < 0 || fp.amount === 'hidden' ? null : (
+                        <Table.Summary.Row>
+                          <Table.Summary.Cell index={0} colSpan={amountIdx + 1 + (editing ? 1 : 0)} align="right">{t('common.total')}</Table.Summary.Cell>
+                          {/* 带税单据:金额列合计按明细金额(与行口径一致),价税合计看表头 */}
+                          <Table.Summary.Cell index={1} align="right">{money(meta.tax ? round2(countedLines.reduce((s, l) => s + lineAmount(l), 0)) : total)}</Table.Summary.Cell>
+                          {meta.lineColumns.slice(amountIdx + 1).map((c, i) => (
+                            <Table.Summary.Cell key={c.key} index={2 + i} align="right">{meta.tax && c.key === 'taxAmount' && fp.taxAmount !== 'hidden' ? money(taxTotals.tax) : null}</Table.Summary.Cell>
+                          ))}
+                        </Table.Summary.Row>
+                      )}
+                    />
+                  </DocSection>
+                )}
+              </Form>
+            ),
+          },
+          ...(isNew ? [] : [{
+            key: 'flow', label: t('p2.tabFlow'),
+            children: (
+              <>
+                <FlowChart history={history.data} milestones={doc.milestones} dataLabels={dataLabels} />
+                <DocSection title={t('p2.approvalRecord')}><ApprovalTimeline docType={docType} docId={id!} refreshKey={version} /></DocSection>
+              </>
+            ),
+          }]),
+          {
+            key: 'attachments', label: t('p2.tabAttach'),
+            children: isNew && !draftId
+              ? <Alert type="info" showIcon title={t('p2.needSaveFirst')} />
+              : <AttachmentGroups docType={isNew ? 'doc_draft' : docType} docId={isNew ? draftId! : id!} types={attachTypes} />,
+          },
+          ...(isNew ? [] : [
+            { key: 'changes', label: t('p2.tabChanges'), children: <ChangesTab docType={docType} docId={id!} refreshKey={version} /> },
+            { key: 'comments', label: t('collab.comments'), children: <DocComments docType={docType} docId={id!} /> },
+            { key: 'links', label: t('collab.links'), children: <DocLinks docType={docType} docId={id!} /> },
+          ]),
+        ]}
+      />
 
       {meta.aiReview && id && <ContractReviewDrawer docType={docType} docId={id} open={reviewOpen} onClose={() => setReviewOpen(false)} />}
 

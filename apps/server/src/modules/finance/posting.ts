@@ -240,7 +240,7 @@ export const POSTING_RULES: Record<string, PostingRule> = {
     const cur = { currency: b.currency, rate: b.rate };
     const aux = { projectId: b.projectId, employeeId: b.ownerId, deptId: b.deptId };
     return {
-      date: b.docDate, summary: `员工借款 ${b.purpose}`, sourceNo: b.docNo, attachments: 0,
+      date: b.paidDate ?? b.docDate, summary: `员工借款 ${b.purpose}`, sourceNo: b.docNo, attachments: 0,
       groups: [{ projectId: b.projectId, lines: [ctx.dr(`借款 ${b.purpose}`, ctx.account('employeeLoan'), b.totalAmount, cur, aux), ctx.cr(`借款 ${b.purpose}`, await ctx.bank(b.currency, b.bankAccountId), b.totalAmount, cur, { projectId: b.projectId })] }],
     };
   },
@@ -315,7 +315,8 @@ export const POSTING_RULES: Record<string, PostingRule> = {
       ctx.dr(`支付 ${p.purpose}`.slice(0, 200), account, p.totalAmount, cur, { deptId: p.deptId, projectId: p.projectId, partnerId: p.payeeId }),
       ctx.cr(`支付 ${p.purpose}`.slice(0, 200), await ctx.bank(p.currency, p.bankAccountId), p.totalAmount, cur, { projectId: p.projectId }),
     ];
-    return { date: p.docDate, summary: `业务支付 ${p.purpose}`.slice(0, 200), sourceNo: p.docNo, attachments: 0, groups: [{ projectId: p.projectId, lines }] };
+    // 流程含出纳付款节点时按实付日期记账
+    return { date: p.paidDate ?? p.docDate, summary: `业务支付 ${p.purpose}`.slice(0, 200), sourceNo: p.docNo, attachments: 0, groups: [{ projectId: p.projectId, lines }] };
   },
 
   /** 保证金付款:借 其他应收款-保证金(往来单位、项目)  贷 银行存款 */
@@ -327,7 +328,7 @@ export const POSTING_RULES: Record<string, PostingRule> = {
       ctx.dr(`支付保证金 ${p.purpose}`.slice(0, 200), ctx.account('deposit'), p.totalAmount, cur, { projectId: p.projectId, partnerId: p.payeeId }),
       ctx.cr(`支付保证金 ${p.purpose}`.slice(0, 200), await ctx.bank(p.currency, p.bankAccountId), p.totalAmount, cur, { projectId: p.projectId }),
     ];
-    return { date: p.docDate, summary: `保证金 ${p.purpose}`.slice(0, 200), sourceNo: p.docNo, attachments: 0, groups: [{ projectId: p.projectId, lines }] };
+    return { date: p.paidDate ?? p.docDate, summary: `保证金 ${p.purpose}`.slice(0, 200), sourceNo: p.docNo, attachments: 0, groups: [{ projectId: p.projectId, lines }] };
   },
 
   /** 退料:借 库存商品  贷 合同履约成本-材料费(按原出库单价冲减) */
@@ -355,10 +356,15 @@ export const POSTING_RULES: Record<string, PostingRule> = {
     const mc = await ctx.db.mainContract.findUnique({ where: { id: m.contractId } });
     const cur = { currency: m.currency, rate: m.rate };
     const aux = { projectId: m.projectId, contractCode: mc?.contractCode ?? null, partnerId: mc?.clientId ?? null };
-    const lines = [ctx.dr(`业主计量 ${m.period} - 应收工程款`, ctx.account('ar'), m.netAmount, cur, aux)];
-    if (m.retentionAmount.gt(0)) lines.push(ctx.dr(`业主计量 ${m.period} - 质保金`, ctx.account('retentionReceivable'), m.retentionAmount, cur, aux));
-    lines.push(ctx.cr(`业主计量 ${m.period} - 工程收入`, ctx.account('revenueEng'), m.totalAmount, cur, { projectId: m.projectId, contractCode: aux.contractCode }));
-    return { date: m.docDate, summary: `业主计量 ${m.period}`, sourceNo: m.docNo, attachments: 0, groups: [{ projectId: m.projectId, lines }] };
+    // 业主签认后按签认金额确认(质保金按原比例折算);未签认按报审金额
+    // ponytail: 明细工程量仍是报审量,签认差额只体现在金额上;需要按签认量回写清单时再加签认明细
+    const total = m.confirmedAmount ?? m.totalAmount;
+    const retention = m.confirmedAmount && m.totalAmount.gt(0) ? m.retentionAmount.mul(m.confirmedAmount).div(m.totalAmount).toDecimalPlaces(2) : m.retentionAmount;
+    const net = total.sub(retention);
+    const lines = [ctx.dr(`业主计量 ${m.period} - 应收工程款`, ctx.account('ar'), net, cur, aux)];
+    if (retention.gt(0)) lines.push(ctx.dr(`业主计量 ${m.period} - 质保金`, ctx.account('retentionReceivable'), retention, cur, aux));
+    lines.push(ctx.cr(`业主计量 ${m.period} - 工程收入`, ctx.account('revenueEng'), total, cur, { projectId: m.projectId, contractCode: aux.contractCode }));
+    return { date: m.confirmedDate ?? m.docDate, summary: `业主计量 ${m.period}`, sourceNo: m.docNo, attachments: 0, groups: [{ projectId: m.projectId, lines }] };
   },
 
   /** 对下结算(确认分包成本):借 合同履约成本-分包  贷 应付账款(净额)+ 应付质保金 */
@@ -424,7 +430,7 @@ async function fundRule(ctx: PostingContext, id: string, kind: 'receipt' | 'paym
     const cur = { currency: f.currency, rate: f.rate };
     const aux = { projectId: dp?.projectId ?? null, partnerId: f.partnerId };
     const lines = [ctx.dr('保证金退回', await ctx.bank(f.currency, f.bankAccountId), f.totalAmount, cur, { projectId: aux.projectId }), ctx.cr('保证金退回', ctx.account('deposit'), f.totalAmount, cur, aux)];
-    return { date: f.docDate, summary: `保证金退回 ${f.docNo}`, sourceNo: f.docNo, attachments: 0, groups: [{ projectId: aux.projectId, lines }] };
+    return { date: f.paidDate ?? f.docDate, summary: `保证金退回 ${f.docNo}`, sourceNo: f.docNo, attachments: 0, groups: [{ projectId: aux.projectId, lines }] };
   } else if (f.sourceType === 'sub_settlement') {
     const s = f.sourceId ? await ctx.db.subSettlement.findUnique({ where: { id: f.sourceId } }) : null;
     projectId = s?.projectId ?? null;
@@ -448,5 +454,5 @@ async function fundRule(ctx: PostingContext, id: string, kind: 'receipt' | 'paym
       ctx.cr('付款', bank, net, cur, { projectId }),
       ...(tc ? [ctx.cr(`代扣预提税 ${tc.nameZh}`, tc.glAccountCode, f.whtAmount, cur, whtAux)] : []),
     ];
-  return { date: f.docDate, summary: `${kind === 'receipt' ? '收款' : '付款'} ${f.docNo}`, sourceNo: f.docNo, attachments: 0, groups: [{ projectId, lines }] };
+  return { date: f.paidDate ?? f.docDate, summary: `${kind === 'receipt' ? '收款' : '付款'} ${f.docNo}`, sourceNo: f.docNo, attachments: 0, groups: [{ projectId, lines }] };
 }

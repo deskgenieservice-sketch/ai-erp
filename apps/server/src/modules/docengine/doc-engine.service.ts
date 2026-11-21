@@ -110,7 +110,19 @@ export class DocEngineService {
       stages: this.stagesOf(def).map((st) => ({ key: st.key, nameZh: st.nameZh, nameEn: st.nameEn, kind: st.kind })),
       onStage: (db, id, input) => this.onStage(def, db, id, input),
       postOn: def.postOn,
+      flowIncludes: (id, event) => this.flowIncludes(def, id, event),
     });
+  }
+
+  /**
+   * 该单据(最近一次)流程里是否有会产生某里程碑的节点 —— 下推门槛、记账时点只在流程真的配置了对应节点时生效,
+   * 没配签订 / 付款节点的公司仍按「审批通过」处理
+   */
+  async flowIncludes(def: DocDef, docId: string, event: string) {
+    const inst = await this.prisma.wfInstance.findFirst({ where: { docType: def.code, docId }, orderBy: { createdAt: 'desc' }, select: { steps: true } });
+    const list = (inst?.steps as { list?: { kind?: string; stage?: string | null }[] } | null)?.list ?? [];
+    const stages = this.stagesOf(def);
+    return list.some((st) => st.kind && st.kind !== 'approve' && st.stage && (stages.find((x) => x.key === st.stage)?.event ?? st.stage) === event);
   }
 
   /** 单据可用的办理阶段:自身声明的 + 通用阶段(同 key 以自身为准) */
@@ -253,7 +265,7 @@ export class DocEngineService {
     const pendingTask = await this.wf.pendingTaskFor(def.code, id, user.id);
     const progress = await this.wf.docProgress(def.code, id, user.id);
     const milestones = await this.docEvents.list(this.prisma, def.code, id);
-    const pushable = doc.status === 'approved' && (!def.pushRequires || (await this.docEvents.reached(this.prisma, def.code, id, def.pushRequires)));
+    const pushable = doc.status === 'approved' && (!def.pushRequires || !(await this.flowIncludes(def, id, def.pushRequires)) || (await this.docEvents.reached(this.prisma, def.code, id, def.pushRequires)));
     const isOwner = doc.createdById === user.id;
     const canCreate = hasPerm(user, `${def.perm}:create`);
     const out = fp.mask(def.code, this.serialize(doc));
@@ -338,7 +350,7 @@ export class DocEngineService {
     if (def.lineSchema) {
       let rawLines = z.array(z.unknown()).max(1000).parse(bodyObj.lines ?? []);
       if (def.dropZeroQty) rawLines = rawLines.filter((l) => Number((l as Record<string, unknown>).qty ?? 0) !== 0);
-      if (!rawLines.length) throw new BizException('doc.noLines');
+      if (!rawLines.length && !def.linesOptional) throw new BizException('doc.noLines');
       const oldLines = new Map<string, Record<string, unknown>>([
         ...(old?.lines ?? []).map((l) => [String(l.id), this.serialize(l)] as [string, Record<string, unknown>]),
         // 下推的明细按来源行匹配
@@ -358,7 +370,8 @@ export class DocEngineService {
         if (!def.totalFlag || l[def.totalFlag]) total = total.add(amount);
         return { ...l, seq: i + 1, qty, price, amount };
       });
-    } else if (def.amountFromHeader) {
+    }
+    if (def.amountFromHeader) {
       total = D(z.coerce.number().positive().parse(merged.totalAmount)).toDecimalPlaces(2);
     }
     // 业务日期字段:字符串 → Date
@@ -468,6 +481,13 @@ export class DocEngineService {
       if (doc.createdById !== user.id) throw new BizException('doc.notOwner', 403);
       if (!EDITABLE.includes(doc.status)) throw new BizException('doc.notEditable');
       await def.validate?.(tx, doc);
+      // 黑名单往来单位不能发起业务单据
+      const partnerIds = def.fields.filter((f) => f.ref === 'partner' && doc[f.key]).map((f) => String(doc[f.key]));
+      for (const l of doc.lines ?? []) for (const c of def.lineColumns ?? []) if (c.ref === 'partner' && l[c.key]) partnerIds.push(String(l[c.key]));
+      if (partnerIds.length) {
+        const bad = await tx.partner.findFirst({ where: { id: { in: partnerIds }, riskLevel: 'blacklist' }, select: { nameZh: true } });
+        if (bad) throw new BizException('doc.partnerBlacklisted', 400, { name: bad.nameZh });
+      }
       const required = this.attachmentTypesOf(def).filter((a) => a.requiredOnSubmit && !a.stage);
       if (required.length) {
         const have = new Set((await tx.attachment.findMany({ where: { docType: def.code, docId: id, category: { in: required.map((a) => a.key) } }, select: { category: true } })).map((a) => a.category));
@@ -479,7 +499,11 @@ export class DocEngineService {
         amount: D(doc.baseAmount), currency: 'CNY', initiator: user, deptId: String(doc.deptId), ccUserIds,
         facts: this.facts(doc),
       });
-      await this.delegate(def, tx).update({ where: { id }, data: { status: 'approving', wfInstanceId: inst.id } });
+      // 流程没有审批节点(第一个就是经办)时发起即批复,单据状态已由批复回调置为已审批
+      await this.delegate(def, tx).update({ where: { id }, data: inst.approvedAt ? { wfInstanceId: inst.id } : { status: 'approving', wfInstanceId: inst.id } });
+      return inst;
+    }).then((inst) => {
+      if (inst.approvedAt) this.events.emit('workflow.finished', { instanceId: inst.id, docType: def.code, docId: id, result: 'approved' });
     });
     await this.afterChange(def, user, id, `${def.code}.submit`, { ccUserIds });
     return true;
@@ -511,7 +535,7 @@ export class DocEngineService {
     const src = await this.load(srcDef, id);
     if (!src) throw new BizException('common.notFound', 404);
     if (src.status !== 'approved') throw new BizException('doc.pushNeedApproved');
-    if (srcDef.pushRequires && !(await this.docEvents.reached(this.prisma, srcDef.code, id, srcDef.pushRequires))) {
+    if (srcDef.pushRequires && (await this.flowIncludes(srcDef, id, srcDef.pushRequires)) && !(await this.docEvents.reached(this.prisma, srcDef.code, id, srcDef.pushRequires))) {
       const st = this.stagesOf(srcDef).find((x) => (x.event ?? x.key) === srcDef.pushRequires);
       throw new BizException('doc.pushNeedMilestone', 400, { name: st?.nameZh ?? srcDef.pushRequires });
     }

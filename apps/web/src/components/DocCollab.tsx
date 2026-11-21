@@ -12,6 +12,9 @@ import { useApi } from '../utils/useApi';
 
 interface DocRef { docType: string; docId: string }
 
+/** 附件组件的可选分组参数:category 指定上传分类并只列该分类;excludeCategories 只列不属于这些分类的文件;taskId 随上传提交 */
+interface AttachmentScope { category?: string; excludeCategories?: string[]; taskId?: string; compact?: boolean; readOnly?: boolean }
+
 export function formatSize(n: number) {
   if (n < 1024) return `${n} B`;
   if (n < 1024 ** 2) return `${(n / 1024).toFixed(1)} KB`;
@@ -20,20 +23,21 @@ export function formatSize(n: number) {
 
 // ---------------- 附件 ----------------
 
-interface AttachmentRow { id: string; fileName: string; size: number; mime: string; createdAt: string; uploadedById: string; uploader?: Named }
+interface AttachmentRow { id: string; fileName: string; size: number; mime: string; createdAt: string; uploadedById: string; uploader?: Named; category?: string | null; taskId?: string | null }
 
-export function DocAttachments({ docType, docId }: DocRef) {
+export function DocAttachments({ docType, docId, category, excludeCategories, taskId, compact, readOnly }: DocRef & AttachmentScope) {
   const { t } = useTranslation();
   const { me } = useAuth();
   const { message } = App.useApp();
   const [busy, setBusy] = useState(false);
   const list = useApi(() => api<AttachmentRow[]>('/attachments', { query: { docType, docId } }), [docType, docId]);
+  const rows = (list.data ?? []).filter((a) => (!category || a.category === category) && (!excludeCategories || !a.category || !excludeCategories.includes(a.category)));
 
   const onUpload = async (file: File) => {
     if (file.size > 20 * 1024 * 1024) { message.error(t('collab.uploadHint')); return false; }
     setBusy(true);
     try {
-      await upload('/attachments', file, { docType, docId });
+      await upload('/attachments', file, { docType, docId, ...(category ? { category } : {}), ...(taskId ? { taskId } : {}) });
       await list.reload();
     } catch (e) {
       message.error((e as ApiError).message);
@@ -45,15 +49,17 @@ export function DocAttachments({ docType, docId }: DocRef) {
 
   return (
     <div>
-      <Space className="mb-2 erp-no-print">
-        <Upload beforeUpload={onUpload} showUploadList={false} multiple>
-          <Button icon={<UploadOutlined />} loading={busy}>{t('collab.upload')}</Button>
-        </Upload>
-        <Typography.Text type="secondary">{t('collab.uploadHint')}</Typography.Text>
-      </Space>
+      {!readOnly && (
+        <Space className="mb-2 erp-no-print" wrap>
+          <Upload beforeUpload={onUpload} showUploadList={false} multiple>
+            <Button icon={<UploadOutlined />} loading={busy}>{t('collab.upload')}</Button>
+          </Upload>
+          {!compact && <Typography.Text type="secondary">{t('collab.uploadHint')}</Typography.Text>}
+        </Space>
+      )}
       <Table<AttachmentRow>
-        size="small" rowKey="id" pagination={false} loading={list.loading} dataSource={list.data ?? []}
-        locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} /> }}
+        size="small" rowKey="id" pagination={false} loading={list.loading} dataSource={rows} showHeader={!compact}
+        locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} /> }} scroll={{ x: 'max-content' }}
         columns={[
           { title: t('collab.attachments'), render: (_, a) => <span><PaperClipOutlined /> {a.fileName}</span> },
           { title: t('collab.size'), width: 100, align: 'right', render: (_, a) => formatSize(a.size) },

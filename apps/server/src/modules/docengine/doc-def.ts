@@ -12,7 +12,7 @@ import type { AuthUser } from '../../common/auth';
 export type FieldType = 'text' | 'textarea' | 'number' | 'money' | 'date' | 'select' | 'ref' | 'boolean';
 
 /** 引用类型:主数据或上游单据;'doc:@字段名' 表示单据类型取自该字段(如收付款单的 sourceType) */
-export type RefType = 'partner' | 'item' | 'project' | 'warehouse' | 'dept' | 'user' | 'position' | 'currency' | 'expenseAccount' | 'bankAccount' | 'taxCode' | `doc:${string}`;
+export type RefType = 'partner' | 'item' | 'project' | 'warehouse' | 'dept' | 'company' | 'user' | 'position' | 'currency' | 'expenseAccount' | 'bankAccount' | 'taxCode' | `doc:${string}`;
 
 export interface FieldMeta {
   key: string;
@@ -34,6 +34,10 @@ export interface FieldMeta {
   width?: number;
   /** 数字精度(明细列) */
   precision?: number;
+  /** 条件显示:另一字段等于某值时才显示(如勾选「补充合同」才显示原合同);隐藏时前端不提交该字段 */
+  showWhen?: { field: string; equals?: unknown; notEquals?: unknown };
+  /** 条件必填:与 showWhen 同时使用时,显示即必填(服务端在 validate 里同样校验) */
+  requiredWhenShown?: boolean;
 }
 
 export interface SectionMeta {
@@ -131,8 +135,10 @@ export interface DocDef {
   tax?: { side: TaxSide };
   /** 整单明细派生(异步、可读库):在逐行校验与 computeLine 之后执行,返回的每行须含 qty 与 price,金额由引擎重算 */
   computeLines?: (db: Prisma.TransactionClient, header: Record<string, unknown>, lines: Record<string, unknown>[]) => Promise<Record<string, unknown>[]>;
-  /** 明细没有数量/单价/金额(如进度计划的任务),单据金额为 0 */
+  /** 明细没有数量/单价/金额(如进度计划的任务),单据金额为 0(amountFromHeader 时取表头金额) */
   plainLines?: boolean;
+  /** 明细可以为空(如合同审批单的当事方) */
+  linesOptional?: boolean;
   /** 只有该布尔列为真的明细计入单据金额(如询价单只计中标行) */
   totalFlag?: string;
   /** 保存时剔除数量为 0 的明细(计量/结算下推会带出全部清单行,只保留本期有量的) */

@@ -20,13 +20,11 @@ body {
 }
 
 /* —— 单据通用样式(对应样例的"基本信息/业务信息"分组)—— */
+/* 分区标题:主题色加粗文字 + 下方 2px 主题色横线贯穿(参考国内 OA 单据版式) */
 .erp-section-title {
   display: flex; align-items: center; justify-content: space-between;
-  padding: 6px 12px; margin: 12px 0 10px; cursor: pointer; user-select: none;
-  background: var(--erp-section-bg); font-weight: 600; border-radius: var(--erp-radius);
-}
-.erp-section-title::before {
-  content: ""; width: 3px; height: 14px; background: var(--erp-primary); margin-right: 8px; border-radius: 2px;
+  padding: 4px 2px; margin: 14px 0 12px; cursor: pointer; user-select: none;
+  color: var(--erp-primary); font-weight: 700; border-bottom: 2px solid var(--erp-primary);
 }
 .erp-doc-form .ant-form-item { margin-bottom: 12px; }
 .erp-doc-form .ant-form-item-label > label { color: #555; }

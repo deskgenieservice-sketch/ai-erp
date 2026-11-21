@@ -73,6 +73,26 @@ export async function seedOrg(prisma: PrismaClient) {
   for (const [docType, nameZh, nameEn, steps] of flows) {
     await prisma.wfDefinition.upsert({ where: { docType }, update: {}, create: { docType, nameZh, nameEn, steps: steps as Prisma.InputJsonValue } });
   }
+
+  // —— 合同审批单示范流程:审批 → 用印(合同章保管人)→ 承办人签订(上传签署版 + 签订日期)→ 综合办公室负责人备案 ——
+  // 只在仍是旧版纯审批流程时升级,已按新版配置或用户自己改过的不覆盖
+  const ca = await prisma.wfDefinition.findUnique({ where: { docType: 'contract_approval' } });
+  const caSteps = (ca?.steps ?? []) as { kind?: string }[];
+  if (!ca || !caSteps.some((st) => st.kind && st.kind !== 'approve')) {
+    const fin = { key: 'finance', nameZh: '财务审核', nameEn: 'Finance Review', assignee: { type: 'role', value: 'finance', mode: 'any' } };
+    const steps = [
+      leader, fin,
+      { ...ceo, condition: { field: 'baseAmount', op: '>', value: 500000 } },
+      { key: 'seal', nameZh: '合同用印', nameEn: 'Apply Contract Seal', kind: 'handle', stage: 'seal', actionZh: '确认已用印', actionEn: 'Sealed', assignee: { type: 'sealKeeper', value: 'contract', mode: 'any' } },
+      { key: 'sign', nameZh: '承办人签订', nameEn: 'Sign', kind: 'handle', stage: 'sign', actionZh: '确认签订', actionEn: 'Confirm Signing', assignee: { type: 'initiator' } },
+      { key: 'file', nameZh: '合同备案', nameEn: 'File', kind: 'file', stage: 'file', actionZh: '确认备案', actionEn: 'Confirm Filing', assignee: { type: 'deptLeaderOf', value: 'OFF' } },
+    ];
+    await prisma.wfDefinition.upsert({
+      where: { docType: 'contract_approval' },
+      update: { steps: steps as Prisma.InputJsonValue },
+      create: { docType: 'contract_approval', nameZh: '合同审批', nameEn: 'Contract Approval', steps: steps as Prisma.InputJsonValue },
+    });
+  }
 }
 
 // 直接执行

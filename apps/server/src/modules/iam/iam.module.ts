@@ -444,6 +444,12 @@ export class IamModule implements OnModuleInit {
         });
       },
     });
+    // 个人签名图片(打印审批单时显示在各节点意见旁):本人上传,所有登录用户可查看
+    this.registry.registerDocType({
+      code: 'user_signature', nameZh: '个人签名', nameEn: 'Signature', prefix: 'QM',
+      route: () => '/profile',
+      canViewByScope: async () => true,
+    });
     // 员工证件挂附件(证件扫描件):本人或人事可见
     this.registry.registerDocType({
       code: 'employee_document', nameZh: '员工证件', nameEn: 'Employee Document', prefix: 'ZJ',

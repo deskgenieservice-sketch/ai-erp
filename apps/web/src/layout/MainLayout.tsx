@@ -1,7 +1,7 @@
 // 主框架:顶栏(Logo/应用中心/搜索/语言/待办/用户)+ 左侧菜单 + 多页签 + 内容区 + 水印 + AI 助手
 // 样式全部来自主题变量,管理员改主题后整体联动
 import {
-  AppstoreOutlined, DownOutlined, GlobalOutlined, KeyOutlined, LogoutOutlined, MenuFoldOutlined,
+  AppstoreOutlined, DownOutlined, EditOutlined, GlobalOutlined, KeyOutlined, LogoutOutlined, MenuFoldOutlined,
   MenuUnfoldOutlined, QuestionCircleOutlined,
 } from '@ant-design/icons';
 import { Avatar, Dropdown, Layout, Menu, Spin, Tooltip, Watermark } from 'antd';
@@ -109,11 +109,12 @@ export default function MainLayout() {
           <Dropdown
             menu={{
               items: [
+                { key: 'profile', icon: <EditOutlined />, label: t('p2.mySignature') },
                 { key: 'password', icon: <KeyOutlined />, label: t('menu.changePassword') },
                 { type: 'divider' },
                 { key: 'logout', icon: <LogoutOutlined />, label: t('common.logout'), danger: true },
               ],
-              onClick: ({ key }) => (key === 'logout' ? logout() : navigate('/account/password')),
+              onClick: ({ key }) => (key === 'logout' ? logout() : navigate(key === 'profile' ? '/profile' : '/account/password')),
             }}
           >
             <span className="flex items-center gap-2 cursor-pointer">

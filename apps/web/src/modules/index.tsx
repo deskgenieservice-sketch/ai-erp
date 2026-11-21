@@ -20,6 +20,8 @@ const PlannedPage = lazy(() => import('../pages/PlannedPage'));
 const SearchPage = lazy(() => import('../pages/SearchPage'));
 const MessagesPage = lazy(() => import('../pages/MessagesPage'));
 const ChangePasswordPage = lazy(() => import('../pages/ChangePasswordPage'));
+const ProfilePage = lazy(() => import('../pages/ProfilePage'));
+const DraftRedirectPage = lazy(() => import('../pages/DraftRedirectPage'));
 const OrgPage = lazy(() => import('./admin/OrgPage'));
 const UserPage = lazy(() => import('./admin/UserPage'));
 const RolePage = lazy(() => import('./admin/RolePage'));
@@ -57,6 +59,7 @@ const PrintTemplatesPage = lazy(() => import('./admin/PrintTemplatesPage'));
 const IntegrationPage = lazy(() => import('./admin/IntegrationPage'));
 const PositionPage = lazy(() => import('./admin/PositionPage'));
 const DirectoryPage = lazy(() => import('./office/DirectoryPage'));
+const ContractLedgerPage = lazy(() => import('./contracts/ContractLedgerPage'));
 const SealPage = lazy(() => import('./office/SealPage'));
 const EmployeeDocumentPage = lazy(() => import('./hr/EmployeeDocumentPage'));
 
@@ -108,6 +111,7 @@ const flow: FrontModule = {
     { path: '/flow/done', element: <FlowListPage mode="done" />, titleKey: 'menu.done' },
     { path: '/flow/mine', element: <FlowListPage mode="mine" />, titleKey: 'menu.mine' },
     { path: '/flow/cc', element: <FlowListPage mode="cc" />, titleKey: 'menu.cc' },
+    { path: '/flow/drafts', element: <FlowListPage mode="drafts" />, titleKey: 'p2.tabDrafts' },
     { path: '/flow/delegation', element: <FlowListPage mode="delegation" />, titleKey: 'org2.delTab' },
     { path: '/flow/launch', element: <LaunchPage />, titleKey: 'menu.launch' },
     { path: '/messages', element: <MessagesPage />, titleKey: 'menu.messages' },
@@ -119,6 +123,8 @@ const common: FrontModule = {
   routes: [
     { path: '/search', element: <SearchPage />, titleKey: 'menu.search' },
     { path: '/account/password', element: <ChangePasswordPage />, titleKey: 'menu.changePassword' },
+    { path: '/profile', element: <ProfilePage />, titleKey: 'p2.mySignature' },
+    { path: '/drafts/:id', element: <DraftRedirectPage />, titleKey: 'p2.tabDrafts' },
   ],
 };
 
@@ -260,6 +266,7 @@ const office: FrontModule = {
     key: 'office', labelKey: 'menu.office', icon: <SolutionOutlined />,
     children: [
       { key: 'directory', labelKey: 'org2.menuDirectory', path: '/directory' },
+      { key: 'contract-ledger', labelKey: 'ctr.menuLedger', path: '/contracts/ledger' },
       { key: 'office-seals', labelKey: 'org2.menuSeals', path: '/office/seals' },
       { key: 'hr-docs', labelKey: 'org2.menuDocs', path: '/hr/employee-documents' },
       ...OA_DOCS.map((d) => ({ key: `biz-${d.code}`, labelKey: `doctype.${d.code}`, path: `/biz/${d.code}`, perm: `${d.perm}:view` })),
@@ -267,6 +274,7 @@ const office: FrontModule = {
   }],
   routes: [
     { path: '/directory', element: <DirectoryPage />, titleKey: 'org2.menuDirectory' },
+    { path: '/contracts/ledger', element: <ContractLedgerPage />, titleKey: 'ctr.menuLedger' },
     { path: '/office/seals', element: <SealPage />, titleKey: 'org2.menuSeals' },
     { path: '/hr/employee-documents', element: <EmployeeDocumentPage />, titleKey: 'org2.menuDocs' },
   ],
