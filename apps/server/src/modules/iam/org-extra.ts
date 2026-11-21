@@ -169,12 +169,16 @@ export class DirectoryController {
           id: true, username: true, nameZh: true, nameEn: true, deptId: true, phone: true, email: true, position: true,
           partTimeDepts: { select: { deptId: true } },
           positions: { select: { isPrimary: true, position: { select: { id: true, nameZh: true, nameEn: true, deptId: true } } } },
+          roles: { select: { role: { select: { code: true } } } },
         },
       }),
     ]);
+    // 只挂系统管理类角色(超级管理员、三员)的账号不是业务联系人,不进通讯录
+    const SYSTEM_ROLES = ['super_admin', 'sysadmin', 'secadmin', 'auditor'];
+    const people = users.filter((u) => !u.roles.length || u.roles.some((r) => !SYSTEM_ROLES.includes(r.role.code)));
     return {
       orgs,
-      users: users.map(({ partTimeDepts, positions, ...x }) => ({
+      users: people.map(({ partTimeDepts, positions, roles: _r, ...x }) => ({
         ...x,
         partTimeDeptIds: partTimeDepts.map((p) => p.deptId),
         positions: positions.map((p) => ({ ...p.position, isPrimary: p.isPrimary })).sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary)),

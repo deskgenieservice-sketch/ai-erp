@@ -1,7 +1,8 @@
-// 内部通信:左侧会话列表 + 右侧消息区;手机宽度下两栏切换显示
+// 内部通信(类似微信的左右两栏):左栏「消息 / 通讯录」切换,右栏对话窗口;手机宽度下两栏切换显示
+// 通讯录里点某个人 = 发起(或取回已有的)单聊并在右栏打开
 // 实时:复用顶栏角标那条 SSE(layout/unreadStore),收到推送就刷新;没有 SSE 时每 15 秒轮询
 import { ArrowLeftOutlined, FileAddOutlined, PaperClipOutlined, PlusOutlined, SearchOutlined, SendOutlined, TeamOutlined } from '@ant-design/icons';
-import { App, Avatar, Badge, Button, Card, Empty, Grid, Input, Spin, Tag, Tooltip, Upload, theme } from 'antd';
+import { App, Avatar, Badge, Button, Card, Empty, Grid, Input, Segmented, Spin, Tag, Tooltip, Upload, theme } from 'antd';
 import dayjs from 'dayjs';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -11,6 +12,7 @@ import { useAuth } from '../../auth/AuthProvider';
 import { refreshUnread, useUnread } from '../../layout/unreadStore';
 import { pickName } from '../../utils/format';
 import { useApi } from '../../utils/useApi';
+import { ContactList, DirUser } from './ContactList';
 import { MembersModal, MessageBubble, NewChatModal, SendDocModal } from './parts';
 import { Conv, convName, firstChar, listTime, Member, Msg, PAGE } from './types';
 
@@ -18,8 +20,11 @@ const KIND_TAG: Record<string, string> = { direct: 'default', group: 'blue', dep
 
 interface SearchHit { id: string; conversationId: string; content: string; createdAt: string }
 
-export default function ImPage() {
+export default function ImPage({ defaultTab = 'chats' }: { defaultTab?: 'chats' | 'contacts' }) {
   const { t } = useTranslation();
+  const { message } = App.useApp();
+  const [tab, setTab] = useState<'chats' | 'contacts'>(defaultTab);
+  const [opening, setOpening] = useState<string | null>(null);
   const { token } = theme.useToken();
   const screens = Grid.useBreakpoint();
   const mobile = !screens.md;
@@ -54,8 +59,34 @@ export default function ImPage() {
 
   const convOf = (id: string) => list.find((c) => c.id === id);
 
+  // 通讯录点人:取回或新建单聊,刷新会话列表后在右栏打开
+  const pickContact = async (u: DirUser) => {
+    if (opening) return;
+    setOpening(u.id);
+    try {
+      const { id } = await api<{ id: string }>('/im/direct', { body: { userId: u.id } });
+      await convs.reload();
+      select(id);
+    } catch (e) {
+      message.error((e as Error).message);
+    } finally {
+      setOpening(null);
+    }
+  };
+
   const listPane = (
     <div className="flex flex-col h-full" style={{ borderRight: mobile ? undefined : `1px solid ${token.colorBorderSecondary}` }}>
+      <div className="px-2 pt-2">
+        <Segmented
+          block value={tab} onChange={(v) => setTab(v as 'chats' | 'contacts')}
+          options={[{ value: 'chats', label: t('im.title') }, { value: 'contacts', label: t('org2.dirTitle') }]}
+        />
+      </div>
+      {tab === 'contacts' ? (
+        <div className="flex-1 min-h-0 pt-2">
+          <ContactList activePeerId={active?.kind === 'direct' ? active.peerId : null} opening={opening} onPick={pickContact} />
+        </div>
+      ) : (<>
       <div className="p-2 flex gap-2">
         <Input
           allowClear prefix={<SearchOutlined />} placeholder={t('im.searchPh')} value={q}
@@ -98,6 +129,7 @@ export default function ImPage() {
           );
         })}
       </div>
+      </>)}
     </div>
   );
 
@@ -118,7 +150,7 @@ export default function ImPage() {
   );
 }
 
-function ChatPane({ conv, signal, mobile, onBack, onRead, onRefresh }: {
+export function ChatPane({ conv, signal, mobile, onBack, onRead, onRefresh }: {
   conv: Conv; signal: number; mobile: boolean; onBack: () => void; onRead: () => void; onRefresh: () => void;
 }) {
   const { t } = useTranslation();
