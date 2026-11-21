@@ -2717,3 +2717,21 @@ model DocCompare {
 
   @@index([docType, docId])
 }
+
+/// 数据中心:保存的报表(可共享、可订阅定时推送到站内消息)
+model SavedReport {
+  id         String    @id @default(cuid())
+  ownerId    String
+  name       String
+  /// events 里程碑统计 / asof 截至某日 / efficiency 审批效率 / hr 人事 / ledger 合同台账 / ask 自助查数
+  kind       String
+  config     Json
+  shared     Boolean   @default(false)
+  /// none / weekly(每周一)/ monthly(每月 1 日)
+  schedule   String    @default("none")
+  lastSentAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@index([ownerId])
+}

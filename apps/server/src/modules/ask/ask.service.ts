@@ -32,7 +32,7 @@ interface Dataset {
   code: string; nameZh: string; nameEn: string; perm: string; resource: string;
   from: string; columns: Column[];
   /** 数据范围用到的列 */
-  scope: { owner: string[]; dept: string; project?: string; status: string };
+  scope: { owner: string[]; dept: string; project?: string; status?: string };
 }
 
 // label:分组时显示的名称;search:按名称筛选时匹配的文本(编码 + 中英文名)
@@ -155,6 +155,55 @@ export class AskService {
       ].map((c) => (c.key === 'status' ? { ...c, options: STATUS_OPTIONS } : c)),
       scope: { owner: ['createdById', 'claimantId'], dept: 'deptId', project: undefined, status: 'status' },
     });
+    // 单据里程碑:某段时间提交 / 批复 / 签订 / 付款……了多少(数据中心权限,全公司口径)
+    const E = (key: string, labelZh: string, labelEn: string, type: ColType, ref?: string, expr?: string, options?: Column['options']): Column => {
+      const c: Column = { key, labelZh, labelEn, type, expr: expr ?? `t.${q(key)}`, options };
+      if (ref) {
+        const alias = `j_${key}`;
+        c.label = {
+          expr: REF_JOIN[ref].label.replace(/\{a\}/g, alias), search: REF_JOIN[ref].search.replace(/\{a\}/g, alias),
+          join: `LEFT JOIN ${q(REF_JOIN[ref].table)} ${alias} ON ${alias}.${q(REF_JOIN[ref].key ?? 'id')} = ${c.expr}`,
+        };
+      }
+      return c;
+    };
+    const docTypeOptions = this.engine.listDefs().map((d) => ({ value: d.code, labelZh: d.nameZh, labelEn: d.nameEn }));
+    const eventOptions = [['submitted', '提交', 'Submitted'], ['approved', '批复', 'Approved'], ['rejected', '驳回', 'Rejected'], ['withdrawn', '撤回', 'Withdrawn'], ['completed', '完结', 'Completed'],
+      ['signed', '签订', 'Signed'], ['sealed', '用印', 'Sealed'], ['filed', '备案', 'Filed'], ['paid', '付款 / 到账', 'Paid'], ['confirmed', '签认', 'Confirmed'], ['returned', '退回重办', 'Returned']]
+      .map(([value, labelZh, labelEn]) => ({ value, labelZh, labelEn }));
+    out.push({
+      code: 'doc_event', nameZh: '单据里程碑', nameEn: 'Document Milestones', perm: 'data:center', resource: 'doc_event',
+      from: `"DocEvent" t`,
+      columns: [
+        E('docType', '单据类型', 'Document Type', 'select', undefined, undefined, docTypeOptions),
+        E('docNo', '单据编号', 'Doc No.', 'text'),
+        E('event', '里程碑', 'Milestone', 'select', undefined, undefined, eventOptions),
+        E('at', '发生时间', 'Time', 'date'),
+        E('deptId', '部门', 'Department', 'ref', 'dept'),
+        E('userId', '经办人', 'Handled By', 'ref', 'user'),
+        E('currency', '原币币种', 'Currency', 'text'),
+        E('amount', '原币金额', 'Amount', 'number'),
+        E('baseAmount', '本位币金额', 'Base Amount', 'number'),
+      ],
+      scope: { owner: ['userId'], dept: 'deptId' },
+    });
+    // 审批记录:各节点 / 处理人的处理时长(数据中心权限)
+    out.push({
+      code: 'wf_task', nameZh: '审批记录', nameEn: 'Approval Tasks', perm: 'data:center', resource: 'wf_task',
+      from: `"WfTask" t JOIN "WfInstance" i ON i."id" = t."instanceId"`,
+      columns: [
+        E('docType', '单据类型', 'Document Type', 'select', undefined, 'i."docType"', docTypeOptions),
+        E('docNo', '单据编号', 'Doc No.', 'text', undefined, 'i."docNo"'),
+        E('stepNameZh', '节点', 'Step', 'text'),
+        E('assigneeId', '处理人', 'Assignee', 'ref', 'user'),
+        E('status', '处理结果', 'Result', 'select', undefined, undefined, [['pending', '待处理', 'Pending'], ['approved', '同意 / 已办', 'Approved'], ['rejected', '驳回', 'Rejected'], ['returned', '退回', 'Returned'], ['transferred', '转办', 'Transferred'], ['cancelled', '取消', 'Cancelled']].map(([value, labelZh, labelEn]) => ({ value, labelZh, labelEn }))),
+        E('createdAt', '收到时间', 'Received', 'date'),
+        E('actedAt', '处理时间', 'Handled', 'date'),
+        E('hours', '处理时长(小时)', 'Hours', 'number', undefined, 'EXTRACT(EPOCH FROM (t."actedAt" - t."createdAt")) / 3600'),
+        E('remindCount', '被催办次数', 'Reminders', 'number'),
+      ],
+      scope: { owner: ['assigneeId'], dept: 'assigneeId' },
+    });
     return out;
   }
 
@@ -229,9 +278,9 @@ export class AskService {
       else throw new BizException('ask.op', 400, { name: c.labelZh, op: f.op });
     }
     // 默认只统计已审批
-    if (!spec.includeAllStatus && !spec.filters.some((f) => f.field === 'status')) where.push(`t.${q(ds.scope.status)} = ${p('approved')}`);
+    if (ds.scope.status && !spec.includeAllStatus && !spec.filters.some((f) => f.field === 'status')) where.push(`t.${q(ds.scope.status)} = ${p('approved')}`);
     // 同表多单据类型(如收付款)
-    const def = ds.code === 'expense_claim_line' ? null : this.engine.def(ds.code);
+    const def = this.engine.listDefs().find((d) => d.code === ds.code) ?? null;
     for (const [k, v] of Object.entries(def?.fixed ?? {})) where.push(`t.${q(k)} = ${p(v)}`);
     // 数据权限
     const scope = await this.dataScope.resolve(user, ds.resource);

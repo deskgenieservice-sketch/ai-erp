@@ -21,6 +21,7 @@ import { MaintenanceModule } from './modules/maintenance/maintenance.module';
 import { MasterdataModule } from './modules/masterdata/masterdata.module';
 import { OaModule } from './modules/oa/oa.module';
 import { ContractsModule } from './modules/contracts/contracts.module';
+import { DataCenterModule } from './modules/datacenter/datacenter.module';
 import { PayrollModule } from './modules/payroll/payroll.module';
 import { AskModule } from './modules/ask/ask.module';
 import { SearchModule } from './modules/search/search.module';
@@ -57,6 +58,7 @@ import { WorkflowModule } from './modules/workflow/workflow.module';
     EngineeringModule,
     OaModule,
     ContractsModule,
+    DataCenterModule,
     AskModule,
     FinanceModule,
     PayrollModule,

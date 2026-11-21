@@ -1,7 +1,7 @@
 // 手工凭证录入 / 修改:计提、折旧、税费、调整等没有业务单据的分录
 // 一行一个科目:借方或贷方金额二选一;外币行填原币金额,汇率不填按凭证日期取日期汇率;科目要求的辅助核算标红必填
-import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
-import { Alert, App, Button, DatePicker, Drawer, Form, Input, InputNumber, Select, Space, Table, Typography } from 'antd';
+import { DeleteOutlined, PlusOutlined, RobotOutlined } from '@ant-design/icons';
+import { Alert, App, Button, Collapse, DatePicker, Drawer, Form, Input, InputNumber, Select, Space, Table, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
@@ -23,6 +23,11 @@ interface VoucherDetail {
   lines: { summary: string; accountCode: string; debit: string; credit: string; currency: string; rate: string; origAmount: string; deptId: string | null; projectId: string | null; partnerId: string | null; employeeId: string | null; contractCode: string | null; taxCode: string | null; taxBase: string | null; cashFlowItem: string | null }[];
 }
 
+interface VoucherDraft {
+  summary: string; debitTotal: number | string; creditTotal: number | string; balanced: boolean; warnings: string[];
+  lines: { accountCode: string; accountName: string; summary: string; debit: number | string | null; credit: number | string | null }[];
+}
+
 let seq = 0;
 const newKey = () => `l${++seq}`;
 const blank = (summary = ''): Line => ({ key: newKey(), summary, currency: 'CNY' });
@@ -39,9 +44,19 @@ export function ManualVoucherDrawer({ open, voucherId, books, defaultBookId, onC
   const [lines, setLines] = useState<Line[]>([blank(), blank()]);
   const [busy, setBusy] = useState(false);
   const base = md?.currencies.find((c) => c.isBase)?.code ?? 'CNY';
+  // AI 生成分录:一句话 → 草稿预览 → 填入(不自动保存)
+  const [aiConfigured, setAiConfigured] = useState(false);
+  const [aiText, setAiText] = useState('');
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiDraft, setAiDraft] = useState<VoucherDraft | null>(null);
+  useEffect(() => {
+    api<{ configured: boolean }>('/ai/status').then((s) => setAiConfigured(s.configured)).catch(() => setAiConfigured(false));
+  }, []);
 
   useEffect(() => {
     if (!open) return;
+    setAiText('');
+    setAiDraft(null);
     if (!voucherId) {
       form.setFieldsValue({ bookId: defaultBookId, date: dayjs(), summary: '', attachments: 0 });
       setLines([blank(), blank()].map((l) => ({ ...l, currency: base })));
@@ -68,6 +83,29 @@ export function ManualVoucherDrawer({ open, voucherId, books, defaultBookId, onC
   const totalDr = lines.reduce((s, l) => s + baseOf(l, 'debit'), 0);
   const totalCr = lines.reduce((s, l) => s + baseOf(l, 'credit'), 0);
   const hasForeignNoRate = lines.some((l) => l.currency !== base && !l.rate);
+
+  // 科目表只取前 200 条:取满时无法确定,按已知处理,保存时由服务端校验
+  const knownCode = (c: string) => acc.byCode.has(c) || acc.list.length >= 200;
+  const genDraft = async () => {
+    if (!aiText.trim()) { message.warning(t('p5.vch.needText')); return; }
+    setAiBusy(true);
+    try {
+      setAiDraft(await api<VoucherDraft>('/ai/voucher-draft', { body: { text: aiText.trim() } }));
+    } catch (e) { message.error(e instanceof ApiError ? e.message : String(e)); } finally { setAiBusy(false); }
+  };
+
+  /** 把草稿分录写入凭证明细(原有明细被替换);科目不在科目表里的行留空科目、标红待选 */
+  const applyDraft = () => {
+    if (!aiDraft?.lines.length) return;
+    setLines(aiDraft.lines.map((l) => ({
+      key: newKey(), summary: l.summary || aiDraft.summary, currency: base,
+      accountCode: knownCode(l.accountCode) ? l.accountCode : undefined,
+      debit: Number(l.debit) || null, credit: Number(l.credit) || null,
+    })));
+    if (!form.getFieldValue('summary') && aiDraft.summary) form.setFieldValue('summary', aiDraft.summary);
+    message.success(t('p5.vch.applied'));
+    setAiDraft(null);
+  };
 
   const save = async () => {
     const h = await form.validateFields();
@@ -170,6 +208,50 @@ export function ManualVoucherDrawer({ open, voucherId, books, defaultBookId, onC
         <Form.Item name="attachments" label={t('vch.attachments')}><InputNumber min={0} max={999} style={{ width: 80 }} /></Form.Item>
         <Form.Item name="summary" label={t('vch.summary')} rules={[{ required: true }]} style={{ minWidth: 320 }}><Input maxLength={200} /></Form.Item>
       </Form>
+      {aiConfigured && !voucherId && (
+        <Collapse
+          className="mb-3" size="small"
+          items={[{
+            key: 'ai', label: <span><RobotOutlined /> {t('p5.vch.title')}</span>,
+            children: (
+              <>
+                <Space.Compact className="w-full">
+                  <Input.TextArea value={aiText} onChange={(e) => setAiText(e.target.value)} maxLength={1000} autoSize={{ minRows: 2, maxRows: 4 }} placeholder={t('p5.vch.ph')} disabled={aiBusy} />
+                  <Button type="primary" loading={aiBusy} onClick={genDraft} style={{ height: 'auto' }}>{t('p5.vch.gen')}</Button>
+                </Space.Compact>
+                {aiBusy && <Typography.Text type="secondary" className="block mt-2" style={{ fontSize: 12 }}>{t('p5.vch.running')}</Typography.Text>}
+                {aiDraft && !aiBusy && (
+                  <div className="mt-3">
+                    {aiDraft.warnings.length > 0 && (
+                      <Alert className="mb-2" type="warning" showIcon title={t('p5.ai.warnings')} description={<ul className="pl-4 mb-0">{aiDraft.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>} />
+                    )}
+                    <Table<VoucherDraft['lines'][number]>
+                      size="small" bordered rowKey={(_, i) => String(i)} pagination={false} dataSource={aiDraft.lines} scroll={{ x: 520 }}
+                      columns={[
+                        { title: t('vch.summary'), dataIndex: 'summary' },
+                        { title: t('vch.account'), width: 220, render: (_, l) => <span>{l.accountCode} {l.accountName}{!knownCode(l.accountCode) && <Tag color="red" className="ml-1">{t('p5.vch.noAccount')}</Tag>}</span> },
+                        { title: t('vch.debit'), width: 110, align: 'right', render: (_, l) => (Number(l.debit) ? money(l.debit) : '') },
+                        { title: t('vch.credit'), width: 110, align: 'right', render: (_, l) => (Number(l.credit) ? money(l.credit) : '') },
+                      ]}
+                      summary={() => (
+                        <Table.Summary.Row>
+                          <Table.Summary.Cell index={0} colSpan={2}><b>{t('vch.total')}</b> {aiDraft.balanced ? <Tag color="green">{t('p5.vch.balanced')}</Tag> : <Tag color="red">{t('p5.vch.unbalanced')}</Tag>}</Table.Summary.Cell>
+                          <Table.Summary.Cell index={1} align="right"><b>{money(aiDraft.debitTotal)}</b></Table.Summary.Cell>
+                          <Table.Summary.Cell index={2} align="right"><b>{money(aiDraft.creditTotal)}</b></Table.Summary.Cell>
+                        </Table.Summary.Row>
+                      )}
+                    />
+                    <Space className="mt-2">
+                      <Button type="primary" onClick={applyDraft}>{t('p5.vch.apply')}</Button>
+                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t('p5.vch.applyHint')}</Typography.Text>
+                    </Space>
+                  </div>
+                )}
+              </>
+            ),
+          }]}
+        />
+      )}
       <Typography.Text type="secondary" className="block mb-2" style={{ fontSize: 12 }}>{t('gl.voucherHint')}</Typography.Text>
       <Table<Line>
         rowKey="key" size="small" bordered pagination={false} dataSource={lines} columns={columns} scroll={{ x: 1320 }}

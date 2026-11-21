@@ -71,6 +71,27 @@ export async function upload<T = unknown>(path: string, file: File, fields: Reco
   return json.data;
 }
 
+/** 多文件上传(multipart):字段名 files,其余字段一并提交(AI 识别用,可能耗时较长) */
+export async function uploadFiles<T = unknown>(path: string, files: File[], fields: Record<string, string> = {}): Promise<T> {
+  const form = new FormData();
+  Object.entries(fields).forEach(([k, v]) => form.append(k, v));
+  files.forEach((f) => form.append('files', f));
+  const token = tokenStore.get();
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, {
+      method: 'POST',
+      headers: { 'Accept-Language': i18n.language, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: form,
+    });
+  } catch {
+    throw new ApiError(i18n.t('common.networkError'), 0);
+  }
+  const json = (await res.json().catch(() => null)) as { code: number; message: string; data: T } | null;
+  if (!res.ok || !json || json.code !== 0) throw new ApiError(json?.message ?? `HTTP ${res.status}`, json?.code ?? res.status, json?.data);
+  return json.data;
+}
+
 /** 下载文件:带令牌请求后生成临时链接触发保存(令牌不出现在 URL 中) */
 export async function download(path: string, fileName: string) {
   const token = tokenStore.get();

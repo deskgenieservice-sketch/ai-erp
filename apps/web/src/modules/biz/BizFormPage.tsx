@@ -6,7 +6,7 @@
 // ============================================================
 import {
   ArrowDownOutlined, AuditOutlined, ExportOutlined, ArrowUpOutlined, CloseOutlined, CopyOutlined, DeleteOutlined, DownOutlined, EditOutlined,
-  ForkOutlined, PlusOutlined, PrinterOutlined, RollbackOutlined, SaveOutlined, SendOutlined, SnippetsOutlined,
+  ForkOutlined, PlusOutlined, PrinterOutlined, RobotOutlined, RollbackOutlined, SaveOutlined, SendOutlined, SnippetsOutlined,
 } from '@ant-design/icons';
 import {
   Alert, App, Button, Card, Col, Drawer, Dropdown, Form, Input, Modal, Progress, Row, Select, Space, Spin, Table, Tabs, Tag, Typography,
@@ -20,6 +20,7 @@ import { api, ApiError, download } from '../../api/client';
 import { ApprovalTimeline } from '../../components/ApprovalTimeline';
 import { ApprovePanel } from '../../components/ApprovePanel';
 import { AttachmentGroups } from '../../components/AttachmentGroups';
+import { DocCompare } from '../../components/DocCompare';
 import { DocComments, DocLinks } from '../../components/DocCollab';
 import { DocSection } from '../../components/DocSection';
 import { DocStatusTag } from '../../components/StatusTag';
@@ -37,6 +38,10 @@ import { ChangesTab } from './ChangesTab';
 import { ContractReviewDrawer } from './ContractReviewDrawer';
 import { HandlePanel } from './HandlePanel';
 import { fieldShown } from './types';
+import { AiApplyPayload, AiFillDrawer } from './AiFillDrawer';
+import {
+  AiCheck, AiMarks, AiPayload, confirmHeaderKeys, confirmLineFields, emptyMarks, fromAiPayload, hasMarks, lineAllConfirmed, setLineConfirmed, toAiPayload,
+} from './aiFill';
 import type { DocDetail, DocLine, DocMeta, FieldMeta } from './types';
 
 let keySeq = 0;
@@ -105,6 +110,11 @@ export default function BizFormPage() {
   const urlDraft = isNew ? searchParams.get('draft') : null;
   const [draftId, setDraftId] = useState<string | null>(urlDraft);
   const loadedDraft = useRef<string | null>(null);
+  // AI 填表:抽屉开关、服务是否已配置、「待核对」标记、当前页签
+  const [aiOpen, setAiOpen] = useState(false);
+  const [aiConfigured, setAiConfigured] = useState(false);
+  const [aiMarks, setAiMarks] = useState<AiMarks>(emptyMarks);
+  const [tab, setTab] = useState('form');
   // 流程历史:意见栏与流程图共用
   const history = useApi(() => (id ? api<WfHistory | null>(`/workflow/history/${docType}/${id}`).catch(() => null) : Promise.resolve(null)), [docType, id, version]);
 
@@ -133,9 +143,14 @@ export default function BizFormPage() {
         d = draft ?? await api<DocDetail>(`/biz/${docType}/defaults`);
         setDraftId(null);
       }
+      // 暂存稿里带着 AI 标记:取出还原,不让它混进表单值
+      const aiRaw = d._ai as Partial<AiPayload> | undefined;
+      delete d._ai;
+      const ls = (d.lines ?? []).map((l) => ({ ...l, key: String(l.id ?? newKey()) }));
       setMeta(m);
       setDoc(d);
-      setLines((d.lines ?? []).map((l) => ({ ...l, key: String(l.id ?? newKey()) })));
+      setLines(ls);
+      setAiMarks(fromAiPayload(aiRaw, ls.map((l) => l.key)));
       setEditing(!id);
       setVersion((v) => v + 1);
     } catch (e) {
@@ -148,6 +163,11 @@ export default function BizFormPage() {
     if (isNew && urlDraft && urlDraft === loadedDraft.current) return;
     void load();
   }, [load, isNew, urlDraft]);
+
+  // AI 服务未配置时隐藏「AI 填表」
+  useEffect(() => {
+    api<{ configured: boolean }>('/ai/status').then((s) => setAiConfigured(s.configured)).catch(() => setAiConfigured(false));
+  }, []);
 
   // 带税单据:取财务设置里的默认税码(用于行税码留空时的预览)
   const taxSide = meta?.tax?.side;
@@ -204,7 +224,10 @@ export default function BizFormPage() {
   const total = meta?.amountFromHeader ? Number(headerAmount ?? 0) : meta?.tax ? taxTotals.gross : round2(countedLines.reduce((s, l) => s + lineAmount(l), 0));
 
   // —— 明细操作 ——
-  const patchLine = (key: string, patch: Record<string, unknown>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+  const patchLine = (key: string, patch: Record<string, unknown>) => {
+    setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+    setAiMarks((m) => confirmLineFields(m, key, Object.keys(patch))); // 手动改过视为已核对
+  };
   const addLine = () => setLines((ls) => [...ls, { key: newKey(), qty: 1, price: 0 }]);
   const copyLines = () => setLines((ls) => [...ls, ...ls.filter((l) => selected.includes(l.key)).map(({ id: _i, sourceLine: _s, ...l }) => ({ ...l, key: newKey() }))]);
   const removeLines = () => { setLines((ls) => ls.filter((l) => !selected.includes(l.key))); setSelected([]); };
@@ -226,7 +249,62 @@ export default function BizFormPage() {
     const body: Record<string, unknown> = { ...v, lines: lines.map(({ key: _k, amount: _a, ...l }) => l) };
     if (doc?._source) body._source = doc._source;
     if (isNew && draftId) body._draftId = draftId;
+    if (hasMarks(aiMarks)) body._ai = toAiPayload(aiMarks, lines);
     return body;
+  };
+
+  const labelOf = (key: string) => {
+    const f = allFields.find((x) => x.key === key) ?? meta?.lineColumns.find((x) => x.key === key);
+    return f ? pickName({ nameZh: f.labelZh, nameEn: f.labelEn }) : key;
+  };
+
+  /** 保存 / 提交前拦截:还有 AI 填写的字段没核对 → 提示并滚动到第一个 */
+  const guardAi = (): boolean => {
+    const names: string[] = [];
+    const headerKeys = Object.entries(aiMarks.header).filter(([, ok]) => !ok).map(([k]) => k);
+    headerKeys.forEach((k) => names.push(labelOf(k)));
+    let firstLine: string | undefined;
+    lines.forEach((l, i) => {
+      const bad = Object.entries(aiMarks.lines[l.key] ?? {}).filter(([, ok]) => !ok).map(([k]) => k);
+      if (!bad.length) return;
+      firstLine ??= l.key;
+      names.push(`${t('biz.lines')}#${i + 1}:${bad.map(labelOf).join('/')}`);
+    });
+    if (!names.length) return true;
+    message.warning(t('p5.ai.unconfirmed', { fields: names.join('、') }));
+    setTab('form');
+    setTimeout(() => {
+      if (headerKeys.length) form.scrollToField(headerKeys[0], { behavior: 'smooth', block: 'center' });
+      else if (firstLine) document.querySelector(`[data-ai-row="${firstLine}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 50);
+    return false;
+  };
+
+  /** 把 AI 抽屉里勾选的结果填进表单,并标「待核对」 */
+  const applyAi = (p: AiApplyPayload) => {
+    if (!meta) return;
+    const editable = (key: string) => fp[key] !== 'hidden' && fp[key] !== 'readonly';
+    const okHeader = new Set(allFields.filter((f) => !f.readonly && !f.ref?.startsWith('doc:') && editable(f.key)).map((f) => f.key));
+    const okLine = new Set(meta.lineColumns.filter((c) => !c.readonly && editable(c.key)).map((c) => c.key));
+    const hv: Record<string, unknown> = {};
+    const skipped: string[] = [];
+    for (const h of p.header) { if (okHeader.has(h.key)) hv[h.key] = h.value; else skipped.push(labelOf(h.key)); }
+    form.setFieldsValue(hv);
+    // 空白行(只有默认数量 / 单价)被替换,有内容的行保留,识别出的行追加在后
+    const isBlank = (l: DocLine) => Object.entries(l).every(([k, v]) => k === 'key' || (k === 'qty' && v === 1) || (k === 'price' && v === 0) || v === undefined || v === null || v === '');
+    const added: DocLine[] = [];
+    const lineMarks: Record<string, Record<string, boolean>> = {};
+    for (const obj of p.lines) {
+      const kept = Object.entries(obj).filter(([k]) => okLine.has(k));
+      if (!kept.length) continue;
+      const key = newKey();
+      added.push({ key, qty: 1, price: 0, ...Object.fromEntries(kept) });
+      lineMarks[key] = Object.fromEntries(kept.map(([k]) => [k, false]));
+    }
+    if (added.length) setLines((ls) => [...ls.filter((l) => !isBlank(l)), ...added]);
+    setAiMarks((m) => ({ header: { ...m.header, ...Object.fromEntries(Object.keys(hv).map((k) => [k, false])) }, lines: { ...m.lines, ...lineMarks } }));
+    message.success(t('p5.ai.applied', { n: Object.keys(hv).length + added.length }));
+    if (skipped.length) message.warning(t('p5.ai.skipped', { fields: skipped.join('、') }));
   };
 
   /** 校验失败是否全部是「必填未填」 */
@@ -242,6 +320,7 @@ export default function BizFormPage() {
       const v = nullHidden(allFields, { ...form.getFieldsValue(true) });
       const data: Record<string, unknown> = { ...v, lines: lines.map(({ key: _k, amount: _a, ...l }) => l) };
       if (doc?._source) data._source = doc._source;
+      if (hasMarks(aiMarks)) data._ai = toAiPayload(aiMarks, lines);
       const r = draftId
         ? await api<{ id: string; missing: string[] }>(`/drafts/${draftId}`, { method: 'PUT', body: { data } })
         : await api<{ id: string; missing: string[] }>('/drafts', { body: { docType, data } });
@@ -259,6 +338,7 @@ export default function BizFormPage() {
   };
 
   const save = async (silent = false): Promise<string | undefined> => {
+    if (!guardAi()) return undefined;
     setBusy('save');
     try {
       const body = await payload();
@@ -345,11 +425,14 @@ export default function BizFormPage() {
         </Col>
       );
     }
+    const aiState = aiMarks.header[f.key]; // undefined 未经 AI 填写;false 待核对;true 已核对
+    const risk = f.type === 'ref' && f.ref === 'partner' ? <WatchedPartnerRisk form={form} name={f.key} md={md} /> : null;
     return (
       <Col key={f.key} {...span}>
         <Form.Item
           name={f.key} label={label} rules={(f.required || f.requiredWhenShown) && !f.readonly ? [{ required: true, message: t('common.required') }] : undefined}
-          extra={f.type === 'ref' && f.ref === 'partner' ? <WatchedPartnerRisk form={form} name={f.key} md={md} /> : undefined}
+          className={aiState === undefined ? undefined : aiState ? 'erp-ai-confirmed' : 'erp-ai-filled'}
+          extra={risk || aiState !== undefined ? <>{risk}{aiState !== undefined && <AiCheck checked={aiState} onChange={(v) => setAiMarks((m) => ({ ...m, header: { ...m.header, [f.key]: v } }))} />}</> : undefined}
         >
           <FieldInput f={{ ...f, readonly: f.readonly || access === 'readonly' }} md={md} ownDeptIds={f.key === 'deptId' ? me?.deptIds : undefined} />
         </Form.Item>
@@ -364,11 +447,22 @@ export default function BizFormPage() {
   // —— 明细列 ——
   const ro = !editing;
   const hasCreditCol = meta.lineColumns.some((c) => c.key === 'creditNote');
+  const hasAiLines = lines.some((l) => aiMarks.lines[l.key]);
   const cols: ColumnsType<DocLine> = [
     { title: t('common.seq'), width: 56, align: 'center', render: (_, __, i) => i + 1 },
+    ...(hasAiLines ? [{
+      title: t('p5.ai.checkCol'), key: '_ai', width: 100,
+      render: (_: unknown, r: DocLine) => (aiMarks.lines[r.key]
+        ? <AiCheck checked={lineAllConfirmed(aiMarks, r.key)} onChange={(v) => setAiMarks((m) => setLineConfirmed(m, r.key, v))} />
+        : null),
+    }] : []),
     ...meta.lineColumns.map((c) => ({
       title: <span>{c.required && !c.readonly && <span style={{ color: '#ff4d4f' }}>*</span>}{pickName({ nameZh: c.labelZh, nameEn: c.labelEn })}</span>,
       key: c.key, width: c.width ?? 140, align: (c.type === 'number' || c.type === 'money' ? 'right' : 'left') as 'right' | 'left',
+      onCell: (r: DocLine) => {
+        const st = aiMarks.lines[r.key]?.[c.key];
+        return st === undefined ? {} : { className: st ? 'erp-ai-cell erp-ai-cell-ok' : 'erp-ai-cell' };
+      },
       render: (_: unknown, r: DocLine) => {
         if (fp[c.key] === 'hidden') return <span className="text-gray-400">{t('biz.hiddenByPerm')}</span>;
         const value = c.key === 'amount' ? lineAmount(r) : meta.tax && c.key === 'taxAmount' ? lineTaxCalc(r).tax : r[c.key];
@@ -413,6 +507,7 @@ export default function BizFormPage() {
           <Button icon={<EditOutlined />} disabled={editing || !a?.edit} onClick={() => setEditing(true)}>{t('common.edit')}</Button>
           <Button icon={<CloseOutlined />} disabled={!editing || isNew} onClick={() => load()}>{t('common.cancel')}</Button>
           {isNew && editing && <Button icon={<SnippetsOutlined />} loading={busy === 'draft'} onClick={saveDraft}>{t('p2.draftBtn')}</Button>}
+          {editing && aiConfigured && <Button icon={<RobotOutlined />} onClick={() => setAiOpen(true)}>{t('p5.ai.btn')}</Button>}
           <Button icon={<SaveOutlined />} disabled={!editing} loading={busy === 'save'} onClick={() => save()}>{t('common.save')}</Button>
           <Button icon={<DeleteOutlined />} danger disabled={!a?.delete}
             onClick={() => confirmThen(t('common.delete'), t('common.confirmDelete'), async () => { await api(`/biz/${docType}/${id}`, { method: 'DELETE' }); closeTab(location.pathname); navigate(`/biz/${docType}`); }, true)}>
@@ -443,7 +538,7 @@ export default function BizFormPage() {
       {doc._source && isNew && <Alert className="mt-3" type="info" showIcon title={t('biz.fromSource', { docNo: doc._source.docNo })} />}
       <OpinionBar history={history.data} />
       {myTask && myTask.kind !== 'approve'
-        ? <HandlePanel task={myTask} stage={meta.stages?.find((x) => x.key === myTask.stage)} attachmentTypes={meta.attachmentTypes ?? []} docType={docType} docId={id!} onDone={load} />
+        ? <HandlePanel task={myTask} stage={meta.stages?.find((x) => x.key === myTask.stage)} stages={meta.stages} attachmentTypes={meta.attachmentTypes ?? []} docType={docType} docId={id!} onDone={load} />
         : a?.approveTaskId && <ApprovePanel taskId={a.approveTaskId} docType={docType} docId={id!} onDone={load} />}
 
       {/* 执行进度 */}
@@ -460,12 +555,12 @@ export default function BizFormPage() {
 
       {/* 页签:表单 / 流程图 / 附件 / 修改记录(新建页只有表单与附件) */}
       <Tabs
-        className="mt-2"
+        className="mt-2" activeKey={tab} onChange={setTab}
         items={[
           {
             key: 'form', label: t('p2.tabForm'),
             children: (
-              <Form form={form} disabled={!editing} labelCol={{ flex: '118px' }} labelAlign="left" labelWrap colon={false} className="erp-doc-form">
+              <Form form={form} disabled={!editing} onValuesChange={(changed) => setAiMarks((m) => confirmHeaderKeys(m, Object.keys(changed)))} labelCol={{ flex: '118px' }} labelAlign="left" labelWrap colon={false} className="erp-doc-form">
                 {meta.sections.map((s) => (
                   <DocSection key={s.key} title={pickName({ nameZh: s.titleZh, nameEn: s.titleEn })}>
                     <Row gutter={16}>
@@ -492,11 +587,11 @@ export default function BizFormPage() {
                     )}
                     <Table<DocLine>
                       className="erp-lines" size="small" bordered rowKey="key" pagination={false} dataSource={lines} columns={cols}
-                      scroll={{ x: 900 }}
+                      scroll={{ x: 900 }} onRow={(r) => ({ 'data-ai-row': r.key } as React.HTMLAttributes<HTMLElement>)}
                       rowSelection={editing ? { selectedRowKeys: selected, onChange: (k) => setSelected(k as string[]), columnWidth: 40 } : undefined}
                       summary={() => amountIdx < 0 || fp.amount === 'hidden' ? null : (
                         <Table.Summary.Row>
-                          <Table.Summary.Cell index={0} colSpan={amountIdx + 1 + (editing ? 1 : 0)} align="right">{t('common.total')}</Table.Summary.Cell>
+                          <Table.Summary.Cell index={0} colSpan={amountIdx + 1 + (editing ? 1 : 0) + (hasAiLines ? 1 : 0)} align="right">{t('common.total')}</Table.Summary.Cell>
                           {/* 带税单据:金额列合计按明细金额(与行口径一致),价税合计看表头 */}
                           <Table.Summary.Cell index={1} align="right">{money(meta.tax ? round2(countedLines.reduce((s, l) => s + lineAmount(l), 0)) : total)}</Table.Summary.Cell>
                           {meta.lineColumns.slice(amountIdx + 1).map((c, i) => (
@@ -523,7 +618,12 @@ export default function BizFormPage() {
             key: 'attachments', label: t('p2.tabAttach'),
             children: isNew && !draftId
               ? <Alert type="info" showIcon title={t('p2.needSaveFirst')} />
-              : <AttachmentGroups docType={isNew ? 'doc_draft' : docType} docId={isNew ? draftId! : id!} types={attachTypes} />,
+              : (
+                <>
+                  {!isNew && <DocCompare docType={docType} docId={id!} />}
+                  <AttachmentGroups docType={isNew ? 'doc_draft' : docType} docId={isNew ? draftId! : id!} types={attachTypes} />
+                </>
+              ),
           },
           ...(isNew ? [] : [
             { key: 'changes', label: t('p2.tabChanges'), children: <ChangesTab docType={docType} docId={id!} refreshKey={version} /> },
@@ -534,6 +634,8 @@ export default function BizFormPage() {
       />
 
       {meta.aiReview && id && <ContractReviewDrawer docType={docType} docId={id} open={reviewOpen} onClose={() => setReviewOpen(false)} />}
+
+      <AiFillDrawer open={aiOpen} onClose={() => setAiOpen(false)} docType={docType} onApply={applyAi} />
 
       <Drawer title={t('flow.viewFlow')} open={flowOpen} onClose={() => setFlowOpen(false)} size={420}>
         {id && <ApprovalTimeline docType={docType} docId={id} refreshKey={version} />}

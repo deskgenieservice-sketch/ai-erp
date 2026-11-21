@@ -62,3 +62,9 @@ body {
 .erp-header-search input, .erp-header-search .ant-select-prefix,
 .erp-header-search .ant-select-selection-placeholder { color: var(--erp-header-fg) !important; }
 .erp-header-search .ant-select-selection-placeholder { opacity: .7; }
+
+/* AI 填表:被 AI 填入、尚待核对的字段高亮(浅黄底 + 左侧色条) */
+.erp-ai-filled .ant-form-item-control-input { background: var(--ant-color-warning-bg, #fffbe6); box-shadow: inset 3px 0 0 var(--ant-color-warning, #faad14); border-radius: var(--erp-radius); }
+.erp-ai-confirmed .ant-form-item-control-input { box-shadow: inset 3px 0 0 var(--ant-color-success, #52c41a); border-radius: var(--erp-radius); }
+.erp-lines td.erp-ai-cell { background: var(--ant-color-warning-bg, #fffbe6) !important; box-shadow: inset 3px 0 0 var(--ant-color-warning, #faad14); }
+.erp-lines td.erp-ai-cell.erp-ai-cell-ok { background: transparent !important; box-shadow: inset 3px 0 0 var(--ant-color-success, #52c41a); }
