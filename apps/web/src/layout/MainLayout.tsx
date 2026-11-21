@@ -71,19 +71,21 @@ export default function MainLayout() {
   return (
     <TabsProvider>
       <Layout style={{ minHeight: '100vh' }}>
-        <Header style={{ display: 'flex', alignItems: 'center', gap: 16, color: fg, position: 'sticky', top: 0, zIndex: 20, boxShadow: '0 1px 4px rgba(0,0,0,.12)' }}>
+        <Header style={{ display: 'flex', alignItems: 'center', gap: 12, paddingInline: 'clamp(12px, 3vw, 50px)', color: fg, position: 'sticky', top: 0, zIndex: 20, boxShadow: '0 1px 4px rgba(0,0,0,.12)' }}>
           {/* Logo + 系统名 */}
-          <div className="flex items-center gap-2 cursor-pointer" style={{ minWidth: collapsed ? 'auto' : 200 }} onClick={() => navigate('/workbench')}>
+          {/* 手机宽度下不占 200px 宽,避免顶栏把页面撑出横向滚动 */}
+          <div className={`flex items-center gap-2 cursor-pointer shrink-0 ${collapsed ? '' : 'md:min-w-[200px]'}`} onClick={() => navigate('/workbench')}>
             <span style={{ width: 32, height: 32, borderRadius: 6, background: 'rgba(255,255,255,.18)', border: `1px solid ${fg}`, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: 13 }}>
               {theme.logoText}
             </span>
             <span style={{ fontSize: 16, fontWeight: 600, whiteSpace: 'nowrap' }} className="hidden md:inline">{systemName}</span>
           </div>
           <Tooltip title={t('app.appCenter')}>
-            <AppstoreOutlined style={{ fontSize: 20, cursor: 'pointer' }} onClick={() => navigate('/workbench')} />
+            <AppstoreOutlined className="hidden sm:inline-flex" style={{ fontSize: 20, cursor: 'pointer' }} onClick={() => navigate('/workbench')} />
           </Tooltip>
-          <GlobalSearch />
-          <div className="flex-1" />
+          <div className="flex-1 min-w-0">
+            <GlobalSearch />
+          </div>
           {/* 语言切换 */}
           <Dropdown
             menu={{
@@ -101,7 +103,7 @@ export default function MainLayout() {
           </Dropdown>
           {/* 帮助中心 */}
           <Tooltip title={t('menu.help')}>
-            <QuestionCircleOutlined style={{ fontSize: 18, cursor: 'pointer' }} onClick={() => navigate('/help')} aria-label={t('menu.help')} />
+            <QuestionCircleOutlined className="hidden sm:inline-flex" style={{ fontSize: 18, cursor: 'pointer' }} onClick={() => navigate('/help')} aria-label={t('menu.help')} />
           </Tooltip>
           {/* 消息 */}
           <NotificationBell />
@@ -130,6 +132,9 @@ export default function MainLayout() {
             width={208}
             collapsed={collapsed}
             collapsedWidth={56}
+            // 窄屏(< md)进入时自动收起,不写入用户偏好;用户仍可手动展开
+            breakpoint="md"
+            onBreakpoint={(broken) => { if (broken) setCollapsed(true); }}
             theme={theme.siderTheme}
             style={{ position: 'sticky', top: 52, height: 'calc(100vh - 52px)', overflow: 'auto', borderRight: theme.siderTheme === 'light' ? '1px solid #eee' : undefined }}
             className="erp-no-print"

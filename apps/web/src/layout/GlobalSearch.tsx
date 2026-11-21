@@ -60,7 +60,8 @@ export function GlobalSearch() {
   return (
     <AutoComplete
       className="erp-header-search hidden lg:inline-flex"
-      style={{ width: 340 }}
+      // 窄屏下随顶栏收缩,宽屏最宽 340
+      style={{ width: '100%', maxWidth: 340, minWidth: 0 }}
       options={options}
       value={q}
       onChange={setQ}
