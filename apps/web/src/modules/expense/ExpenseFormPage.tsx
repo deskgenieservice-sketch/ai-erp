@@ -18,6 +18,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate, useParams } from 'react-router';
 import { api, ApiError, upload } from '../../api/client';
+import { useAuth } from '../../auth/AuthProvider';
+import { deptSelectOptions } from '../biz/BizField';
 import { ApprovalTimeline } from '../../components/ApprovalTimeline';
 import { ApprovePanel } from '../../components/ApprovePanel';
 import { DocAttachments, DocComments, DocLinks } from '../../components/DocCollab';
@@ -74,6 +76,7 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 
 export default function ExpenseFormPage() {
   const { t } = useTranslation();
+  const { me } = useAuth();
   const { id } = useParams();
   const isNew = !id;
   const navigate = useNavigate();
@@ -341,7 +344,7 @@ export default function ExpenseFormPage() {
           <Row gutter={16}>
             <Col {...colSpan}><Form.Item label={t('expense.docNo')}><Input disabled value={doc.docNo ?? ''} placeholder={t('doc.autoNo')} /></Form.Item></Col>
             <Col {...colSpan}><Form.Item label={t('expense.company')} required><Input disabled value={pickName(company) || companyName} /></Form.Item></Col>
-            <Col {...colSpan}><Form.Item name="deptId" label={t('expense.dept')} rules={[{ required: true, message: t('common.required') }]}><Select options={deptOptions} /></Form.Item></Col>
+            <Col {...colSpan}><Form.Item name="deptId" label={t('expense.dept')} rules={[{ required: true, message: t('common.required') }]}><Select options={deptSelectOptions(md, me?.deptIds)} /></Form.Item></Col>
             <Col {...colSpan}><Form.Item name="claimantId" label={t('expense.claimant')} rules={[{ required: true, message: t('common.required') }]}><Select showSearch optionFilterProp="label" options={userOptions} /></Form.Item></Col>
             <Col {...colSpan}><Form.Item name="docDate" label={t('expense.docDate')} rules={[{ required: true, message: t('common.required') }]}><DatePicker className="w-full" allowClear={false} /></Form.Item></Col>
             <Col {...colSpan}><Form.Item label={t('expense.status')} required><Input disabled value={t(`doc.status.${doc.status}`)} /></Form.Item></Col>

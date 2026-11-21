@@ -40,7 +40,7 @@ export class KbService {
       OR: [
         { visibility: 'all' },
         { visibility: 'roles', visibleRoles: { hasSome: user.roles } },
-        ...(user.deptId ? [{ visibility: 'depts', visibleDepts: { has: user.deptId } }] : []),
+        ...(user.deptIds.length ? [{ visibility: 'depts', visibleDepts: { hasSome: user.deptIds } }] : []),
       ],
     };
   }
@@ -48,7 +48,7 @@ export class KbService {
   private visibleSql(user: AuthUser) {
     return Prisma.sql`(d.visibility = 'all'
       OR (d.visibility = 'roles' AND d."visibleRoles" && ${user.roles}::text[])
-      OR (d.visibility = 'depts' AND ${user.deptId ?? ''} = ANY(d."visibleDepts")))`;
+      OR (d.visibility = 'depts' AND d."visibleDepts" && ${user.deptIds}::text[]))`;
   }
 
   // ---------------- 切块与向量 ----------------

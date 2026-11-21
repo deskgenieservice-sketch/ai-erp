@@ -25,6 +25,7 @@ export interface AuthUser {
   nameZh: string;
   nameEn: string;
   deptId: string | null;
+  deptIds: string[]; // 主部门在前 + 兼职部门(去重)
   roles: string[];
   permissions: string[];
   roleScopes: RoleScope[];
@@ -88,7 +89,7 @@ export class AuthGuard implements CanActivate {
     // ponytail: 用户量大后加 Redis 缓存(按 userId 缓存 60s,改角色时清缓存)
     const user = await this.prisma.user.findUnique({
       where: { id: payload.sub },
-      include: { roles: { include: { role: true } } },
+      include: { roles: { include: { role: true } }, partTimeDepts: { select: { deptId: true } } },
     });
     if (!user || !user.isActive || user.tokenVersion !== payload.tv) throw new BizException('auth.expired', 401);
 
@@ -98,6 +99,7 @@ export class AuthGuard implements CanActivate {
       nameZh: user.nameZh,
       nameEn: user.nameEn,
       deptId: user.deptId,
+      deptIds: [...new Set([...(user.deptId ? [user.deptId] : []), ...user.partTimeDepts.map((p) => p.deptId)])],
       roles: user.roles.map((r) => r.role.code),
       permissions: [...new Set(user.roles.flatMap((r) => r.role.permissions))],
       roleScopes: user.roles.map((r) => ({

@@ -91,11 +91,13 @@ class OrgController {
   @Delete(':id')
   @RequirePerm('system:org:manage')
   async remove(@CurrentUser() u: AuthUser, @Param('id') id: string) {
-    const [children, users] = await Promise.all([
+    const [children, users, partTime] = await Promise.all([
       this.prisma.org.count({ where: { parentId: id } }),
       this.prisma.user.count({ where: { deptId: id } }),
+      this.prisma.userPartTimeDept.count({ where: { deptId: id } }),
     ]);
     if (children || users) throw new BizException('iam.orgNotEmpty');
+    if (partTime) throw new BizException('iam.orgHasPartTime');
     await this.prisma.org.delete({ where: { id } });
     this.dataScope.invalidateOrgs();
     await this.audit.log(u.id, 'iam.org.delete', `org:${id}`);
@@ -121,6 +123,8 @@ const userSchema = z.object({
   bankAccount: z.string().trim().regex(/^[0-9A-Za-z -]{0,40}$/).nullish().transform((v) => v || null),
   position: z.string().trim().max(60).nullish(),
   deptId: z.string().min(1),
+  // 兼职部门:不传表示不变,传空数组表示清空
+  partTimeDeptIds: z.array(z.string().min(1).max(40)).max(10).optional(),
   locale: z.enum(['zh-CN', 'en-US']).default('zh-CN'),
 });
 const createUserSchema = userSchema.extend({ password: passwordSchema.optional() });
@@ -137,27 +141,41 @@ class UserController {
   @Get()
   @RequirePerm('system:user:manage')
   async list(@Query(new ZodPipe(userQuery)) q: z.infer<typeof userQuery>) {
+    const tree = q.deptId ? await this.dataScope.descendants([q.deptId]) : null;
     const where: Prisma.UserWhereInput = {
       ...(q.keyword ? { OR: [{ username: { contains: q.keyword, mode: 'insensitive' } }, { nameZh: { contains: q.keyword } }, { nameEn: { contains: q.keyword, mode: 'insensitive' } }] } : {}),
-      ...(q.deptId ? { deptId: { in: await this.dataScope.descendants([q.deptId]) } } : {}),
+      // 按部门筛选:主部门或兼职部门在该部门(含下级)内
+      ...(tree ? { AND: [{ OR: [{ deptId: { in: tree } }, { partTimeDepts: { some: { deptId: { in: tree } } } }] }] } : {}),
       ...(q.status === 'active' ? { isActive: true } : q.status === 'inactive' ? { isActive: false } : q.status === 'locked' ? { lockedUntil: { gt: new Date() } } : {}),
     };
     const [total, rows] = await Promise.all([
       this.prisma.user.count({ where }),
       this.prisma.user.findMany({
         where, orderBy: { username: 'asc' }, skip: (q.page - 1) * q.pageSize, take: q.pageSize,
-        include: { dept: true, roles: { include: { role: true } } },
+        include: { dept: true, roles: { include: { role: true } }, partTimeDepts: { include: { dept: true } } },
       }),
     ]);
     return {
       total,
-      items: rows.map(({ passwordHash: _h, roles, dept, ...x }) => ({
+      items: rows.map(({ passwordHash: _h, roles, dept, partTimeDepts, ...x }) => ({
         ...x,
         dept: dept && { id: dept.id, nameZh: dept.nameZh, nameEn: dept.nameEn },
+        partTimeDepts: partTimeDepts.map((p) => ({ id: p.dept.id, nameZh: p.dept.nameZh, nameEn: p.dept.nameEn })),
+        // 筛选部门时,主部门不在范围内(靠兼职命中)的标记为兼职
+        isPartTime: Boolean(tree && !(x.deptId && tree.includes(x.deptId))),
         roles: roles.map((r) => ({ id: r.role.id, code: r.role.code, nameZh: r.role.nameZh, nameEn: r.role.nameEn })),
         locked: Boolean(x.lockedUntil && x.lockedUntil > new Date()),
       })),
     };
+  }
+
+  /** 校验兼职部门:不含主部门、必须存在;返回去重后的列表 */
+  private async checkPartTime(deptId: string, ids: string[]) {
+    const uniq = [...new Set(ids)];
+    const bad = (message: string) => new BizException('validation.failed', 400, undefined, [{ path: 'partTimeDeptIds', message }]);
+    if (uniq.includes(deptId)) throw bad('part-time dept cannot be the primary dept');
+    if (uniq.length && (await this.prisma.org.count({ where: { id: { in: uniq } } })) !== uniq.length) throw bad('dept not found');
+    return uniq;
   }
 
   /** 新建用户:未给密码则生成临时密码,首次登录强制修改 */
@@ -165,10 +183,14 @@ class UserController {
   @RequirePerm('system:user:manage')
   async create(@CurrentUser() u: AuthUser, @Body(new ZodPipe(createUserSchema)) dto: z.infer<typeof createUserSchema>) {
     const plain = dto.password ?? tempPassword();
-    const { password: _p, ...data } = dto;
+    const { password: _p, partTimeDeptIds, ...data } = dto;
+    const partTime = await this.checkPartTime(dto.deptId, partTimeDeptIds ?? []);
     try {
       const row = await this.prisma.user.create({
-        data: { ...data, email: data.email || null, passwordHash: await bcrypt.hash(plain, 10), mustChangePwd: true },
+        data: {
+          ...data, email: data.email || null, passwordHash: await bcrypt.hash(plain, 10), mustChangePwd: true,
+          partTimeDepts: { create: partTime.map((deptId) => ({ deptId })) },
+        },
       });
       await this.audit.log(u.id, 'iam.user.create', `user:${row.id}`, { username: row.username });
       return { id: row.id, tempPassword: dto.password ? undefined : plain };
@@ -181,7 +203,18 @@ class UserController {
   @Put(':id')
   @RequirePerm('system:user:manage')
   async update(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body(new ZodPipe(userSchema.omit({ username: true }))) dto: Omit<z.infer<typeof userSchema>, 'username'>) {
-    await this.prisma.user.update({ where: { id }, data: { ...dto, email: dto.email || null } });
+    const { partTimeDeptIds, ...data } = dto;
+    const partTime = partTimeDeptIds ? await this.checkPartTime(dto.deptId, partTimeDeptIds) : undefined;
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({ where: { id }, data: { ...data, email: dto.email || null } });
+      if (partTime) {
+        await tx.userPartTimeDept.deleteMany({ where: { userId: id } });
+        await tx.userPartTimeDept.createMany({ data: partTime.map((deptId) => ({ userId: id, deptId })) });
+      } else {
+        // 未传兼职部门时,若新主部门恰是原兼职部门,去掉该兼职关联
+        await tx.userPartTimeDept.deleteMany({ where: { userId: id, deptId: dto.deptId } });
+      }
+    });
     await this.audit.log(u.id, 'iam.user.update', `user:${id}`, dto);
     return true;
   }
@@ -193,7 +226,9 @@ class UserController {
     if (id === u.id) throw new BizException('iam.cannotDisableSelf');
     await this.prisma.user.update({ where: { id }, data: { isActive: dto.isActive, ...(dto.isActive ? {} : { tokenVersion: { increment: 1 } }) } });
     await this.audit.log(u.id, dto.isActive ? 'iam.user.enable' : 'iam.user.disable', `user:${id}`);
-    return true;
+    // 停用的用户若是部门负责人,提示管理员改负责人(不自动清空;审批会自动上溯)
+    const leaderOf = dto.isActive ? [] : (await this.prisma.org.findMany({ where: { leaderId: id }, select: { nameZh: true }, orderBy: { code: 'asc' } })).map((o) => o.nameZh);
+    return { leaderOf };
   }
 
   /** 重置密码:返回一次性临时密码,首次登录强制修改 */

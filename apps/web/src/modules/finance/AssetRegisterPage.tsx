@@ -103,7 +103,7 @@ export default function AssetRegisterPage() {
           });
         }}
       >
-        <Alert type="info" className="mb-3" message={t('asset.disposeHint')} />
+        <Alert type="info" className="mb-3" title={t('asset.disposeHint')} />
         <Form form={form} layout="vertical" initialValues={{ date: dayjs() }}>
           <Form.Item name="date" label={t('asset.disposeDate')} rules={[{ required: true }]}><DatePicker /></Form.Item>
           <Form.Item name="reason" label={t('asset.disposeReason')} rules={[{ required: true, whitespace: true, max: 200 }]}><Input /></Form.Item>

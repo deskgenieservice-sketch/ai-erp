@@ -129,12 +129,14 @@ export class WorkflowService {
     if (step.assignee.type === 'user' && step.assignee.value) {
       ids = [step.assignee.value];
     } else if (step.assignee.type === 'deptLeader') {
-      // 部门负责人就是发起人(或部门未设负责人)时,逐级上溯到上级部门的负责人,避免自己审自己
+      // 部门负责人就是发起人、未设置、或已停用 / 不存在时,逐级上溯到上级部门的负责人,避免自己审自己或任务落给停用账号
+      const isActive = async (userId: string | null) =>
+        Boolean(userId && (await db.user.findFirst({ where: { id: userId, isActive: true }, select: { id: true } })));
       let org = await db.org.findUnique({ where: { id: deptId } });
-      while (org && (!org.leaderId || org.leaderId === initiatorId) && org.parentId) {
+      while (org && (org.leaderId === initiatorId || !(await isActive(org.leaderId))) && org.parentId) {
         org = await db.org.findUnique({ where: { id: org.parentId } });
       }
-      if (org?.leaderId) ids = [org.leaderId];
+      if (org?.leaderId && (await isActive(org.leaderId))) ids = [org.leaderId];
     } else if (step.assignee.type === 'role') {
       const rows = await db.userRole.findMany({
         where: { role: { code: step.assignee.value }, user: { isActive: true } },

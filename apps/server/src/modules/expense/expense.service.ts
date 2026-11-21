@@ -83,13 +83,14 @@ export class ExpenseService {
 
   /** 新建页默认值 */
   async defaults(user: AuthUser) {
-    const u = await this.prisma.user.findUniqueOrThrow({ where: { id: user.id }, include: { dept: true } });
+    const u = await this.prisma.user.findUniqueOrThrow({ where: { id: user.id } });
     return {
       // 收款人默认是报销人本人(带出本人的收款账户)
       payeeName: u.nameZh, payeeBank: u.bankName, payeeAccount: u.bankAccount,
       docDate: new Date().toISOString().slice(0, 10),
-      companyId: u.dept?.parentId ?? null,
+      companyId: await this.dataScope.companyOf(u.deptId),
       deptId: u.deptId,
+      myDeptIds: user.deptIds,
       claimantId: u.id,
       handlerId: u.id,
       currency: 'CNY',
@@ -140,10 +141,14 @@ export class ExpenseService {
   private async companyOf(db: Db, deptId: string) {
     const dept = await db.org.findUnique({ where: { id: deptId } });
     if (!dept) throw new BizException('validation.failed', 400, undefined, [{ path: 'deptId', message: 'dept not found' }]);
-    return dept.parentId ?? dept.id;
+    // 向上找 type=company 的节点(与数据权限口径一致)
+    const company = await this.dataScope.companyOf(deptId);
+    if (!company) throw new BizException('validation.failed', 400, undefined, [{ path: 'deptId', message: 'dept has no company' }]);
+    return company;
   }
 
   async create(dto: ClaimInput, user: AuthUser) {
+    await this.dataScope.assertDeptAllowed(user, dto.deptId, DOC_TYPE);
     const claim = await this.prisma.$transaction(async (tx) => {
       const { rows, total } = await this.buildLines(tx, dto.lines, dto.docDate);
       const docNo = await this.numbering.next(tx, 'BX', new Date(dto.docDate));
@@ -172,6 +177,8 @@ export class ExpenseService {
     const old = await this.mustGet(id);
     if (old.createdById !== user.id) throw new BizException('doc.notOwner', 403);
     if (!EDITABLE.includes(old.status)) throw new BizException('doc.notEditable');
+    // 部门变更才校验,避免人员调岗后无法修改历史单据
+    if (dto.deptId !== old.deptId) await this.dataScope.assertDeptAllowed(user, dto.deptId, DOC_TYPE);
     await this.prisma.$transaction(async (tx) => {
       const { rows, total } = await this.buildLines(tx, dto.lines, dto.docDate);
       const { lines: _l, ...header } = dto;

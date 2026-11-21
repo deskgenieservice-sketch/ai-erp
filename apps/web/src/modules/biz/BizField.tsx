@@ -35,6 +35,20 @@ export function refOptions(md: Masterdata | undefined, f: FieldMeta) {
   }
 }
 
+/**
+ * 单据部门下拉:本人部门(主部门在前、兼职部门标「(兼职)」)排最前,其余部门随后。
+ * 无兼职部门时保持原顺序;服务端仍会校验所选部门是否允许
+ */
+export function deptSelectOptions(md: Masterdata | undefined, ownDeptIds: string[] | undefined) {
+  const all = (md?.orgs ?? []).filter((o) => o.type === 'dept').map((o) => ({ value: o.id, label: pickName(o) }));
+  if (!ownDeptIds || ownDeptIds.length < 2) return all;
+  const own = ownDeptIds.map((id, i) => {
+    const o = all.find((x) => x.value === id);
+    return o && { value: o.value, label: i === 0 ? o.label : `${o.label}${i18n.t('iam.partTimeTag')}` };
+  }).filter((x): x is { value: string; label: string } => Boolean(x));
+  return [...own, ...all.filter((o) => !ownDeptIds.includes(o.value))];
+}
+
 /** 只读显示 */
 export function FieldText({ f, value, md, refDoc }: { f: FieldMeta; value: unknown; md?: Masterdata; refDoc?: { docNo: string } }) {
   if (value === null || value === undefined || value === '') return null;
@@ -51,8 +65,8 @@ export function FieldText({ f, value, md, refDoc }: { f: FieldMeta; value: unkno
 }
 
 /** 可编辑控件;value/onChange 由 Form.Item 或调用方注入 */
-export function FieldInput({ f, md, value, onChange, disabled, size, status, placeholder }: {
-  f: FieldMeta; md?: Masterdata; value?: unknown; onChange?: (v: unknown) => void; disabled?: boolean; size?: 'small' | 'middle'; status?: 'error'; placeholder?: string;
+export function FieldInput({ f, md, value, onChange, disabled, size, status, placeholder, ownDeptIds }: {
+  f: FieldMeta; md?: Masterdata; ownDeptIds?: string[]; value?: unknown; onChange?: (v: unknown) => void; disabled?: boolean; size?: 'small' | 'middle'; status?: 'error'; placeholder?: string;
 }) {
   // 只在需要禁用时传 true;传 false 会覆盖表单整体的只读状态
   const common = { disabled: disabled || f.readonly ? true : undefined, size, status, className: 'w-full' };
@@ -67,7 +81,7 @@ export function FieldInput({ f, md, value, onChange, disabled, size, status, pla
           />
         );
       }
-      return <Select {...common} showSearch allowClear={!f.required} optionFilterProp="label" placeholder={placeholder} value={value ?? undefined} onChange={(v) => onChange?.(v ?? null)} options={refOptions(md, f)} />;
+      return <Select {...common} showSearch allowClear={!f.required} optionFilterProp="label" placeholder={placeholder} value={value ?? undefined} onChange={(v) => onChange?.(v ?? null)} options={f.ref === 'dept' && ownDeptIds ? deptSelectOptions(md, ownDeptIds) : refOptions(md, f)} />;
     case 'select':
       return <Select {...common} allowClear={!f.required} value={value ?? undefined} onChange={(v) => onChange?.(v ?? null)} options={f.options?.map((o) => ({ value: o.value, label: pickName({ nameZh: o.labelZh, nameEn: o.labelEn }) }))} />;
     case 'boolean':

@@ -30,7 +30,8 @@ model Org {
   sort      Int      @default(0)
   createdAt DateTime @default(now())
 
-  users User[] @relation("UserDept")
+  users         User[]             @relation("UserDept")
+  partTimeUsers UserPartTimeDept[] @relation("PartTimeDeptOrg")
 
   // 被业务单据引用(外键 Restrict:有单据引用的组织不能删)
   claimsAsCompany ExpenseClaim[]     @relation("ClaimCompany")
@@ -83,6 +84,18 @@ model User {
   claimsAsCreator  ExpenseClaim[]   @relation("ClaimCreator")
   projectMembers   ProjectMember[]  @relation("ProjectMemberUser")
   employeeProfile  EmployeeProfile?
+  partTimeDepts    UserPartTimeDept[] @relation("PartTimeDeptUser")
+}
+
+// 员工兼职部门(主部门仍在 User.deptId)
+model UserPartTimeDept {
+  userId String
+  deptId String
+  user   User   @relation("PartTimeDeptUser", fields: [userId], references: [id], onDelete: Cascade)
+  dept   Org    @relation("PartTimeDeptOrg", fields: [deptId], references: [id], onDelete: Cascade)
+
+  @@id([userId, deptId])
+  @@index([deptId])
 }
 
 model Role {

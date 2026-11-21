@@ -79,6 +79,7 @@ class AuthController {
       mustChangePwd: user.mustChangePwd,
       dept: user.dept && { id: user.dept.id, nameZh: user.dept.nameZh, nameEn: user.dept.nameEn },
       company: company && { id: company.id, nameZh: company.nameZh, nameEn: company.nameEn },
+      deptIds: u.deptIds,
       roles: u.roles,
       permissions: u.permissions,
     };

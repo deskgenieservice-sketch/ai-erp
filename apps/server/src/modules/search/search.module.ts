@@ -133,7 +133,7 @@ class SearchController {
         WHERE (d.title ILIKE ${kw} OR c.content IS NOT NULL)
           AND (d.visibility = 'all'
                OR (d.visibility = 'roles' AND d."visibleRoles" && ${u.roles}::text[])
-               OR (d.visibility = 'depts' AND ${u.deptId ?? ''} = ANY(d."visibleDepts")))
+               OR (d.visibility = 'depts' AND d."visibleDepts" && ${u.deptIds}::text[]))
         ORDER BY (d.title ILIKE ${kw}) DESC, d."updatedAt" DESC
         LIMIT ${q.limit}`;
     }

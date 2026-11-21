@@ -8,6 +8,7 @@
 // ============================================================
 import { Injectable } from '@nestjs/common';
 import { AuthUser, DataScope } from '../common/auth';
+import { BizException } from '../common/http';
 import { PrismaService } from '../common/prisma';
 
 export interface ResolvedScope {
@@ -81,15 +82,20 @@ export class DataScopeService {
           projectIds = await this.projectsOf(user.id);
           break;
         case 'company': {
-          const company = await this.companyOf(user.deptId);
-          if (company) (await this.descendants([company])).forEach((d) => depts.add(d));
+          // 主部门 + 兼职部门各自所属公司取并集
+          const companies = new Set<string>();
+          for (const d of user.deptIds) {
+            const c = await this.companyOf(d);
+            if (c) companies.add(c);
+          }
+          if (companies.size) (await this.descendants([...companies])).forEach((d) => depts.add(d));
           break;
         }
         case 'deptTree':
-          if (user.deptId) (await this.descendants([user.deptId])).forEach((d) => depts.add(d));
+          (await this.descendants(user.deptIds)).forEach((d) => depts.add(d));
           break;
         case 'dept':
-          if (user.deptId) depts.add(user.deptId);
+          user.deptIds.forEach((d) => depts.add(d));
           break;
         case 'custom':
           (await this.descendants(rs.customDeptIds)).forEach((d) => depts.add(d));
@@ -100,6 +106,17 @@ export class DataScopeService {
       }
     }
     return { all: false, deptIds: [...depts], projectIds };
+  }
+
+  /**
+   * 单据部门校验:只能以本人所属部门(含兼职)或有权管理的部门提交单据。
+   * 调用方只在新建 / 部门变更时调用,历史单据部门未变时不应校验
+   */
+  async assertDeptAllowed(user: AuthUser, deptId: string, resource: string) {
+    if (user.deptIds.includes(deptId)) return;
+    const scope = await this.resolve(user, resource);
+    if (scope.all || scope.deptIds.includes(deptId)) return;
+    throw new BizException('doc.deptNotAllowed', 403);
   }
 
   /** 本人参与的项目:项目成员 + 项目经理 */

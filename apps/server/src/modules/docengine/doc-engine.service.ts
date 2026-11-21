@@ -168,7 +168,7 @@ export class DocEngineService {
   async defaults(def: DocDef, user: AuthUser) {
     this.assertPerm(user, def, 'create');
     return {
-      docDate: new Date().toISOString().slice(0, 10), deptId: user.deptId, ownerId: user.id,
+      docDate: new Date().toISOString().slice(0, 10), deptId: user.deptId, myDeptIds: user.deptIds, ownerId: user.id,
       currency: 'CNY', rate: 1, status: 'draft', totalAmount: 0, baseAmount: 0, lines: [],
       ...def.defaults?.(user),
     };
@@ -331,6 +331,7 @@ export class DocEngineService {
     const pushed = source ? await this.pushDraft(this.def(source.type), user, source.id, def.code) : undefined;
     const doc = await this.prisma.$transaction(async (tx) => {
       const { header, lines } = await this.build(def, tx, body, fp, undefined, pushed);
+      await this.dataScope.assertDeptAllowed(user, String(header.deptId), def.code);
       const docNo = await this.numbering.next(tx, def.prefix, header.docDate as Date);
       return this.delegate(def, tx).create({
         data: { ...header, docNo, status: 'draft', createdById: user.id, ...(def.lineModel ? { lines: { create: lines } } : {}) },
@@ -351,6 +352,8 @@ export class DocEngineService {
     const fp = await this.fieldPerms.forUser(user);
     await this.prisma.$transaction(async (tx) => {
       const { header, lines } = await this.build(def, tx, body, fp, old);
+      // 部门变更才校验,避免人员调岗后无法修改历史单据
+      if (String(header.deptId) !== String(old.deptId)) await this.dataScope.assertDeptAllowed(user, String(header.deptId), def.code);
       if (def.lineModel) {
         await this.lineDelegate(def, tx)!.deleteMany({ where: { docId: id } });
         await this.delegate(def, tx).update({ where: { id }, data: { ...header, lines: { create: lines.map(({ id: _i, ...l }) => l) } } });

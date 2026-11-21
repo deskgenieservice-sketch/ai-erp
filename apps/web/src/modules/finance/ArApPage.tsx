@@ -187,7 +187,7 @@ function SettlePanel({ account, accountSelect, dimValue, setDimValue }: {
           message.success(t('arap.settled'));
         })}>{t('arap.settleSelected')}</Button>
       </Space>
-      <Alert type="info" showIcon className="mb-2" message={t('arap.settleHint')} />
+      <Alert type="info" showIcon className="mb-2" title={t('arap.settleHint')} />
       {!dimValue ? <Empty description={t(account.dim === 'partnerId' ? 'arap.pickPartner' : 'arap.pickEmployee')} /> : (
         <>
           <Space className="mb-2" size={24}>

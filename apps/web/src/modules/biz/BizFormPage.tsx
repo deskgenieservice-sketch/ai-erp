@@ -24,6 +24,7 @@ import { DocStatusTag } from '../../components/StatusTag';
 import { useTabs, useTabTitle } from '../../layout/tabs';
 import { money, pickName } from '../../utils/format';
 import { useFxRates, useMasterdata } from '../../utils/masterdata';
+import { useAuth } from '../../auth/AuthProvider';
 import { FieldInput, FieldText } from './BizField';
 import { ContractReviewDrawer } from './ContractReviewDrawer';
 import type { DocDetail, DocLine, DocMeta, FieldMeta } from './types';
@@ -49,6 +50,7 @@ function builtinFields(t: (k: string) => string, amountFromHeader: boolean): Fie
 
 export default function BizFormPage() {
   const { t } = useTranslation();
+  const { me } = useAuth();
   const { docType = '', id } = useParams();
   const isNew = !id;
   const navigate = useNavigate();
@@ -252,7 +254,7 @@ export default function BizFormPage() {
     return (
       <Col key={f.key} {...span}>
         <Form.Item name={f.key} label={label} rules={f.required && !f.readonly ? [{ required: true, message: t('common.required') }] : undefined}>
-          <FieldInput f={{ ...f, readonly: f.readonly || access === 'readonly' }} md={md} />
+          <FieldInput f={{ ...f, readonly: f.readonly || access === 'readonly' }} md={md} ownDeptIds={f.key === 'deptId' ? me?.deptIds : undefined} />
         </Form.Item>
       </Col>
     );

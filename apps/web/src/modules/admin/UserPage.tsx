@@ -16,7 +16,7 @@ import { useApi } from '../../utils/useApi';
 interface UserRow extends Named {
   id: string; username: string; email: string | null; phone: string | null; bankName?: string | null; bankAccount?: string | null; position: string | null; deptId: string | null;
   locale: string; isActive: boolean; locked: boolean; lastLoginAt: string | null;
-  dept: (Named & { id: string }) | null; roles: (Named & { id: string; code: string })[];
+  dept: (Named & { id: string }) | null; partTimeDepts: (Named & { id: string })[]; isPartTime?: boolean; roles: (Named & { id: string; code: string })[];
 }
 interface RoleRow extends Named { id: string; code: string; description: string | null; dataScope: string; isSystem: boolean }
 
@@ -61,7 +61,7 @@ export default function UserPage() {
   const openEdit = (u: UserRow | 'new') => {
     setEditing(u);
     form.resetFields();
-    if (u !== 'new') form.setFieldsValue({ ...u, email: u.email ?? '', phone: u.phone ?? '', position: u.position ?? '', bankName: u.bankName ?? '', bankAccount: u.bankAccount ?? '' });
+    if (u !== 'new') form.setFieldsValue({ ...u, partTimeDeptIds: u.partTimeDepts.map((d) => d.id), email: u.email ?? '', phone: u.phone ?? '', position: u.position ?? '', bankName: u.bankName ?? '', bankAccount: u.bankAccount ?? '' });
     else form.setFieldsValue({ locale: 'zh-CN', deptId: query.deptId || undefined });
   };
 
@@ -93,7 +93,8 @@ export default function UserPage() {
   const columns: ColumnsType<UserRow> = [
     { title: t('iam.username'), dataIndex: 'username', width: 120 },
     { title: t('iam.name'), width: 120, render: (_, u) => pickName(u) },
-    { title: t('iam.dept'), width: 140, render: (_, u) => pickName(u.dept) },
+    { title: t('iam.dept'), width: 140, render: (_, u) => <>{pickName(u.dept)}{u.isPartTime && <Tag className="ml-1">{t('iam.partTimeTagShort')}</Tag>}</> },
+    { title: t('iam.partTimeDepts'), width: 160, render: (_, u) => u.partTimeDepts.map((d) => <Tag key={d.id}>{pickName(d)}</Tag>) },
     { title: t('iam.position'), dataIndex: 'position', width: 120 },
     { title: t('iam.roles'), render: (_, u) => u.roles.map((r) => <Tag key={r.id} color="blue">{pickName(r)}</Tag>) },
     { title: t('iam.status'), width: 100, render: (_, u) => status(u) },
@@ -109,7 +110,10 @@ export default function UserPage() {
           })}>{t('iam.resetPwd')}</Button>
           {u.locked && <Button type="link" size="small" onClick={() => run(() => api(`/iam/users/${u.id}/unlock`, { method: 'POST' }))}>{t('iam.unlock')}</Button>}
           {u.isActive
-            ? <Button type="link" size="small" danger onClick={() => modal.confirm({ title: t('iam.disable'), content: t('iam.confirmDisable'), okButtonProps: { danger: true }, onOk: () => run(() => api(`/iam/users/${u.id}/active`, { method: 'PUT', body: { isActive: false } })) })}>{t('iam.disable')}</Button>
+            ? <Button type="link" size="small" danger onClick={() => modal.confirm({ title: t('iam.disable'), content: t('iam.confirmDisable'), okButtonProps: { danger: true }, onOk: () => run(async () => {
+              const r = await api<{ leaderOf: string[] }>(`/iam/users/${u.id}/active`, { method: 'PUT', body: { isActive: false } });
+              if (r.leaderOf?.length) modal.warning({ title: t('iam.disable'), content: `${t('iam.leaderOfWarn')} ${r.leaderOf.join('、')}` });
+            }) })}>{t('iam.disable')}</Button>
             : <Button type="link" size="small" onClick={() => run(() => api(`/iam/users/${u.id}/active`, { method: 'PUT', body: { isActive: true } }))}>{t('iam.enable')}</Button>}
         </Space>
       ),
@@ -161,6 +165,9 @@ export default function UserPage() {
           </Row>
           <Form.Item name="deptId" label={t('iam.dept')} rules={[{ required: true }]}>
             <TreeSelect treeData={tree} treeDefaultExpandAll showSearch treeNodeFilterProp="title" />
+          </Form.Item>
+          <Form.Item name="partTimeDeptIds" label={t('iam.partTimeDepts')} extra={t('iam.partTimeHint')}>
+            <TreeSelect treeData={tree} treeDefaultExpandAll multiple showSearch treeNodeFilterProp="title" allowClear />
           </Form.Item>
           <Form.Item name="position" label={t('iam.position')}><Input maxLength={60} /></Form.Item>
           <Row gutter={12}>

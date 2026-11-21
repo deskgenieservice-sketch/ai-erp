@@ -105,7 +105,7 @@ function MappingDrawer({ open, items, editable, onClose }: { open: boolean; item
       open={open} width={760} title={t('cf.mapping')} onClose={() => onClose(false)} destroyOnHidden
       extra={editable && <Button type="primary" loading={saving} onClick={save}>{t('cf.save')}</Button>}
     >
-      <Alert type="info" className="mb-3" message={t('cf.mapHint')} />
+      <Alert type="info" className="mb-3" title={t('cf.mapHint')} />
       <Typography.Title level={5}>{t('cf.custom')}</Typography.Title>
       <Table
         rowKey={(_, i) => String(i)} size="small" pagination={false} dataSource={rows} locale={{ emptyText: t('cf.noCustom') }}

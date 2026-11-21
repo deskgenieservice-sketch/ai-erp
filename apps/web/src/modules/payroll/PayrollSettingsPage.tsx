@@ -78,7 +78,7 @@ export default function PayrollSettingsPage() {
 
   return (
     <div style={{ maxWidth: 760 }}>
-      <Alert type="info" showIcon style={{ marginBottom: 16 }} message={t('payroll.settingsNote')} />
+      <Alert type="info" showIcon style={{ marginBottom: 16 }} title={t('payroll.settingsNote')} />
       <Form form={form} layout="vertical" disabled={params.loading}>
         <Card title={t('payroll.ngTitle')} style={{ marginBottom: 16 }}>
           <Form.Item label={t('payroll.bands')} required><Bands name={['ng', 'bands']} /></Form.Item>

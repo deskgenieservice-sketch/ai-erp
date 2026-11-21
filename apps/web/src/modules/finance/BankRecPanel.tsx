@@ -120,11 +120,11 @@ export function BankRecPanel({ bankId, onChanged }: { bankId: string; onChanged:
       </Space>
       <Alert
         type="info" showIcon className="mb-2"
-        message={<>{t('cash.matchHint')} {t('cash.recStart')}:{wb.data?.account.recStartDate ?? t('cash.notSet')}</>}
+        title={<>{t('cash.matchHint')} {t('cash.recStart')}:{wb.data?.account.recStartDate ?? t('cash.notSet')}</>}
         description={<span style={{ fontSize: 12 }}>{t('cash.importHint')}</span>}
       />
       {(sSel.length > 0 || jSel.length > 0) && (
-        <Alert className="mb-2" type={canMatch ? 'success' : 'warning'} message={`${t('cash.diff')}:${money(r2(sSum - jSum))}`} />
+        <Alert className="mb-2" type={canMatch ? 'success' : 'warning'} title={`${t('cash.diff')}:${money(r2(sSum - jSum))}`} />
       )}
       <Row gutter={12}>
         <Col xs={24} lg={12}>
@@ -205,7 +205,7 @@ function StatementVoucherModal({ bankId, stmt, onClose }: { bankId: string; stmt
 
   return (
     <Modal open title={t('cash.toVoucherTitle')} onCancel={() => onClose(false)} onOk={submit} confirmLoading={busy} width={560} destroyOnHidden>
-      <Alert type="info" className="mb-3" message={t('cash.toVoucherHint')} />
+      <Alert type="info" className="mb-3" title={t('cash.toVoucherHint')} />
       <Descriptions size="small" column={2} className="mb-3" items={[
         { key: 'd', label: t('cash.date'), children: stmt.txnDate },
         { key: 'a', label: stmt.amount > 0 ? t('cash.income') : t('cash.expense'), children: money(Math.abs(stmt.amount)) },
@@ -275,11 +275,11 @@ export function ReconciliationPanel({ bankId }: { bankId: string }) {
           </Row>
           <Alert
             className="mt-3" showIcon type={d.balanced ? 'success' : 'error'}
-            message={d.balanced ? t('cash.balanced') : t('cash.notBalanced', { diff: money(d.difference) })}
+            title={d.balanced ? t('cash.balanced') : t('cash.notBalanced', { diff: money(d.difference) })}
             description={`${t('cash.currency')} ${d.account.currency} · ${t('cash.recStart')}:${d.account.recStartDate ?? t('cash.notSet')} · ${t('cash.stmtOpening')}:${money(d.account.stmtOpening)}`}
           />
           {mismatch && (
-            <Alert className="mt-2" showIcon type="warning" message={t('cash.stmtCheck', { balance: money(d.statementBalance!.balance), date: d.statementBalance!.date, calc: money(d.bankBalance) })} />
+            <Alert className="mt-2" showIcon type="warning" title={t('cash.stmtCheck', { balance: money(d.statementBalance!.balance), date: d.statementBalance!.date, calc: money(d.bankBalance) })} />
           )}
           <Row gutter={12} className="mt-3">
             <Col xs={24} lg={12}>

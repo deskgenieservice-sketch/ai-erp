@@ -16,6 +16,8 @@ const messages: Dict = {
   'doc.notEditable': { zh: '当前状态的单据不允许修改', en: 'The document cannot be edited in its current status' },
   'doc.notDeletable': { zh: '只有制单状态的单据可以删除', en: 'Only draft documents can be deleted' },
   'doc.noLines': { zh: '请至少填写一行明细', en: 'Please add at least one line' },
+  'doc.deptNotAllowed': { zh: '只能以本人所属部门(含兼职部门)或有权管理的部门提交单据', en: 'Documents can only be submitted for your own departments (including part-time ones) or departments you are authorized to manage' },
+  'iam.orgHasPartTime': { zh: '该部门下还有兼职人员,请先取消其兼职后再删除', en: 'The unit still has part-time members; remove their part-time assignment first' },
   'doc.notOwner': { zh: '只有制单人可以执行此操作', en: 'Only the creator can perform this action' },
   'wf.noDefinition': { zh: '未配置审批流程:{docType}', en: 'No workflow configured for: {docType}' },
   'wf.noAssignee': { zh: '审批节点「{step}」找不到审批人', en: 'No approver found for step "{step}"' },

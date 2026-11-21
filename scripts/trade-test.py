@@ -10,6 +10,7 @@
       采购询价比价(每物料一家中标、非最低价须说明理由、只计中标金额、按中标供应商逐个生成采购订单)。
 """
 import json
+import random
 import sys
 import urllib.error
 import urllib.request
@@ -130,10 +131,16 @@ check("库管员看不到采购订单(无功能权限)", call("GET", "/biz/purch
 
 print("④ 发货(库存不足拦截)")
 draft = ok(call("POST", f"/biz/sales_contract/{sc_id}/push/delivery_note", T["sunjiu"]))
-# 先从没有该物料库存的拉各斯仓发货,验证库存不足拦截(与运行次数无关)
-lagos = ok(call("GET", f"/trade/stock?itemId={REBAR}&warehouseId={wh['WH-LOS']}", T["sunjiu"]))
-assert not lagos or float(lagos[0]["qty"]) < 50, "拉各斯仓已有钢筋库存,换一个空仓测试"
-draft.update({"warehouseId": wh["WH-LOS"], "blNo": "COSU6281935", "vessel": "COSCO LAGOS V.118E", "lines": [dict(draft["lines"][0], qty=50)]})
+# 先从没有该物料库存的仓库发货,验证库存不足拦截(与运行次数、其他测试留下的库存无关):找一个钢筋 < 50 的仓,没有就临时建一个
+def rebar_qty(w):
+    r = ok(call("GET", f"/trade/stock?itemId={REBAR}&warehouseId={w}", T["sunjiu"]))
+    return float(r[0]["qty"]) if r else 0.0
+empty_wh = next((w for w in wh.values() if rebar_qty(w) < 50), None)
+temp_wh = None
+if empty_wh is None:
+    temp_wh = ok(call("POST", "/masterdata/admin/warehouse", T["wangwu"], {"code": "", "nameZh": f"空仓测试{random.randint(1000, 9999)}", "nameEn": "Empty WH test"}))["id"]
+    empty_wh = temp_wh
+draft.update({"warehouseId": empty_wh, "blNo": "COSU6281935", "vessel": "COSCO LAGOS V.118E", "lines": [dict(draft["lines"][0], qty=50)]})
 dn_id = ok(call("POST", "/biz/delivery_note", T["sunjiu"], draft))["id"]
 dn = ok(call("GET", f"/biz/delivery_note/{dn_id}", T["sunjiu"]))
 status, res = call("POST", f"/biz/delivery_note/{dn_id}/submit", T["sunjiu"], {})
@@ -306,6 +313,10 @@ status, res = call("POST", f"/biz/purchase_inquiry/{rq_id}/push/purchase_order",
 check("中标供应商都已下单后不能再下推", status == 400 and "都已" in str(res.get("message")), res.get("message"))
 links = ok(call("GET", f"/links/purchase_inquiry/{rq_id}", T["sunjiu"]))
 check("询价单关联来源销售合同与 2 张采购订单", len([x for x in links if x["docType"] == "purchase_order"]) == 2 and any(x["docType"] == "sales_contract" for x in links))
+
+# 临时建的空仓用完停用
+if temp_wh:
+    call("PUT", f"/masterdata/admin/warehouse/{temp_wh}/active", T["wangwu"], {"active": False})
 
 print(f"\n结果:{passed} 通过,{failed} 失败")
 sys.exit(1 if failed else 0)

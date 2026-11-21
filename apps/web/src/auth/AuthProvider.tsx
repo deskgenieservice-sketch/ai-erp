@@ -9,6 +9,7 @@ export interface Me extends Named {
   position: string | null;
   locale: string;
   dept: ({ id: string } & Named) | null;
+  deptIds: string[]; // 主部门在前 + 兼职部门
   company: ({ id: string } & Named) | null;
   roles: string[];
   permissions: string[];

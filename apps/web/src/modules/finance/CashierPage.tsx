@@ -139,7 +139,7 @@ export default function CashierPage() {
                         </Table.Summary.Row>
                       )}
                     />
-                    {journal.data?.truncated && <Alert type="warning" showIcon className="mt-2" message={t('cash.truncated')} />}
+                    {journal.data?.truncated && <Alert type="warning" showIcon className="mt-2" title={t('cash.truncated')} />}
                   </>
                 ))}
               </>
