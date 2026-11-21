@@ -37,9 +37,10 @@ const ROLES = [
   { code: 'auditor', nameZh: '审计管理员', nameEn: 'Auditor', description: '三员之一:只读审计日志', permissions: ['system:audit'], dataScope: 'self', sort: 3 },
   { code: 'employee', nameZh: '普通员工', nameEn: 'Employee', description: '填报本人单据', permissions: EMP, dataScope: 'self', sort: 10 },
   { code: 'dept_manager', nameZh: '部门经理', nameEn: 'Department Manager', description: '审批并查看本部门及下级数据', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, 'eng:member:manage', 'analytics:view'], dataScope: 'deptTree', sort: 11 },
-  { code: 'finance', nameZh: '财务人员', nameEn: 'Finance Staff', description: '财务审核,收付款,查看全部报销,维护基础数据与知识库', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, 'trade:receipt:create', 'trade:payment:create', ...FIN_ALL, 'analytics:view', 'masterdata:view', 'masterdata:manage', 'kb:manage'], dataScope: 'company', dataScopes: { expense_claim: 'all', travel_claim: 'all', loan_bill: 'all', payment_request: 'all', deposit_payment: 'all' }, sort: 12 },
+  { code: 'finance', nameZh: '财务人员', nameEn: 'Finance Staff', description: '财务审核,收付款,查看全部报销,维护基础数据与知识库', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, 'trade:receipt:create', 'trade:payment:create', ...FIN_ALL, 'analytics:view', 'masterdata:view', 'masterdata:manage', 'kb:manage', 'hr:payroll:view', 'payroll:manage'], dataScope: 'company', dataScopes: { expense_claim: 'all', travel_claim: 'all', loan_bill: 'all', payment_request: 'all', deposit_payment: 'all' }, sort: 12 },
   // 出纳:管钱不管账——日记账、银行对账、收付款,能看凭证但不能审核(不相容岗位分离)
   { code: 'cashier', nameZh: '出纳', nameEn: 'Cashier', description: '资金日报、日记账、银行流水导入与对账、收付款;不能审核凭证', permissions: [...EMP, 'trade:receipt:view', 'trade:receipt:create', 'trade:payment:view', 'trade:payment:create', 'finance:cashier', 'finance:voucher:view', 'masterdata:view'], dataScope: 'company', sort: 12 },
+  { code: 'hr', nameZh: '人事专员', nameEn: 'HR Officer', description: '维护员工工资档案、生成并提交工资表、标记发放、导出银行文件', permissions: [...EMP, 'hr:payroll:view', 'hr:payroll:create', 'payroll:manage', 'masterdata:view'], dataScope: 'self', dataScopes: { payroll: 'all' }, sort: 15 },
   { code: 'executive', nameZh: '公司领导', nameEn: 'Executive', description: '查看全公司数据与分析', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, 'finance:voucher:view', 'analytics:view'], dataScope: 'all', sort: 13 },
   // 工程单据按「参与项目」共享(项目成员互相可见,不论所在部门);其他单据(如报销)仍只看本人
   {
@@ -66,6 +67,7 @@ const USERS = [
   { username: 'liushier', nameZh: '刘十二', nameEn: 'Liu Shier', dept: 'FIN', position: '出纳', roles: ['cashier'] },
   { username: 'zhaoliu', nameZh: '赵六', nameEn: 'Zhao Liu', dept: 'TRD', position: '贸易经理', roles: ['dept_manager', 'trade_staff'] },
   { username: 'sunjiu', nameZh: '孙九', nameEn: 'Sun Jiu', dept: 'TRD', position: '外贸业务员', roles: ['employee', 'trade_staff'] },
+  { username: 'chenshisan', nameZh: '陈十三', nameEn: 'Chen Shisan', dept: 'OFF', position: '人事专员', roles: ['employee', 'hr'] },
   { username: 'zhengshiyi', nameZh: '郑十一', nameEn: 'Zheng Shiyi', dept: 'TRD', position: '库管员', roles: ['employee', 'warehouse_keeper'] },
 ];
 
@@ -231,6 +233,7 @@ async function main() {
     ['loan_bill', '借款审批', 'Loan Approval', [leader, fin]],
     ['fixed_asset', '固定资产入账审批', 'Fixed Asset Approval', [fin]],
     ['travel_claim', '差旅报销审批', 'Travel Claim Approval', [leader, fin]],
+    ['payroll', '工资表审批', 'Payroll Approval', [fin, { ...ceo(0), condition: null }]],
   ];
   for (const [docType, nameZh, nameEn, steps] of tradeFlows) {
     await prisma.wfDefinition.upsert({ where: { docType }, update: {}, create: { docType, nameZh, nameEn, steps: steps as Prisma.InputJsonValue } });
@@ -248,10 +251,28 @@ async function main() {
     },
   });
 
+  await seedPayrollProfiles(uid);
   await seedDemoClaims(uid, org);
   console.log('种子数据完成。演示账号密码均为 Demo@123:');
   console.log('  业务:zhangsan/chenba/sunjiu(员工) lisi/zhaoliu(部门经理) wangwu(财务) zhoushi(总经理)');
   console.log('  三员:sysadmin(系统) secadmin(安全) auditor(审计);admin 为超级管理员');
+}
+
+/** 演示工资档案(只补没有的,不覆盖已维护的) */
+async function seedPayrollProfiles(uid: Record<string, string>) {
+  const ng = { taxScheme: 'NG_PAYE', payCurrency: 'NGN', housing: 150000, transport: 50000, annualRent: 1200000 };
+  const profiles = [
+    { u: 'zhangsan', empNo: 'E001', ...ng, basic: 300000 },
+    { u: 'lisi', empNo: 'E002', ...ng, basic: 450000, housing: 200000, transport: 70000 },
+    { u: 'chenba', empNo: 'E003', ...ng, basic: 250000, housing: 120000, transport: 40000 },
+    { u: 'sunjiu', empNo: 'E004', ...ng, basic: 350000, housing: 160000, transport: 60000 },
+    { u: 'zhaoliu', empNo: 'E005', ...ng, basic: 500000, housing: 250000, transport: 80000 },
+    { u: 'qianqi', empNo: 'E006', taxScheme: 'CN_IIT', payCurrency: 'CNY', basic: 20000, cnSocialEE: 2000, cnSpecialDeduction: 3000, pensionEnabled: false, nhfEnabled: false },
+  ];
+  for (const { u, ...data } of profiles) {
+    if (!uid[u]) continue;
+    await prisma.employeeProfile.upsert({ where: { userId: uid[u] }, update: {}, create: { userId: uid[u], joinDate: new Date('2025-01-01'), ...data } });
+  }
 }
 
 /** 财务:会计科目表、默认公司帐套、费用科目 → 会计科目映射、历史合同补 CT 编码 */
@@ -310,6 +331,13 @@ async function seedFinance() {
     ['6602.10', '管理费用-折旧费', 'Depreciation', 'expense', 'debit', true, 'd'],
     ['5401.04', '合同履约成本-折旧及机械使用费', 'Contract cost - depreciation & plant', 'cost', 'debit', true, 'p'],
     ['2241.02', '其他应付款-其他单位', 'Other payables - third parties', 'liability', 'credit', true, 'b'],
+    ['6602.11', '管理费用-职工薪酬', 'Admin expense - staff costs', 'expense', 'debit', true, 'd'],
+    ['5401.05', '合同履约成本-人工费', 'Contract cost - labour', 'cost', 'debit', true, 'p'],
+    ['2221.14', '应交税费-代扣个人所得税(PAYE / IIT)', 'PAYE / IIT withheld', 'liability', 'credit', true, ''],
+    ['2241.03', '其他应付款-养老金', 'Pension payable', 'liability', 'credit', true, ''],
+    ['2241.04', '其他应付款-住房基金 NHF', 'NHF payable', 'liability', 'credit', true, ''],
+    ['2241.05', '其他应付款-NSITF', 'NSITF payable', 'liability', 'credit', true, ''],
+    ['2241.06', '其他应付款-代扣社保公积金', 'Social insurance withheld', 'liability', 'credit', true, ''],
     ['2001', '短期借款', 'Short-term borrowings', 'liability', 'credit', true, ''],
     ['4103', '本年利润', 'Current year profit', 'equity', 'credit', true, ''],
     ['4104', '利润分配', 'Profit distribution', 'equity', 'credit', false, ''],

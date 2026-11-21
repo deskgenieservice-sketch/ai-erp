@@ -316,6 +316,7 @@ export class VoucherService {
       material_return: () => this.prisma.materialReturn.findMany({ where: { status: 'approved' }, select: { id: true } }),
       payment_request: () => this.prisma.paymentRequest.findMany({ where: { status: 'approved' }, select: { id: true } }),
       deposit_payment: () => this.prisma.depositPayment.findMany({ where: { status: 'approved' }, select: { id: true } }),
+      payroll: () => this.prisma.payroll.findMany({ where: { status: 'approved' }, select: { id: true } }),
     };
     let created = 0;
     const errors: { docType: string; docId: string; message: string }[] = [];

@@ -79,9 +79,10 @@ model User {
   createdAt     DateTime   @default(now())
   updatedAt     DateTime   @updatedAt
 
-  claimsAsClaimant ExpenseClaim[]  @relation("ClaimClaimant")
-  claimsAsCreator  ExpenseClaim[]  @relation("ClaimCreator")
-  projectMembers   ProjectMember[] @relation("ProjectMemberUser")
+  claimsAsClaimant ExpenseClaim[]   @relation("ClaimClaimant")
+  claimsAsCreator  ExpenseClaim[]   @relation("ClaimCreator")
+  projectMembers   ProjectMember[]  @relation("ProjectMemberUser")
+  employeeProfile  EmployeeProfile?
 }
 
 model Role {
@@ -2127,4 +2128,99 @@ model TaxCode {
   remark        String?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
+}
+
+// ---------------- 工资 ----------------
+
+/// 员工工资档案(固定薪酬项、税务方案;工资表按档案生成)
+model EmployeeProfile {
+  id                 String    @id @default(cuid())
+  userId             String    @unique
+  user               User      @relation(fields: [userId], references: [id])
+  empNo              String    @unique // 员工编号
+  joinDate           DateTime? @db.Date
+  leaveDate          DateTime? @db.Date
+  taxScheme          String    @default("NG_PAYE") // NG_PAYE / CN_IIT / NONE
+  payCurrency        String    @default("NGN")
+  basic              Decimal   @default(0) @db.Decimal(18, 2)
+  housing            Decimal   @default(0) @db.Decimal(18, 2)
+  transport          Decimal   @default(0) @db.Decimal(18, 2)
+  otherAllowance     Decimal   @default(0) @db.Decimal(18, 2)
+  annualRent         Decimal   @default(0) @db.Decimal(18, 2) // NG 租金减免用
+  cnSocialEE         Decimal   @default(0) @db.Decimal(18, 2) // CN 每月个人社保公积金
+  cnSpecialDeduction Decimal   @default(0) @db.Decimal(18, 2) // CN 每月专项附加扣除
+  pensionEnabled     Boolean   @default(true)
+  nhfEnabled         Boolean   @default(true)
+  tin                String? // 税号
+  pensionPin         String?
+  pfaName            String? // 养老金管理机构
+  costProjectId      String? // 成本归属项目
+  isActive           Boolean   @default(true)
+  remark             String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+}
+
+/// 工资表(一个期间 × 一个发薪币种)
+model Payroll {
+  id                String        @id @default(cuid())
+  docNo             String        @unique
+  docDate           DateTime      @db.Date
+  status            String        @default("draft")
+  deptId            String
+  ownerId           String
+  createdById       String
+  wfInstanceId      String?
+  currency          String
+  rate              Decimal       @db.Decimal(18, 6)
+  totalAmount       Decimal       @default(0) @db.Decimal(18, 2)
+  baseAmount        Decimal       @default(0) @db.Decimal(18, 2)
+  remark            String?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  period            String
+  netTotal          Decimal       @default(0) @db.Decimal(18, 2)
+  payeTotal         Decimal       @default(0) @db.Decimal(18, 2)
+  pensionTotal      Decimal       @default(0) @db.Decimal(18, 2)
+  employerCost      Decimal       @default(0) @db.Decimal(18, 2)
+  paidAt            DateTime?     @db.Date
+  paidBankAccountId String?
+  lines             PayrollLine[]
+
+  @@index([period])
+}
+
+model PayrollLine {
+  id             String  @id @default(cuid())
+  docId          String // 通用单据引擎约定的外键名
+  payroll        Payroll @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq            Int
+  qty            Decimal @db.Decimal(18, 3)
+  price          Decimal @db.Decimal(18, 4)
+  amount         Decimal @db.Decimal(18, 2)
+  userId         String
+  empNo          String
+  deptId         String?
+  projectId      String?
+  taxScheme      String
+  basic          Decimal @default(0) @db.Decimal(18, 2)
+  housing        Decimal @default(0) @db.Decimal(18, 2)
+  transport      Decimal @default(0) @db.Decimal(18, 2)
+  otherAllowance Decimal @default(0) @db.Decimal(18, 2)
+  bonus          Decimal @default(0) @db.Decimal(18, 2)
+  otherDeduction Decimal @default(0) @db.Decimal(18, 2)
+  grossPay       Decimal @default(0) @db.Decimal(18, 2)
+  pensionEE      Decimal @default(0) @db.Decimal(18, 2)
+  nhf            Decimal @default(0) @db.Decimal(18, 2)
+  paye           Decimal @default(0) @db.Decimal(18, 2)
+  netPay         Decimal @default(0) @db.Decimal(18, 2)
+  pensionER      Decimal @default(0) @db.Decimal(18, 2)
+  nsitf          Decimal @default(0) @db.Decimal(18, 2)
+  cnSocialEE     Decimal @default(0) @db.Decimal(18, 2)
+  taxableMonthly Decimal @default(0) @db.Decimal(18, 2)
+  cnDeductions   Decimal @default(0) @db.Decimal(18, 2)
+  remark         String?
+
+  @@index([docId])
+  @@index([userId])
 }

@@ -11,6 +11,7 @@ import { BizException } from '../../common/http';
 import { assetDisposalRule, depreciationRule, fixedAssetRule } from './assets';
 import { fxRevaluationRule } from './fx-revaluation';
 import { plClosingRule } from './pl-closing';
+import { PAYROLL_ACCOUNT_KEYS, payrollPaymentRule, payrollRule } from '../payroll/payroll.defs';
 import { vatTransferRule } from './vat-transfer';
 
 export type Db = Prisma.TransactionClient;
@@ -46,6 +47,7 @@ export const DEFAULT_ACCOUNT_KEYS: Record<string, { code: string; nameZh: string
   depExpense: { code: '6602.10', nameZh: '管理费用-折旧费', nameEn: 'Admin expense - depreciation' },
   contractCostDep: { code: '5401.04', nameZh: '合同履约成本-折旧及机械使用费', nameEn: 'Contract cost - depreciation & plant' },
   otherPayable: { code: '2241.02', nameZh: '其他应付款-其他单位', nameEn: 'Other payables - third parties' },
+  ...PAYROLL_ACCOUNT_KEYS,
 };
 
 export interface FinanceSettings {
@@ -72,7 +74,7 @@ export interface FinanceSettings {
 export const DEFAULT_FINANCE_SETTINGS: FinanceSettings = {
   accounts: Object.fromEntries(Object.entries(DEFAULT_ACCOUNT_KEYS).map(([k, v]) => [k, v.code])),
   projectExpenseToContractCost: true,
-  enabledDocTypes: ['expense_claim', 'travel_claim', 'loan_bill', 'goods_receipt', 'delivery_note', 'receipt', 'payment', 'owner_measurement', 'sub_settlement', 'material_issue', 'material_return', 'payment_request', 'deposit_payment', 'fixed_asset'],
+  enabledDocTypes: ['expense_claim', 'travel_claim', 'loan_bill', 'goods_receipt', 'delivery_note', 'receipt', 'payment', 'owner_measurement', 'sub_settlement', 'material_issue', 'material_return', 'payment_request', 'deposit_payment', 'fixed_asset', 'payroll'],
   autoApprove: false,
   autoPush: false,
   connector: 'manual',
@@ -172,7 +174,7 @@ async function ctOf(db: Db, model: 'salesContract' | 'purchaseOrder' | 'mainCont
 // ---------------- 规则 ----------------
 
 /** 手工发起的凭证(不受「生成凭证的单据类型」开关控制) */
-export const MANUAL_RULES = new Set(['fx_revaluation', 'pl_closing', 'depreciation', 'asset_disposal', 'vat_transfer']);
+export const MANUAL_RULES = new Set(['fx_revaluation', 'pl_closing', 'depreciation', 'asset_disposal', 'vat_transfer', 'payroll_payment']);
 
 export const POSTING_RULES: Record<string, PostingRule> = {
   /** 期末调汇:按期末汇率重估外币货币性科目,差额记汇兑损益(见 fx-revaluation.ts) */
@@ -183,6 +185,9 @@ export const POSTING_RULES: Record<string, PostingRule> = {
   fixed_asset: fixedAssetRule,
   depreciation: depreciationRule,
   asset_disposal: assetDisposalRule,
+  /** 工资:审批通过计提、发放(手工),见 payroll/payroll.defs.ts */
+  payroll: payrollRule,
+  payroll_payment: payrollPaymentRule,
   /** 月末结转增值税 / VAT,见 vat-transfer.ts */
   vat_transfer: vatTransferRule,
 

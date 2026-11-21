@@ -49,6 +49,9 @@ const CashierPage = lazy(() => import('./finance/CashierPage'));
 const ArApPage = lazy(() => import('./finance/ArApPage'));
 const AssetRegisterPage = lazy(() => import('./finance/AssetRegisterPage'));
 const TaxPage = lazy(() => import('./finance/TaxPage'));
+const PayrollProfilesPage = lazy(() => import('./payroll/PayrollProfilesPage'));
+const PayrollSettingsPage = lazy(() => import('./payroll/PayrollSettingsPage'));
+const MyPayslipsPage = lazy(() => import('./payroll/MyPayslipsPage'));
 const CodeRulesPage = lazy(() => import('./admin/CodeRulesPage'));
 const PrintTemplatesPage = lazy(() => import('./admin/PrintTemplatesPage'));
 
@@ -128,6 +131,10 @@ const expense: FrontModule = {
       { key: 'fin-ledger', labelKey: 'menu.ledger', path: '/finance/ledger', perm: 'finance:voucher:view' },
       { key: 'biz-fixed_asset', labelKey: 'doctype.fixed_asset', path: '/biz/fixed_asset', perm: 'finance:asset:view' },
       { key: 'fin-assets', labelKey: 'menu.assets', path: '/finance/assets', perm: 'finance:asset:view' },
+      { key: 'biz-payroll', labelKey: 'doctype.payroll', path: '/biz/payroll', perm: 'hr:payroll:view' },
+      { key: 'payroll-profiles', labelKey: 'payroll.menuProfiles', path: '/payroll/profiles', perm: 'payroll:manage' },
+      { key: 'payroll-settings', labelKey: 'payroll.menuSettings', path: '/payroll/settings', perm: 'payroll:manage' },
+      { key: 'payroll-my', labelKey: 'payroll.menuMy', path: '/payroll/my' },
       { key: 'fin-tax', labelKey: 'menu.tax', path: '/finance/tax', perm: 'finance:voucher:view' },
       { key: 'fin-arap', labelKey: 'menu.arap', path: '/finance/arap', perm: 'finance:voucher:view' },
       { key: 'fin-statements', labelKey: 'menu.statements', path: '/finance/statements', perm: 'finance:voucher:view' },
@@ -151,10 +158,13 @@ const expense: FrontModule = {
     { path: '/finance/assets', element: <AssetRegisterPage />, titleKey: 'menu.assets', perm: 'finance:asset:view' },
     { path: '/finance/tax', element: <TaxPage />, titleKey: 'menu.tax', perm: 'finance:voucher:view' },
     { path: '/finance/arap', element: <ArApPage />, titleKey: 'menu.arap', perm: 'finance:voucher:view' },
+    { path: '/payroll/profiles', element: <PayrollProfilesPage />, titleKey: 'payroll.menuProfiles', perm: 'payroll:manage' },
+    { path: '/payroll/settings', element: <PayrollSettingsPage />, titleKey: 'payroll.menuSettings', perm: 'payroll:manage' },
+    { path: '/payroll/my', element: <MyPayslipsPage />, titleKey: 'payroll.menuMy' },
     { path: '/finance/cashier', element: <CashierPage />, titleKey: 'menu.cashier', perm: 'finance:cashier' },
     { path: '/finance/settings', element: <FinanceSettingsPage />, titleKey: 'menu.financeSettings', perm: 'finance:settings' },
   ],
-  docRoutes: Object.fromEntries([['expense_claim', (id: string) => `/expense/claims/${id}`], ...['travel_claim', 'loan_bill', 'payment_request', 'deposit_payment'].map((c) => [c, (id: string) => `/biz/${c}/${id}`])]),
+  docRoutes: Object.fromEntries([['expense_claim', (id: string) => `/expense/claims/${id}`], ...['travel_claim', 'loan_bill', 'payment_request', 'deposit_payment', 'payroll'].map((c) => [c, (id: string) => `/biz/${c}/${id}`])]),
 };
 
 /** 规划中的业务域:先占位,让菜单呈现完整蓝图 */
