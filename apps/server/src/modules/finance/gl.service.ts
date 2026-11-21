@@ -19,6 +19,7 @@ import { VoucherService } from './voucher.service';
 
 const ZERO = new Prisma.Decimal(0);
 const D = (v: unknown) => new Prisma.Decimal(String(v ?? 0));
+import { ASSIGNABLE_CF_CODES } from './cash-flow';
 import { PL_CATEGORIES, POSTED } from './pl-closing';
 const AUX_KEYS = ['deptId', 'projectId', 'partnerId', 'employeeId', 'contractCode'] as const;
 type AuxKey = (typeof AUX_KEYS)[number];
@@ -39,6 +40,8 @@ const lineSchema = z.object({
   /** 税码与计税依据(原币;不填按税额 ÷ 税率推算),供税务台账使用 */
   taxCode: z.string().trim().max(40).nullish().transform((v) => v || null),
   taxBase: z.coerce.number().min(-1e13).max(1e13).nullish(),
+  /** 现金流量项目码(逐笔指定,可空;空 = 按科目对照),须是可归属项目 */
+  cashFlowItem: z.string().trim().max(10).nullish().transform((v) => v || null),
 });
 export const manualSchema = z.object({
   bookId: z.string().min(1).max(40),
@@ -114,6 +117,7 @@ export class GlService {
     for (const [i, l] of input.lines.entries()) {
       const a = accounts.find((x) => x.code === l.accountCode);
       if (!a || !a.isActive || !a.isLeaf) throw new BizException('finance.accountInvalid', 400, { row: i + 1, code: l.accountCode });
+      if (l.cashFlowItem && !ASSIGNABLE_CF_CODES.has(l.cashFlowItem)) throw new BizException('finance.cfItemInvalid', 400, { code: l.cashFlowItem });
       const fx = l.rate ? { rate: D(l.rate) } : await rateOn(db, l.currency, input.date);
       if (!fx) throw new BizException('finance.fxRateMissing', 400, { currency: l.currency });
       const base = D(l.amount).mul(fx.rate).toDecimalPlaces(2);
@@ -127,6 +131,7 @@ export class GlService {
         summary: l.summary, accountCode: l.accountCode, debit: l.side === 'debit' ? base : ZERO, credit: l.side === 'credit' ? base : ZERO,
         currency: l.currency, rate: D(fx.rate), origAmount: D(l.amount),
         deptId: l.deptId, projectId: l.projectId, partnerId: l.partnerId, employeeId: l.employeeId, contractCode: l.contractCode,
+        cashFlowItem: l.cashFlowItem,
         taxCode: l.taxCode, taxBase: l.taxCode && l.taxBase !== null && l.taxBase !== undefined ? D(l.taxBase).mul(fx.rate).toDecimalPlaces(2) : null,
       });
     }

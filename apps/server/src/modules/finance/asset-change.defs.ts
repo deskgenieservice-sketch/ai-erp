@@ -1,6 +1,6 @@
 // ============================================================
 // 资产变更单(从固定资产卡片下推):追加原值 / 调整使用年限 / 调整残值率 / 计提减值 / 调拨(部门、项目、保管人、存放地点)
-// 一张单可同时变更多项;留空的项目表示不变。
+// 一张单可同时变更多项;留空的项目表示不变。部分处置不能与项目调拨同单;减值转回需财务设置 allowImpairmentReversal(IFRS)。
 // 规则(未来适用法,见 assets.ts):
 //   - 生效期间必须晚于已计提折旧的最后期间,也晚于该资产已审批变更的生效期间(严格递增)
 //   - 同一资产同时只能有一张在途(审批中)变更单
@@ -52,6 +52,8 @@ export const assetChange: DocDef = {
     { key: 'partnerId', labelZh: '供应商(应付时必填)', labelEn: 'Supplier (on credit)', type: 'ref', ref: 'partner', section: 'value' },
     { key: 'newUsefulLifeMonths', labelZh: '新使用月数(总月数,空 = 不变)', labelEn: 'New Useful Life (total months)', type: 'number', precision: 0, section: 'value' },
     { key: 'newSalvageRate', labelZh: '新净残值率 %(空 = 不变)', labelEn: 'New Salvage Rate %', type: 'number', precision: 2, section: 'value' },
+    { key: 'reduceCostBase', labelZh: '原值调减 / 部分处置(本位币)', labelEn: 'Cost Reduction / Partial Disposal (base)', type: 'number', precision: 2, section: 'value' },
+    { key: 'impairmentReversal', labelZh: '减值转回(本位币,需财务设置允许)', labelEn: 'Impairment Reversal (base, if allowed)', type: 'number', precision: 2, section: 'value' },
     { key: 'impairment', labelZh: '本次计提减值(本位币)', labelEn: 'Impairment (base currency)', type: 'number', precision: 2, section: 'value', list: true },
     { key: 'toDeptId', labelZh: '调入部门(空 = 不变)', labelEn: 'New Department', type: 'ref', ref: 'dept', section: 'move' },
     { key: 'toProjectId', labelZh: '调入项目', labelEn: 'New Project', type: 'ref', ref: 'project', section: 'move' },
@@ -74,6 +76,8 @@ export const assetChange: DocDef = {
     newUsefulLifeMonths: z.coerce.number().int().min(1).max(1200).nullish().transform((v) => v ?? null),
     newSalvageRate: z.coerce.number().min(0).max(100).nullish().transform((v) => v ?? null),
     impairment: z.coerce.number().min(0).max(1e12).default(0),
+    reduceCostBase: z.coerce.number().min(0).max(1e12).default(0),
+    impairmentReversal: z.coerce.number().min(0).max(1e12).default(0),
     toDeptId: optId, toProjectId: optId, clearProject: z.coerce.boolean().default(false), toOwnerId: optId, toLocation: optStr(100),
   }),
   title: (d) => `资产变更 ${String(d.reason ?? '').slice(0, 30)}`,
@@ -110,7 +114,19 @@ export const assetChange: DocDef = {
       throw new BizException('asset.lifeTooShort', 400, { done: Number(d.monthsDoneBefore ?? 0) });
     }
     if (impairment > Number(d.netBefore ?? 0) + Number(d.addCostBase ?? 0) + 0.005) throw new BizException('asset.impairmentOverNet', 400, { net: Number(d.netBefore ?? 0) });
-    const changed = addCost > 0 || impairment > 0 || d.newUsefulLifeMonths != null || d.newSalvageRate != null
+    const reduce = Number(d.reduceCostBase ?? 0), reversal = Number(d.impairmentReversal ?? 0);
+    if (reduce > 0) {
+      // 部分处置不能等于全部原值(全部处置走卡片「处置」),也不与项目调拨同单办理(分录归属会混淆)
+      if (reduce >= Number(d.costBefore ?? 0) - 0.005) throw new BizException('asset.reduceOverCost', 400, { cost: Number(d.costBefore ?? 0) });
+      if (d.projectChanged) throw new BizException('asset.reduceWithTransfer');
+    }
+    if (reversal > 0) {
+      const fin = await db.setting.findUnique({ where: { key: 'finance' } });
+      if (!((fin?.value ?? {}) as { allowImpairmentReversal?: boolean }).allowImpairmentReversal) throw new BizException('asset.reversalNotAllowed');
+      if (reversal > Number(d.impairBefore ?? 0) + 0.005) throw new BizException('asset.reversalOverProvision', 400, { provision: Number(d.impairBefore ?? 0) });
+      if (impairment > 0) throw new BizException('asset.reversalWithImpairment');
+    }
+    const changed = reduce > 0 || reversal > 0 || addCost > 0 || impairment > 0 || d.newUsefulLifeMonths != null || d.newSalvageRate != null
       || (d.toDeptId && d.toDeptId !== a.deptId) || d.projectChanged || (d.toOwnerId && d.toOwnerId !== a.ownerId) || (d.toLocation && d.toLocation !== a.location);
     if (!changed) throw new BizException('asset.nothingChanged');
   },
@@ -133,7 +149,7 @@ export const assetChange: DocDef = {
       },
     });
   },
-  defaults: () => ({ fundingSource: 'bank', addCost: 0, impairment: 0 }),
+  defaults: () => ({ fundingSource: 'bank', addCost: 0, impairment: 0, reduceCostBase: 0, impairmentReversal: 0 }),
   app: { category: 'finance', icon: 'SwapOutlined', color: '#2f54eb', sort: 7 },
   launchGroup: { code: 'finance', nameZh: '财务部', nameEn: 'Finance', color: '#13c2c2' },
 };

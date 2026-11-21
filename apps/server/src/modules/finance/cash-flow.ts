@@ -5,7 +5,7 @@
 //   按分录科目归入现金流量项目:贡献为正归「流入项目」,为负归「流出项目」。
 //   只有现金科目的凭证(账户间划转、提现)贡献为 0,自然不计入;期末调汇凭证一律归「汇率变动影响」。
 // 科目 → 项目的对照取最长前缀匹配,默认表见 DEFAULT_CASH_FLOW_MAP,可在财务设置 cashFlowMap 中覆盖。
-// ponytail: 不支持逐笔指定现金流量项目(同一科目既有经营又有投资性质时按对照表归类);需要时在 VoucherLine 加 cashFlowItem 并优先采用。
+// 逐笔指定:分录(VoucherLine.cashFlowItem)指定了有效的可归属项目时优先采用;未指定则按上述科目对照。
 // ============================================================
 
 export interface CfItem { code: string; nameZh: string; nameEn: string; kind?: 'in' | 'out'; total?: boolean; sum?: [string, 1 | -1][] }
@@ -89,3 +89,6 @@ export function cashFlowItemFor(code: string, map: Record<string, [string, strin
   const pair = best ?? FALLBACK;
   return contribution >= 0 ? pair[0] : pair[1];
 }
+
+/** 可归属的现金流量项目码(排除标题 / 合计行);逐笔指定与对照表都只能用这些 */
+export const ASSIGNABLE_CF_CODES = new Set(CF_ITEMS.filter((i) => i.kind).map((i) => i.code));

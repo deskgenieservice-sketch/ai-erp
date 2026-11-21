@@ -4,7 +4,7 @@
 用法:python3 scripts/cashflow-test.py [API地址]
 前提:已执行 pnpm db:seed,server 已启动。每次运行新建独立的测试帐套,结束时停用,不影响其他数据。
 覆盖:按凭证非现金分录归类(销售 / 采购 / 职工 / 税费 / 其他 / 购建资产 / 吸收投资 / 借款 / 利息)→ 退款冲减
-      → 账户间划转不计入 → 本期与本年累计 → 期初期末与现金科目核对 → 项目明细 → 自定义对照 → 导出 → 权限。
+      → 账户间划转不计入 → 本期与本年累计 → 期初期末与现金科目核对 → 项目明细 → 自定义对照 → 导出 → 权限 → 逐笔指定现金流量项目(优先于科目对照,非法码 400,明细来源)。
 """
 import json
 import random
@@ -114,6 +114,34 @@ check("报表导出(含现金流量表)", st == 200 and body[:2] == b"PK")
 pkg = ok(call("GET", f"/finance/report-package?bookId={B}&period=2025-03", T["wangwu"]))
 check("报送包含现金流量表与核对结果", any(x["item"] == "C80" and x["current"] == 104530 for x in pkg["cashFlowStatement"]) and pkg["checks"]["cashFlowBalanced"])
 check("普通员工无权查看", call("GET", f"/finance/statements/cash-flow?bookId={B}&period=2025-03", T["zhangsan"])[0] == 403)
+
+print("④ 逐笔指定现金流量项目")
+items = ok(call("GET", "/finance/cash-flow-items", T["wangwu"]))
+check("可归属项目列表含 C32、不含小计 C09 / 标题 OP", any(i["code"] == "C32" for i in items) and not any(i["code"] in ("C09", "OP", "C20") for i in items), items[:3])
+v("2025-04-10", "支付长期股权投资款(逐笔指定投资)", [("2241.02", 700, {"partnerId": PARTNER, "cashFlowItem": "C32"})], [("1002", 700, {})])
+v("2025-04-11", "支付往来款(不指定,按科目对照)", [("2241.02", 300, {"partnerId": PARTNER})], [("1002", 300, {})])
+r, R = cf("2025-04")
+check("同一科目两笔:指定的归「投资支付的现金」700,未指定的按对照归「其他经营支付」300", R["C32"]["current"] == 700 and R["C14"]["current"] == 300, (R["C32"]["current"], R["C14"]["current"]))
+check("现金流量表仍与现金科目变动核对一致", r["check"]["balanced"], r["check"])
+d32 = ok(call("GET", f"/finance/statements/cash-flow/detail?bookId={B}&from=2025-04&to=2025-04&item=C32", T["wangwu"]))
+d14 = ok(call("GET", f"/finance/statements/cash-flow/detail?bookId={B}&from=2025-04&to=2025-04&item=C14", T["wangwu"]))
+check("明细来源:指定项目 = line,对照项目 = map", [x["source"] for x in d32] == ["line"] and [x["source"] for x in d14] == ["map"], (d32, d14))
+bad_lines = lambda code: [{"summary": "非法项目码", "accountCode": "2241.02", "side": "debit", "amount": 10, "partnerId": PARTNER, "cashFlowItem": code},
+                          {"summary": "非法项目码", "accountCode": "1002", "side": "credit", "amount": 10}]
+for code in ["C99", "C09", "OP"]:
+    check(f"非法 / 非归属项目码 {code} → 400", call("POST", "/finance/vouchers/manual", T["wangwu"], {"bookId": B, "date": "2025-04-12", "summary": "非法项目码", "lines": bad_lines(code)})[0] == 400)
+pend = ok(call("POST", "/finance/vouchers/manual", T["wangwu"], {"bookId": B, "date": "2025-04-12", "summary": "待审核凭证", "lines": [
+    {"summary": "待审核", "accountCode": "2241.02", "side": "debit", "amount": 10, "partnerId": PARTNER, "cashFlowItem": "C33"},
+    {"summary": "待审核", "accountCode": "1002", "side": "credit", "amount": 10}]}))["id"]
+det = ok(call("GET", f"/finance/vouchers/{pend}", T["wangwu"]))
+check("凭证详情返回分录的 cashFlowItem", [l["cashFlowItem"] for l in det["lines"]] == ["C33", None], det["lines"])
+st, _ = call("PUT", f"/finance/vouchers/manual/{pend}", T["wangwu"], {"bookId": B, "date": "2025-04-12", "summary": "待审核凭证", "lines": bad_lines("C99")})
+check("编辑凭证时非法项目码 → 400", st == 400)
+ok(call("PUT", f"/finance/vouchers/manual/{pend}", T["wangwu"], {"bookId": B, "date": "2025-04-12", "summary": "待审核凭证", "lines": [
+    {"summary": "待审核", "accountCode": "2241.02", "side": "debit", "amount": 10, "partnerId": PARTNER, "cashFlowItem": None},
+    {"summary": "待审核", "accountCode": "1002", "side": "credit", "amount": 10}]}))
+check("编辑凭证可清空项目码", ok(call("GET", f"/finance/vouchers/{pend}", T["wangwu"]))["lines"][0]["cashFlowItem"] is None)
+call("POST", f"/finance/vouchers/{pend}/void", T["wangwu"])
 
 ok(call("PUT", f"/finance/books/{B}", T["wangwu"], {"code": f"CF{n}", "nameZh": "现金流量测试帐套", "nameEn": "Cash Flow Test Ledger", "startPeriod": "2025-01", "parentId": None,
                                                     "externalCode": None, "closedPeriod": None, "isActive": False}))

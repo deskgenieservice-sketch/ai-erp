@@ -5,6 +5,7 @@
 前提:已执行 pnpm db:seed(含 1603 / 6701 科目与 asset_change 审批流),server 已启动。可重复运行。
 覆盖:卡片 → 变更单下推 → 审批回写 → 自动凭证 → 分段折旧(Python 里复写一遍算法给期望值,不硬编码)
       变更 1 追加原值 + 延长年限;变更 2 计提减值;变更 3 跨项目调拨;校验;变更后处置。
+      ⑦ 另一张卡片:部分处置(按调减额 / 生效前原值比例终止确认累计折旧与减值)、减值转回(财务设置 allowImpairmentReversal)。
 说明:不生成折旧凭证,直接看 /finance/assets/register 的各期数;生效期间取库里最晚折旧凭证期间之后,
       卡片入账日期相应放在其前 14 个月。结束时作废本次所有凭证、资产处置,不影响其他数据。
 """
@@ -76,6 +77,13 @@ def accum_in(s, p):
     return s["accum0"] + (s["depreciable"] if n == s["months"] else s["monthly"] * n)
 
 
+def off_amounts(cost, accum, impair, reduce):
+    if not reduce or not cost:
+        return 0, 0
+    ratio = reduce / cost
+    return rnd(accum * ratio), rnd(impair * ratio)
+
+
 def segments(card, changes):
     salvage, life = card["salvage"], card["life"]
     s = make_seg("", card["start"], card["cost"], salvage, life, 0, 0, 0)
@@ -87,7 +95,11 @@ def segments(card, changes):
         salvage = c.get("salvage", salvage)
         life = c.get("life", life)
         start = max(c["eff"], s["start"])
-        s = make_seg(c["eff"], start, s["cost"] + c.get("add", 0), salvage, life, accum, done, s["impair"] + c.get("impair", 0))
+        # 部分处置:按 调减额 / 生效前原值 比例分别四舍五入终止确认累计折旧与减值
+        reduce = c.get("reduce", 0)
+        off_a, off_i = off_amounts(s["cost"], accum, s["impair"], reduce)
+        s = make_seg(c["eff"], start, s["cost"] - reduce + c.get("add", 0), salvage, life, accum - off_a, done,
+                     s["impair"] - off_i + c.get("impair", 0) - c.get("reversal", 0))
         out.append(s)
     return out
 
@@ -316,6 +328,92 @@ c = draft(A, {"effectivePeriod": add_months(ED, 1), "addCost": 100})
 st, res = submit(c)
 check("已处置资产变更 → 400", st == 400, res)
 call("DELETE", f"/biz/asset_change/{c}", T["wangwu"])
+
+print("⑦ 部分处置 / 减值转回(另一张卡片 B:原值 100,000)")
+F1, F2, F3, FD = add_months(L0, 2), add_months(L0, 4), add_months(L0, 6), add_months(L0, 9)
+d = ok(call("GET", "/biz/fixed_asset/defaults", T["wangwu"]))
+d.update({"currency": "CNY", "rate": 1, "deptId": orgs["FIN"], "docDate": doc_date, "assetName": "测试部分处置设备", "category": "machinery", "totalAmount": 100000,
+          "salvageRate": 5, "usefulLifeMonths": 60, "fundingSource": "bank", "projectId": P1})
+B = ok(call("POST", "/biz/fixed_asset", T["wangwu"], d))["id"]
+ok(call("POST", f"/biz/fixed_asset/{B}/submit", T["wangwu"], {}))
+approve_all("fixed_asset", B)
+cardB = get_doc("fixed_asset", B)
+check("卡片 B 审批通过", cardB["status"] == "approved", cardB["status"])
+vouchers_of(cardB["docNo"])
+baseB = dict(start=card_start, cost=10000000, salvage=5, life=60)
+
+# 变更 B1:先计提减值 10,000,给部分处置 / 转回留出减值准备
+B1, docB1 = run_change(B, {"effectivePeriod": F1, "impairment": 10000, "reason": "先计提减值"})
+check("B1 计提减值审批通过", docB1["status"] == "approved", docB1["status"])
+vouchers_of(docB1["docNo"])
+chB1 = dict(eff=F1, impair=1000000)
+
+# 校验:调减额 ≥ 原值;与项目调拨同单
+c = draft(B, {"effectivePeriod": F2, "reduceCostBase": 100000})
+st, res = submit(c)
+check("调减额 ≥ 原值 → 400", st == 400 and "调减额必须小于原值" in str(res.get("message")), res)
+call("DELETE", f"/biz/asset_change/{c}", T["wangwu"])
+c = draft(B, {"effectivePeriod": F2, "reduceCostBase": 30000, "toProjectId": P2})
+st, res = submit(c)
+check("部分处置与项目调拨同单 → 400", st == 400 and "不能与项目调拨" in str(res.get("message")), res)
+call("DELETE", f"/biz/asset_change/{c}", T["wangwu"])
+
+# 部分处置 30%:调减 30,000
+chB2 = dict(eff=F2, reduce=3000000)
+segsB = segments(baseB, [chB1, chB2])
+CB2, docB2 = run_change(B, {"effectivePeriod": F2, "reduceCostBase": 30000, "reason": "部分处置 30%"})
+check("部分处置审批通过", docB2["status"] == "approved", docB2["status"])
+lb2 = vouchers_of(docB2["docNo"])
+segsB1 = segments(baseB, [chB1])
+beforeB = add_months(F2, -1)
+sb = seg_at(segsB1, beforeB)
+off_a, off_i = off_amounts(sb["cost"], accum_to(segsB1, beforeB), sb["impair"], 3000000)
+net_off = 3000000 - off_a - off_i
+check("部分处置凭证:借 1602 = 累计 × 30%", amt(lb2, "1602", "debit") == off_a / 100 and off_a > 0, (lb2, off_a))
+check("部分处置凭证:借 1603 = 减值 × 30% = 3,000", amt(lb2, "1603", "debit") == off_i / 100 == 3000, (lb2, off_i))
+check("部分处置凭证:借 1606 = 净值,贷 1601 = 调减额 30,000", amt(lb2, "1606", "debit") == net_off / 100 and amt(lb2, "1601", "credit") == 30000, (lb2, net_off))
+check("部分处置凭证借贷平衡", round(sum(float(l["debit"]) for l in lb2), 2) == round(sum(float(l["credit"]) for l in lb2), 2) and len(lb2) == 4, lb2)
+_, rb2 = register(F2, B)
+check("部分处置后原值 70,000,减值 7,000", rb2["original"] == 70000 and rb2["impairment"] == 7000, rb2)
+check("部分处置后 F2 起月折旧 / 累计按新段计算", rb2["current"] == dep_for(segsB, F2) / 100 and rb2["accum"] == accum_to(segsB, F2) / 100 and rb2["monthly"] == seg_at(segsB, F2)["monthly"] / 100, (rb2, dep_for(segsB, F2)))
+_, rb2p = register(add_months(F2, -1), B)
+check("F2 前一期原值仍为 100,000", rb2p["original"] == 100000, rb2p)
+
+# 减值转回:先验证未允许
+c = draft(B, {"effectivePeriod": F3, "impairmentReversal": 1000})
+st, res = submit(c)
+check("未开 allowImpairmentReversal 时转回 → 400", st == 400 and "未允许减值转回" in str(res.get("message")), res)
+call("DELETE", f"/biz/asset_change/{c}", T["wangwu"])
+
+orig_settings = ok(call("GET", "/finance/settings", T["wangwu"]))["settings"]
+ok(call("PUT", "/finance/settings", T["wangwu"], {**orig_settings, "allowImpairmentReversal": True}))
+try:
+    c = draft(B, {"effectivePeriod": F3, "impairmentReversal": 8000})
+    st, res = submit(c)
+    check("转回超过减值余额(7,000)→ 400", st == 400 and "不能超过减值准备余额" in str(res.get("message")), res)
+    call("DELETE", f"/biz/asset_change/{c}", T["wangwu"])
+    c = draft(B, {"effectivePeriod": F3, "impairmentReversal": 1000, "impairment": 500})
+    st, res = submit(c)
+    check("同单既计提又转回 → 400", st == 400 and "既计提又转回" in str(res.get("message")), res)
+    call("DELETE", f"/biz/asset_change/{c}", T["wangwu"])
+
+    chB3 = dict(eff=F3, reversal=500000)
+    segsB3 = segments(baseB, [chB1, chB2, chB3])
+    CB3, docB3 = run_change(B, {"effectivePeriod": F3, "impairmentReversal": 5000, "reason": "减值转回"})
+    check("减值转回审批通过", docB3["status"] == "approved", docB3["status"])
+    lb3 = vouchers_of(docB3["docNo"])
+    check("转回凭证:借 1603 贷 6701 各 5,000", amt(lb3, "1603", "debit") == 5000 and amt(lb3, "6701", "credit") == 5000 and len(lb3) == 2, lb3)
+    _, rb3 = register(F3, B)
+    _, rb3p = register(add_months(F3, -1), B)
+    check("转回后减值 2,000,F3 前一期仍为 7,000", rb3["impairment"] == 2000 and rb3p["impairment"] == 7000, (rb3, rb3p))
+    check("转回后 F3 月折旧 / 累计按新段计算", rb3["current"] == dep_for(segsB3, F3) / 100 and rb3["accum"] == accum_to(segsB3, F3) / 100 and rb3["monthly"] == seg_at(segsB3, F3)["monthly"] / 100, (rb3, dep_for(segsB3, F3)))
+    check("减值减少 → 月折旧额增加", rb3["monthly"] > rb3p["monthly"], (rb3["monthly"], rb3p["monthly"]))
+finally:
+    ok(call("PUT", "/finance/settings", T["wangwu"], orig_settings))
+
+# 收尾:处置卡片 B,不留在用资产
+resB = ok(call("POST", f"/finance/assets/{B}/dispose", T["wangwu"], {"date": f"{FD}-20", "reason": "测试处置"}))
+created_vouchers.update(resB["ids"])
 
 # 清理:作废本次生成的全部凭证(资产已处置,变更单保留作记录)
 for vid in created_vouchers:

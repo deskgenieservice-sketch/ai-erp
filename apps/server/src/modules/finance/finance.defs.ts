@@ -8,7 +8,7 @@
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { BizException } from '../../common/http';
-import { DocDef, SectionMeta } from '../docengine/doc-def';
+import { DocDef, DocRecord, SectionMeta } from '../docengine/doc-def';
 import { assetChangePush } from './asset-change.defs';
 
 const D = (v: unknown) => new Prisma.Decimal(String(v ?? 0));
@@ -24,6 +24,14 @@ const SECTIONS: SectionMeta[] = [
 ];
 const FIN_GROUP = { code: 'finance', nameZh: '财务部', nameEn: 'Finance', color: '#13c2c2' };
 
+/** 付款账户校验:账户启用且币种与单据一致(未选账户时按币种取默认账户,不校验) */
+async function checkPayBank(db: Prisma.TransactionClient, d: DocRecord) {
+  if (!d.bankAccountId) return;
+  const bank = await db.bankAccount.findUnique({ where: { id: String(d.bankAccountId) } });
+  if (!bank || !bank.isActive) throw new BizException('common.notFound', 404);
+  if (bank.currency !== d.currency) throw new BizException('finance.bankCurrency', 400, { bank: bank.currency, doc: String(d.currency) });
+}
+
 // ---------------- 借款单 ----------------
 
 export const loanBill: DocDef = {
@@ -34,9 +42,11 @@ export const loanBill: DocDef = {
     { key: 'projectId', labelZh: '项目(PJ)', labelEn: 'Project (PJ)', type: 'ref', ref: 'project', section: 'basic' },
     { key: 'repayDate', labelZh: '预计还款/报销日', labelEn: 'Expected Settlement', type: 'date', section: 'biz', list: true },
     { key: 'offsetAmount', labelZh: '已核销', labelEn: 'Settled', type: 'money', readonly: true, section: 'biz', list: true },
+    { key: 'bankAccountId', labelZh: '付款账户(财务填写)', labelEn: 'Paying Account', type: 'ref', ref: 'bankAccount', section: 'biz', span: 12 },
   ],
-  headerSchema: z.object({ purpose: z.string().trim().min(1).max(200), projectId: optId, repayDate: optDate }),
+  headerSchema: z.object({ purpose: z.string().trim().min(1).max(200), projectId: optId, repayDate: optDate, bankAccountId: optId }),
   title: (d) => String(d.purpose),
+  validate: async (db, d) => checkPayBank(db, d),
   progress: (d) => [{ labelZh: '核销进度', labelEn: 'Settled', done: num(d.offsetAmount), total: num(d.totalAmount) }],
   app: { category: 'finance', icon: 'WalletOutlined', color: '#ff7a45', sort: 3 },
   launchGroup: FIN_GROUP,
@@ -147,14 +157,16 @@ export const paymentRequest: DocDef = {
     { key: 'accountCode', labelZh: '费用科目', labelEn: 'Expense Account', type: 'ref', ref: 'expenseAccount', section: 'basic' },
     { key: 'projectId', labelZh: '项目(PJ)', labelEn: 'Project (PJ)', type: 'ref', ref: 'project', section: 'biz' },
     { key: 'bankAccount', labelZh: '收款账户', labelEn: 'Bank Account', type: 'text', section: 'biz', span: 12 },
+    { key: 'bankAccountId', labelZh: '付款账户(财务填写)', labelEn: 'Paying Account', type: 'ref', ref: 'bankAccount', section: 'biz', span: 12 },
     { key: 'purpose', labelZh: '支付事由', labelEn: 'Purpose', type: 'textarea', required: true, section: 'biz', span: 24 },
   ],
   headerSchema: z.object({
     payType: z.enum(['expense', 'prepay', 'tax']), payeeId: z.string().min(1).max(40), accountCode: optStr(40), projectId: optId,
-    bankAccount: optStr(100), purpose: z.string().trim().min(1).max(1000),
+    bankAccount: optStr(100), bankAccountId: optId, purpose: z.string().trim().min(1).max(1000),
   }),
   title: (d) => `支付 ${PAY_TYPES.find((t) => t.value === d.payType)?.labelZh ?? ''} ${String(d.purpose).slice(0, 30)}`,
   validate: async (db, d) => {
+    await checkPayBank(db, d);
     if (d.payType === 'expense') {
       const a = d.accountCode ? await db.account.findUnique({ where: { code: String(d.accountCode) } }) : null;
       if (!a || !a.reimbursable || !a.isLeaf || !a.isActive) throw new BizException('finance.payreqSubject');
@@ -184,13 +196,15 @@ export const depositPayment: DocDef = {
     { key: 'bidId', labelZh: '关联投标', labelEn: 'Bid', type: 'ref', ref: 'doc:bid', readonly: true, section: 'basic' },
     { key: 'refundDue', labelZh: '预计退回日期', labelEn: 'Expected Refund', type: 'date', section: 'biz', list: true },
     { key: 'refundedAmount', labelZh: '已退回', labelEn: 'Refunded', type: 'money', readonly: true, section: 'biz', list: true },
+    { key: 'bankAccountId', labelZh: '付款账户(财务填写)', labelEn: 'Paying Account', type: 'ref', ref: 'bankAccount', section: 'biz', span: 12 },
     { key: 'purpose', labelZh: '付款事由', labelEn: 'Purpose', type: 'textarea', required: true, section: 'biz', span: 24 },
   ],
   headerSchema: z.object({
     depositType: z.enum(['bid', 'performance', 'quality', 'other']), payeeId: z.string().min(1).max(40), projectId: optId, bidId: optId,
-    refundDue: optDate, purpose: z.string().trim().min(1).max(1000),
+    refundDue: optDate, bankAccountId: optId, purpose: z.string().trim().min(1).max(1000),
   }),
   title: (d) => `${DEPOSIT_TYPES.find((t) => t.value === d.depositType)?.labelZh ?? '保证金'} ${String(d.purpose).slice(0, 30)}`,
+  validate: async (db, d) => checkPayBank(db, d),
   progress: (d) => [{ labelZh: '退回进度', labelEn: 'Refunded', done: num(d.refundedAmount), total: num(d.totalAmount) }],
   pushTo: [{
     target: 'receipt', labelZh: '保证金退回(收款)', labelEn: 'Record Refund (Receipt)',

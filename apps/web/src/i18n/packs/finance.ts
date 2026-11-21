@@ -53,7 +53,7 @@ const pack = {
     },
     fin: {
       autoCodeHint: '留空自动生成', title: '财务设置与对接', tabAccounts: '科目设置', tabBooks: '帐套', tabConnector: '财务系统对接', tabMapping: '主数据对照',
-      accountItem: '科目项', defaultCode: '默认编码', mappedAccount: '对应会计科目', projectCost: '工程项目费用记入合同履约成本',
+      accountItem: '科目项', defaultCode: '默认编码', mappedAccount: '对应会计科目', allowReversal: '允许固定资产减值转回', allowReversalHint: '中国企业会计准则不允许固定资产减值转回;按 IFRS 记账时可开启,开启后资产变更单可办理减值转回(不超过减值准备余额)。', projectCost: '工程项目费用记入合同履约成本',
       docTypes: '自动生成凭证的单据', saved: '设置已保存',
       bookNote: '项目帐套未配置外部帐套号时,凭证推送到上级公司帐套并带项目辅助核算,归集到公司总账;关账后落在已关账期间的凭证自动顺延到下一期间',
       code: '编码', name: '名称', type: '类型', company: '公司帐套', project: '项目帐套', parent: '上级帐套', projectCode: '对应项目编码',
@@ -131,7 +131,7 @@ const pack = {
     },
     fin: {
       autoCodeHint: 'Leave blank to auto-generate', title: 'Finance Settings', tabAccounts: 'Accounts', tabBooks: 'Ledgers', tabConnector: 'Integration', tabMapping: 'Master data mapping',
-      accountItem: 'Item', defaultCode: 'Default code', mappedAccount: 'Account', projectCost: 'Record project expenses as contract performance cost',
+      accountItem: 'Item', defaultCode: 'Default code', mappedAccount: 'Account', allowReversal: 'Allow reversal of PPE impairment', allowReversalHint: 'Chinese GAAP does not permit reversing PPE impairment; enable when reporting under IFRS. Asset changes can then reverse impairment up to the provision balance.', projectCost: 'Record project expenses as contract performance cost',
       docTypes: 'Documents that generate vouchers', saved: 'Settings saved',
       bookNote: 'A project ledger without an external ledger No. pushes vouchers to the parent company ledger with project dimension, rolling up to the company ledger; vouchers falling in a closed period roll over to the next period.',
       code: 'Code', name: 'Name', type: 'Type', company: 'Company', project: 'Project', parent: 'Parent ledger', projectCode: 'Project code',

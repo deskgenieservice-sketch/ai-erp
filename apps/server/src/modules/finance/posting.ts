@@ -72,6 +72,8 @@ export interface FinanceSettings {
   voucherWord: string;
   /** 单据自动带税的默认税码(行和物料都没选时取;空串=不计税),存 TaxCode.code */
   taxDefaults: { sales: string; purchase: string };
+  /** 允许固定资产减值转回(中国企业会计准则不允许;按 IFRS 记账可开启) */
+  allowImpairmentReversal: boolean;
 }
 
 export const DEFAULT_FINANCE_SETTINGS: FinanceSettings = {
@@ -86,6 +88,7 @@ export const DEFAULT_FINANCE_SETTINGS: FinanceSettings = {
   reportWebhookUrl: '',
   voucherWord: '记',
   taxDefaults: { sales: '', purchase: '' },
+  allowImpairmentReversal: false,
 };
 
 export interface DraftLine {
@@ -103,6 +106,7 @@ export interface DraftLine {
   contractCode?: string | null;
   taxCode?: string | null;
   taxBase?: Prisma.Decimal | null;
+  cashFlowItem?: string | null;
 }
 
 export interface DraftGroup {
@@ -135,7 +139,7 @@ export class PostingContext {
 
   /**
    * 银行存款科目:指定资金账户取其科目;否则按币种取默认银行账户(排序最前);都没有时用「科目设置」的银行科目。
-   * ponytail: 员工发起的借款 / 支付申请没有选付款账户,同币种多个银行户时一律记默认账户,需要时由会计改凭证科目。
+   * 借款 / 业务支付 / 保证金由财务在单据上选付款账户;未选时按币种取默认账户。
    */
   async bank(currency: string, bankAccountId?: string | null): Promise<string> {
     const acc = bankAccountId
@@ -237,7 +241,7 @@ export const POSTING_RULES: Record<string, PostingRule> = {
     const aux = { projectId: b.projectId, employeeId: b.ownerId, deptId: b.deptId };
     return {
       date: b.docDate, summary: `员工借款 ${b.purpose}`, sourceNo: b.docNo, attachments: 0,
-      groups: [{ projectId: b.projectId, lines: [ctx.dr(`借款 ${b.purpose}`, ctx.account('employeeLoan'), b.totalAmount, cur, aux), ctx.cr(`借款 ${b.purpose}`, await ctx.bank(b.currency), b.totalAmount, cur, { projectId: b.projectId })] }],
+      groups: [{ projectId: b.projectId, lines: [ctx.dr(`借款 ${b.purpose}`, ctx.account('employeeLoan'), b.totalAmount, cur, aux), ctx.cr(`借款 ${b.purpose}`, await ctx.bank(b.currency, b.bankAccountId), b.totalAmount, cur, { projectId: b.projectId })] }],
     };
   },
 
@@ -309,7 +313,7 @@ export const POSTING_RULES: Record<string, PostingRule> = {
     }
     const lines = [
       ctx.dr(`支付 ${p.purpose}`.slice(0, 200), account, p.totalAmount, cur, { deptId: p.deptId, projectId: p.projectId, partnerId: p.payeeId }),
-      ctx.cr(`支付 ${p.purpose}`.slice(0, 200), await ctx.bank(p.currency), p.totalAmount, cur, { projectId: p.projectId }),
+      ctx.cr(`支付 ${p.purpose}`.slice(0, 200), await ctx.bank(p.currency, p.bankAccountId), p.totalAmount, cur, { projectId: p.projectId }),
     ];
     return { date: p.docDate, summary: `业务支付 ${p.purpose}`.slice(0, 200), sourceNo: p.docNo, attachments: 0, groups: [{ projectId: p.projectId, lines }] };
   },
@@ -321,7 +325,7 @@ export const POSTING_RULES: Record<string, PostingRule> = {
     const cur = { currency: p.currency, rate: p.rate };
     const lines = [
       ctx.dr(`支付保证金 ${p.purpose}`.slice(0, 200), ctx.account('deposit'), p.totalAmount, cur, { projectId: p.projectId, partnerId: p.payeeId }),
-      ctx.cr(`支付保证金 ${p.purpose}`.slice(0, 200), await ctx.bank(p.currency), p.totalAmount, cur, { projectId: p.projectId }),
+      ctx.cr(`支付保证金 ${p.purpose}`.slice(0, 200), await ctx.bank(p.currency, p.bankAccountId), p.totalAmount, cur, { projectId: p.projectId }),
     ];
     return { date: p.docDate, summary: `保证金 ${p.purpose}`.slice(0, 200), sourceNo: p.docNo, attachments: 0, groups: [{ projectId: p.projectId, lines }] };
   },

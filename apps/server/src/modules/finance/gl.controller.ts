@@ -126,6 +126,13 @@ export class GlController {
     return this.statements.cashFlowDetail(q.bookId, q.from, q.to, q.includeChildren, q.item);
   }
 
+  /** 可归属的现金流量项目(凭证分录逐笔指定用) */
+  @Get('cash-flow-items')
+  @RequirePerm('finance:voucher:view')
+  cashFlowItems() {
+    return CF_ITEMS.filter((i) => i.kind).map((i) => ({ code: i.code, nameZh: i.nameZh, nameEn: i.nameEn, kind: i.kind }));
+  }
+
   @Get('cash-flow-map')
   @RequirePerm('finance:voucher:view')
   cashFlowMap() {

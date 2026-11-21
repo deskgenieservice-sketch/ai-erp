@@ -16,7 +16,7 @@ import ExcelJS from 'exceljs';
 import { BizException } from '../../common/http';
 import { PrismaService } from '../../common/prisma';
 import { GlService, prevPeriod } from './gl.service';
-import { CF_ITEMS, CASH_PREFIXES, cashFlowItemFor, DEFAULT_CASH_FLOW_MAP, isCashAccount } from './cash-flow';
+import { ASSIGNABLE_CF_CODES, CF_ITEMS, CASH_PREFIXES, cashFlowItemFor, DEFAULT_CASH_FLOW_MAP, isCashAccount } from './cash-flow';
 import { PL_CATEGORIES, POSTED } from './pl-closing';
 import { VoucherService } from './voucher.service';
 
@@ -379,21 +379,23 @@ export class StatementsService {
     };
     const vouchers = await this.prisma.voucher.findMany({
       where: { bookId: { in: bookIds }, status: { in: POSTED }, period: { gte: from, lte: to }, lines: { some: cashWhere } },
-      select: { id: true, voucherNo: true, voucherDate: true, sourceType: true, lines: { select: { accountCode: true, summary: true, debit: true, credit: true } } },
+      select: { id: true, voucherNo: true, voucherDate: true, sourceType: true, lines: { select: { accountCode: true, summary: true, debit: true, credit: true, cashFlowItem: true } } },
     });
     const amounts = new Map<string, number>();
-    const detail: { voucherId: string; voucherNo: string; date: string; summary: string; accountCode: string; amount: number }[] = [];
+    const detail: { voucherId: string; voucherNo: string; date: string; summary: string; accountCode: string; amount: number; source: 'line' | 'map' }[] = [];
     let net = 0;
     for (const v of vouchers) {
       for (const l of v.lines) {
         if (isCashAccount(l.accountCode, extra)) { net += Number(l.debit) - Number(l.credit); continue; }
         const contribution = Number(l.credit) - Number(l.debit);
         if (!contribution) continue;
-        const code = cashFlowItemFor(l.accountCode, map.effective, contribution, v.sourceType === 'fx_revaluation');
+        // 分录逐笔指定了有效项目时优先,否则按科目对照
+        const byLine = !!l.cashFlowItem && ASSIGNABLE_CF_CODES.has(l.cashFlowItem);
+        const code = byLine ? l.cashFlowItem! : cashFlowItemFor(l.accountCode, map.effective, contribution, v.sourceType === 'fx_revaluation');
         const kind = CF_ITEMS.find((i) => i.code === code)?.kind ?? 'in';
         const amt = kind === 'in' ? contribution : -contribution;
         amounts.set(code, (amounts.get(code) ?? 0) + amt);
-        if (detailItem === code) detail.push({ voucherId: v.id, voucherNo: v.voucherNo, date: v.voucherDate.toISOString().slice(0, 10), summary: l.summary, accountCode: l.accountCode, amount: r2(amt) });
+        if (detailItem === code) detail.push({ voucherId: v.id, voucherNo: v.voucherNo, date: v.voucherDate.toISOString().slice(0, 10), summary: l.summary, accountCode: l.accountCode, amount: r2(amt), source: byLine ? 'line' : 'map' });
       }
     }
     const cashBal = async (period: Prisma.StringFilter) => {

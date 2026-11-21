@@ -11,7 +11,7 @@ import { useApi } from '../../utils/useApi';
 
 interface CfRow { code: string; nameZh: string; nameEn: string; total: boolean; header: boolean; current: number; ytd: number }
 interface Cf { rows: CfRow[]; check: { netIncrease: number; cashChange: number; balanced: boolean; diff: number } }
-interface DetailRow { voucherId: string; voucherNo: string; date: string; summary: string; accountCode: string; amount: number }
+interface DetailRow { voucherId: string; voucherNo: string; date: string; summary: string; accountCode: string; amount: number; source: 'line' | 'map' }
 type MapT = Record<string, [string, string]>;
 
 const amt = (v: number) => <span style={{ color: v < 0 ? '#ff4d4f' : undefined }}>{money(v)}</span>;
@@ -72,6 +72,7 @@ function DetailModal({ q, row, ytd, onClose }: { q: CfQuery; row: CfRow; ytd: bo
           { title: t('vch.voucherNo'), dataIndex: 'voucherNo', width: 190 },
           { title: t('vch.summary'), dataIndex: 'summary' },
           { title: t('cf.contraAccount'), dataIndex: 'accountCode', width: 100 },
+          { title: t('cf.source'), dataIndex: 'source', width: 100, render: (v: DetailRow['source']) => (v === 'line' ? t('cf.sourceLine') : t('cf.sourceMap')) },
           { title: t('vch.total'), dataIndex: 'amount', align: 'right', width: 130, render: amt },
         ]}
       />

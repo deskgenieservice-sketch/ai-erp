@@ -507,25 +507,41 @@ async function checkStock(db: Prisma.TransactionClient, d: DocRecord) {
 /**
  * 限额领料:项目有已审批的材料需用计划时,每种物料累计领用(扣除退料)不得超过计划量之和;
  * 计划里没有的物料不能领。项目没有任何计划时不限额(兼容未编计划的项目)。
- * ponytail: 按「项目 + 物料」汇总,不细分到计划行与施工部位;需要分部位限额时给计划行加部位并在领料行引用
+ * 施工部位:计划里该物料有任一带部位的行 = 按部位编制,领料行必须填部位,并按「项目 + 物料 + 部位」
+ * 与同部位的计划量比较(累计领用扣退料);计划行都没填部位的物料仍按「项目 + 物料」汇总,不看领料行的部位。
+ * 按部位编制的物料,未填部位的计划行不计入任何部位的限额。
  */
 async function checkPlanLimit(db: Prisma.TransactionClient, d: DocRecord) {
   const projectId = String(d.projectId);
-  const plans = await db.materialPlanLine.groupBy({ by: ['itemId'], where: { doc: { projectId, status: 'approved' } }, _sum: { qty: true } });
-  if (!plans.length) return;
-  const issued = await db.materialIssueLine.groupBy({
-    by: ['itemId'], where: { doc: { projectId, status: 'approved' }, docId: { not: d.id } }, _sum: { qty: true, returnedQty: true },
+  const planRows = await db.materialPlanLine.findMany({ where: { doc: { projectId, status: 'approved' } }, select: { itemId: true, part: true, qty: true } });
+  if (!planRows.length) return;
+  const issuedRows = await db.materialIssueLine.findMany({
+    where: { doc: { projectId, status: 'approved' }, docId: { not: d.id } }, select: { itemId: true, part: true, qty: true, returnedQty: true },
   });
+  const partOf = (v: unknown) => String(v ?? '').trim();
   const want = new Map<string, Prisma.Decimal>();
-  for (const l of d.lines ?? []) want.set(String(l.itemId), (want.get(String(l.itemId)) ?? D(0)).add(D(l.qty)));
-  for (const [itemId, qty] of want) {
-    const planned = plans.find((p) => p.itemId === itemId)?._sum.qty ?? D(0);
-    const used = issued.find((x) => x.itemId === itemId);
-    const left = planned.sub(used?._sum.qty ?? 0).add(used?._sum.returnedQty ?? 0);
-    if (qty.gt(left)) {
-      const item = await db.item.findUnique({ where: { id: itemId } });
-      throw new BizException('eng.miOverPlan', 400, { item: item?.nameZh ?? itemId, left: left.toString() });
+  for (const l of d.lines ?? []) {
+    const key = `${String(l.itemId)}\u0000${partOf(l.part)}`;
+    want.set(key, (want.get(key) ?? D(0)).add(D(l.qty)));
+  }
+  for (const [key, qty] of want) {
+    const [itemId, part] = key.split('\u0000');
+    const itemPlans = planRows.filter((p) => p.itemId === itemId);
+    const byPart = itemPlans.some((p) => partOf(p.part));
+    const itemName = async () => (await db.item.findUnique({ where: { id: itemId } }))?.nameZh ?? itemId;
+    if (byPart && !part) throw new BizException('eng.partRequired', 400, { item: await itemName() });
+    if (byPart) {
+      const planned = itemPlans.filter((p) => partOf(p.part) === part).reduce((t, p) => t.add(p.qty), D(0));
+      // 已领用:同物料同部位的已审批领料行,扣已退料
+      const used = issuedRows.filter((x) => x.itemId === itemId && partOf(x.part) === part);
+      const left = planned.sub(used.reduce((t, r) => t.add(r.qty).sub(r.returnedQty), D(0)));
+      if (qty.gt(left)) throw new BizException('eng.partOverPlan', 400, { item: await itemName(), part, left: left.toString() });
+      continue;
     }
+    const planned = itemPlans.reduce((t, p) => t.add(p.qty), D(0));
+    const used = issuedRows.filter((x) => x.itemId === itemId);
+    const left = planned.sub(used.reduce((t, r) => t.add(r.qty).sub(r.returnedQty), D(0)));
+    if (qty.gt(left)) throw new BizException('eng.miOverPlan', 400, { item: await itemName(), left: left.toString() });
   }
 }
 
@@ -544,13 +560,14 @@ export const materialIssue: DocDef = {
     { key: 'price', labelZh: '出库单价(审批后)', labelEn: 'Unit Cost (on approval)', type: 'number', readonly: true, width: 130, precision: 4 },
     { key: 'amount', labelZh: '出库成本', labelEn: 'Cost', type: 'money', readonly: true, width: 130 },
     { key: 'returnedQty', labelZh: '已退料', labelEn: 'Returned', type: 'number', readonly: true, width: 100, precision: 3 },
+    { key: 'part', labelZh: '施工部位', labelEn: 'Part', type: 'text', width: 140 },
     { key: 'remark', labelZh: '说明', labelEn: 'Remark', type: 'text', width: 200 },
   ],
   headerSchema: z.object({
     projectId: z.string().min(1).max(40), warehouseId: z.string().min(1).max(40), usage: z.string().trim().min(1).max(200), receiverId: optId,
   }),
   // 单价不由填单人决定,审批通过时按移动加权平均回写
-  lineSchema: z.object({ itemId: z.string().min(1).max(40), qty: z.coerce.number().positive().max(1e9), price: z.unknown().optional().transform(() => 0), remark: optStr(200) }),
+  lineSchema: z.object({ itemId: z.string().min(1).max(40), qty: z.coerce.number().positive().max(1e9), price: z.unknown().optional().transform(() => 0), part: optStr(60), remark: optStr(200) }),
   title: (d) => `领料 ${d.usage ?? ''}`.trim(),
   validate: async (db, d) => {
     await assertProjectActive(db, d.projectId);
@@ -608,10 +625,11 @@ export const materialPlan: DocDef = {
     { key: 'qty', labelZh: '计划需用量', labelEn: 'Planned Qty', type: 'number', required: true, width: 120, precision: 3 },
     { key: 'price', labelZh: '预算单价', labelEn: 'Budget Price', type: 'number', required: true, width: 120, precision: 4 },
     { key: 'amount', labelZh: '预算金额', labelEn: 'Budget', type: 'money', readonly: true, width: 130 },
+    { key: 'part', labelZh: '施工部位', labelEn: 'Part', type: 'text', width: 140 },
     { key: 'remark', labelZh: '使用部位 / 说明', labelEn: 'Usage / Remark', type: 'text', width: 200 },
   ],
   headerSchema: z.object({ projectId: z.string().min(1).max(40), planName: z.string().trim().min(1).max(100), needDate: optDate }),
-  lineSchema: z.object({ itemId: z.string().min(1).max(40), qty: z.coerce.number().positive().max(1e9), price: z.coerce.number().min(0).max(1e9).default(0), remark: optStr(200) }),
+  lineSchema: z.object({ itemId: z.string().min(1).max(40), qty: z.coerce.number().positive().max(1e9), price: z.coerce.number().min(0).max(1e9).default(0), part: optStr(60), remark: optStr(200) }),
   title: (d) => `材料计划 ${d.planName}`,
   validate: (db, d) => assertProjectActive(db, d.projectId),
   pushTo: [{

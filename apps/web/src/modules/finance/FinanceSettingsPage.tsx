@@ -18,6 +18,7 @@ interface Settings {
   accounts: Record<string, string>; projectExpenseToContractCost: boolean; enabledDocTypes: string[];
   autoApprove: boolean; autoPush: boolean; connector: Connector; webhookUrl: string; voucherWord: string; connectorConfig: Record<string, string>; reportWebhookUrl?: string;
   taxDefaults?: { sales: string; purchase: string };
+  allowImpairmentReversal?: boolean;
 }
 interface SettingsResult {
   settings: Settings; accountKeys: (Named & { key: string; defaultCode: string })[]; docTypes: (Named & { code: string })[];
@@ -124,6 +125,10 @@ export default function FinanceSettingsPage() {
         ]}
       />
       <Space><Switch checked={settings.projectExpenseToContractCost} onChange={(v) => patch({ projectExpenseToContractCost: v })} /><span>{t('fin.projectCost')}</span></Space>
+      <div>
+        <Space><Switch checked={!!settings.allowImpairmentReversal} onChange={(v) => patch({ allowImpairmentReversal: v })} /><span>{t('fin.allowReversal')}</span></Space>
+        <div><Typography.Text type="secondary" style={{ fontSize: 12 }}>{t('fin.allowReversalHint')}</Typography.Text></div>
+      </div>
       <div>
         <div className="mb-2">{t('fin.docTypes')}</div>
         <Checkbox.Group

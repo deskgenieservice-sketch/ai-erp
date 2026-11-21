@@ -42,6 +42,7 @@ const settingsSchema = z.object({
   reportWebhookUrl: z.union([z.url(), z.literal('')]).default(''),
   voucherWord: z.string().trim().min(1).max(4),
   taxDefaults: z.object({ sales: z.string().trim().max(40).default(''), purchase: z.string().trim().max(40).default('') }).default({ sales: '', purchase: '' }),
+  allowImpairmentReversal: z.boolean().default(false),
 });
 
 const bookSchema = z.object({

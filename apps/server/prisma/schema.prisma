@@ -1288,6 +1288,7 @@ model VoucherLine {
   contractCode String? // 合同编码(CT),按合同核算应收应付与收入成本
   taxCode      String? // 税码(税务台账用)
   taxBase      Decimal?             @db.Decimal(18, 2) // 计税依据(本位币);空 = 按税额 ÷ 税率推算
+  cashFlowItem String? // 现金流量项目码(逐笔指定,空 = 按科目对照)
   bankRec      BankRecJournal?
   settlements  ArApSettlementLine[]
 
@@ -1296,25 +1297,26 @@ model VoucherLine {
 
 /// 借款单(员工备用金 / 出差借款),报销时核销
 model LoanBill {
-  id           String    @id @default(cuid())
-  docNo        String    @unique
-  docDate      DateTime  @db.Date
-  status       String    @default("draft")
-  deptId       String
-  ownerId      String // 借款人
-  createdById  String
-  wfInstanceId String?
-  purpose      String
-  projectId    String?
-  repayDate    DateTime? @db.Date
-  offsetAmount Decimal   @default(0) @db.Decimal(18, 2) // 已核销(报销单审批后回写)
-  currency     String
-  rate         Decimal   @db.Decimal(18, 6)
-  totalAmount  Decimal   @default(0) @db.Decimal(18, 2)
-  baseAmount   Decimal   @default(0) @db.Decimal(18, 2)
-  remark       String?
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  id            String    @id @default(cuid())
+  docNo         String    @unique
+  docDate       DateTime  @db.Date
+  status        String    @default("draft")
+  deptId        String
+  ownerId       String // 借款人
+  createdById   String
+  wfInstanceId  String?
+  purpose       String
+  projectId     String?
+  repayDate     DateTime? @db.Date
+  offsetAmount  Decimal   @default(0) @db.Decimal(18, 2) // 已核销(报销单审批后回写)
+  currency      String
+  rate          Decimal   @db.Decimal(18, 6)
+  totalAmount   Decimal   @default(0) @db.Decimal(18, 2)
+  baseAmount    Decimal   @default(0) @db.Decimal(18, 2)
+  remark        String?
+  bankAccountId String? // 付款账户(财务填写,空 = 按币种默认账户)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
 
   dept Org @relation("LbDept", fields: [deptId], references: [id])
 }
@@ -1470,6 +1472,7 @@ model MaterialIssueLine {
   price       Decimal       @default(0) @db.Decimal(18, 4) // 出库单价(审批时回写)
   amount      Decimal       @default(0) @db.Decimal(18, 2)
   returnedQty Decimal       @default(0) @db.Decimal(18, 3) // 已退料(退料单审批后回写)
+  part        String? // 施工部位(如「1#楼基础」)
   remark      String?
 
   @@index([docId])
@@ -1509,6 +1512,7 @@ model MaterialPlanLine {
   qty    Decimal      @db.Decimal(18, 3) // 计划需用量
   price  Decimal      @db.Decimal(18, 4) // 预算单价
   amount Decimal      @db.Decimal(18, 2)
+  part   String? // 施工部位(如「1#楼基础」)
   remark String?
 
   @@index([docId])
@@ -1926,27 +1930,28 @@ model PurchaseRequisitionLine {
 
 /// 业务支付申请(无合同的费用、预付、税费支付)
 model PaymentRequest {
-  id           String   @id @default(cuid())
-  docNo        String   @unique
-  docDate      DateTime @db.Date
-  status       String   @default("draft")
-  deptId       String
-  ownerId      String
-  createdById  String
-  wfInstanceId String?
-  payType      String // expense 费用 / prepay 预付款 / tax 税费
-  payeeId      String
-  projectId    String?
-  accountCode  String? // 费用科目 = 会计科目(费用类必填)
-  purpose      String
-  bankAccount  String?
-  currency     String
-  rate         Decimal  @db.Decimal(18, 6)
-  totalAmount  Decimal  @default(0) @db.Decimal(18, 2)
-  baseAmount   Decimal  @default(0) @db.Decimal(18, 2)
-  remark       String?
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id            String   @id @default(cuid())
+  docNo         String   @unique
+  docDate       DateTime @db.Date
+  status        String   @default("draft")
+  deptId        String
+  ownerId       String
+  createdById   String
+  wfInstanceId  String?
+  payType       String // expense 费用 / prepay 预付款 / tax 税费
+  payeeId       String
+  projectId     String?
+  accountCode   String? // 费用科目 = 会计科目(费用类必填)
+  purpose       String
+  bankAccount   String?
+  bankAccountId String? // 付款账户(财务填写,空 = 按币种默认账户)
+  currency      String
+  rate          Decimal  @db.Decimal(18, 6)
+  totalAmount   Decimal  @default(0) @db.Decimal(18, 2)
+  baseAmount    Decimal  @default(0) @db.Decimal(18, 2)
+  remark        String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
   @@index([deptId, docDate])
 }
@@ -1968,6 +1973,7 @@ model DepositPayment {
   refundDue      DateTime? @db.Date // 预计退回日期
   refundedAmount Decimal   @default(0) @db.Decimal(18, 2) // 已退回(收款单审批后回写)
   purpose        String
+  bankAccountId  String? // 付款账户(财务填写,空 = 按币种默认账户)
   currency       String
   rate           Decimal   @db.Decimal(18, 6)
   totalAmount    Decimal   @default(0) @db.Decimal(18, 2)
@@ -2143,6 +2149,8 @@ model AssetChange {
   newUsefulLifeMonths Int?
   newSalvageRate      Decimal? @db.Decimal(6, 2)
   impairment          Decimal  @default(0) @db.Decimal(18, 2) // 本次计提减值(本位币)
+  reduceCostBase      Decimal  @default(0) @db.Decimal(18, 2) // 原值调减 / 部分处置(本位币)
+  impairmentReversal  Decimal  @default(0) @db.Decimal(18, 2) // 减值转回(本位币)
   toDeptId            String?
   toProjectId         String?
   clearProject        Boolean  @default(false)

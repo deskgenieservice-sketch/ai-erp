@@ -11,6 +11,7 @@
       工程领料(库存校验、库管发料确认、移动加权平均出库成本、领料凭证、看板材料成本);
       进度计划与填报(权重合计 100、计划/实际 %、累计不倒退、新计划继承完成情况);
       材料需用计划(限额领料、计划外物料拦截、下推采购申请)、退料(按原出库单价冲减成本、不超未退数量)、甘特图数据。
+      领料限额细分到施工部位(按部位编制的计划:领料须填部位、按部位限额、计划外部位拦截)。
 """
 import json
 import sys
@@ -396,6 +397,50 @@ check("材料计划下推采购申请(带来源计划与物料)", pq["sourceId"]
 g = ok(call("GET", f"/eng/projects/{project_id}/schedule", T["zhangsan"]))
 check("甘特图数据:当前计划 3 个任务,含每项计划 / 实际 %", g and len(g["tasks"]) == 3 and g["tasks"][0]["actualPct"] == 100 and "plannedPct" in g["tasks"][1], g and g["tasks"][0])
 check("非项目成员看不到甘特图", call("GET", f"/eng/projects/{project_id}/schedule", T["chenba"])[0] == 403)
+
+print("⑪ 领料限额细分到施工部位")
+# 钢筋入库 300,保证库存充足
+gr = ok(call("GET", "/biz/goods_receipt/defaults", T["zhengshiyi"]))
+gr.update({"currency": "CNY", "warehouseId": WH, "lines": [{"itemId": REBAR, "qty": 300, "price": 4200}]})
+gr_id = ok(call("POST", "/biz/goods_receipt", T["zhengshiyi"], gr))["id"]
+ok(call("POST", f"/biz/goods_receipt/{gr_id}/submit", T["zhengshiyi"], {}))
+run_approvals("goods_receipt", gr_id, ["zhaoliu"])
+mp2 = create("material_plan", "zhangsan", {"projectId": project_id, "planName": "钢筋按部位编制", "lines": [
+    {"itemId": REBAR, "qty": 100, "price": 4200, "part": "1#楼基础"}, {"itemId": REBAR, "qty": 50, "price": 4200, "part": "2#楼基础"}]})
+ok(submit("material_plan", mp2, "zhangsan"))
+run_approvals("material_plan", mp2, APPROVERS)
+check("按部位编制的材料计划审批完成,明细带出施工部位", get("material_plan", mp2)["status"] == "approved" and sorted(l["part"] for l in get("material_plan", mp2)["lines"]) == ["1#楼基础", "2#楼基础"])
+
+
+def issue_part(qty, part, usage):
+    """建领料单(钢筋)并提交;返回 (单据 id, 提交状态码, 响应)"""
+    line = {"itemId": REBAR, "qty": qty, **({"part": part} if part else {})}
+    mid = create("material_issue", "zhangsan", {"projectId": project_id, "warehouseId": WH, "usage": usage, "lines": [line]})
+    st, res = submit("material_issue", mid, "zhangsan")
+    return mid, st, res
+
+
+def issue_approve(mid):
+    run_approvals("material_issue", mid, ["lisi", "zhengshiyi"])
+    return get("material_issue", mid)["status"] == "approved"
+
+
+mid, st, res = issue_part(80, "1#楼基础", "部位限额-A1")
+check("部位 A(计划 100)领 80 通过提交", st < 400, res)
+check("领料单明细保存施工部位", get("material_issue", mid)["lines"][0]["part"] == "1#楼基础")
+check("部位 A 领 80 审批通过", issue_approve(mid))
+mid, st, res = issue_part(30, "1#楼基础", "部位限额-A2")
+check("部位 A 再领 30 超限(剩 20)→ 400", st == 400 and "20" in str(res.get("message")) and "1#楼基础" in str(res.get("message")), res)
+ok(call("DELETE", f"/biz/material_issue/{mid}", T["zhangsan"]))
+mid, st, res = issue_part(50, "2#楼基础", "部位限额-B")
+check("部位 B(计划 50)领 50 通过提交", st < 400, res)
+check("部位 B 领 50 审批通过", issue_approve(mid))
+mid, st, res = issue_part(10, None, "部位限额-缺部位")
+check("计划按部位编制而领料不填部位 → 400", st == 400 and "施工部位" in str(res.get("message")), res)
+ok(call("DELETE", f"/biz/material_issue/{mid}", T["zhangsan"]))
+mid, st, res = issue_part(1, "3#楼基础", "部位限额-计划外部位")
+check("计划里没有的部位 → 400(剩余 0)", st == 400 and "3#楼基础" in str(res.get("message")), res)
+ok(call("DELETE", f"/biz/material_issue/{mid}", T["zhangsan"]))
 
 print(f"\n结果:{passed} 通过,{failed} 失败")
 sys.exit(1 if failed else 0)

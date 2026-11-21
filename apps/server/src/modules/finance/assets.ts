@@ -8,7 +8,9 @@
 //   入账当月不提,次月起提(可在卡片上指定开始计提期间);处置当月照提,次月起停提
 // 卡片上的 原值 / 使用月数 / 残值率 始终是入账时的值;部门 / 项目 / 保管人 / 存放地点 为当前值(变更单审批时回写),
 // 历史期间的归属由变更单上的「变更前」快照还原(holderAt)。
-// ponytail: 不支持原值调减 / 部分处置、减值转回(中国准则不允许转回;IFRS 允许,需要时加反向减值变更);
+// 部分处置(原值调减):按 调减额 / 生效前原值 的比例同时终止确认累计折旧与减值准备,净值转固定资产清理。
+// 减值转回:仅当财务设置允许(IFRS;中国准则不允许转回),不超过生效前减值准备余额。
+// ponytail: 减值转回只校验不超过已提减值,未按 IAS 36.117 校验「不超过假设未减值时的账面价值」;
 //           一张资产同一时间只允许一张在途变更单,生效期间严格递增。
 // ============================================================
 import { Prisma } from '@prisma/client';
@@ -23,6 +25,10 @@ export interface AssetChangeCalc {
   newUsefulLifeMonths: number | null;
   newSalvageRate: Num | null;
   impairment: Num;
+  /** 原值调减(部分处置,本位币) */
+  reduceCostBase: Num;
+  /** 减值转回(本位币) */
+  impairmentReversal: Num;
   fromDeptId: string | null;
   toDeptId: string | null;
   fromProjectId: string | null;
@@ -97,10 +103,20 @@ export function segments(a: AssetCalc): Segment[] {
     salvage = c.newSalvageRate === null ? salvage : Number(c.newSalvageRate);
     life = c.newUsefulLifeMonths ?? life;
     const start = c.effectivePeriod > s.start ? c.effectivePeriod : s.start;
-    s = segment(c.effectivePeriod, start, s.cost + cents(c.addCostBase), salvage, life, accum, done, s.impair + cents(c.impairment));
+    const reduce = cents(c.reduceCostBase ?? 0);
+    const off = derecognized(s.cost, accum, s.impair, reduce);
+    s = segment(c.effectivePeriod, start, s.cost - reduce + cents(c.addCostBase), salvage, life, accum - off.accum, done,
+      s.impair - off.impair + cents(c.impairment) - cents(c.impairmentReversal ?? 0));
     out.push(s);
   }
   return out;
+}
+
+/** 部分处置按比例终止确认的累计折旧 / 减值准备(分);调减前后与凭证共用,保证一致 */
+export function derecognized(costCents: number, accumCents: number, impairCents: number, reduceCents: number) {
+  if (!reduceCents || !costCents) return { accum: 0, impair: 0 };
+  const ratio = reduceCents / costCents;
+  return { accum: Math.round(accumCents * ratio), impair: Math.round(impairCents * ratio) };
 }
 
 /** 期间 p 适用的段 */
@@ -230,6 +246,8 @@ export async function assetDisposalRule(ctx: PostingContext, id: string): Promis
  * 资产变更(变更单审批通过):
  *   追加原值      借 固定资产  贷 银行存款 / 其他应付款
  *   计提减值      借 资产减值损失  贷 固定资产减值准备
+ *   部分处置      借 累计折旧、减值准备(按调减比例)、固定资产清理(净值)  贷 固定资产(调减额)
+ *   减值转回      借 固定资产减值准备  贷 资产减值损失
  *   跨项目调拨    原项目:借 累计折旧、减值准备、内部往来(净值)  贷 固定资产(原值)
  *                 新项目:借 固定资产  贷 累计折旧、减值准备、内部往来
  *                 调拨金额取生效前一期末的余额;本单的追加 / 减值记在新项目上
@@ -280,6 +298,21 @@ export async function assetChangeRule(ctx: PostingContext, id: string): Promise<
     push(now.projectId,
       ctx.dr(`${s} 减值`, ctx.account('impairmentLoss'), c.impairment, baseCur, aux),
       ctx.cr(`${s} 减值`, ctx.account('assetImpairment'), c.impairment, baseCur, aux));
+  }
+  const reduce = Number(c.reduceCostBase ?? 0);
+  if (reduce > 0) {
+    const off = derecognized(cents(costAt(a, before)), cents(accumTo(a, before)), cents(impairmentTo(a, before)), cents(reduce));
+    const net = Math.round((reduce * 100 - off.accum - off.impair)) / 100;
+    push(now.projectId,
+      ctx.dr(`${s} 部分处置`, ctx.account('accumDep'), off.accum / 100, baseCur, aux),
+      ...(off.impair ? [ctx.dr(`${s} 部分处置`, ctx.account('assetImpairment'), off.impair / 100, baseCur, aux)] : []),
+      ...(net ? [ctx.dr(`${s} 部分处置`, ctx.account('assetDisposal'), net, baseCur, aux)] : []),
+      ctx.cr(`${s} 部分处置`, ctx.account('fixedAsset'), reduce, baseCur, aux));
+  }
+  if (Number(c.impairmentReversal ?? 0) > 0) {
+    push(now.projectId,
+      ctx.dr(`${s} 减值转回`, ctx.account('assetImpairment'), c.impairmentReversal, baseCur, aux),
+      ctx.cr(`${s} 减值转回`, ctx.account('impairmentLoss'), c.impairmentReversal, baseCur, aux));
   }
   if (!groups.size) return null;
   return {

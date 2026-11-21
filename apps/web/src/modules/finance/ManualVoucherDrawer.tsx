@@ -10,16 +10,17 @@ import { api, ApiError } from '../../api/client';
 import { CatalogPicker } from '../../components/CatalogPicker';
 import { money, pickName } from '../../utils/format';
 import { useMasterdata } from '../../utils/masterdata';
+import { useApi } from '../../utils/useApi';
 import { AUX, AuxInput, AuxKey, BookRow, useAccounts } from './glShared';
 
 interface Line {
   key: string; summary: string; accountCode?: string; debit?: number | null; credit?: number | null;
   currency: string; rate?: number | null; deptId?: string | null; projectId?: string | null; partnerId?: string | null; employeeId?: string | null; contractCode?: string | null;
-  taxCode?: string | null; taxBase?: number | null;
+  taxCode?: string | null; taxBase?: number | null; cashFlowItem?: string | null;
 }
 interface VoucherDetail {
   id: string; bookId: string; voucherDate: string; summary: string; attachments: number;
-  lines: { summary: string; accountCode: string; debit: string; credit: string; currency: string; rate: string; origAmount: string; deptId: string | null; projectId: string | null; partnerId: string | null; employeeId: string | null; contractCode: string | null; taxCode: string | null; taxBase: string | null }[];
+  lines: { summary: string; accountCode: string; debit: string; credit: string; currency: string; rate: string; origAmount: string; deptId: string | null; projectId: string | null; partnerId: string | null; employeeId: string | null; contractCode: string | null; taxCode: string | null; taxBase: string | null; cashFlowItem: string | null }[];
 }
 
 let seq = 0;
@@ -33,6 +34,7 @@ export function ManualVoucherDrawer({ open, voucherId, books, defaultBookId, onC
   const { message } = App.useApp();
   const md = useMasterdata();
   const acc = useAccounts();
+  const cfItems = useApi(() => api<{ code: string; nameZh: string; nameEn: string }[]>('/finance/cash-flow-items'), []);
   const [form] = Form.useForm<{ bookId: string; date: dayjs.Dayjs; summary: string; attachments: number }>();
   const [lines, setLines] = useState<Line[]>([blank(), blank()]);
   const [busy, setBusy] = useState(false);
@@ -55,6 +57,7 @@ export function ManualVoucherDrawer({ open, voucherId, books, defaultBookId, onC
         deptId: l.deptId, projectId: l.projectId, partnerId: l.partnerId, employeeId: l.employeeId, contractCode: l.contractCode,
         // 计税依据按本位币存,外币行回显时折回原币
         taxCode: l.taxCode, taxBase: l.taxBase === null ? null : Number(l.taxBase) / (l.currency === base ? 1 : Number(l.rate) || 1),
+        cashFlowItem: l.cashFlowItem,
       })));
     });
   }, [open, voucherId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -76,7 +79,7 @@ export function ManualVoucherDrawer({ open, voucherId, books, defaultBookId, onC
         summary: l.summary || h.summary, accountCode: l.accountCode, side: Number(l.debit) ? 'debit' : 'credit', amount: Number(l.debit) || Number(l.credit),
         currency: l.currency, rate: l.currency === base ? null : l.rate ?? null,
         deptId: l.deptId ?? null, projectId: l.projectId ?? null, partnerId: l.partnerId ?? null, employeeId: l.employeeId ?? null, contractCode: l.contractCode ?? null,
-        taxCode: l.taxCode ?? null, taxBase: l.taxCode ? l.taxBase ?? null : null,
+        taxCode: l.taxCode ?? null, taxBase: l.taxCode ? l.taxBase ?? null : null, cashFlowItem: l.cashFlowItem || null,
       })),
     };
     setBusy(true);
@@ -141,6 +144,16 @@ export function ManualVoucherDrawer({ open, voucherId, books, defaultBookId, onC
         );
       },
     },
+    {
+      title: t('cf.lineItem'), width: 220,
+      render: (_, l) => (
+        <Select
+          size="small" allowClear showSearch optionFilterProp="label" style={{ width: 210 }} placeholder={t('cf.lineItemPh')} value={l.cashFlowItem ?? undefined}
+          onChange={(v) => patch(l.key, { cashFlowItem: v ?? null })}
+          options={(cfItems.data ?? []).map((i) => ({ value: i.code, label: `${i.code} ${pickName(i)}` }))}
+        />
+      ),
+    },
     { title: '', width: 40, render: (_, l) => <Button size="small" type="text" danger icon={<DeleteOutlined />} aria-label={t('common.delete')} disabled={lines.length <= 2} onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} /> },
   ];
 
@@ -159,13 +172,13 @@ export function ManualVoucherDrawer({ open, voucherId, books, defaultBookId, onC
       </Form>
       <Typography.Text type="secondary" className="block mb-2" style={{ fontSize: 12 }}>{t('gl.voucherHint')}</Typography.Text>
       <Table<Line>
-        rowKey="key" size="small" bordered pagination={false} dataSource={lines} columns={columns} scroll={{ x: 1100 }}
+        rowKey="key" size="small" bordered pagination={false} dataSource={lines} columns={columns} scroll={{ x: 1320 }}
         summary={() => (
           <Table.Summary.Row>
             <Table.Summary.Cell index={0} colSpan={4}><b>{t('vch.total')}</b>{hasForeignNoRate && <span className="text-gray-400 ml-2 text-xs">{t('gl.rateLater')}</span>}</Table.Summary.Cell>
             <Table.Summary.Cell index={1}><b>{money(totalDr)}</b></Table.Summary.Cell>
             <Table.Summary.Cell index={2}><b style={{ color: Math.abs(totalDr - totalCr) > 0.005 ? '#ff4d4f' : undefined }}>{money(totalCr)}</b></Table.Summary.Cell>
-            <Table.Summary.Cell index={3} colSpan={2} />
+            <Table.Summary.Cell index={3} colSpan={3} />
           </Table.Summary.Row>
         )}
       />
