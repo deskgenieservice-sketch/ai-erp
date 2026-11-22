@@ -12,7 +12,6 @@ import { api } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { leafItems, locate, MenuDef, NAV, SpaceDef, visibleMenus } from '../modules/nav';
 import { useTheme } from '../theme/ThemeProvider';
-import { readableOn, shade } from '../utils/format';
 import { useUnread } from './unreadStore';
 
 const COLLAPSE_KEY = 'erp_sider_collapsed';
@@ -88,19 +87,12 @@ export function SideNav() {
     if (narrow && hasMenu) setDrawerOpen(true);
   };
 
-  // 图标栏配色跟顶栏走:深色顶栏 → 图标栏接着顶栏颜色往下渐深,选中项白底主色;浅色顶栏 → 浅灰底,选中项主色底白字
-  const onDark = readableOn(theme.headerBg) === '#fff';
-  const railVars = (onDark
-    ? {
-      background: `linear-gradient(180deg, ${theme.headerBg} 0%, ${shade(theme.headerBg, -0.3)} 100%)`,
-      '--rail-fg': 'rgba(255,255,255,.72)', '--rail-fg-strong': '#fff', '--rail-hover': 'rgba(255,255,255,.12)',
-      '--rail-active-bg': '#fff', '--rail-active-fg': theme.primaryColor,
-    }
-    : {
-      background: '#f5f6f8', borderRight: '1px solid #e8eaee',
-      '--rail-fg': '#4e5969', '--rail-fg-strong': '#1f2329', '--rail-hover': 'rgba(0,0,0,.05)',
-      '--rail-active-bg': theme.primaryColor, '--rail-active-fg': '#fff',
-    }) as unknown as CSSProperties;
+  // 图标栏:纯白底、黑色图标与文字;选中项主色底白字(主色随主题)
+  const railVars = {
+    background: '#fff', borderRight: '1px solid #e8eaee',
+    '--rail-fg': '#1f2329', '--rail-fg-strong': '#000', '--rail-hover': '#f2f3f5',
+    '--rail-active-bg': theme.primaryColor, '--rail-active-fg': '#fff',
+  } as unknown as CSSProperties;
 
   const railItem = (s: SpaceDef) => {
     const active = s.key === space?.key;
