@@ -6,7 +6,7 @@
 // ============================================================
 import {
   ArrowDownOutlined, AuditOutlined, ExportOutlined, ArrowUpOutlined, CloseOutlined, CopyOutlined, DeleteOutlined, DownOutlined, EditOutlined,
-  ForkOutlined, PlusOutlined, PrinterOutlined, RobotOutlined, RollbackOutlined, SaveOutlined, SendOutlined, SnippetsOutlined,
+  ForkOutlined, ImportOutlined, InsertRowRightOutlined, PlusOutlined, PrinterOutlined, RobotOutlined, RollbackOutlined, SaveOutlined, SendOutlined, SnippetsOutlined,
 } from '@ant-design/icons';
 import {
   Alert, App, Button, Card, Col, ConfigProvider, Drawer, Dropdown, Form, Input, Modal, Progress, Row, Select, Space, Spin, Table, Tabs, Tag, Typography,
@@ -40,6 +40,7 @@ import { ContractReviewDrawer } from './ContractReviewDrawer';
 import { HandlePanel } from './HandlePanel';
 import { fieldShown } from './types';
 import { AiApplyPayload, AiFillDrawer } from './AiFillDrawer';
+import { CustomColumnModal, ExtraColumn, LineImportModal } from './LineImportModal';
 import {
   AiCheck, AiMarks, AiPayload, confirmHeaderKeys, confirmLineFields, emptyMarks, fromAiPayload, hasMarks, lineAllConfirmed, setLineConfirmed, toAiPayload,
 } from './aiFill';
@@ -47,6 +48,8 @@ import type { DocDetail, DocLine, DocMeta, FieldMeta } from './types';
 
 let keySeq = 0;
 const newKey = () => `l${Date.now()}${keySeq++}`;
+/** 新加的空白行(数量 1、单价 0、其余为空) */
+const isBlankLine = (l: DocLine) => Object.entries(l).every(([k, v]) => k === 'key' || (k === 'qty' && v === 1) || (k === 'price' && v === 0) || v === undefined || v === null || v === '');
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /** 引擎内置的表头字段(所有单据都有) */
@@ -103,6 +106,8 @@ export default function BizFormPage() {
   const [flowOpen, setFlowOpen] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [ccOpen, setCcOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [colOpen, setColOpen] = useState(false);
   const [ccUserIds, setCcUserIds] = useState<string[]>([]);
   const [version, setVersion] = useState(0);
   const [taxDefaults, setTaxDefaults] = useState<{ sales: string; purchase: string }>({ sales: '', purchase: '' });
@@ -187,10 +192,17 @@ export default function BizFormPage() {
   const fp = meta?.fieldPerms ?? {};
   // 无金额明细的单据(进度计划等)不显示币种与金额;值仍保留在表单里随保存提交
   const AMOUNT_KEYS = ['currency', 'rate', 'totalAmount', 'baseAmount'];
+  // 明细按表头条件启用(如合同性质为经营合同才有明细);不启用时明细隐藏、金额手填
+  const linesWhenVal = Form.useWatch(meta?.linesWhen?.field ?? '_lw', { form, preserve: true });
+  const linesTitleVal = Form.useWatch(meta?.linesTitleWhen?.[0]?.field ?? '_lt', { form, preserve: true });
+  const extraColumns = (Form.useWatch('extraColumns', { form, preserve: true }) ?? []) as ExtraColumn[];
+  const linesOn = !meta?.linesWhen || meta.linesWhen.in.includes(String(linesWhenVal ?? doc?.[meta.linesWhen.field] ?? ''));
   const allFields = useMemo(
-    () => (meta ? [...builtinFields(t, meta.amountFromHeader).filter((f) => !meta.plainLines || !AMOUNT_KEYS.includes(f.key)), ...meta.fields] : []),
-    [meta, t], // eslint-disable-line react-hooks/exhaustive-deps
+    () => (meta ? [...builtinFields(t, meta.amountFromHeader || !linesOn).filter((f) => !meta.plainLines || !AMOUNT_KEYS.includes(f.key)), ...meta.fields] : []),
+    [meta, t, linesOn], // eslint-disable-line react-hooks/exhaustive-deps
   );
+  // 序号按整张明细算(明细多时分页显示)
+  const seqOf = useMemo(() => new Map(lines.map((l, i) => [l.key, i])), [lines]);
   const currency = Form.useWatch('currency', form);
   const headerAmount = Form.useWatch('totalAmount', form);
   const docDate = Form.useWatch('docDate', form);
@@ -221,7 +233,7 @@ export default function BizFormPage() {
   const taxSum = countedLines.reduce((s, l) => { const c = lineTaxCalc(l); return { tax: s.tax + c.tax, net: s.net + c.net, gross: s.gross + c.gross }; }, { tax: 0, net: 0, gross: 0 });
   const taxTotals = { tax: round2(taxSum.tax), net: round2(taxSum.net), gross: round2(taxSum.gross) };
 
-  const total = meta?.amountFromHeader ? Number(headerAmount ?? 0) : meta?.tax ? taxTotals.gross : round2(countedLines.reduce((s, l) => s + lineAmount(l), 0));
+  const total = meta?.amountFromHeader || !linesOn ? Number(headerAmount ?? 0) : meta?.tax ? taxTotals.gross : round2(countedLines.reduce((s, l) => s + lineAmount(l), 0));
 
   // —— 明细操作 ——
   const patchLine = (key: string, patch: Record<string, unknown>) => {
@@ -246,7 +258,7 @@ export default function BizFormPage() {
   const payload = async () => {
     await form.validateFields();
     const v = nullHidden(allFields, { ...form.getFieldsValue(true) });
-    const body: Record<string, unknown> = { ...v, lines: lines.map(({ key: _k, amount: _a, ...l }) => l) };
+    const body: Record<string, unknown> = { ...v, lines: linesOn ? lines.map(({ key: _k, amount: _a, ...l }) => l) : [] };
     if (doc?._source) body._source = doc._source;
     if (isNew && draftId) body._draftId = draftId;
     if (hasMarks(aiMarks)) body._ai = toAiPayload(aiMarks, lines);
@@ -414,7 +426,7 @@ export default function BizFormPage() {
     }
     // 系统计算字段直接显示当前值
     const taxComputed = meta.tax && !meta.amountFromHeader ? (f.key === 'netAmount' ? money(taxTotals.net) : f.key === 'taxAmount' ? money(taxTotals.tax) : null) : null;
-    const computed = taxComputed ?? (f.key === 'rate' ? rate.toFixed(6) : f.key === 'baseAmount' ? money(total * rate) : f.key === 'totalAmount' && !meta.amountFromHeader ? money(total) : null);
+    const computed = taxComputed ?? (f.key === 'rate' ? rate.toFixed(6) : f.key === 'baseAmount' ? money(total * rate) : f.key === 'totalAmount' && !meta.amountFromHeader && linesOn ? money(total) : null);
     if (computed !== null) return <Col key={f.key} {...span}><Form.Item label={label}><Input disabled className="text-right" value={computed} /></Form.Item></Col>;
     if (f.ref?.startsWith('doc:')) {
       const r = doc.refDocs?.[f.key] ?? (doc._source && doc[f.key] === doc._source.id ? { docType: doc._source.type, id: doc._source.id, docNo: doc._source.docNo } : undefined);
@@ -451,7 +463,7 @@ export default function BizFormPage() {
   const hasCreditCol = meta.lineColumns.some((c) => c.key === 'creditNote');
   const hasAiLines = lines.some((l) => aiMarks.lines[l.key]);
   const cols: ColumnsType<DocLine> = [
-    { title: t('common.seq'), width: 56, align: 'center', render: (_, __, i) => i + 1 },
+    { title: t('common.seq'), width: 56, align: 'center', render: (_, r) => (seqOf.get(r.key) ?? 0) + 1 },
     ...(hasAiLines ? [{
       title: t('p5.ai.checkCol'), key: '_ai', width: 100,
       render: (_: unknown, r: DocLine) => (aiMarks.lines[r.key]
@@ -490,7 +502,22 @@ export default function BizFormPage() {
       },
     })),
   ];
+  // 自定义列(合同清单等):表头 extraColumns 定义,值存在明细 extra 里
+  if (meta.customColumns) {
+    for (const x of extraColumns) {
+      cols.push({
+        title: <span>{x.label}{!ro && <CloseOutlined className="ml-1 erp-no-print" style={{ fontSize: 10, cursor: 'pointer' }} onClick={() => form.setFieldValue('extraColumns', extraColumns.filter((c) => c.key !== x.key))} />}</span>,
+        key: x.key, width: 140,
+        render: (_: unknown, r: DocLine) => {
+          const v = String((r.extra as Record<string, string> | undefined)?.[x.key] ?? '');
+          return ro ? v : <Input size="small" value={v} maxLength={500} onChange={(e) => patchLine(r.key, { extra: { ...((r.extra as object) ?? {}), [x.key]: e.target.value } })} />;
+        },
+      });
+    }
+  }
   const amountIdx = meta.lineColumns.findIndex((c) => c.key === 'amount');
+  const linesTitleHit = meta.linesTitleWhen?.find((x) => String(linesTitleVal ?? doc[x.field] ?? '') === x.equals);
+  const linesTitleMeta = linesTitleHit ?? meta.linesTitle;
 
   return (
     <Card size="small" styles={{ body: { padding: '8px 16px 16px' } }}>
@@ -571,8 +598,8 @@ export default function BizFormPage() {
             </Row>
           </DocSection>
         ))}
-        {meta.lineColumns.length > 0 && (
-          <DocSection title={meta.linesTitle ? pickName({ nameZh: meta.linesTitle.titleZh, nameEn: meta.linesTitle.titleEn }) : t('biz.lines')}>
+        {meta.lineColumns.length > 0 && linesOn && (
+          <DocSection title={linesTitleMeta ? pickName({ nameZh: linesTitleMeta.titleZh, nameEn: linesTitleMeta.titleEn }) : t('biz.lines')}>
             {editing && (
               <Space size={6} className="mb-2 erp-no-print" style={{ display: 'flex', justifyContent: 'flex-end' }}>
                 <Button size="small" icon={<PlusOutlined />} onClick={addLine}>{t('common.add')}</Button>
@@ -580,10 +607,13 @@ export default function BizFormPage() {
                 <Button size="small" icon={<DeleteOutlined />} disabled={!selected.length} onClick={removeLines}>{t('common.delete')}</Button>
                 <Button size="small" icon={<ArrowUpOutlined />} disabled={!selected.length} onClick={() => move(-1)}>{t('common.moveUp')}</Button>
                 <Button size="small" icon={<ArrowDownOutlined />} disabled={!selected.length} onClick={() => move(1)}>{t('common.moveDown')}</Button>
+                {!meta.plainLines && <Button size="small" icon={<ImportOutlined />} onClick={() => setImportOpen(true)}>{t('li.btn')}</Button>}
+                {meta.customColumns && <Button size="small" icon={<InsertRowRightOutlined />} onClick={() => setColOpen(true)}>{t('li.addCol')}</Button>}
               </Space>
             )}
             <Table<DocLine>
-              className="erp-lines" size="small" bordered rowKey="key" pagination={false} dataSource={lines} columns={cols}
+              className="erp-lines" size="small" bordered rowKey="key" dataSource={lines} columns={cols}
+              pagination={lines.length > 100 ? { pageSize: 50, size: 'small', showSizeChanger: false, showTotal: (n) => t('li.rows', { n }) } : false}
               scroll={{ x: 900 }} onRow={(r) => ({ 'data-ai-row': r.key } as React.HTMLAttributes<HTMLElement>)}
               rowSelection={editing ? { selectedRowKeys: selected, onChange: (k) => setSelected(k as string[]), columnWidth: 40 } : undefined}
               summary={() => amountIdx < 0 || fp.amount === 'hidden' ? null : (
@@ -646,6 +676,31 @@ export default function BizFormPage() {
       )}
 
       {meta.aiReview && id && <ContractReviewDrawer docType={docType} docId={id} open={reviewOpen} onClose={() => setReviewOpen(false)} />}
+
+      <LineImportModal
+        open={importOpen} onClose={() => setImportOpen(false)} docType={docType} docName={pickName(meta)} labelOf={labelOf}
+        onApply={(rows, extra, replace) => {
+          // 导入带来的自定义列:同名列沿用已有的 key,新列顺延编号
+          const cur = [...extraColumns];
+          const rename = new Map<string, string>();
+          for (const c of extra) {
+            const hit = cur.find((x) => x.label === c.label);
+            if (hit) { rename.set(c.key, hit.key); continue; }
+            let n = cur.length + 1;
+            while (cur.some((x) => x.key === `x${n}`)) n++;
+            cur.push({ key: `x${n}`, label: c.label });
+            rename.set(c.key, `x${n}`);
+          }
+          if (extra.length) form.setFieldValue('extraColumns', cur);
+          const added = rows.map((r) => ({
+            ...r, key: newKey(),
+            ...(r.extra ? { extra: Object.fromEntries(Object.entries(r.extra as Record<string, string>).map(([k, v]) => [rename.get(k) ?? k, v])) } : {}),
+          })) as DocLine[];
+          setLines((ls) => (replace ? added : [...ls.filter((l) => !isBlankLine(l)), ...added]));
+          message.success(t('li.applied', { n: added.length }));
+        }}
+      />
+      <CustomColumnModal open={colOpen} onClose={() => setColOpen(false)} existing={extraColumns} onAdd={(c) => form.setFieldValue('extraColumns', [...extraColumns, c])} />
 
       <AiFillDrawer open={aiOpen} onClose={() => setAiOpen(false)} docType={docType} onApply={applyAi} />
 

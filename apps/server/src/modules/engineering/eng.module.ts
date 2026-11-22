@@ -108,7 +108,8 @@ class EngController {
     const approved = { status: 'approved', projectId: { in: ids } };
 
     const [mc, om, ss, po, expense, omRows, ssRows, mi, plans, mr] = await Promise.all([
-      this.prisma.mainContract.groupBy({ by: ['projectId'], where: approved, _sum: { baseAmount: true } }),
+      // 合同额只算经营合同(框架协议的上限金额、意向书不计入)
+      this.prisma.mainContract.groupBy({ by: ['projectId'], where: { ...approved, contractNature: 'business' }, _sum: { baseAmount: true } }),
       this.prisma.ownerMeasurement.groupBy({ by: ['projectId'], where: approved, _sum: { baseAmount: true } }),
       this.prisma.subSettlement.groupBy({ by: ['projectId'], where: approved, _sum: { baseAmount: true } }),
       this.prisma.purchaseOrder.groupBy({ by: ['projectId'], where: approved, _sum: { baseAmount: true } }),

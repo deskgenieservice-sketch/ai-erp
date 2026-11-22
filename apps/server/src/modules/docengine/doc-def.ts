@@ -38,6 +38,8 @@ export interface FieldMeta {
   showWhen?: { field: string; equals?: unknown; notEquals?: unknown };
   /** 条件必填:与 showWhen 同时使用时,显示即必填(服务端在 validate 里同样校验) */
   requiredWhenShown?: boolean;
+  /** 明细导入时识别表头用的别名(列标签 labelZh / labelEn 之外,如「综合单价」「Rate」) */
+  aliases?: string[];
 }
 
 export interface SectionMeta {
@@ -169,6 +171,15 @@ export interface DocDef {
   postOn?: string;
   /** 下推后续单据需要来源已到达的里程碑(如合同须已签订 signed),默认只要求已审批 */
   pushRequires?: string;
+  /**
+   * 明细按表头条件启用:header[field] 在 in 里才有明细(如经营合同);否则明细必须为空、金额取表头填写的金额(可为 0),
+   * 且不能下推后续单据(如框架协议、意向书、普通协议)
+   */
+  linesWhen?: { field: string; in: string[] };
+  /** 明细标题随表头字段变化(如总价合同的明细是「付款节点 / 大项」) */
+  linesTitleWhen?: { field: string; equals: string; titleZh: string; titleEn: string }[];
+  /** 允许自定义明细列:表头 extraColumns 存列定义 [{ key, label }],明细 extra 存值(表需有对应 Json 列) */
+  customColumns?: boolean;
   /** 支持合同条款智能审查,取值决定使用哪份审查清单 */
   aiReview?: 'construction' | 'subcontract' | 'trade_sale' | 'trade_purchase';
 }

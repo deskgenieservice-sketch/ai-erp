@@ -232,16 +232,16 @@ model ProjectMember {
 // ============ 审批流(通用,按 docType 挂到任意单据) ============
 
 model WfDefinition {
-  id      String  @id @default(cuid())
-  docType String  @unique
-  nameZh  String
-  nameEn  String
+  id         String  @id @default(cuid())
+  docType    String  @unique
+  nameZh     String
+  nameEn     String
   // 节点数组:[{ key, nameZh, nameEn, assignee: { type: 'deptLeader' | 'role' | 'user', value? } }]
   // P1 升级为 BPMN(bpmn-js 设计器),这里的结构作为"简单线性流程"继续保留
-  steps   Json
-  enabled Boolean @default(true)
+  steps      Json
+  enabled    Boolean @default(true)
   // 签字版附件:none 不需要 / onSubmit 已签字,提交时上传(必传)/ afterApproval 批复后退回申请人上传签字版(自动追加经办节点)
-  signedCopy String @default("none")
+  signedCopy String  @default("none")
 }
 
 model WfInstance {
@@ -664,6 +664,7 @@ model SalesContract {
   taxAmount      Decimal             @default(0) @db.Decimal(18, 2) // 税额
   invoicedAmount Decimal             @default(0) @db.Decimal(18, 2) // 已开票(价税合计口径,发票登记审批后回写)
   receivedAmount Decimal             @default(0) @db.Decimal(18, 2) // 已收款(原币,收款单审批后回写)
+  contractNature String              @default("business") // business 经营合同 / framework 框架协议 / intent 意向书 / general 普通协议
   remark         String?
   /// 签订日期(签订经办节点填写;签署版附件分类 signed)
   signedDate     DateTime?           @db.Date
@@ -992,32 +993,35 @@ model Bid {
 
 /// 主合同(与业主签订),明细为工程量清单(BOQ)
 model MainContract {
-  id            String             @id @default(cuid())
-  docNo         String             @unique
-  contractCode  String?            @unique // 合同编码 CT + 年份 + 4 位流水,审批通过时生成;必须归属某个 PJ 项目
-  docDate       DateTime           @db.Date
-  status        String             @default("draft")
-  deptId        String
-  ownerId       String
-  createdById   String
-  wfInstanceId  String?
-  projectId     String
-  clientId      String
-  contractNo    String?
-  startDate     DateTime?          @db.Date
-  endDate       DateTime?          @db.Date
-  retentionRate Decimal            @default(5) @db.Decimal(5, 2) // 质保金比例 %
-  advanceRate   Decimal            @default(0) @db.Decimal(5, 2) // 预付款比例 %
-  currency      String
-  rate          Decimal            @db.Decimal(18, 6)
-  totalAmount   Decimal            @default(0) @db.Decimal(18, 2)
-  baseAmount    Decimal            @default(0) @db.Decimal(18, 2)
-  remark        String?
+  id             String             @id @default(cuid())
+  docNo          String             @unique
+  contractCode   String?            @unique // 合同编码 CT + 年份 + 4 位流水,审批通过时生成;必须归属某个 PJ 项目
+  docDate        DateTime           @db.Date
+  status         String             @default("draft")
+  deptId         String
+  ownerId        String
+  createdById    String
+  wfInstanceId   String?
+  projectId      String
+  clientId       String
+  contractNo     String?
+  startDate      DateTime?          @db.Date
+  endDate        DateTime?          @db.Date
+  retentionRate  Decimal            @default(5) @db.Decimal(5, 2) // 质保金比例 %
+  advanceRate    Decimal            @default(0) @db.Decimal(5, 2) // 预付款比例 %
+  currency       String
+  rate           Decimal            @db.Decimal(18, 6)
+  totalAmount    Decimal            @default(0) @db.Decimal(18, 2)
+  baseAmount     Decimal            @default(0) @db.Decimal(18, 2)
+  contractNature String             @default("business") // business 经营合同 / framework 框架协议 / intent 意向书 / general 普通协议
+  pricingMode    String             @default("unit") // unit 单价 / lump 总价 / cost 费率(只对经营合同有意义)
+  extraColumns   Json? // 自定义明细列 [{ key, label }]
+  remark         String?
   /// 签订日期(签订经办节点填写;签署版附件分类 signed)
-  signedDate    DateTime?          @db.Date
-  createdAt     DateTime           @default(now())
-  updatedAt     DateTime           @updatedAt
-  lines         MainContractLine[]
+  signedDate     DateTime?          @db.Date
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+  lines          MainContractLine[]
 
   project Project @relation("McProject", fields: [projectId], references: [id])
   client  Partner @relation("McClient", fields: [clientId], references: [id])
@@ -1036,6 +1040,9 @@ model MainContractLine {
   price       Decimal      @db.Decimal(18, 4)
   amount      Decimal      @db.Decimal(18, 2)
   measuredQty Decimal      @default(0) @db.Decimal(18, 3) // 累计已计量(业主计量单审批后回写)
+  section     String? // 章节(如 01 土建工程 / 01.01 土方工程)
+  spec        String? // 项目特征
+  extra       Json? // 自定义列的值
   remark      String?
 
   @@index([docId])
@@ -1158,6 +1165,9 @@ model SubContract {
   rate            Decimal           @db.Decimal(18, 6)
   totalAmount     Decimal           @default(0) @db.Decimal(18, 2)
   baseAmount      Decimal           @default(0) @db.Decimal(18, 2)
+  contractNature  String            @default("business") // business 经营合同 / framework 框架协议 / intent 意向书 / general 普通协议
+  pricingMode     String            @default("unit") // unit 单价 / lump 总价 / cost 费率(只对经营合同有意义)
+  extraColumns    Json? // 自定义明细列 [{ key, label }]
   remark          String?
   /// 签订日期(签订经办节点填写;签署版附件分类 signed)
   signedDate      DateTime?         @db.Date
@@ -1184,6 +1194,9 @@ model SubContractLine {
   price      Decimal     @db.Decimal(18, 4)
   amount     Decimal     @db.Decimal(18, 2)
   settledQty Decimal     @default(0) @db.Decimal(18, 3) // 累计已结算
+  section    String? // 章节(如 01 土建工程 / 01.01 土方工程)
+  spec       String? // 项目特征
+  extra      Json? // 自定义列的值
   remark     String?
 
   @@index([docId])

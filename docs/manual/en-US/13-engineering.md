@@ -66,6 +66,27 @@ The lines are the Bill of Quantities (BOQ): item code, item name, unit, quantity
 
 Approval: Department Head → Finance → General Manager. The contract header shows "Output progress (measured amount)".
 
+### Contract Nature and Pricing
+
+Main contracts, subcontracts and sales contracts start with a **Contract nature**:
+
+| Nature | Lines | Amount | Push to measurement / settlement / payments | Counted in contract value |
+|---|---|---|---|---|
+| Commercial · re-measurement | BOQ, required | = BOQ total | Yes | Yes |
+| Commercial · lump sum / cost plus | Payment milestones or major items, required; attach the detailed BOQ as line details | = milestones total | Yes, by milestone | Yes |
+| Framework agreement | None | Ceiling (optional) | No | No |
+| LOI / MOU, general agreement | None | None | No | No |
+
+### Importing a BOQ
+
+While editing, click **Import BOQ** above the lines. Choose **Chinese BOQ** or **International BOQ** and optionally download the template, then drop an .xlsx or .csv file. Template files are read directly; other layouts are recognised by their header (the header may be below title rows, and each sheet becomes a section). If the header still cannot be recognised and AI is configured, AI only maps the columns — **all numbers are read by the system, never by AI**. Review the preview (mode, line count, section subtotals, issues such as amount mismatches or missing units, and the column mapping), choose Replace or Append, then save the contract.
+
+Rows with only an item code and description are headings (01 / 01.01 levels); Sub-total, Total and Carried to Summary rows are skipped; lump-sum items with only an amount become quantity 1; where Amount differs, Qty × Rate is used. Up to 5,000 lines per contract.
+
+### Custom Columns
+
+Use **Custom column** to add columns such as drawing number or location, or let the import bring unrecognised header columns in as custom columns. They are saved and printed with the lines and do not affect amounts.
+
 ## Subcontract Variation
 
 Quantity changes and new work items for a subcontractor are made with a "Subcontract Variation", which works like the main-contract Variation Order:

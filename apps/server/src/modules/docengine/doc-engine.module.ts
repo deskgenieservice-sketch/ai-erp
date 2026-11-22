@@ -1,5 +1,9 @@
 // 通用单据引擎:接口 /biz/:docType/*
-import { Body, Controller, Delete, Get, Global, Headers, Module, OnModuleInit, Param, Post, Put, Query, Res, StreamableFile } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Global, Headers, Module, OnModuleInit, Param, Post, Put, Query, Res, StreamableFile, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { LlmService } from '../ai/llm.service';
+import { BizException } from '../../common/http';
+import { buildTemplate, parseLines } from './line-import';
 import { PrismaService } from '../../common/prisma';
 import { Registry } from '../../core/registry';
 import { DraftController } from './drafts';
@@ -17,7 +21,32 @@ const submitSchema = z.object({ ccUserIds: z.array(z.string().max(40)).max(20).d
 
 @Controller('biz/:docType')
 class DocEngineController {
-  constructor(private readonly engine: DocEngineService, private readonly fieldPerms: FieldPermsService) {}
+  constructor(private readonly engine: DocEngineService, private readonly fieldPerms: FieldPermsService, private readonly llm: LlmService) {}
+
+  /** 明细导入模板:style = cn 国内清单(中文表头)/ intl 国外清单(英文 BOQ 表头) */
+  @Get('lines-template')
+  async linesTemplate(@CurrentUser() u: AuthUser, @Param('docType') docType: string, @Query('style') style: string, @Res({ passthrough: true }) res: Response) {
+    const def = this.engine.def(docType);
+    this.engine.assertCanCreate(u, def);
+    const st = style === 'intl' ? 'intl' : 'cn';
+    res.set({
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(`${st === 'cn' ? `${def.nameZh}-清单模板` : `${def.nameEn} BOQ Template`}.xlsx`)}`,
+    });
+    return new StreamableFile(await buildTemplate(def, st));
+  }
+
+  /** 明细导入:只解析返回预览(不写库);认不出表头时用 AI 认列(未配置 AI 则提示按模板整理) */
+  @Post('lines-import')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 20 * 1024 * 1024 } }))
+  async linesImport(@CurrentUser() u: AuthUser, @Param('docType') docType: string, @UploadedFile() file: Express.Multer.File | undefined, @Query('style') style: string) {
+    const def = this.engine.def(docType);
+    this.engine.assertCanCreate(u, def);
+    if (!file) throw new BizException('validation.failed');
+    const configured = (await this.llm.status()).configured;
+    const name = Buffer.from(file.originalname, 'latin1').toString('utf8');
+    return parseLines(def, file.buffer, name, configured ? this.llm : null, style === 'intl' ? 'intl' : 'cn');
+  }
 
   @Get('meta')
   async meta(@CurrentUser() u: AuthUser, @Param('docType') docType: string) {

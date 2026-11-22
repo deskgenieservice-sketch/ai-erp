@@ -43,6 +43,20 @@ const D = (v: unknown) => new Prisma.Decimal(String(v ?? 0));
 const dateStr = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
 /** 引擎内置字段校验 */
+/** 单张单据明细行数上限(工程量清单可能上千行) */
+const MAX_LINES = 5000;
+const extraColumnsSchema = z.array(z.object({ key: z.string().regex(/^x[0-9a-z_]{1,20}$/), label: z.string().trim().min(1).max(40) })).max(30);
+function pickExtra(raw: unknown, cols: { key: string }[]) {
+  const src = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const out: Record<string, string> = {};
+  for (const c of cols) if (src[c.key] !== undefined && src[c.key] !== null && src[c.key] !== '') out[c.key] = String(src[c.key]).slice(0, 500);
+  return out;
+}
+/** 明细是否启用(linesWhen 条件);未配置时总是启用 */
+export function linesOn(def: DocDef, doc: Record<string, unknown>) {
+  return !def.linesWhen || def.linesWhen.in.includes(String(doc[def.linesWhen.field] ?? ''));
+}
+
 const builtinSchema = z.object({
   docDate: dateStr,
   deptId: z.string().min(1),
@@ -208,6 +222,10 @@ export class DocEngineService {
     return def.lineModel ? (db as unknown as Record<string, Delegate>)[def.lineModel] : null;
   }
 
+  assertCanCreate(user: AuthUser, def: DocDef) {
+    this.assertPerm(user, def, 'create');
+  }
+
   private assertPerm(user: AuthUser, def: DocDef, action: 'view' | 'create') {
     if (!hasPerm(user, `${def.perm}:${action}`)) throw new BizException('common.forbidden', 403);
   }
@@ -223,6 +241,7 @@ export class DocEngineService {
       attachmentTypes: this.attachmentTypesOf(def),
       pushRequires: def.pushRequires ?? null,
       linesTitle: def.linesTitle ?? null,
+      linesWhen: def.linesWhen ?? null, linesTitleWhen: def.linesTitleWhen ?? null, customColumns: !!def.customColumns,
       pushTo: (def.pushTo ?? []).filter((p) => hasPerm(user, `${this.def(p.target).perm}:create`)).map((p) => ({ target: p.target, labelZh: p.labelZh, labelEn: p.labelEn })),
       canCreate: hasPerm(user, `${def.perm}:create`),
       fieldPerms: fp.forResource(def.code),
@@ -278,7 +297,7 @@ export class DocEngineService {
     const pendingTask = await this.wf.pendingTaskFor(def.code, id, user.id);
     const progress = await this.wf.docProgress(def.code, id, user.id);
     const milestones = await this.docEvents.list(this.prisma, def.code, id);
-    const pushable = doc.status === 'approved' && (!def.pushRequires || !(await this.flowIncludes(def, id, def.pushRequires)) || (await this.docEvents.reached(this.prisma, def.code, id, def.pushRequires)));
+    const pushable = doc.status === 'approved' && linesOn(def, doc) && (!def.pushRequires || !(await this.flowIncludes(def, id, def.pushRequires)) || (await this.docEvents.reached(this.prisma, def.code, id, def.pushRequires)));
     const isOwner = doc.createdById === user.id;
     const canCreate = hasPerm(user, `${def.perm}:create`);
     const out = fp.mask(def.code, this.serialize(doc));
@@ -360,8 +379,13 @@ export class DocEngineService {
 
     let total = new Prisma.Decimal(0);
     let lines: Record<string, unknown>[] = [];
-    if (def.lineSchema) {
-      let rawLines = z.array(z.unknown()).max(1000).parse(bodyObj.lines ?? []);
+    // 用校验后的表头判断(未传合同性质时取默认值「经营合同」)
+    const withLines = linesOn(def, { ...merged, ...biz });
+    // 自定义明细列:表头存列定义,明细 extra 只保留已定义的列
+    const extraCols = def.customColumns ? extraColumnsSchema.parse(merged.extraColumns ?? []) : [];
+    if (def.customColumns) (biz as Record<string, unknown>).extraColumns = extraCols;
+    if (def.lineSchema && withLines) {
+      let rawLines = z.array(z.unknown()).max(MAX_LINES).parse(bodyObj.lines ?? []);
       if (def.dropZeroQty) rawLines = rawLines.filter((l) => Number((l as Record<string, unknown>).qty ?? 0) !== 0);
       if (!rawLines.length && !def.linesOptional) throw new BizException('doc.noLines');
       const oldLines = new Map<string, Record<string, unknown>>([
@@ -375,6 +399,7 @@ export class DocEngineService {
         const prev = r.id ? oldLines.get(String(r.id)) : r.sourceLine ? oldLines.get(`src:${r.sourceLine}`) : undefined;
         for (const f of Object.keys(restricted)) if (f in r || prev) r[f] = prev ? prev[f] : r[f];
         const parsed = def.lineSchema!.parse(r) as Record<string, unknown>;
+        if (def.customColumns) parsed.extra = pickExtra(r.extra, extraCols);
         const l = def.computeLine ? { ...parsed, ...def.computeLine(parsed) } : parsed;
         if (def.plainLines) return { ...l, seq: i + 1 };
         const qty = D(l.qty).toDecimalPlaces(3);
@@ -386,6 +411,9 @@ export class DocEngineService {
     }
     if (def.amountFromHeader) {
       total = D(z.coerce.number().positive().parse(merged.totalAmount)).toDecimalPlaces(2);
+    } else if (!withLines) {
+      // 无明细的合同(框架协议填上限金额,意向书 / 普通协议可为 0)
+      total = D(z.coerce.number().min(0).max(1e13).parse(merged.totalAmount || 0)).toDecimalPlaces(2);
     }
     // 业务日期字段:字符串 → Date
     for (const f of def.fields) {
@@ -567,6 +595,8 @@ export class DocEngineService {
     const src = await this.load(srcDef, id);
     if (!src) throw new BizException('common.notFound', 404);
     if (src.status !== 'approved') throw new BizException('doc.pushNeedApproved');
+    // 框架协议、意向书、普通协议等没有明细的合同不能下推计量 / 结算 / 收付款
+    if (!linesOn(srcDef, src)) throw new BizException('doc.pushNotBusiness');
     if (srcDef.pushRequires && (await this.flowIncludes(srcDef, id, srcDef.pushRequires)) && !(await this.docEvents.reached(this.prisma, srcDef.code, id, srcDef.pushRequires))) {
       const st = this.stagesOf(srcDef).find((x) => (x.event ?? x.key) === srcDef.pushRequires);
       throw new BizException('doc.pushNeedMilestone', 400, { name: st?.nameZh ?? srcDef.pushRequires });

@@ -19,6 +19,7 @@ import { companyOfDept } from '../../core/org';
 import { DocDef, DocRecord, FieldMeta, PushTarget, SectionMeta } from '../docengine/doc-def';
 import { issueCost, lockStock, stockBalance, unitCostOf } from '../trade/stock-cost';
 import { ATT, BID_RESULT_STAGE, contractAttachments, INSPECT_STAGE, ISSUE_STAGE, LEAVE_BACK_STAGE, OWNER_CONFIRM_STAGE, OWNER_REPLY_STAGE, PAY_ATTACHMENTS, PAY_STAGE, POA_ISSUE_STAGE, POD_STAGE, RECEIVE_FUND_STAGE, SIGN_STAGE, SUB_CONFIRM_STAGE, TRIP_BACK_STAGE, TRIP_READY_STAGE } from '../docengine/stage-kits';
+import { withContractNature } from '../docengine/contract-kit';
 import { assertProjectActive, assignContractCode, CONTRACT_CODE_FIELD } from './contract-code';
 import { SITE_DEFS } from './site.defs';
 
@@ -50,17 +51,29 @@ const CONTRACT_MODES = [
 
 function boqColumns(extra: FieldMeta[] = []): FieldMeta[] {
   return [
-    { key: 'boqCode', labelZh: '清单编码', labelEn: 'BOQ Code', type: 'text', width: 110 },
-    { key: 'name', labelZh: '项目名称', labelEn: 'Description', type: 'text', required: true, width: 240 },
-    { key: 'unit', labelZh: '单位', labelEn: 'Unit', type: 'text', required: true, width: 80 },
+    { key: 'boqCode', labelZh: '清单编码', labelEn: 'Item', type: 'text', width: 110, aliases: ['编码', '项目编码', '序号', 'Item No', 'Ref', 'Code', 'BOQ Code', 'No'] },
+    { key: 'name', labelZh: '项目名称', labelEn: 'Description', type: 'text', required: true, width: 240, aliases: ['名称', '清单名称', '分项名称', '工作内容', 'Item Description', 'Work Item', 'Particulars'] },
+    { key: 'unit', labelZh: '单位', labelEn: 'Unit', type: 'text', required: true, width: 80, aliases: ['计量单位', 'Units', 'UOM', 'U/M'] },
     ...extra,
     { key: 'remark', labelZh: '说明', labelEn: 'Remark', type: 'text', width: 160 },
   ];
 }
+/** 合同清单列:章节 + 清单编码 / 名称 / 项目特征 / 单位 + 量价 + 说明(章节与项目特征只在合同上,计量 / 结算不带) */
+function boqSectionColumns(extra: FieldMeta[] = []): FieldMeta[] {
+  const cols = boqColumns(extra);
+  const at = cols.findIndex((c) => c.key === 'name') + 1;
+  return [
+    { key: 'section', labelZh: '章节', labelEn: 'Bill / Section', type: 'text', width: 160, aliases: ['分部', '分部工程', '章', 'Bill', 'Section', 'Bill No'] },
+    ...cols.slice(0, at),
+    { key: 'spec', labelZh: '项目特征', labelEn: 'Specification', type: 'text', width: 200, aliases: ['项目特征描述', '规格', '特征', 'Spec', 'Specification'] },
+    ...cols.slice(at),
+  ];
+}
+
 const qtyPriceAmount = (qtyLabel: [string, string] = ['工程量', 'Qty']): FieldMeta[] => [
-  { key: 'qty', labelZh: qtyLabel[0], labelEn: qtyLabel[1], type: 'number', required: true, width: 110, precision: 3 },
-  { key: 'price', labelZh: '综合单价', labelEn: 'Unit Rate', type: 'number', required: true, width: 120, precision: 4 },
-  { key: 'amount', labelZh: '合价', labelEn: 'Amount', type: 'money', readonly: true, width: 130 },
+  { key: 'qty', labelZh: qtyLabel[0], labelEn: qtyLabel[1], type: 'number', required: true, width: 110, precision: 3, aliases: ['工程量', '数量', 'Qty', 'Quantity', 'Quantities'] },
+  { key: 'price', labelZh: '综合单价', labelEn: 'Rate', type: 'number', required: true, width: 120, precision: 4, aliases: ['单价', '综合单价(元)', 'Unit Rate', 'Unit Price', 'Price'] },
+  { key: 'amount', labelZh: '合价', labelEn: 'Amount', type: 'money', readonly: true, width: 130, aliases: ['金额', '合价(元)', 'Total', 'Total Amount', 'Sum'] },
 ];
 
 const boqLineSchema = z.object({
@@ -71,6 +84,8 @@ const boqLineSchema = z.object({
   price: z.coerce.number().min(0).max(1e10),
   remark: optStr(200),
 });
+/** 合同清单行:多章节与项目特征(计量 / 结算 / 变更的明细不带这两列) */
+const contractLineSchema = boqLineSchema.extend({ section: optStr(200), spec: optStr(500) });
 const measureLineSchema = boqLineSchema.extend({ sourceLine: optId, prevQty: z.coerce.number().min(0).default(0) });
 
 /** 从合同清单生成计量/结算明细:带出上期末累计,本期量默认 0 由用户填写 */
@@ -207,9 +222,9 @@ export const bid: DocDef = {
 
 // ---------------- 主合同 ----------------
 
-export const mainContract: DocDef = {
+export const mainContract: DocDef = withContractNature({
   code: 'main_contract', nameZh: '主合同', nameEn: 'Main Contract', prefix: 'MC', perm: 'eng:mc',
-  model: 'mainContract', lineModel: 'mainContractLine', sections: SECTIONS, aiReview: 'construction',
+  model: 'mainContract', lineModel: 'mainContractLine', sections: SECTIONS, customColumns: true, aiReview: 'construction',
   validate: (db, d) => assertProjectActive(db, d.projectId),
   onApproved: (db, d) => assignContractCode(db, 'mainContract', d),
   fields: [
@@ -223,12 +238,12 @@ export const mainContract: DocDef = {
     { key: 'retentionRate', labelZh: '质保金比例(%)', labelEn: 'Retention (%)', type: 'number', section: 'biz', precision: 2 },
     { key: 'advanceRate', labelZh: '预付款比例(%)', labelEn: 'Advance (%)', type: 'number', section: 'biz', precision: 2 },
   ],
-  lineColumns: boqColumns([...qtyPriceAmount(), { key: 'measuredQty', labelZh: '累计已计量', labelEn: 'Measured', type: 'number', readonly: true, width: 110, precision: 3 }]),
+  lineColumns: boqSectionColumns([...qtyPriceAmount(), { key: 'measuredQty', labelZh: '累计已计量', labelEn: 'Measured', type: 'number', readonly: true, width: 110, precision: 3 }]),
   headerSchema: z.object({
     projectId: z.string().min(1).max(40), clientId: z.string().min(1).max(40), contractNo: optStr(60),
     startDate: optDate, endDate: optDate, retentionRate: pct.default(5), advanceRate: pct.default(0),
   }),
-  lineSchema: boqLineSchema,
+  lineSchema: contractLineSchema,
   title: (d) => `主合同 ${d.contractNo ?? ''}`.trim(),
   progress: (d) => [
     { labelZh: '产值进度(已计量金额)', labelEn: 'Measured value', done: (d.lines ?? []).reduce((s, l) => s + num(l.measuredQty) * num(l.price), 0), total: num(d.totalAmount) },
@@ -240,7 +255,7 @@ export const mainContract: DocDef = {
   stages: [SIGN_STAGE], attachmentTypes: contractAttachments(false), pushRequires: 'signed',
   app: app('AuditOutlined', '#1677ff', 3),
   launchGroup: ENG_GROUP,
-};
+}, { pricing: true });
 
 // ---------------- 业主计量单 ----------------
 
@@ -422,9 +437,9 @@ export const subVariation = variationDef('sub');
 
 // ---------------- 分包合同 ----------------
 
-export const subContract: DocDef = {
+export const subContract: DocDef = withContractNature({
   code: 'sub_contract', nameZh: '分包合同', nameEn: 'Subcontract', prefix: 'SB', perm: 'eng:sub',
-  model: 'subContract', lineModel: 'subContractLine', sections: SECTIONS, aiReview: 'subcontract',
+  model: 'subContract', lineModel: 'subContractLine', sections: SECTIONS, customColumns: true, aiReview: 'subcontract',
   validate: (db, d) => assertProjectActive(db, d.projectId),
   onApproved: (db, d) => assignContractCode(db, 'subContract', d),
   fields: [
@@ -437,12 +452,12 @@ export const subContract: DocDef = {
     { key: 'scope', labelZh: '分包范围', labelEn: 'Scope', type: 'text', section: 'biz', span: 12 },
     { key: 'retentionRate', labelZh: '质保金比例(%)', labelEn: 'Retention (%)', type: 'number', section: 'biz', precision: 2 },
   ],
-  lineColumns: boqColumns([...qtyPriceAmount(), { key: 'settledQty', labelZh: '累计已结算', labelEn: 'Settled', type: 'number', readonly: true, width: 110, precision: 3 }]),
+  lineColumns: boqSectionColumns([...qtyPriceAmount(), { key: 'settledQty', labelZh: '累计已结算', labelEn: 'Settled', type: 'number', readonly: true, width: 110, precision: 3 }]),
   headerSchema: z.object({ endDate: optDate,
     projectId: z.string().min(1).max(40), subcontractorId: z.string().min(1).max(40), contractNo: optStr(60), scope: optStr(300),
     retentionRate: pct.default(5),
   }),
-  lineSchema: boqLineSchema,
+  lineSchema: contractLineSchema,
   title: (d) => `分包 ${d.scope ?? d.contractNo ?? ''}`.trim(),
   progress: (d) => [
     { labelZh: '结算进度(金额)', labelEn: 'Settled value', done: (d.lines ?? []).reduce((s, l) => s + num(l.settledQty) * num(l.price), 0), total: num(d.totalAmount) },
@@ -457,7 +472,7 @@ export const subContract: DocDef = {
   stages: [SIGN_STAGE], attachmentTypes: contractAttachments(false), pushRequires: 'signed',
   app: app('ReconciliationOutlined', '#13c2c2', 4),
   launchGroup: ENG_GROUP,
-};
+}, { pricing: true });
 
 // ---------------- 对下结算单 ----------------
 

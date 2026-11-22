@@ -10,6 +10,7 @@ import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { BizException } from '../../common/http';
 import { DocDef, DocRecord, FieldMeta, SectionMeta } from '../docengine/doc-def';
+import { withContractNature } from '../docengine/contract-kit';
 import { invoicePush } from '../finance/invoice.defs';
 import { assertProjectActive, assignContractCode, CONTRACT_CODE_FIELD } from '../engineering/contract-code';
 import { ATT, BID_RESULT_STAGE, contractAttachments, INSPECT_STAGE, ISSUE_STAGE, LEAVE_BACK_STAGE, OWNER_CONFIRM_STAGE, OWNER_REPLY_STAGE, PAY_ATTACHMENTS, PAY_STAGE, POA_ISSUE_STAGE, POD_STAGE, RECEIVE_FUND_STAGE, SIGN_STAGE, SUB_CONFIRM_STAGE, TRIP_BACK_STAGE, TRIP_READY_STAGE } from '../docengine/stage-kits';
@@ -176,7 +177,7 @@ async function markQuotationWon(db: Prisma.TransactionClient, contractId: string
 
 // ---------------- 销售合同 ----------------
 
-export const salesContract: DocDef = {
+export const salesContract: DocDef = withContractNature({
   code: 'sales_contract', nameZh: '销售合同', nameEn: 'Sales Contract', prefix: 'SC', perm: 'trade:sc',
   model: 'salesContract', lineModel: 'salesContractLine', sections: SECTIONS, aiReview: 'trade_sale',
   validate: (db, d) => assertProjectActive(db, d.projectId),
@@ -246,7 +247,7 @@ export const salesContract: DocDef = {
   stages: [SIGN_STAGE], attachmentTypes: [...contractAttachments(false), ATT.pi], pushRequires: 'signed',
   app: { category: 'trade', icon: 'FileProtectOutlined', color: '#13c2c2', sort: 2 },
   launchGroup: { code: 'trade', nameZh: '国际贸易部', nameEn: 'International Trade', color: '#1677ff' },
-};
+}, { pricing: false });
 
 // ---------------- 采购申请 ----------------
 

@@ -19,6 +19,7 @@ interface FieldMeta {
   ref?: string; options?: { value: string; labelZh: string; labelEn: string }[]; precision?: number;
 }
 interface Meta extends Named {
+  linesWhen?: { field: string; in: string[] } | null;
   attachmentTypes?: { key: string; labelZh: string; labelEn: string }[];
   sections: { key: string; titleZh: string; titleEn: string }[];
   fields: FieldMeta[]; lineColumns: FieldMeta[]; amountFromHeader: boolean;
@@ -161,6 +162,8 @@ export default function PrintPage() {
   const m = { ...meta.data, fields: meta.data.fields.filter((f) => !hiddenF.has(f.key)), lineColumns: meta.data.lineColumns.filter((c) => !(tpl?.hiddenColumns ?? []).includes(c.key)) };
   const d = doc.data;
   const lines = d.lines ?? [];
+  // 自定义明细列(合同清单等)
+  const extraCols = (Array.isArray(d.extraColumns) ? d.extraColumns : []) as { key: string; label: string }[];
   const allFiles = files.data ?? [];
   const fileNames = (cat: string | null) => allFiles.filter((f) => (f.category ?? null) === cat).map((f) => f.fileName).join('、');
   const typeLabel = (k: string) => { const x = (m.attachmentTypes ?? []).find((a) => a.key === k); return x ? pickName({ nameZh: x.labelZh, nameEn: x.labelEn }) : k; };
@@ -243,7 +246,7 @@ export default function PrintPage() {
           </div>
         ))}
 
-        {m.lineColumns.length > 0 && (
+        {m.lineColumns.length > 0 && (lines.length > 0 || !m.linesWhen) && (
           <>
             <div className="print-h">{t('biz.lines')}</div>
             <table>
@@ -251,6 +254,7 @@ export default function PrintPage() {
                 <tr>
                   <th style={{ width: 32 }}>{t('common.seq')}</th>
                   {m.lineColumns.map((c) => <th key={c.key}>{label(c)}</th>)}
+                  {extraCols.map((x) => <th key={x.key}>{x.label}</th>)}
                 </tr>
               </thead>
               <tbody>
@@ -260,6 +264,7 @@ export default function PrintPage() {
                     {m.lineColumns.map((c) => (
                       <td key={c.key} style={{ textAlign: c.type === 'money' || c.type === 'number' ? 'right' : undefined }}>{formatValue(c, l[c.key], md)}</td>
                     ))}
+                    {extraCols.map((x) => <td key={x.key}>{String((l.extra as Record<string, string> | undefined)?.[x.key] ?? '')}</td>)}
                   </tr>
                 ))}
                 <tr style={{ fontWeight: 600 }}>
@@ -267,6 +272,7 @@ export default function PrintPage() {
                   {m.lineColumns.map((c) => (
                     <td key={c.key} style={{ textAlign: 'right' }}>{c.key in sums ? money(sums[c.key], c.precision ?? 2) : ''}</td>
                   ))}
+                  {extraCols.map((x) => <td key={x.key} />)}
                 </tr>
               </tbody>
             </table>

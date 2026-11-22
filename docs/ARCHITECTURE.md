@@ -300,3 +300,5 @@ ponytail:单据编号全集团连续、基础资料与财务设置全集团共�
 市场运营(modules/market,各行业共用,权限前缀 market:opp / market:act / market:svc):商机(下推投标 / 报价,经办「结单」写结果)、市场活动(预算明细,经办「活动总结」记实际费用里程碑)、客服工单(经办「处理完成」)。只走流程、不过账。回归:`scripts/site-market-test.py`(40 项)。
 
 单据页一页式(11-22):表单(明细下方「明细附件」lines_detail)→ 附件(按分类标上传时机)→ 审批记录(CurrentHandler 显示当前环节与处理人)→ 修改记录 / 沟通 / 关联单据。签字版附件 WfDefinition.signedCopy:none / onSubmit(wf.start 校验 signed_copy 附件)/ afterApproval(wf.start 在最后一个审批节点后追加经办节点 stage=upload_signed,处理人=发起人)。回归:`scripts/signed-copy-test.py`(13 项)。
+
+合同性质(11-22,docengine/contract-kit.ts):主合同 / 分包合同 / 销售合同 contractNature(business / framework / intent / general)+ pricingMode(unit / lump / cost)。引擎通用能力:DocDef.linesWhen(条件不满足时明细清空、金额取表头、不能下推)、linesTitleWhen、customColumns(表头 extraColumns + 明细 extra Json)、FieldMeta.aliases。明细导入 docengine/line-import.ts:GET /biz/:docType/lines-template?style=cn|intl,POST /biz/:docType/lines-import(只返回预览);表头按别名匹配,认不出才调 LLM 认列(只回列对应,不碰数字);章节按编码分级,小计 / 合计行跳过,多工作表按表名作章节。单据明细上限 5000 行。ponytail:章节只存路径文本、界面按列显示未做折叠小计;PDF / 扫描件清单仍走「AI 辅助填表」。回归:`scripts/contract-boq-test.py`(39 项)。

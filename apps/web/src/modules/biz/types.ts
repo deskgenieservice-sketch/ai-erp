@@ -56,6 +56,12 @@ export interface DocMeta extends Named {
   lineColumns: FieldMeta[];
   /** 明细分区标题(空 = 默认「明细」) */
   linesTitle?: { titleZh: string; titleEn: string } | null;
+  /** 明细按表头条件启用(如只有经营合同有明细);不满足时明细隐藏、金额手填 */
+  linesWhen?: { field: string; in: string[] } | null;
+  /** 明细标题随表头字段变化(如总价合同 → 付款节点 / 大项) */
+  linesTitleWhen?: { field: string; equals: string; titleZh: string; titleEn: string }[] | null;
+  /** 允许自定义明细列(表头 extraColumns,明细 extra) */
+  customColumns?: boolean;
   amountFromHeader: boolean;
   /** 明细无数量金额(如进度计划) */
   plainLines: boolean;
