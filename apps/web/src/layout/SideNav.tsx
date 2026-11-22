@@ -220,7 +220,8 @@ function SpaceMenu({ space, selected, onPick }: { space: SpaceDef; selected?: st
     list.map((m) => {
       // 子分类:可折叠的下级菜单(默认收起),标题用小号灰字区别于板块
       if (m.group) return { key: m.key, label: <span style={{ fontSize: 13, color: '#5c6370' }}>{t(m.labelKey)}</span>, children: toItems(m.children ?? []) };
-      if (m.children) return { key: m.key, icon: m.icon, label: t(m.labelKey), children: toItems(m.children) };
+      // 大类别(板块)用粗体,与下面的子分类、页面区分
+      if (m.children) return { key: m.key, icon: m.icon, label: <span style={{ fontWeight: 600 }}>{t(m.labelKey)}</span>, children: toItems(m.children) };
       return { key: m.key, icon: m.icon, label: t(m.labelKey) };
     });
 
