@@ -88,6 +88,8 @@ class AuthController {
       dept: dept ? { id: dept.id, nameZh: dept.nameZh, nameEn: dept.nameEn } : null,
       company,
       companies,
+      /** 管理员可切换公司(含「全部公司」);个人只属于一家公司 */
+      canSwitchCompany: u.permissions.includes('*'),
       deptIds: u.deptIds,
       roles: u.roles,
       permissions: u.permissions,

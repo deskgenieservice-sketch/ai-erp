@@ -2,8 +2,8 @@
 // - 默认所有接口需要登录;@Public() 放行
 // - @RequirePerm('system:user:manage') 校验功能权限点;支持通配 "*"、"system:*"
 // - 令牌里带 tokenVersion,与库里不一致即失效(改密/停用/重置后旧登录立即失效)
-// - 多公司:请求头 X-Company 指定当前公司(须是本人可进入的公司,否则取主部门所属公司);
-//   deptId 为本人在当前公司的部门(主部门优先,其次兼职 / 在任岗位所在部门)
+// - 多公司:个人只属于一家公司(主部门所属公司),只看本公司;管理员(*)默认看全部公司,
+//   可用请求头 X-Company 只看某一家。deptId 为本人在当前公司的部门
 import {
   CanActivate, createParamDecorator, ExecutionContext, Injectable, SetMetadata, UnauthorizedException,
 } from '@nestjs/common';
@@ -32,9 +32,9 @@ export interface AuthUser {
   /** 本人在当前公司的部门(新建单据默认挂这个部门) */
   deptId: string | null;
   deptIds: string[]; // 当前部门在前 + 主部门 + 兼职部门 + 在任岗位所在部门(去重)
-  /** 当前公司;未归属任何公司时为 null(不按公司限定) */
+  /** 当前公司;null = 不按公司限定(管理员选「全部公司」,或未归属任何公司) */
   companyId: string | null;
-  /** 可切换的公司 */
+  /** 可进入的公司:管理员为全部公司,个人只有本人所属的一家 */
   companyIds: string[];
   roles: string[];
   permissions: string[];
@@ -118,10 +118,21 @@ export class AuthGuard implements CanActivate {
     const allDepts = [...new Set([...(user.deptId ? [user.deptId] : []), ...user.partTimeDepts.map((p) => p.deptId), ...posDepts])];
     const permissions = [...new Set(user.roles.flatMap((r) => r.role.permissions))];
 
-    // 当前公司:请求头指定且可进入 → 该公司;否则主部门所属公司
-    const companyIds = permissions.includes('*') ? await this.dataScope.allCompanies() : await this.dataScope.companiesOf(allDepts);
+    // 当前公司:
+    //   管理员(* 权限):可看全部公司 —— 默认「全部公司」(companyId = null,不按公司限定),请求头 X-Company 指定某家时只看该家;
+    //   个人:只属于一家公司(主部门所属公司,无主部门时取任职部门所属的第一家),不能切换,请求头忽略
+    const isAdmin = permissions.includes('*');
     const wanted = String(req.headers['x-company'] ?? '');
-    const companyId = companyIds.includes(wanted) ? wanted : (await this.dataScope.companyOf(user.deptId)) ?? companyIds[0] ?? null;
+    let companyIds: string[];
+    let companyId: string | null;
+    if (isAdmin) {
+      companyIds = await this.dataScope.allCompanies();
+      companyId = companyIds.includes(wanted) ? wanted : null;
+    } else {
+      const own = (await this.dataScope.companyOf(user.deptId)) ?? (await this.dataScope.companiesOf(allDepts))[0] ?? null;
+      companyIds = own ? [own] : [];
+      companyId = own;
+    }
     let deptId = user.deptId;
     if (companyId && deptId && (await this.dataScope.companyOf(deptId)) !== companyId) {
       deptId = null;

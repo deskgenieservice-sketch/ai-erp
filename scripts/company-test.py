@@ -5,8 +5,8 @@
 前提:已执行 pnpm db:seed,server 已启动,数据库容器 ai-erp-db 在本机。
 覆盖:
   ① 公司开通行业:/auth/me 带当前公司与行业;新建公司自动建默认帐套;行业可改
-  ② 多公司隔离:X-Company 切换当前公司(不可进入的公司忽略);单据挂当前公司部门;列表 / 详情 / 帐套 / 科目余额表按公司隔离;
-     本人单据跨公司仍可打开;不能把单据挂到其他公司的部门
+  ② 多公司:管理员默认看全部公司,可用 X-Company 只看某家;个人只属于主部门所属公司、不能切换;
+     列表 / 详情 / 帐套 / 科目余额表按公司隔离;不能把单据挂到别家公司的部门
   ③ 授权:全部应用列出上锁功能且不含敏感功能;业务发起只列有权新建的单据;按权限点查可开通岗位;
      权限申请单(期限校验 → 部门负责人 → 安全管理员 → 自动兼岗带出角色);兼岗到期自动卸任;未开始的兼岗不带出角色
 可重复运行:测试公司 CTMFG(示例制造公司,开通制造)复用,作为多公司演示数据保留;
@@ -133,8 +133,8 @@ def ids(rows):
 try:
     # ---------------- ① 公司与行业 ----------------
     print("① 公司开通行业")
-    me = ok(call("GET", "/auth/me", T["admin"]))
-    check("当前公司带开通行业(示例公司:工程 + 贸易)", me["company"] and set(me["company"]["industries"]) >= {"engineering", "trade"}, me.get("company"))
+    me = ok(call("GET", "/auth/me", T["zhoushi"]))
+    check("个人的当前公司带开通行业(示例公司:工程 + 贸易)", me["company"] and set(me["company"]["industries"]) >= {"engineering", "trade"}, me.get("company"))
 
     body = {"code": "CTMFG", "nameZh": "示例制造有限公司", "nameEn": "Demo Manufacturing Co., Ltd.", "type": "company", "industries": ["manufacturing"], "parentId": None, "leaderId": None, "sort": 50}
     if "CTMFG" in orgs:
@@ -153,42 +153,46 @@ try:
     check("部门不保存行业", sql(f"SELECT cardinality(industries) FROM \"Org\" WHERE id='{PRD}'") == "0")
 
     # ---------------- ② 多公司隔离 ----------------
-    print("② 多公司切换与隔离")
+    print("② 多公司:管理员看全部,个人只属于一家")
     uid, uname = new_user("a", ENG)
-    # 在制造公司兼岗(长期)→ 可进入制造公司
+    # 在制造公司兼岗也不能进入制造公司(个人只属于主部门所属公司)
     pos_mfg = new_position("mfg", PRD, ["employee"])
     ok(call("PUT", f"/iam/positions/assign/{uid}", T["sysadmin"], {"primaryId": None, "otherIds": [], "others": [{"id": pos_mfg, "startDate": None, "endDate": None}]}))
     me = ok(call("GET", "/auth/me", T[uname]))
-    check("默认进入主部门所属公司", me["company"]["id"] == HQ, me["company"])
-    check("可切换的公司含兼岗所在公司", {c["id"] for c in me["companies"]} == {HQ, MFG}, me["companies"])
-    me_b = ok(call("GET", "/auth/me", T[uname], company=MFG))
-    check("X-Company 切到制造公司:当前部门为兼岗部门", me_b["company"]["id"] == MFG and me_b["dept"]["id"] == PRD, (me_b["company"], me_b["dept"]))
-    me_x = ok(call("GET", "/auth/me", T["zhoushi"], company=MFG))
-    check("不可进入的公司忽略请求头", me_x["company"]["id"] == HQ, me_x["company"])
+    check("个人只属于主部门所属公司,不能切换", me["company"]["id"] == HQ and [c["id"] for c in me["companies"]] == [HQ] and not me["canSwitchCompany"], (me["company"], me["companies"]))
+    check("个人指定别家公司的请求头被忽略", ok(call("GET", "/auth/me", T[uname], company=MFG))["company"]["id"] == HQ)
+    mid, mname = new_user("m", PRD)
+    me_m = ok(call("GET", "/auth/me", T[mname]))
+    check("制造公司员工只看到制造公司及其行业", me_m["company"]["id"] == MFG and me_m["company"]["industries"] == ["manufacturing"] and me_m["dept"]["id"] == PRD, me_m["company"])
+    me_admin = ok(call("GET", "/auth/me", T["admin"]))
+    check("管理员默认「全部公司」,可切换", me_admin["company"] is None and me_admin["canSwitchCompany"] and {HQ, MFG} <= {c["id"] for c in me_admin["companies"]}, me_admin["company"])
 
     lv = {"leaveType": "annual", "startDate": str(TODAY + timedelta(days=30)), "endDate": str(TODAY + timedelta(days=30)), "leaveDays": 1, "reason": "多公司测试"}
-    doc_b = ok(create_doc(T[uname], "leave_request", lv, company=MFG))["id"]
-    check("在制造公司新建的单据挂兼岗部门", sql(f"SELECT \"deptId\" FROM \"LeaveRequest\" WHERE id='{doc_b}'") == PRD)
+    doc_b = ok(create_doc(T[mname], "leave_request", lv))["id"]
+    check("制造公司员工的单据挂在制造公司部门", sql(f"SELECT \"deptId\" FROM \"LeaveRequest\" WHERE id='{doc_b}'") == PRD)
     doc_a = ok(create_doc(T[uname], "leave_request", lv))["id"]
-    st, _ = call("POST", "/biz/leave_request", T[uname], {**ok(call("GET", "/biz/leave_request/defaults", T[uname], company=MFG)), **lv, "deptId": ENG}, company=MFG)
-    check("不能把单据挂到其他公司的部门", st == 403, st)
+    st, _ = call("POST", "/biz/leave_request", T[mname], {**ok(call("GET", "/biz/leave_request/defaults", T[mname])), **lv, "deptId": ENG})
+    check("个人不能把单据挂到别家公司的部门", st == 403, st)
 
     q = "/biz/leave_request?scope=all&pageSize=200"
-    in_hq = ids(ok(call("GET", q, T["admin"]))["items"])
+    in_all = ids(ok(call("GET", q, T["admin"]))["items"])
+    in_hq = ids(ok(call("GET", q, T["admin"], company=HQ))["items"])
     in_mfg = ids(ok(call("GET", q, T["admin"], company=MFG))["items"])
-    check("管理员在示例公司看不到制造公司的单据", doc_b not in in_hq and doc_a in in_hq)
-    check("管理员切到制造公司只看到制造公司的单据", doc_b in in_mfg and doc_a not in in_mfg)
-    check("本人跨公司仍可打开自己的单据", call("GET", f"/biz/leave_request/{doc_b}", T[uname])[0] == 200)
-    check("全公司范围的领导看不到别家公司单据详情", call("GET", f"/biz/leave_request/{doc_b}", T["zhoushi"])[0] in (403, 404))
+    check("管理员「全部公司」看到所有公司的单据", doc_a in in_all and doc_b in in_all)
+    check("管理员切到某家只看该家", doc_a in in_hq and doc_b not in in_hq and doc_b in in_mfg and doc_a not in in_mfg)
+    check("个人跨公司看不到别家单据(全公司范围的领导)", call("GET", f"/biz/leave_request/{doc_b}", T["zhoushi"])[0] in (403, 404) and doc_b not in ids(ok(call("GET", q, T["zhoushi"]))["items"]))
 
-    books_hq = ok(call("GET", "/finance/books", T["admin"]))
+    books_all = ok(call("GET", "/finance/books", T["admin"]))
+    books_hq = ok(call("GET", "/finance/books", T["admin"], company=HQ))
     books_mfg = ok(call("GET", "/finance/books", T["admin"], company=MFG))
     mfg_book = next((b for b in books_mfg if b["companyId"] == MFG), None)
-    check("帐套列表按公司隔离", mfg_book and all(b["companyId"] == MFG for b in books_mfg) and all(b["companyId"] != MFG for b in books_hq))
+    check("帐套:全部公司看全部,某家只看该家", mfg_book and any(b["companyId"] == MFG for b in books_all) and any(b["companyId"] == HQ for b in books_all)
+          and all(b["companyId"] == MFG for b in books_mfg) and all(b["companyId"] != MFG for b in books_hq))
     period = TODAY.strftime("%Y-%m")
-    st_x, _ = call("GET", f"/finance/trial-balance?bookId={mfg_book['id']}&period={period}", T["admin"])
-    st_ok, _ = call("GET", f"/finance/trial-balance?bookId={mfg_book['id']}&period={period}", T["admin"], company=MFG)
-    check("不能在别家公司查本公司帐套的科目余额表", st_x == 404 and st_ok == 200, (st_x, st_ok))
+    st_x = call("GET", f"/finance/trial-balance?bookId={mfg_book['id']}&period={period}", T["admin"], company=HQ)[0]
+    st_ok = call("GET", f"/finance/trial-balance?bookId={mfg_book['id']}&period={period}", T["admin"], company=MFG)[0]
+    st_all = call("GET", f"/finance/trial-balance?bookId={mfg_book['id']}&period={period}", T["admin"])[0]
+    check("切到别家时不能查本家帐套,全部公司可查", st_x == 404 and st_ok == 200 and st_all == 200, (st_x, st_ok, st_all))
 
     # ---------------- ③ 上锁功能与权限申请 ----------------
     print("③ 上锁功能与权限申请")

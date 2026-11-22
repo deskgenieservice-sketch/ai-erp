@@ -41,21 +41,21 @@ export default function MainLayout() {
             </span>
             <span style={{ fontSize: 16, fontWeight: 600, whiteSpace: 'nowrap' }} className="hidden md:inline">{systemName}</span>
           </div>
-          {/* 多公司:切换当前公司(只有一家公司的人不显示);切换后整页重载,页签与缓存随之清空 */}
-          {me && me.companies.length > 1 && (
+          {/* 多公司:管理员可切换「全部公司 / 某一家」(默认全部);个人只属于一家公司,不显示切换。切换后整页重载 */}
+          {me?.canSwitchCompany && me.companies.length > 1 && (
             <Dropdown
               menu={{
-                selectedKeys: me.company ? [me.company.id] : [],
-                items: me.companies.map((c) => ({ key: c.id, label: pickName(c) })),
+                selectedKeys: [me.company?.id ?? 'all'],
+                items: [{ key: 'all', label: t('nav.allCompanies') }, { type: 'divider' as const }, ...me.companies.map((c) => ({ key: c.id, label: pickName(c) }))],
                 onClick: ({ key }) => {
-                  if (key === me.company?.id) return;
+                  if (key === (me.company?.id ?? 'all')) return;
                   companyStore.set(key);
                   window.location.assign('/workbench');
                 },
               }}
             >
               <span className="flex items-center gap-1 cursor-pointer shrink-0" aria-label={t('nav.switchCompany')} style={{ maxWidth: 220 }}>
-                <BankOutlined /> <span className="truncate hidden sm:inline">{pickName(me.company)}</span> <DownOutlined style={{ fontSize: 10 }} />
+                <BankOutlined /> <span className="truncate hidden sm:inline">{me.company ? pickName(me.company) : t('nav.allCompanies')}</span> <DownOutlined style={{ fontSize: 10 }} />
               </span>
             </Dropdown>
           )}
