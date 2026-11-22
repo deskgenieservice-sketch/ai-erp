@@ -1,6 +1,6 @@
 // 内部通信的子组件:消息气泡、新建聊天、成员管理、发送单据
-import { CloseOutlined, EllipsisOutlined, MailOutlined, PhoneOutlined, VideoCameraOutlined } from '@ant-design/icons';
-import { Alert, App, Avatar, Button, Dropdown, Empty, Image, Input, List, Modal, Popconfirm, Select, Spin, Tabs, Tag, Tooltip, Typography, theme } from 'antd';
+import { CloseOutlined, MailOutlined, PhoneOutlined, VideoCameraOutlined } from '@ant-design/icons';
+import { Alert, App, Avatar, Button, Dropdown, Empty, Image, Input, List, Modal, Popconfirm, Select, Spin, Tabs, Tag, Typography, theme } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -48,52 +48,44 @@ function ImageThumb({ id, fileName, mime }: { id: string; fileName: string; mime
 }
 
 /** 微信式文件卡片:单击打开(能内联显示就新窗口,否则下载),悬停有「打开 / 下载」,可拖到桌面保存 */
+/** 打开或另存为聊天附件:可预览的类型在浏览器打开,其余下载(由电脑上的软件打开) */
+async function openAttachment(id: string, fileName: string, mode: 'open' | 'save') {
+  const l = await getFileLink(id);
+  if (mode === 'open' && l.inline) {
+    window.open(l.url, '_blank');
+    return;
+  }
+  const a = document.createElement('a');
+  a.href = l.download;
+  a.download = fileName;
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+/** 微信式文件卡片:单击打开,拖到桌面保存;更多操作在消息右键菜单 */
 function FileCard({ id, fileName, mime, size }: { id: string; fileName: string; mime: string; size: number }) {
   const { t } = useTranslation();
   const { token } = theme.useToken();
   const { message } = App.useApp();
   const dragProps = useDragOut(id, fileName, mime);
   const { Icon, color } = fileIconOf(fileName, mime);
-
-  const trigger = (href: string) => {
-    const a = document.createElement('a');
-    a.href = href;
-    a.download = fileName;
-    a.style.display = 'none';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-  };
-  const run = async (mode: 'open' | 'download') => {
-    try {
-      const l = await getFileLink(id);
-      if (mode === 'open' && l.inline) window.open(l.url, '_blank');
-      else trigger(l.download);
-    } catch (e) {
-      void message.error((e as Error).message || t('imx.linkFail'));
-    }
-  };
-  const stopRun = (mode: 'open' | 'download') => (e: React.MouseEvent) => { e.stopPropagation(); void run(mode); };
+  const open = () => openAttachment(id, fileName, 'open').catch((e) => void message.error((e as Error).message || t('imx.linkFail')));
 
   return (
-    <Tooltip title={t('imx.fileTip')} mouseEnterDelay={0.8}>
-      <div
-        className="erp-file-card flex items-center gap-3 cursor-pointer relative" role="button" tabIndex={0} draggable {...dragProps}
-        style={{ width: 260, maxWidth: '100%', padding: '10px 12px', background: '#fff', border: `1px solid ${token.colorBorderSecondary}`, borderRadius: 8, color: token.colorText }}
-        onClick={() => void run('open')}
-        onKeyDown={(e) => { if (e.key === 'Enter') void run('open'); }}
-      >
-        <div className="min-w-0 flex-1">
-          <div style={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', wordBreak: 'break-all', lineHeight: 1.35 }}>{fileName}</div>
-          <div className="text-xs mt-1" style={{ color: token.colorTextTertiary }}>{fmtSize(size)}</div>
-        </div>
-        <Icon style={{ fontSize: 40, color }} />
-        <div className="erp-file-actions absolute flex gap-1" style={{ right: 6, bottom: 4 }}>
-          <Button size="small" type="link" style={{ padding: '0 4px', height: 20 }} onClick={stopRun('open')}>{t('imx.open')}</Button>
-          <Button size="small" type="link" style={{ padding: '0 4px', height: 20 }} onClick={stopRun('download')}>{t('imx.download')}</Button>
-        </div>
+    <div
+      className="flex items-center gap-3 cursor-pointer" role="button" tabIndex={0} draggable {...dragProps}
+      style={{ width: 260, maxWidth: '100%', padding: '10px 12px', background: '#fff', border: `1px solid ${token.colorBorderSecondary}`, borderRadius: 8, color: token.colorText }}
+      onClick={open}
+      onKeyDown={(e) => { if (e.key === 'Enter') void open(); }}
+    >
+      <div className="min-w-0 flex-1">
+        <div style={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', wordBreak: 'break-all', lineHeight: 1.35 }}>{fileName}</div>
+        <div className="text-xs mt-1" style={{ color: token.colorTextTertiary }}>{fmtSize(size)}</div>
       </div>
-    </Tooltip>
+      <Icon style={{ fontSize: 40, color }} />
+    </div>
   );
 }
 
@@ -102,9 +94,11 @@ export function MessageBubble({ m, mine, showName, onRecall, canDeleteAll, onHid
 }) {
   const { t } = useTranslation();
   const { token } = theme.useToken();
-  const { modal } = App.useApp();
+  const { modal, message } = App.useApp();
   const navigate = useNavigate();
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // 右键(手机上长按)打开消息菜单
+  const [menuOpen, setMenuOpen] = useState(false);
 
   if (m.kind === 'system') return <div className="text-center text-xs my-2" style={{ color: token.colorTextTertiary }}>{m.content}</div>;
   if (m.recalled) return <div className="text-center text-xs my-2" style={{ color: token.colorTextTertiary }}>{t('im.recalled')}</div>;
@@ -117,12 +111,16 @@ export function MessageBubble({ m, mine, showName, onRecall, canDeleteAll, onHid
 
   // 删除类操作统一二次确认
   const confirm = (title: string, danger: boolean, fn: () => void) => modal.confirm({ title, okText: t('imx.ok'), cancelText: t('imx.cancel'), okButtonProps: { danger }, onOk: fn });
+  const att = m.kind === 'file' ? m.attachment : null;
+  const fileAction = (mode: 'open' | 'save') => () => att && openAttachment(att.id, att.fileName, mode).catch((e) => void message.error((e as Error).message || t('imx.linkFail')));
   const menuItems = [
+    ...(att ? [{ key: 'open', label: t('imx.open'), onClick: fileAction('open') }, { key: 'save', label: t('imx.saveAs'), onClick: fileAction('save') }] : []),
+    ...(m.kind === 'text' ? [{ key: 'copy', label: t('imx.copy'), onClick: () => void navigator.clipboard?.writeText(m.content).then(() => message.success(t('imx.copied'))) }] : []),
     ...(canRecall ? [{ key: 'recall', label: t('imx.recall'), onClick: () => onRecall(m) }] : []),
+    { type: 'divider' as const },
     { key: 'hide', label: t('imx.delMsg'), onClick: () => confirm(t('imx.delMsgTip'), false, () => onHide(m)) },
     ...(canDeleteAll ? [{ key: 'all', danger: true, label: t('imx.delAll'), onClick: () => confirm(t('imx.delAllTip'), true, () => onDeleteAll(m)) }] : []),
   ];
-
   const body = (() => {
     if (m.kind === 'call') {
       const video = m.meta?.media === 'video';
@@ -174,24 +172,19 @@ export function MessageBubble({ m, mine, showName, onRecall, canDeleteAll, onHid
       <Avatar size={32} style={{ flexShrink: 0, background: token.colorPrimary }}>{firstChar(name)}</Avatar>
       <div style={{ maxWidth: '75%' }} className={mine ? 'items-end flex flex-col' : ''}>
         {showName && !mine && <div className="text-xs mb-0.5" style={{ color: token.colorTextTertiary }}>{name}</div>}
-        <div
-          style={{
-            background: mine ? token.colorPrimaryBg : token.colorBgContainer, border: `1px solid ${mine ? token.colorPrimaryBorder : token.colorBorderSecondary}`,
-            borderRadius: 8, padding: '6px 10px', color: token.colorText,
-          }}
-          onContextMenu={canRecall ? (e) => { e.preventDefault(); onRecall(m); } : undefined}
-          onTouchStart={canRecall ? () => { timer.current = setTimeout(() => onRecall(m), 600); } : undefined}
-          onTouchEnd={stop} onTouchMove={stop} onTouchCancel={stop}
-        >
-          {body}
-        </div>
+        <Dropdown trigger={['contextMenu']} menu={{ items: menuItems }} open={menuOpen} onOpenChange={setMenuOpen}>
+          <div
+            style={{
+              background: mine ? token.colorPrimaryBg : token.colorBgContainer, border: `1px solid ${mine ? token.colorPrimaryBorder : token.colorBorderSecondary}`,
+              borderRadius: 8, padding: '6px 10px', color: token.colorText,
+            }}
+            onTouchStart={() => { timer.current = setTimeout(() => setMenuOpen(true), 600); }}
+            onTouchEnd={stop} onTouchMove={stop} onTouchCancel={stop}
+          >
+            {body}
+          </div>
+        </Dropdown>
       </div>
-      <Dropdown trigger={['click']} menu={{ items: menuItems }}>
-        <Button
-          type="text" size="small" icon={<EllipsisOutlined />} aria-label={t('imx.more')}
-          className="self-center !opacity-0 group-hover:!opacity-100 focus:!opacity-100"
-        />
-      </Dropdown>
     </div>
   );
 }

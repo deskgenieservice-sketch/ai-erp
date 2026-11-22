@@ -84,5 +84,3 @@ body {
 .erp-rail-ai:focus-visible { outline: 2px solid var(--erp-primary); outline-offset: 1px; }
 
 /* 聊天文件卡片悬停显示操作按钮 */
-.erp-file-card .erp-file-actions { opacity: 0; transition: opacity .15s; }
-.erp-file-card:hover .erp-file-actions, .erp-file-card:focus-within .erp-file-actions { opacity: 1; }

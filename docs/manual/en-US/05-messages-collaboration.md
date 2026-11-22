@@ -64,15 +64,16 @@ Click "Chat" on the left icon bar. The left pane switches between "Chats" and "D
 - Drag files into the chat window, paste screenshots / files with Ctrl+V in the input box, or pick several with "File". They first appear above the input box (images as thumbnails, × to remove) and are sent when you press Send or Enter; up to 9 at a time.
 - Images show directly in the chat (click to enlarge); other files show as file cards (type icon, name, size).
 - **Open**: click a file card. PDFs, images, text, audio and video open in the browser; Word, Excel, PowerPoint etc. are downloaded, and one click in the browser's download bar opens them in the software installed on your computer (choose "Always open files of this type" to make it one click next time). A web page cannot launch desktop software directly; this is a browser security rule.
-- **Save**: drag a file card or image to the desktop / a folder (Chrome, Edge), or click "Download" on the card.
+- **Save**: drag a file card or image to the desktop / a folder (Chrome, Edge), or right-click and choose "Save as".
+- **Right-click menu** (long-press on phones): files / images have "Open" and "Save as", text has "Copy", plus Recall (within 2 minutes) and Delete; owners of groups they created also get "Delete for everyone".
 - The file link used for opening / dragging is valid for 10 minutes and is for you only; do not forward it.
 
 ### Deleting
 
 | Action | Who | Effect |
 |---|---|---|
-| Delete chat | Everyone (chat "…" menu) | Removed from your list and earlier history hidden for you only; reappears when the other side sends a new message |
-| Delete message | Everyone (message "…" menu) | Hidden for you only |
+| Delete chat | Everyone (right-click the chat or its "…" menu) | Removed from your list and earlier history hidden for you only; reappears when the other side sends a new message |
+| Delete message | Everyone (message right-click menu) | Hidden for you only |
 | Delete for everyone | Owner of a group you created | Everyone sees "deleted by the group owner" |
 | Dissolve group | Group owner | History is kept but no new messages; members can then delete it from their list |
 | Leave group | Group members (the owner dissolves instead) | You leave; a record is left in the group |

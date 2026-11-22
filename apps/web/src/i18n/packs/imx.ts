@@ -2,6 +2,7 @@
 export default {
   'zh-CN': {
     imx: {
+      saveAs: '另存为', copy: '复制', copied: '已复制',
       more: '更多', callPrev: '[通话]', mailPrev: '[邮件]', recall: '撤回', delConv: '删除会话', delConvTip: '删除后本人不再看到此前的聊天记录', delMsg: '删除', delMsgTip: '仅对自己删除这条消息?', delAll: '删除(所有人)', delAllTip: '将对所有成员删除这条消息,确定吗?',
       msgDeleted: '该消息已被群主删除', dissolve: '解散群聊', dissolveTip: '解散后所有成员不能再发言,确定解散吗?', leave: '退出群聊', leaveTip: '退出后将不再收到该群消息,确定退出吗?',
       dissolved: '已解散', dissolvedTip: '该群聊已解散', ok: '确定', cancel: '取消',
@@ -17,6 +18,7 @@ export default {
   },
   'en-US': {
     imx: {
+      saveAs: 'Save as', copy: 'Copy', copied: 'Copied',
       more: 'More', callPrev: '[Call]', mailPrev: '[Email]', recall: 'Recall', delConv: 'Delete chat', delConvTip: 'After deletion you will no longer see earlier messages of this chat', delMsg: 'Delete', delMsgTip: 'Delete this message for yourself only?', delAll: 'Delete for everyone', delAllTip: 'This deletes the message for all members. Continue?',
       msgDeleted: 'This message was deleted by the group owner', dissolve: 'Dissolve group', dissolveTip: 'Nobody can post after dissolving. Continue?', leave: 'Leave group', leaveTip: 'You will stop receiving messages from this group. Continue?',
       dissolved: 'Dissolved', dissolvedTip: 'This group has been dissolved', ok: 'OK', cancel: 'Cancel',
