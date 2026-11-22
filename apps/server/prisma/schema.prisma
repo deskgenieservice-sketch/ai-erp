@@ -978,6 +978,7 @@ model Bid {
   clientId     String
   projectId    String?
   deadline     DateTime? @db.Date // 截标日期
+  bidBond      Boolean   @default(false) // 是否需要投标保函
   bondAmount   Decimal?  @db.Decimal(18, 2) // 投标保证金
   bidResult    String?   @default("pending") // pending / won / lost
   currency     String

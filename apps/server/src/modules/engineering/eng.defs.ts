@@ -209,7 +209,11 @@ export const bid: DocDef = {
     { key: 'clientId', labelZh: '招标人(业主)', labelEn: 'Client', type: 'ref', ref: 'partner', refFilter: { kind: 'customer' }, required: true, section: 'basic', list: true },
     { key: 'projectId', labelZh: '关联项目', labelEn: 'Project', type: 'ref', ref: 'project', section: 'basic' },
     { key: 'deadline', labelZh: '截标日期', labelEn: 'Deadline', type: 'date', section: 'biz', list: true },
-    { key: 'bondAmount', labelZh: '投标保证金', labelEn: 'Bid Bond', type: 'money', section: 'biz' },
+    { key: 'bidBond', labelZh: '投标保函', labelEn: 'Bid Bond Required', type: 'boolean', section: 'biz', list: true },
+    {
+      key: 'bondAmount', labelZh: '投标保证金金额', labelEn: 'Bid Bond Amount', type: 'money', section: 'biz',
+      showWhen: { field: 'bidBond', equals: true }, requiredWhenShown: true,
+    },
     {
       key: 'bidResult', labelZh: '投标结果', labelEn: 'Result', type: 'select', section: 'biz', list: true,
       options: [{ value: 'pending', labelZh: '待开标', labelEn: 'Pending' }, { value: 'won', labelZh: '中标', labelEn: 'Won' }, { value: 'lost', labelZh: '未中标', labelEn: 'Lost' }],
@@ -217,8 +221,15 @@ export const bid: DocDef = {
   ],
   headerSchema: z.object({
     bidName: z.string().trim().min(1).max(200), clientId: z.string().min(1).max(40), projectId: optId, deadline: optDate,
+    bidBond: z.coerce.boolean().default(false),
     bondAmount: z.coerce.number().min(0).nullish().transform((v) => (v === null || v === undefined ? null : v)), bidResult: optStr(20),
   }),
+  // 不需要保函时不保留保证金金额
+  computeHeader: async (_db, h) => ({ bondAmount: h.bidBond ? h.bondAmount ?? null : null }),
+  /** 需要投标保函时须填保证金金额 */
+  validate: async (_db, d) => {
+    if (d.bidBond && !(Number(d.bondAmount) > 0)) throw new BizException('eng.bidBondAmount');
+  },
   title: (d) => String(d.bidName),
   pushTo: [{
     target: 'main_contract', labelZh: '中标转主合同', labelEn: 'Create Main Contract',

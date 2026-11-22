@@ -1,6 +1,7 @@
 // 按字段定义渲染输入控件 / 只读文本(表头与明细共用)
 import { DatePicker, Form, Input, InputNumber, Select, Switch } from 'antd';
 import i18n from '../../i18n';
+import { useTranslation } from 'react-i18next';
 import dayjs from 'dayjs';
 import { money, pickName } from '../../utils/format';
 import { Masterdata, refLabel } from '../../utils/masterdata';
@@ -75,6 +76,7 @@ export function FieldInput({ f, md, value, onChange, disabled, size, status, pla
   const deptField = f.ref === 'position' ? f.refFilter?.deptField : undefined;
   const deptValue = Form.useWatch(deptField ? [deptField] : ['__noDeptFilter__'], form) as string | undefined;
   // 只在需要禁用时传 true;传 false 会覆盖表单整体的只读状态
+  const { t } = useTranslation();
   const common = { disabled: disabled || f.readonly ? true : undefined, size, status, className: 'w-full' };
   // 输入框为空时的灰色提示:调用方传入的优先,其次字段定义的提示语
   const hint = placeholder ?? (f.readonly ? undefined : pickName({ nameZh: f.hintZh ?? '', nameEn: f.hintEn ?? f.hintZh ?? '' }) || undefined);
@@ -93,7 +95,7 @@ export function FieldInput({ f, md, value, onChange, disabled, size, status, pla
     case 'select':
       return <Select {...common} allowClear={!f.required} value={value ?? undefined} onChange={(v) => onChange?.(v ?? null)} options={f.options?.map((o) => ({ value: o.value, label: pickName({ nameZh: o.labelZh, nameEn: o.labelEn }) }))} />;
     case 'boolean':
-      return <Switch disabled={common.disabled} checked={Boolean(value)} onChange={(v) => onChange?.(v)} />;
+      return <Switch disabled={common.disabled} checked={Boolean(value)} onChange={(v) => onChange?.(v)} checkedChildren={t('common.yes')} unCheckedChildren={t('common.no')} />;
     case 'date':
       return <DatePicker {...common} value={value ? dayjs(String(value)) : null} onChange={(d) => onChange?.(d ? d.format('YYYY-MM-DD') : null)} />;
     case 'number':
