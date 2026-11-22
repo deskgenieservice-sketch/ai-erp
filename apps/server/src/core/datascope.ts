@@ -125,6 +125,12 @@ export class DataScopeService {
     return [...out];
   }
 
+  /** 某公司及其下属各级公司的 id */
+  async companiesUnder(companyId: string): Promise<string[]> {
+    const ids = new Set(await this.descendants([companyId]));
+    return (await this.orgs()).filter((o) => o.type === 'company' && ids.has(o.id)).map((o) => o.id);
+  }
+
   /** 全部公司 id(按组织排序) */
   async allCompanies(): Promise<string[]> {
     return (await this.orgs()).filter((o) => o.type === 'company').map((o) => o.id);

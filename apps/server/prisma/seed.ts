@@ -80,19 +80,27 @@ const USERS = [
 async function main() {
   const pwd = await bcrypt.hash('Demo@123', 10);
 
-  // —— 组织 ——
+  // —— 组织:集团 + 工程公司 + 贸易公司(各自独立记账);财务部、综合办公室为集团共享服务 ——
+  const group = await prisma.org.upsert({
+    where: { code: 'GROUP' }, update: {},
+    create: { code: 'GROUP', type: 'company', industries: [], nameZh: '示例集团', nameEn: 'Demo Group', sort: 0 },
+  });
   const company = await prisma.org.upsert({
     where: { code: 'HQ' }, update: {},
-    create: { code: 'HQ', type: 'company', industries: ['engineering', 'trade'], nameZh: '示例国际工程贸易有限公司', nameEn: 'Demo International Engineering & Trading Co., Ltd.' },
+    create: { code: 'HQ', type: 'company', industries: ['engineering'], nameZh: '示例国际工程有限公司', nameEn: 'Demo International Engineering Co., Ltd.', parentId: group.id, sort: 1 },
+  });
+  const tradeCo = await prisma.org.upsert({
+    where: { code: 'TRDCO' }, update: {},
+    create: { code: 'TRDCO', type: 'company', industries: ['trade'], nameZh: '示例国际贸易有限公司', nameEn: 'Demo International Trading Co., Ltd.', parentId: group.id, sort: 2 },
   });
   const deptDefs = [
     { code: 'ENG', nameZh: '海外工程部', nameEn: 'Overseas Engineering Dept.', sort: 1, parent: 'HQ' },
     { code: 'ENG-ABJ', nameZh: '阿布贾项目部', nameEn: 'Abuja Project Office', sort: 1, parent: 'ENG' },
-    { code: 'TRD', nameZh: '国际贸易部', nameEn: 'International Trade Dept.', sort: 2, parent: 'HQ' },
-    { code: 'FIN', nameZh: '财务部', nameEn: 'Finance Dept.', sort: 3, parent: 'HQ' },
-    { code: 'OFF', nameZh: '综合办公室', nameEn: 'General Office', sort: 4, parent: 'HQ' },
+    { code: 'TRD', nameZh: '国际贸易部', nameEn: 'International Trade Dept.', sort: 2, parent: 'TRDCO' },
+    { code: 'FIN', nameZh: '财务部', nameEn: 'Finance Dept.', sort: 3, parent: 'GROUP' },
+    { code: 'OFF', nameZh: '综合办公室', nameEn: 'General Office', sort: 4, parent: 'GROUP' },
   ];
-  const org: Record<string, string> = { HQ: company.id };
+  const org: Record<string, string> = { GROUP: group.id, HQ: company.id, TRDCO: tradeCo.id };
   for (const d of deptDefs) {
     const { parent, ...data } = d;
     const o = await prisma.org.upsert({ where: { code: d.code }, update: { parentId: org[parent] }, create: { ...data, type: 'dept', parentId: org[parent] } });
@@ -125,7 +133,7 @@ async function main() {
     await prisma.userRole.deleteMany({ where: { userId: row.id } });
     await prisma.userRole.createMany({ data: roleRows.map((r) => ({ userId: row.id, roleId: r.id })) });
   }
-  const leaders: Record<string, string> = { HQ: 'zhoushi', ENG: 'lisi', 'ENG-ABJ': 'lisi', TRD: 'zhaoliu', FIN: 'wangwu', OFF: 'zhoushi' };
+  const leaders: Record<string, string> = { GROUP: 'zhoushi', HQ: 'zhoushi', TRDCO: 'zhaoliu', ENG: 'lisi', 'ENG-ABJ': 'lisi', TRD: 'zhaoliu', FIN: 'wangwu', OFF: 'zhoushi' };
   for (const [code, user] of Object.entries(leaders)) await prisma.org.update({ where: { id: org[code] }, data: { leaderId: uid[user] } });
 
   // —— 币种(汇率为演示值)——
@@ -422,8 +430,15 @@ async function seedFinance() {
 
   await prisma.accountBook.upsert({
     where: { code: 'HQ' }, update: {},
-    create: { code: 'HQ', nameZh: '公司本部帐套', nameEn: 'Head Office Ledger', type: 'company', isDefault: true, companyId: (await prisma.org.findUnique({ where: { code: 'HQ' } }))?.id, startPeriod: '2026-01' },
+    create: { code: 'HQ', nameZh: '工程公司帐套', nameEn: 'Engineering Co. Ledger', type: 'company', isDefault: true, companyId: (await prisma.org.findUnique({ where: { code: 'HQ' } }))?.id, startPeriod: '2026-01' },
   });
+  // 每家公司一个默认帐套:集团(共享服务部门的费用)、贸易公司
+  for (const [code, nameZh, nameEn] of [['GROUP', '集团帐套', 'Group Ledger'], ['TRDCO', '贸易公司帐套', 'Trading Co. Ledger']]) {
+    await prisma.accountBook.upsert({
+      where: { code }, update: {},
+      create: { code, nameZh, nameEn, type: 'company', isDefault: true, companyId: (await prisma.org.findUnique({ where: { code } }))?.id, startPeriod: '2026-01' },
+    });
+  }
 
   // —— 资金账户:每币种一个银行户对应 1002(同币种多户时请建 1002.xx 明细科目),现金对应 1001 ——
   const bankAccounts = [

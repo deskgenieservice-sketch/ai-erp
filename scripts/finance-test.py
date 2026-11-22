@@ -179,7 +179,7 @@ WEBHOOK = f"http://127.0.0.1:{server.server_address[1]}/voucher"
 
 orig_settings = ok(call("GET", "/finance/settings", T["wangwu"]))["settings"]
 books = ok(call("GET", "/finance/books", T["wangwu"]))
-hq = next(b for b in books if b["isDefault"])
+hq = next(b for b in books if b["code"] == "HQ")  # 工程公司帐套(多公司后有多个默认帐套)
 
 fx_ids = []
 try:
@@ -274,7 +274,7 @@ try:
     check("推送报文带签名", all(r["sig"] for r in received))
 
     print("④ 关账期间顺延")
-    hq = next(b for b in ok(call("GET", "/finance/books", T["wangwu"])) if b["isDefault"])
+    hq = next(b for b in ok(call("GET", "/finance/books", T["wangwu"])) if b["code"] == "HQ")
     ok(call("PUT", "/finance/books/" + hq["id"], T["wangwu"], {**{k: hq[k] for k in ["code", "nameZh", "nameEn", "startPeriod", "externalCode"]}, "parentId": None, "closedPeriod": PERIOD, "isActive": True}))
     loan2 = create("loan_bill", "zhangsan", {"currency": "CNY", "totalAmount": 1000, "purpose": "关账期间测试"})
     ok(call("POST", f"/biz/loan_bill/{loan2}/submit", T["zhangsan"], {}))

@@ -65,6 +65,8 @@ def login(u):
 T = {u: login(u) for u in ["admin", "sysadmin", "secadmin", "lisi"]}
 orgs = {o["code"]: o for o in ok(call("GET", "/iam/orgs", T["sysadmin"]))}
 HQ, ENG, TRD, FIN, OFF = (orgs[c]["id"] for c in ["HQ", "ENG", "TRD", "FIN", "OFF"])
+# 国际贸易部属于贸易公司(TRDCO);没有贸易公司的旧库仍归 HQ
+TRDCO = orgs["TRDCO"]["id"] if "TRDCO" in orgs else HQ
 LISI = next(u["id"] for u in ok(call("GET", "/masterdata/users", T["admin"])) if u["username"] == "lisi")
 
 ROLE_CODE = "pt-dept-test"
@@ -195,7 +197,7 @@ try:
         cid = r[1]["data"]["id"]
         docs.append((TX, cid, "expense"))
         check("报销:更新为无权部门 FIN → 403", call("PUT", f"/expense/claims/{cid}", TX, claim(FIN))[0] == 403)
-        check("报销:公司取 company 节点(HQ)", ok(call("GET", f"/expense/claims/{cid}", TX))["companyId"] == HQ)
+        check("报销:公司取部门所属公司(TRD → 贸易公司)", ok(call("GET", f"/expense/claims/{cid}", TX))["companyId"] == TRDCO)
 
     print("== d 调岗后编辑历史单据")
     ok(call("PUT", f"/iam/users/{Y}", T["sysadmin"], {"nameZh": "兼职测试y", "nameEn": "PT y", "deptId": FIN, "locale": "zh-CN"}))

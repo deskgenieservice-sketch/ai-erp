@@ -290,3 +290,9 @@ ponytail:单据编号全集团连续、基础资料与财务设置全集团共�
 - 通话:接入自建 Jitsi Meet(`modules/im/im-comm.ts`)。环境变量 `JITSI_URL`(必填,如 https://meet.公司域名)、`JITSI_APP_ID` + `JITSI_APP_SECRET`(Jitsi 开启 JWT 认证时填,进房链接按人签发令牌,2 小时有效)、`JITSI_DOMAIN`(令牌 sub,默认 *)。发起 = 会话里发 kind=call 消息 + 提醒;来电 = 最近 90 秒别人发起的通话,前端收到推送后查询弹窗。未配置时按钮置灰。
 - 邮件:nodemailer 经 SMTP 发出。环境变量 `SMTP_HOST`、`SMTP_PORT`(默认 465)、`SMTP_SECURE`(默认端口 465 时为 true)、`SMTP_USER`、`SMTP_PASS`、`MAIL_FROM`;企业邮箱或自有邮件中转均可。`MAIL_TRANSPORT=file` 为开发测试模式,只写 .eml 到 `MAIL_FILE_DIR`(默认 logs/mail)。发件人名 = 本人姓名,Reply-To = 本人邮箱;附件只能取自本人所在会话的文件,合计 ≤ 20MB;记录在 `MailLog`。
 - 部署未定:目前只在开发机测试,Jitsi 服务与正式 SMTP 等上线时再定。回归:`scripts/im-comm-test.py`(42 项,需以测试配置启动;含引用、批量删除、转发、翻译)。
+
+### 11.1 集团与子公司(2026-11)
+
+- 公司可挂在公司下(集团 → 子公司);`DataScopeService.companiesUnder` 求某公司及下属公司,请求上下文的帐套范围 = 当前公司 + 下属公司(集团看旗下各帐套);数据范围按组织树天然包含下属公司部门。
+- 审批 `role` 处理人只取单据所在公司或其上级公司(`core/org.ts` 的 `companyChainOf`)的人,一个都没有时不限(避免流程卡住)。
+- 演示数据:GROUP(示例集团,行业空 = 全部;财务部、综合办公室)/ HQ(示例国际工程有限公司,工程)/ TRDCO(示例国际贸易有限公司,贸易)/ CTMFG(示例制造有限公司,制造),各有默认帐套。拆分前生成的历史凭证仍在原 HQ 帐套。

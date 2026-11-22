@@ -139,7 +139,7 @@ export class AuthGuard implements CanActivate {
       for (const d of allDepts) if ((await this.dataScope.companyOf(d)) === companyId) { deptId = d; break; }
     }
 
-    setCurrentCompany(companyId);
+    setCurrentCompany(companyId, companyId ? await this.dataScope.companiesUnder(companyId) : []);
     req.user = {
       id: user.id,
       username: user.username,

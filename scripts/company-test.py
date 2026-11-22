@@ -134,7 +134,12 @@ try:
     # ---------------- ① 公司与行业 ----------------
     print("① 公司开通行业")
     me = ok(call("GET", "/auth/me", T["zhoushi"]))
-    check("个人的当前公司带开通行业(示例公司:工程 + 贸易)", me["company"] and set(me["company"]["industries"]) >= {"engineering", "trade"}, me.get("company"))
+    check("集团层的人当前公司是集团(行业为空 = 显示全部)", me["company"] and me["company"]["industries"] == [], me.get("company"))
+    for u, code, ind in [("zhangsan", "HQ", ["engineering"]), ("zhaoliu", "TRDCO", ["trade"])]:
+        T.setdefault(u, login(u))
+        m = ok(call("GET", "/auth/me", T[u]))
+        check(f"{u} 只属于{m['company']['nameZh']},只有该公司的行业", m["company"]["id"] == orgs[code]["id"] and m["company"]["industries"] == ind and len(m["companies"]) == 1, m["company"])
+    check("工程公司、贸易公司各有默认帐套", sql("SELECT count(*) FROM \"AccountBook\" b JOIN \"Org\" o ON o.id=b.\"companyId\" WHERE o.code IN ('HQ','TRDCO') AND b.\"isDefault\" AND b.type='company'") == "2")
 
     body = {"code": "CTMFG", "nameZh": "示例制造有限公司", "nameEn": "Demo Manufacturing Co., Ltd.", "type": "company", "industries": ["manufacturing"], "parentId": None, "leaderId": None, "sort": 50}
     if "CTMFG" in orgs:

@@ -135,3 +135,16 @@ export async function companyOfDept(db: Db, deptId: string | null): Promise<stri
   }
   return null;
 }
+
+/** 部门所在公司及其各级上级公司(由近到远);用于审批人只在本公司或上级集团里找 */
+export async function companyChainOf(db: Db, deptId: string | null): Promise<string[]> {
+  const out: string[] = [];
+  let id = deptId;
+  for (let i = 0; id && i < 30; i++) {
+    const o = await db.org.findUnique({ where: { id }, select: { id: true, type: true, parentId: true } });
+    if (!o) break;
+    if (o.type === 'company') out.push(o.id);
+    id = o.parentId;
+  }
+  return out;
+}

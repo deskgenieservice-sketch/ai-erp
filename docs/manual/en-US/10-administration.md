@@ -111,3 +111,18 @@ Master data pages offer "Export", "Download template" and "Import". Import match
 ## Print templates
 
 "Settings → System → Print Templates" adjusts the print layout per document type for everyone: print title, A4 portrait / landscape, whether to print approval records and the amount in words, header fields and line columns not printed (e.g. hide cost and margin on external quotations), signature boxes (up to 8; empty = default Prepared / Reviewed / Approved / Date), and header / footer notes. "Reset to default" restores the system layout. Content hidden by field permissions is never printed.
+
+### Group and Subsidiaries
+
+A company can sit under another company in the organization tree, forming "group → subsidiary → department". The demo data is:
+
+- Demo Group: general manager, Finance Dept. and General Office (shared services for all subsidiaries)
+- Demo International Engineering Co., Ltd. (Engineering): Overseas Engineering Dept. → Abuja Project Office
+- Demo International Trading Co., Ltd. (Trading): International Trade Dept.
+- Demo Manufacturing Co., Ltd. (Manufacturing): Production Dept.
+
+Rules:
+
+- Each company has its own default ledger; vouchers go to the ledger of the document's company.
+- Subsidiary staff see only their own company; people in group-level departments see the group and all its subsidiaries' data and ledgers, with all industries' features.
+- When a workflow step picks handlers by role, only people in the document's company or its parent group are chosen (e.g. a trading-company document never goes to another subsidiary's finance staff).

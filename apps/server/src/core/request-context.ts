@@ -4,18 +4,22 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { NextFunction, Request, Response } from 'express';
 
-interface Ctx { companyId: string | null }
+interface Ctx { companyId: string | null; scope: string[] }
 
 const als = new AsyncLocalStorage<Ctx>();
 
 /** Express 中间件:为每个请求开一个上下文 */
 export function requestContext(_req: Request, _res: Response, next: NextFunction) {
-  als.run({ companyId: null }, next);
+  als.run({ companyId: null, scope: [] }, next);
 }
 
-export function setCurrentCompany(companyId: string | null) {
+/** scope:当前公司及其下属公司(集团可看旗下各公司) */
+export function setCurrentCompany(companyId: string | null, scope: string[] = companyId ? [companyId] : []) {
   const store = als.getStore();
-  if (store) store.companyId = companyId;
+  if (store) {
+    store.companyId = companyId;
+    store.scope = scope;
+  }
 }
 
 /** 当前请求的公司;无请求上下文时为 null */
@@ -23,8 +27,8 @@ export function currentCompanyId(): string | null {
   return als.getStore()?.companyId ?? null;
 }
 
-/** 帐套过滤片段:限定为当前公司的帐套(无当前公司时不限定) */
-export function companyBookWhere(): { companyId?: string } {
-  const id = currentCompanyId();
-  return id ? { companyId: id } : {};
+/** 帐套过滤片段:限定为当前公司及其下属公司的帐套(无当前公司时不限定) */
+export function companyBookWhere(): { companyId?: { in: string[] } } {
+  const scope = als.getStore()?.scope ?? [];
+  return scope.length ? { companyId: { in: scope } } : {};
 }

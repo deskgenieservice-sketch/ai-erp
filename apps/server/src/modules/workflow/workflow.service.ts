@@ -10,6 +10,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { AuthUser, hasPerm } from '../../common/auth';
+import { companyChainOf, companyOfDept } from '../../core/org';
 import { BizException } from '../../common/http';
 import { Db, PrismaService } from '../../common/prisma';
 import { DocAccessService } from '../../core/doc-access';
@@ -190,7 +191,16 @@ export class WorkflowService {
           where: { role: { code: step.assignee.value }, user: { isActive: true } },
           orderBy: { userId: 'asc' },
         });
-        ids = notSelf([...new Set(rows.map((r) => r.userId))]);
+        let candidates = [...new Set(rows.map((r) => r.userId))];
+        // 多公司:只取单据所在公司或其上级集团的人(如贸易公司的单据不派给工程公司的财务);一个都没有时不限
+        const chain = await companyChainOf(db, deptId);
+        if (chain.length && candidates.length) {
+          const users = await db.user.findMany({ where: { id: { in: candidates } }, select: { id: true, deptId: true } });
+          const inScope: string[] = [];
+          for (const u of users) if (chain.includes((await companyOfDept(db, u.deptId)) ?? '')) inScope.push(u.id);
+          if (inScope.length) candidates = candidates.filter((x) => inScope.includes(x));
+        }
+        ids = notSelf(candidates);
         break;
       }
       case 'position':
