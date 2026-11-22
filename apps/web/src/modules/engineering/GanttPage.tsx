@@ -6,14 +6,14 @@ import {
   ArrowDownOutlined, ArrowUpOutlined, CopyOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, FileTextOutlined, ImportOutlined,
   MenuFoldOutlined, MenuUnfoldOutlined, PlusOutlined, SaveOutlined, SendOutlined, SubnodeOutlined,
 } from '@ant-design/icons';
-import { Gantt, Willow } from '@svar-ui/react-gantt';
+import { ContextMenu, Gantt, Willow } from '@svar-ui/react-gantt';
 import type { IApi } from '@svar-ui/react-gantt';
 import '@svar-ui/react-gantt/all.css';
 import { Locale } from '@svar-ui/react-core';
 import { cn as ganttCn } from '@svar-ui/gantt-locales';
 import { cn as coreCn } from '@svar-ui/core-locales';
 import {
-  Alert, App, Button, Card, Checkbox, DatePicker, Drawer, Dropdown, Empty, Input, InputNumber, Segmented, Select, Space, Table, Tag, Tooltip, Typography, Upload,
+  Alert, App, Button, Card, DatePicker, Drawer, Dropdown, Empty, Input, InputNumber, Segmented, Select, Space, Table, Tag, Tooltip, Typography, Upload,
 } from 'antd';
 import dayjs from 'dayjs';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -60,10 +60,13 @@ export default function GanttPage() {
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
-  const [selTask, setSelTask] = useState<GTask | null>(null);
+  const [gapi, setGapi] = useState<IApi | null>(null);
+  const [liveSum, setLiveSum] = useState<number | null>(null);
   const [newVersion, setNewVersion] = useState<string | null>(null); // 未保存的新版本名称
   const apiRef = useRef<IApi | null>(null);
   const calcing = useRef(false);
+  /** 各任务当前的前置任务文本(按连线生成),用来判断表格编辑是否改了前置任务 */
+  const predsRef = useRef(new Map<string, string>());
 
   const engProjects = (md?.projects ?? []).filter((p) => p.kind !== 'trade');
   const isNew = !planId && !!data;
@@ -81,7 +84,9 @@ export default function GanttPage() {
     setDoc(d);
     setData(linesToGantt((d.lines ?? []) as unknown as PlanLine[]));
     setGanttKey((k) => k + 1);
-    setMode('view'); setDirty(false); setSelected(null); setNewVersion(null);
+    setLiveSum(null);
+    // 可编辑的版本(自己的草稿 / 被退回)打开即可在图上直接编辑
+    setMode(d.actions?.edit ? 'edit' : 'view'); setDirty(false); setSelected(null); setNewVersion(null);
   }, []);
   useEffect(() => {
     if (planId) loadPlan(planId).catch((e) => message.error((e as ApiError).message));
@@ -105,8 +110,10 @@ export default function GanttPage() {
     try {
       const { tasks, links } = snapshot();
       const next = ordered(recalc(tasks));
+      setLiveSum(Math.round(next.filter((x) => x.type === 'task').reduce((s, x) => s + Number(x.weight || 0), 0) * 100) / 100);
       const lines = ganttToLines(next, links);
       const predOf = new Map(next.map((x, i) => [x.id, lines[i].predecessors ?? '']));
+      predsRef.current = new Map(predOf);
       for (const n of next) {
         const o = tasks.find((x) => x.id === n.id)!;
         const patch: Partial<GTask> = {};
@@ -127,43 +134,70 @@ export default function GanttPage() {
 
   const init = (a: IApi) => {
     apiRef.current = a;
+    predsRef.current = new Map((data?.tasks ?? []).map((x) => [x.id, x.preds ?? '']));
     const changed = (ev: { inProgress?: boolean; eventSource?: string }) => {
       if (ev?.inProgress || ev?.eventSource === 'calc') return;
       setDirty(true);
       setTimeout(recalcAll, 0);
     };
-    for (const action of ['update-task', 'add-task', 'delete-task', 'move-task', 'indent-task', 'add-link', 'delete-link', 'update-link']) a.on(action as never, changed as never);
+    for (const action of ['add-task', 'delete-task', 'move-task', 'indent-task', 'add-link', 'delete-link', 'update-link']) a.on(action as never, changed as never);
+    // 表格里直接编辑:权重转成数字、前置任务文本转成依赖连线
+    a.on('update-task', ((ev: { id: string; task: Partial<GTask> & { weight?: unknown; preds?: unknown }; inProgress?: boolean; eventSource?: string }) => {
+      if (ev.inProgress || ev.eventSource === 'calc') return;
+      if (typeof ev.task.weight === 'string' || ev.task.weight === null) {
+        const w = Math.min(100, Math.max(0, Math.round(Number(ev.task.weight || 0) * 100) / 100 || 0));
+        setTimeout(() => a.exec('update-task', { id: ev.id, task: { weight: w }, eventSource: 'calc', skipUndo: true } as never), 0);
+      }
+      // 前置任务改为依赖连线:等连线建好后再统一重算(否则会按旧连线把文本改回去)
+      // 表格编辑会带回整条任务,所以按「与上次的前置任务文本不同」判断是否改了前置任务
+      // 表格编辑器会把「2.2」这类输入转成数字,统一按文本比较
+      const predText = ev.task.preds === undefined || ev.task.preds === null ? undefined : String(ev.task.preds).trim();
+      if (predText !== undefined && predText !== (predsRef.current.get(String(ev.id)) ?? '')) {
+        predsRef.current.set(String(ev.id), predText);
+        setDirty(true);
+        setTimeout(() => setPreds(String(ev.id), predText), 0);
+        return;
+      }
+      changed(ev);
+    }) as never);
     a.on('select-task', (ev) => setSelected(ev.id ? String(ev.id) : null));
   };
 
-  // 选中任务的属性面板数据
-  useEffect(() => {
-    if (!selected || !apiRef.current) { setSelTask(null); return; }
-    const x = apiRef.current.getTask(selected) as unknown as GTask | undefined;
-    setSelTask(x ? { ...x, start: new Date(x.start), end: new Date(x.end ?? x.start) } : null);
-  }, [selected, dirty]);
-
   const exec = (action: string, params: object) => apiRef.current?.exec(action as never, params as never);
-  const updateSel = (patch: Partial<GTask>) => { if (selected) exec('update-task', { id: selected, task: patch }); };
+  const selTask = (): GTask | null => {
+    const x = selected && apiRef.current ? (apiRef.current.getTask(selected) as unknown as GTask | undefined) : undefined;
+    return x ? { ...x, start: new Date(x.start), end: new Date(x.end ?? x.start) } : null;
+  };
+  const toggleMilestone = () => {
+    const x = selTask();
+    if (!x || x.type === 'summary') return;
+    exec('update-task', { id: x.id, task: x.type === 'milestone' ? { type: 'task', end: dayjs(x.start).add(1, 'day').toDate() } : { type: 'milestone', end: x.start, weight: 0 } });
+  };
 
   // —— 编辑工具 ——
   const addTask = (child: boolean) => {
-    const base = selTask ?? snapshot().tasks.at(-1);
+    const base = selTask() ?? snapshot().tasks.at(-1);
     const start = base?.start ?? dayjs().startOf('day').toDate();
     const task = { id: newTaskId(), text: t('gt.newTask'), start, end: dayjs(start).add(7, 'day').toDate(), progress: 0, type: 'task', weight: 0, wbs: '', preds: '' };
     exec('add-task', { task, ...(base ? { target: base.id, mode: child ? 'child' : 'after' } : {}), select: true });
   };
-  const setPreds = (text: string) => {
-    if (!selected) return;
+  const setPreds = async (target: string, text: string) => {
     const { tasks, links } = snapshot();
     const idOf = new Map(ordered(tasks).map((x) => [x.wbs, x.id]));
-    for (const l of links.filter((x) => x.target === selected)) exec('delete-link', { id: l.id });
-    const MAP = { FS: 'e2s', SS: 's2s', FF: 'e2e', SF: 's2e' } as const;
-    for (const p of parsePreds(text)) {
-      const src = idOf.get(p.wbs);
-      if (!src || src === selected) { message.warning(t('gt.badPred', { wbs: p.wbs })); continue; }
-      exec('add-link', { link: { source: src, target: selected, type: MAP[p.type], ...(p.lag ? { lag: p.lag } : {}) } });
+    const selected = target;
+    calcing.current = true;
+    try {
+      for (const l of links.filter((x) => x.target === selected)) await exec('delete-link', { id: l.id });
+      const MAP = { FS: 'e2s', SS: 's2s', FF: 'e2e', SF: 's2e' } as const;
+      for (const p of parsePreds(text)) {
+        const src = idOf.get(p.wbs);
+        if (!src || src === selected) { message.warning(t('gt.badPred', { wbs: p.wbs })); continue; }
+        await exec('add-link', { link: { source: src, target: selected, type: MAP[p.type], ...(p.lag ? { lag: p.lag } : {}) } });
+      }
+    } finally {
+      calcing.current = false;
     }
+    recalcAll();
   };
   /** 末级任务权重按工期分摊(合计 100) */
   const autoWeight = () => {
@@ -257,11 +291,7 @@ export default function GanttPage() {
     setZoom(z);
     setGanttKey((k) => k + 1);
   };
-  const switchMode = (m: Mode) => {
-    if (apiRef.current) setData(snapshot());
-    setMode(m);
-    setGanttKey((k) => k + 1);
-  };
+
 
   // —— 填报进度 ——
   const [prOpen, setPrOpen] = useState(false);
@@ -293,16 +323,19 @@ export default function GanttPage() {
   };
 
   // —— 列 ——
+  const canEdit = mode === 'edit';
+  // 汇总任务的日期 / 工期 / 权重由下级推算,不能直接改;里程碑没有工期和权重
+  const leafOnly = (type: string) => (row?: { type?: string }) => (row?.type === 'summary' || (row?.type === 'milestone' && type !== 'datepicker-start') ? null : type.replace('-start', ''));
   const columns = useMemo(() => [
     { id: 'wbs', header: 'WBS', width: 66, sort: false },
-    { id: 'text', header: t('gt.task'), flexgrow: 1, width: 170 },
-    { id: 'duration', header: t('gt.duration'), width: 66, align: 'center' as const, sort: false },
-    { id: 'start', header: t('gt.start'), width: 88, align: 'center' as const, template: (v: Date) => fmt(v, 'YY-MM-DD') },
+    { id: 'text', header: t('gt.task'), flexgrow: 1, width: 170, ...(canEdit ? { editor: 'text' } : {}) },
+    { id: 'duration', header: t('gt.duration'), width: 66, align: 'center' as const, sort: false, ...(canEdit ? { editor: leafOnly('text') } : {}) },
+    { id: 'start', header: t('gt.start'), width: 88, align: 'center' as const, template: (v: Date) => fmt(v, 'YY-MM-DD'), ...(canEdit ? { editor: leafOnly('datepicker-start') } : {}) },
     { id: 'end', header: t('gt.finish'), width: 88, align: 'center' as const, template: (v: Date, row: GTask) => (row.type === 'milestone' ? fmt(row.start, 'YY-MM-DD') : endToIso(new Date(v), new Date(row.start)).slice(2)) },
-    { id: 'preds', header: t('gt.preds'), width: 70 },
+    { id: 'preds', header: t('gt.preds'), width: 70, ...(canEdit ? { editor: (row?: { type?: string }) => (row?.type === 'summary' ? null : 'text') } : {}) },
     { id: 'progress', header: t('gt.done'), width: 76, align: 'right' as const, sort: false, template: (v: number) => `${Math.round(Number(v ?? 0))}%` },
-    { id: 'weight', header: t('gt.weight'), width: 66, align: 'right' as const, sort: false, template: (v: number, row: GTask) => (row.type === 'milestone' ? '' : String(v ?? 0)) },
-  ], [t]);
+    { id: 'weight', header: t('gt.weight'), width: 66, align: 'right' as const, sort: false, template: (v: number, row: GTask) => (row.type === 'milestone' ? '' : String(v ?? 0)), ...(canEdit ? { editor: leafOnly('text') } : {}) },
+  ], [t, canEdit]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const sc = SCALES[zoom];
   const markers = useMemo(() => [{ start: dayjs().startOf('day').toDate(), text: t('gantt.today') }], [t]);
@@ -310,7 +343,7 @@ export default function GanttPage() {
   const statusTag = isNew
     ? <Tag color="orange">{t('gt.unsaved')}</Tag>
     : cur ? <Space size={4}>{cur.isActive && <Tag color="green">{t('gt.active')}</Tag>}<Tag>{t(`doc.status.${cur.status}`, { defaultValue: cur.status })}</Tag></Space> : null;
-  const leafSum = data ? Math.round(ordered(recalc(data.tasks)).filter((x) => x.type === 'task').reduce((s, x) => s + x.weight, 0) * 100) / 100 : 0;
+  const leafSum = liveSum ?? (data ? Math.round(ordered(recalc(data.tasks)).filter((x) => x.type === 'task').reduce((s, x) => s + x.weight, 0) * 100) / 100 : 0);
 
   return (
     <Card size="small" styles={{ body: { padding: 12 } }}>
@@ -355,9 +388,8 @@ export default function GanttPage() {
               <Tooltip title={t('gt.importTip')}><Button icon={<ImportOutlined />}>{t('gt.importMsp')}</Button></Tooltip>
             </Upload>
           )}
-          {data && editable && mode !== 'edit' && <Button icon={<EditOutlined />} onClick={() => switchMode('edit')}>{t('gt.edit')}</Button>}
           {data && mode === 'edit' && <Button type="primary" icon={<SaveOutlined />} loading={busy} disabled={!dirty} onClick={() => save()}>{t('common.save')}</Button>}
-          {data && mode === 'edit' && !isNew && <Button onClick={() => { if (planId) loadPlan(planId); }}>{t('common.cancel')}</Button>}
+          {data && mode === 'edit' && !isNew && dirty && <Button onClick={() => { if (planId) loadPlan(planId); }}>{t('gt.revert')}</Button>}
           {data && doc && !dirty && doc.actions?.submit && <Button icon={<SendOutlined />} onClick={() => navigate(`/biz/schedule_plan/${planId}`)}>{t('gt.toSubmit')}</Button>}
           {cur?.isActive && can('eng:pr:create') && mode !== 'edit' && (
             <Button icon={<EditOutlined />} onClick={() => { setPrVals({}); setPrDate(dayjs()); setPrOpen(true); }}>{t('gt.report')}</Button>
@@ -389,27 +421,10 @@ export default function GanttPage() {
             <Button size="small" icon={<MenuUnfoldOutlined />} disabled={!selected} onClick={() => exec('indent-task', { id: selected, mode: true })}>{t('gt.indent')}</Button>
             <Button size="small" icon={<ArrowUpOutlined />} disabled={!selected} onClick={() => exec('move-task', { id: selected, mode: 'up' })}>{t('common.moveUp')}</Button>
             <Button size="small" icon={<ArrowDownOutlined />} disabled={!selected} onClick={() => exec('move-task', { id: selected, mode: 'down' })}>{t('common.moveDown')}</Button>
+            <Button size="small" disabled={!selected} onClick={toggleMilestone}>◆ {t('gt.milestone')}</Button>
             <Button size="small" icon={<CopyOutlined />} onClick={autoWeight}>{t('gt.autoWeight')}</Button>
             <Typography.Text type={leafSum === 100 ? 'secondary' : 'danger'} style={{ fontSize: 12 }}>{t('gt.weightSum', { n: leafSum })}</Typography.Text>
           </Space>
-          {selTask && (
-            <Space wrap size={8} className="mt-2" style={{ display: 'flex' }}>
-              <Input size="small" style={{ width: 240 }} value={selTask.text} onChange={(e) => updateSel({ text: e.target.value })} addonBefore={selTask.wbs} />
-              <DatePicker size="small" allowClear={false} value={dayjs(selTask.start)} disabled={selTask.type === 'summary'}
-                onChange={(d) => { if (!d) return; const len = selTask.end.getTime() - selTask.start.getTime(); const s = d.startOf('day').toDate(); updateSel({ start: s, end: new Date(s.getTime() + len) }); }} />
-              <span>→</span>
-              <DatePicker size="small" allowClear={false} value={dayjs(endToIso(selTask.end, selTask.start))} disabled={selTask.type !== 'task'}
-                onChange={(d) => { if (d && !d.isBefore(dayjs(selTask.start))) updateSel({ end: d.add(1, 'day').startOf('day').toDate() }); }} />
-              <InputNumber size="small" style={{ width: 120 }} min={0} max={100} precision={2} addonBefore={t('gt.weight')} disabled={selTask.type !== 'task'}
-                value={selTask.weight} onChange={(v) => updateSel({ weight: Number(v ?? 0) })} />
-              <Input size="small" style={{ width: 200 }} addonBefore={t('gt.preds')} placeholder="1.2, 1.3SS+2" defaultValue={selTask.preds} key={`${selTask.id}-${selTask.preds}`}
-                onBlur={(e) => { if (e.target.value !== (selTask.preds ?? '')) setPreds(e.target.value); }} />
-              <Checkbox checked={selTask.type === 'milestone'} disabled={selTask.type === 'summary'}
-                onChange={(e) => updateSel(e.target.checked ? { type: 'milestone', end: selTask.start, weight: 0 } : { type: 'task', end: dayjs(selTask.start).add(1, 'day').toDate() })}>
-                {t('gt.milestone')}
-              </Checkbox>
-            </Space>
-          )}
         </div>
       )}
 
@@ -421,12 +436,14 @@ export default function GanttPage() {
         <div style={{ height: 'calc(100vh - 270px)', minHeight: 420, border: '1px solid var(--ant-color-border-secondary, #f0f0f0)' }}>
           <Locale words={{ ...coreCn, ...ganttCn }}>
             <Willow>
+              <ContextMenu api={canEdit ? gapi ?? undefined : undefined}>
               <Gantt
-                key={ganttKey} init={init}
+                key={ganttKey} init={(a) => { init(a); setGapi(a); }}
                 tasks={data.tasks as never} links={data.links as never} columns={columns as never}
                 scales={sc.scales as never} cellWidth={sc.cellWidth} cellHeight={32} scaleHeight={28} gridWidth={GRID_W}
-                markers={markers} readonly={mode !== 'edit'}
+                markers={markers} readonly={!canEdit}
               />
+              </ContextMenu>
             </Willow>
           </Locale>
         </div>
