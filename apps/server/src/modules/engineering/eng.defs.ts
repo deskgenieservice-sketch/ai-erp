@@ -22,6 +22,7 @@ import { ATT, BID_RESULT_STAGE, contractAttachments, INSPECT_STAGE, ISSUE_STAGE,
 import { withContractNature } from '../docengine/contract-kit';
 import { assertProjectActive, assignContractCode, CONTRACT_CODE_FIELD } from './contract-code';
 import { SITE_DEFS } from './site.defs';
+import { parsePreds, summaryCodes } from './gantt-io';
 
 const D = (v: unknown) => new Prisma.Decimal(String(v ?? 0));
 const num = (v: unknown) => Number(v ?? 0);
@@ -823,6 +824,8 @@ export const schedulePlan: DocDef = {
     { key: 'planStart', labelZh: '计划开始', labelEn: 'Start', type: 'date', required: true, width: 130 },
     { key: 'planEnd', labelZh: '计划完成', labelEn: 'Finish', type: 'date', required: true, width: 130 },
     { key: 'weight', labelZh: '权重(%)', labelEn: 'Weight (%)', type: 'number', required: true, width: 90, precision: 2 },
+    { key: 'predecessors', labelZh: '前置任务', labelEn: 'Predecessors', type: 'text', width: 110, aliases: ['前置', 'Predecessors'] },
+    { key: 'milestone', labelZh: '里程碑', labelEn: 'Milestone', type: 'boolean', width: 80 },
     { key: 'actualPct', labelZh: '累计完成(%)', labelEn: 'Done (%)', type: 'number', readonly: true, width: 100, precision: 2 },
     { key: 'actualStart', labelZh: '实际开始', labelEn: 'Actual Start', type: 'date', readonly: true, width: 120 },
     { key: 'actualEnd', labelZh: '实际完成', labelEn: 'Actual Finish', type: 'date', readonly: true, width: 120 },
@@ -831,7 +834,8 @@ export const schedulePlan: DocDef = {
   headerSchema: z.object({ projectId: z.string().min(1).max(40), version: optStr(60) }),
   lineSchema: z.object({
     wbsCode: optStr(40), name: z.string().trim().min(1).max(200), planStart: isoDate.transform((v) => new Date(v)), planEnd: isoDate.transform((v) => new Date(v)),
-    weight: z.coerce.number().positive().max(100), remark: optStr(200),
+    weight: z.coerce.number().min(0).max(100), remark: optStr(200),
+    predecessors: optStr(200), milestone: z.coerce.boolean().default(false),
   }),
   computeHeader: async (_db, _h, _t, lines) => {
     const starts = lines.map((l) => (l.planStart as Date).getTime());
@@ -841,10 +845,19 @@ export const schedulePlan: DocDef = {
   title: (d) => `进度计划 ${d.version ?? ''}`.trim(),
   validate: async (db, d) => {
     await assertProjectActive(db, d.projectId);
-    for (const l of d.lines ?? []) {
+    const lines = d.lines ?? [];
+    // 层级按 WBS 编码:有下级的是汇总任务,权重必须为 0(由下级合计);只有末级任务的权重合计 = 100
+    const sums = summaryCodes(lines as unknown as { wbsCode: string | null }[]);
+    const codes = new Set(lines.map((l) => l.wbsCode).filter(Boolean) as string[]);
+    if (codes.size !== lines.filter((l) => l.wbsCode).length) throw new BizException('eng.spDupWbs');
+    for (const l of lines) {
       if ((l.planEnd as Date) < (l.planStart as Date)) throw new BizException('eng.spDates', 400, { task: String(l.name) });
+      if (l.wbsCode && sums.has(String(l.wbsCode)) && D(l.weight).gt(0)) throw new BizException('eng.spSummaryWeight', 400, { task: String(l.name) });
+      for (const p of parsePreds(l.predecessors as string | null)) {
+        if (!codes.has(p.wbs) || p.wbs === l.wbsCode) throw new BizException('eng.spPred', 400, { text: `${l.name}: ${p.wbs}` });
+      }
     }
-    const sum = (d.lines ?? []).reduce((s, l) => s.add(D(l.weight)), D(0));
+    const sum = lines.filter((l) => !(l.wbsCode && sums.has(String(l.wbsCode)))).reduce((s, l) => s.add(D(l.weight)), D(0));
     if (!sum.equals(100)) throw new BizException('eng.spWeight', 400, { sum: sum.toString() });
   },
   /** 审批通过:成为项目当前计划,同项目其他计划失效(已有的完成情况按 WBS 编码 / 任务名带到新计划) */
@@ -871,7 +884,9 @@ export const schedulePlan: DocDef = {
       if (!plan?.isActive) throw new BizException('eng.prPlan');
       return {
         header: { projectId: d.projectId, planId: d.id },
-        lines: plan.lines.map((l) => ({ sourceLine: l.id, wbsCode: l.wbsCode, name: l.name, weight: num(l.weight), prevPct: num(l.actualPct), pct: num(l.actualPct) })),
+        // 只填末级任务(汇总任务的完成 % 由下级按权重汇总)
+        lines: plan.lines.filter((l) => !(l.wbsCode && summaryCodes(plan.lines).has(l.wbsCode)))
+          .map((l) => ({ sourceLine: l.id, wbsCode: l.wbsCode, name: l.name, weight: num(l.weight), prevPct: num(l.actualPct), pct: num(l.actualPct) })),
       };
     },
   }],

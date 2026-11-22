@@ -9,6 +9,7 @@ import LoginPage from './pages/LoginPage';
 import { lazy } from 'react';
 
 const PrintPage = lazy(() => import('./pages/PrintPage'));
+const GanttPrintPage = lazy(() => import('./pages/GanttPrintPage'));
 import { ThemeProvider } from './theme/ThemeProvider';
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
@@ -46,6 +47,7 @@ export default function App() {
             <Routes>
               <Route path="/login" element={<LoginPage />} />
               {/* 打印页不套主框架 */}
+              <Route path="/print/gantt/:id" element={<RequireAuth><GanttPrintPage /></RequireAuth>} />
               <Route path="/print/:docType/:id" element={<RequireAuth><PrintPage /></RequireAuth>} />
               <Route element={<RequireAuth><MainLayout /></RequireAuth>}>
                 <Route index element={<Navigate to="/workbench" replace />} />

@@ -11,6 +11,10 @@
   },
   "dependencies": {
     "@ant-design/icons": "^6.3.4",
+    "@svar-ui/core-locales": "2.6.2",
+    "@svar-ui/gantt-locales": "2.8.3",
+    "@svar-ui/react-core": "2.6.2",
+    "@svar-ui/react-gantt": "2.8.3",
     "antd": "^6.7.1",
     "dayjs": "^1.11.23",
     "echarts": "^6.1.0",

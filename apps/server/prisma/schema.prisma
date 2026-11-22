@@ -1692,6 +1692,8 @@ model SchedulePlanLine {
   actualPct   Decimal      @default(0) @db.Decimal(5, 2) // 累计完成 %(进度填报审批后回写)
   actualStart DateTime?    @db.Date
   actualEnd   DateTime?    @db.Date
+  predecessors String? // 前置任务,如 1.2FS+2(按 WBS 编码引用)
+  milestone    Boolean   @default(false)
   remark      String?
 
   @@index([docId])

@@ -1,5 +1,8 @@
 // 工程项目模块:注册单据定义、权限点、工作台应用;提供项目看板(收入 / 产值 / 成本 / 毛利 / 进度)与项目成员维护
-import { Body, Controller, Get, Module, OnModuleInit, Param, Put } from '@nestjs/common';
+import { Body, Controller, Get, Module, OnModuleInit, Param, Post, Put, Query, Res, StreamableFile, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import type { Response } from 'express';
+import { mspdiToPlan, planToExcel, planToMspdi } from './gantt-io';
 import { Prisma } from '@prisma/client';
 import { AuthUser, CurrentUser, hasPerm, RequirePerm } from '../../common/auth';
 import { BizException } from '../../common/http';
@@ -171,6 +174,45 @@ class EngController {
         plannedPct: Math.round(plannedPct([{ ...l, weight: 100 }], new Date()) * 100) / 100,
       })),
     };
+  }
+
+  /** 甘特图:项目的全部进度计划版本(草稿、审批中、已批复;当前执行的排在最前),只列有权查看的 */
+  @Get('projects/:id/plans')
+  async plans(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    const rows = await this.prisma.schedulePlan.findMany({
+      where: { projectId: id, status: { not: 'cancelled' } }, orderBy: [{ isActive: 'desc' }, { createdAt: 'desc' }],
+      select: { id: true, docNo: true, version: true, status: true, isActive: true, planStart: true, planEnd: true, createdById: true, createdAt: true },
+    });
+    const out = [];
+    for (const r of rows) if (await this.access.canView(u, 'schedule_plan', r.id)) out.push({ ...r, planStart: r.planStart?.toISOString().slice(0, 10) ?? null, planEnd: r.planEnd?.toISOString().slice(0, 10) ?? null, mine: r.createdById === u.id });
+    return out;
+  }
+
+  /** 甘特图导出:format = xlsx(任务表 + 横道)/ xml(MS Project);任何状态的计划版本都可导出 */
+  @Get('schedule-plans/:id/export')
+  async exportPlan(@CurrentUser() u: AuthUser, @Param('id') id: string, @Query('format') format: string, @Res({ passthrough: true }) res: Response) {
+    if (!(await this.access.canView(u, 'schedule_plan', id))) throw new BizException('common.forbidden', 403);
+    const plan = await this.prisma.schedulePlan.findUnique({ where: { id }, include: { lines: { orderBy: { seq: 'asc' } }, } });
+    if (!plan || !plan.lines.length) throw new BizException('common.notFound', 404);
+    const project = await this.prisma.project.findUnique({ where: { id: plan.projectId }, select: { code: true, nameZh: true } });
+    const title = `${project?.nameZh ?? ''} 进度计划 ${plan.version ?? plan.docNo}`.trim();
+    const tasks = plan.lines.map((l) => ({ ...l, weight: num(l.weight), actualPct: num(l.actualPct) }));
+    const name = encodeURIComponent(`${title}.${format === 'xml' ? 'xml' : 'xlsx'}`);
+    if (format === 'xml') {
+      res.set({ 'Content-Type': 'application/xml; charset=utf-8', 'Content-Disposition': `attachment; filename*=UTF-8''${name}` });
+      return new StreamableFile(Buffer.from(planToMspdi(title, tasks), 'utf8'));
+    }
+    res.set({ 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': `attachment; filename*=UTF-8''${name}` });
+    return new StreamableFile(await planToExcel(title, tasks, new Date()));
+  }
+
+  /** 导入 MS Project 另存为的 XML:只解析返回任务(不写库),前端放进甘特图编辑后保存为进度计划草稿 */
+  @Post('schedule-plans/import')
+  @RequirePerm('eng:sp:create')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 10 * 1024 * 1024 } }))
+  importPlan(@UploadedFile() file: Express.Multer.File | undefined) {
+    if (!file) throw new BizException('validation.failed');
+    return mspdiToPlan(file.buffer.toString('utf8').replace(/^\uFEFF/, ''));
   }
 
   /** 单个项目:月度产值与成本趋势 */

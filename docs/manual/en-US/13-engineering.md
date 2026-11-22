@@ -83,6 +83,10 @@ While editing, click **Import BOQ** above the lines. Choose **Chinese BOQ** or *
 
 Rows with only an item code and description are headings (01 / 01.01 levels); Sub-total, Total and Carried to Summary rows are skipped; lump-sum items with only an amount become quantity 1; where Amount differs, Qty × Rate is used. Up to 5,000 lines per contract.
 
+### Gantt Chart
+
+Business → Engineering → Gantt Chart. Any plan version (draft, under approval or approved) can be opened, previewed and exported, so a draft schedule can be shared before approval and re-issued after revisions. Create a version by copying the current plan, starting blank, or importing an MS Project XML file (Save As → XML in MS Project). In edit mode (your own drafts or returned versions) drag bars to change dates, drag the right end to change duration, drag between bar ends to link tasks, and use the toolbar to add / delete / indent / outdent / move tasks and assign weights by duration. WBS codes define the hierarchy; summary tasks have weight 0 and roll up dates, weights and progress; predecessors use WBS codes with optional type and lag (`1.2`, `1.2FS+2`, `1.3SS-1`). On the current plan, **Report progress** lists leaf tasks with planned and previous progress and creates a progress report for approval. Export to PDF (A3 / A4 landscape via the print dialog), Excel (task table with weekly bars) or MS Project XML.
+
 ### Custom Columns
 
 Use **Custom column** to add columns such as drawing number or location, or let the import bring unrecognised header columns in as custom columns. They are saved and printed with the lines and do not affect amounts.
