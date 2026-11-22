@@ -1,10 +1,14 @@
-// 全局 AI 助手:入口在左侧图标栏(SideNav),调用 openAiAssistant() 打开侧边对话抽屉
-import { ClearOutlined, RobotOutlined, SendOutlined } from '@ant-design/icons';
-import { Alert, Button, Drawer, Input, Spin, Tooltip } from 'antd';
+// 全局 AI 助手:屏幕右侧悬浮按钮调用 openAiAssistant() 打开侧边抽屉。
+// 跟随当前页面:顶部显示正在看的单据;单据在编辑时可上传照片 / 扫描件 / 文档或粘贴文字,由 AI 识别后填入当前表单,
+// 填完提醒还缺的必填项(表单上标红,人工补充);对话时把当前单据内容一并告诉 AI,回答对应这张单据。
+import { ClearOutlined, FileSearchOutlined, RobotOutlined, SendOutlined, UploadOutlined } from '@ant-design/icons';
+import { Alert, Button, Card, Drawer, Input, Space, Spin, Tooltip, Typography, Upload } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useLocation } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import { api, ApiError } from '../api/client';
+import { useAuth } from '../auth/AuthProvider';
+import { usePageCtx } from './pageContext';
 
 interface Msg { role: 'user' | 'assistant'; content: string }
 
@@ -21,6 +25,35 @@ export function AiAssistant() {
   const [busy, setBusy] = useState(false);
   const [configured, setConfigured] = useState<boolean | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
+  const ctx = usePageCtx();
+  const navigate = useNavigate();
+  const { me } = useAuth();
+  const [files, setFiles] = useState<File[]>([]);
+  const [note, setNote] = useState('');
+  const lastFillAt = useRef(0);
+
+  // 单据页 AI 填写完成后,在对话里报告结果并提醒人工补充
+  useEffect(() => {
+    const f = ctx?.lastFill;
+    if (!f || f.at === lastFillAt.current) return;
+    lastFillAt.current = f.at;
+    const text = [t('aia.filled', { n: f.filled }), f.missing.length ? t('aia.missing', { fields: f.missing.join('、') }) : t('aia.allFilled')].join('\n');
+    setMsgs((m) => [...m, { role: 'assistant', content: text }]);
+    setOpen(true);
+  }, [ctx?.lastFill, t]);
+
+  const fill = () => {
+    if (!ctx?.openFill) return;
+    // 先收起助手,让识别结果预览完整显示;填入表单后助手会自动弹回报告结果
+    setOpen(false);
+    ctx.openFill(files, note);
+    setFiles([]);
+    setNote('');
+  };
+  const checkMissing = () => {
+    const miss = ctx?.missing?.() ?? [];
+    setMsgs((m) => [...m, { role: 'assistant', content: miss.length ? t('aia.missingNow', { fields: miss.join('、') }) : t('aia.nothingMissing') }]);
+  };
 
   useEffect(() => {
     const fn = () => setOpen(true);
@@ -45,7 +78,7 @@ export function AiAssistant() {
     setBusy(true);
     try {
       // 只带最近 20 条,控制上下文长度
-      const { reply } = await api<{ reply: string }>('/ai/chat', { body: { messages: next.slice(-20), page: loc.pathname } });
+      const { reply } = await api<{ reply: string }>('/ai/chat', { body: { messages: next.slice(-20), page: loc.pathname, context: ctx?.summary?.() } });
       setMsgs([...next, { role: 'assistant', content: reply }]);
     } catch (e) {
       setMsgs([...next, { role: 'assistant', content: `⚠️ ${(e as ApiError).message}` }]);
@@ -66,7 +99,34 @@ export function AiAssistant() {
         styles={{ body: { display: 'flex', flexDirection: 'column', padding: 0 } }}
       >
         <div className="flex-1 overflow-auto p-4" style={{ background: '#f7f8fa' }}>
-          {configured === false && <Alert type="warning" showIcon title={t('ai.notConfigured')} className="mb-3" />}
+          {configured === false && (
+            <Alert type="warning" showIcon title={t('ai.notConfigured')} className="mb-3"
+              action={me?.permissions?.some((p) => p === '*' || p === 'system:ai') ? <Button size="small" onClick={() => navigate('/admin/ai')}>{t('aia.configure')}</Button> : undefined} />
+          )}
+          {/* 当前页面与 AI 填写 */}
+          <Card size="small" className="mb-3" title={<span style={{ fontSize: 13 }}><FileSearchOutlined /> {t('aia.current')}:{ctx ? ctx.title : t('aia.noPage')}</span>}
+            styles={{ body: { display: ctx ? undefined : 'none' } }}>
+            {ctx && (ctx.fillable ? (
+              <>
+                <Typography.Paragraph type="secondary" style={{ fontSize: 12, marginBottom: 8 }}>{t('aia.fillHint')}</Typography.Paragraph>
+                <Upload multiple accept=".pdf,.jpg,.jpeg,.png,.webp,.docx,.xlsx,.txt,.csv" beforeUpload={(f) => { setFiles((fs) => [...fs, f].slice(0, 5)); return false; }}
+                  fileList={files.map((f, i) => ({ uid: String(i), name: f.name, status: 'done' as const }))}
+                  onRemove={(file) => setFiles((fs) => fs.filter((_, i) => String(i) !== file.uid))}>
+                  <Button size="small" icon={<UploadOutlined />} disabled={files.length >= 5}>{t('aia.pick')}</Button>
+                </Upload>
+                <Input.TextArea className="mt-2" value={note} onChange={(e) => setNote(e.target.value)} autoSize={{ minRows: 2, maxRows: 5 }} maxLength={3000} placeholder={t('aia.textPh')} />
+                <Space className="mt-2">
+                  <Button type="primary" size="small" icon={<RobotOutlined />} disabled={!configured || (!files.length && !note.trim())} onClick={fill}>{t('aia.start')}</Button>
+                  <Button size="small" onClick={checkMissing}>{t('aia.checkMissing')}</Button>
+                </Space>
+              </>
+            ) : (
+              <Space direction="vertical" size={4}>
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t('aia.notEditing')}</Typography.Text>
+                {ctx.missing && <Button size="small" onClick={checkMissing}>{t('aia.checkMissing')}</Button>}
+              </Space>
+            ))}
+          </Card>
           <Bubble role="assistant" content={t('ai.welcome')} />
           {msgs.map((m, i) => <Bubble key={i} role={m.role} content={m.content} />)}
           {busy && <div className="text-gray-400 text-sm"><Spin size="small" /> {t('ai.thinking')}</div>}

@@ -30,7 +30,7 @@ import { OpinionBar } from '../../components/OpinionBar';
 import type { WfHistory } from '../../components/wf';
 import { useTabs, useTabTitle } from '../../layout/tabs';
 import { money, pickName } from '../../utils/format';
-import { Masterdata, useFxRates, useMasterdata } from '../../utils/masterdata';
+import { Masterdata, refLabel, useFxRates, useMasterdata } from '../../utils/masterdata';
 import { useApi } from '../../utils/useApi';
 import { useAuth } from '../../auth/AuthProvider';
 import { PartnerRiskNote } from '../../components/PartnerRisk';
@@ -42,6 +42,7 @@ import { fieldShown } from './types';
 import { AiApplyPayload, AiFillDrawer } from './AiFillDrawer';
 import { CustomColumnModal, ExtraColumn, LineImportModal } from './LineImportModal';
 import { DocRefSelect } from './DocRefSelect';
+import { clearPageCtx, setPageCtx } from '../../layout/pageContext';
 import { IssueBatchesPanel, PlanOverviewPanel, ReceiptBatchesPanel } from '../engineering/MaterialPanels';
 import {
   AiCheck, AiMarks, AiPayload, confirmHeaderKeys, confirmLineFields, emptyMarks, fromAiPayload, hasMarks, lineAllConfirmed, setLineConfirmed, toAiPayload,
@@ -120,6 +121,8 @@ export default function BizFormPage() {
   const loadedDraft = useRef<string | null>(null);
   // AI 填表:抽屉开关、服务是否已配置、「待核对」标记、当前页签
   const [aiOpen, setAiOpen] = useState(false);
+  const [aiInit, setAiInit] = useState<{ files: File[]; text: string; seq: number } | null>(null);
+  const [lastFill, setLastFill] = useState<{ at: number; filled: number; missing: string[] } | null>(null);
   const [aiConfigured, setAiConfigured] = useState(false);
   const [aiMarks, setAiMarks] = useState<AiMarks>(emptyMarks);
   // 流程历史:意见栏与流程图共用
@@ -318,6 +321,33 @@ export default function BizFormPage() {
     setAiMarks((m) => ({ header: { ...m.header, ...Object.fromEntries(Object.keys(hv).map((k) => [k, false])) }, lines: { ...m.lines, ...lineMarks } }));
     message.success(t('p5.ai.applied', { n: Object.keys(hv).length + added.length }));
     if (skipped.length) message.warning(t('p5.ai.skipped', { fields: skipped.join('、') }));
+    // 提醒人工补充:必填但仍空着的字段标红,并告诉 AI 助手
+    setTimeout(() => {
+      const miss = missingFields();
+      setLastFill({ at: Date.now(), filled: Object.keys(hv).length + added.length, missing: miss.map((m) => m.label) });
+      if (miss.length) {
+        message.warning(t('p5.ai.needManual', { fields: miss.map((m) => m.label).join('、') }), 6);
+        form.validateFields(miss.filter((m) => m.key).map((m) => m.key!)).catch(() => undefined);
+      }
+    }, 50);
+  };
+
+  /** 必填但还空着的表头字段与明细单元格(按当前显示条件) */
+  const missingFields = (): { key?: string; label: string }[] => {
+    if (!meta) return [];
+    const v = form.getFieldsValue(true) as Record<string, unknown>;
+    const empty = (x: unknown) => x === undefined || x === null || x === '' || (Array.isArray(x) && !x.length);
+    const out: { key?: string; label: string }[] = allFields
+      .filter((f) => (f.required || (f.requiredWhenShown && f.showWhen)) && !f.readonly && fp[f.key] !== 'hidden' && fieldShown(f, v) && empty(v[f.key]))
+      .map((f) => ({ key: f.key, label: pickName({ nameZh: f.labelZh, nameEn: f.labelEn }) }));
+    if (linesOn && meta.lineColumns.length) {
+      if (!lines.length && !meta.plainLines) out.push({ label: t('biz.lines') });
+      lines.forEach((l, i) => {
+        const cols = meta.lineColumns.filter((c) => c.required && !c.readonly && empty(l[c.key]));
+        if (cols.length) out.push({ label: `${t('biz.lines')}#${i + 1}:${cols.map((c) => pickName({ nameZh: c.labelZh, nameEn: c.labelEn })).join('/')}` });
+      });
+    }
+    return out;
   };
 
   /** 校验失败是否全部是「必填未填」 */
@@ -366,6 +396,41 @@ export default function BizFormPage() {
     })().finally(() => { draftPromise.current = null; });
     return draftPromise.current;
   };
+
+  // 登记当前页面上下文:AI 助手据此知道用户在看哪张单据、能否填写、还缺什么
+  useEffect(() => {
+    if (!meta || !doc) return;
+    const name = pickName(meta);
+    setPageCtx({
+      title: `${name}${doc.docNo ? ` ${doc.docNo}` : ''}${editing ? `(${isNew ? t('aia.ctxNew') : t('aia.ctxEditing')})` : ''}`,
+      docType, fillable: editing,
+      openFill: (files, text) => { setAiInit({ files: files ?? [], text: text ?? '', seq: Date.now() }); setAiOpen(true); },
+      missing: () => missingFields().map((m) => m.label),
+      lastFill: lastFill ?? undefined,
+      summary: () => {
+        const v = form.getFieldsValue(true) as Record<string, unknown>;
+        const show = (f: FieldMeta) => {
+          const x = v[f.key];
+          if (x === undefined || x === null || x === '') return '';
+          if (f.type === 'ref') return refLabel(md, f.ref, x) || String(x);
+          if (f.type === 'select') { const o = (f.options ?? []).find((y) => y.value === x); return o ? pickName({ nameZh: o.labelZh, nameEn: o.labelEn }) : String(x); }
+          if (f.type === 'boolean') return x ? '是' : '否';
+          return String(x).slice(0, 300);
+        };
+        const filled = allFields.filter((f) => fp[f.key] !== 'hidden').map((f) => [pickName({ nameZh: f.labelZh, nameEn: f.labelEn }), show(f)]).filter(([, x]) => x);
+        const miss = missingFields().map((m) => m.label);
+        return [
+          `单据:${name}${doc.docNo ? ` ${doc.docNo}` : ''};状态:${t(`doc.status.${doc.status}`, { defaultValue: doc.status })}${editing ? (isNew ? '(新建中)' : '(编辑中)') : ''}`,
+          `已填:${filled.map(([k, x]) => `${k}=${x}`).join(';')}`,
+          linesOn && meta.lineColumns.length ? `明细 ${lines.length} 行` : '',
+          miss.length ? `必填未填:${miss.join('、')}` : '必填项已填齐',
+          doc.wf?.handling ? `当前办理:${pickName(doc.wf.handling)}` : '',
+        ].filter(Boolean).join('\n').slice(0, 5500);
+      },
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [meta, doc, editing, lines, lastFill, version]);
+  useEffect(() => () => clearPageCtx(docType), [docType]);
 
   // 编辑中实时试算:表头或明细变化后 0.5 秒,按服务端同一套公式算出派生金额(实付、扣质保金、应收净额、毛利率等)填回只读字段
   const computeSeq = useRef(0);
@@ -756,7 +821,7 @@ export default function BizFormPage() {
       />
       <CustomColumnModal open={colOpen} onClose={() => setColOpen(false)} existing={extraColumns} onAdd={(c) => form.setFieldValue('extraColumns', [...extraColumns, c])} />
 
-      <AiFillDrawer open={aiOpen} onClose={() => setAiOpen(false)} docType={docType} onApply={applyAi} />
+      <AiFillDrawer open={aiOpen} onClose={() => { setAiOpen(false); setAiInit(null); }} docType={docType} onApply={applyAi} initial={aiInit} />
 
       <Drawer title={t('flow.viewFlow')} open={flowOpen} onClose={() => setFlowOpen(false)} size={420}>
         {id && <ApprovalTimeline docType={docType} docId={id} refreshKey={version} />}

@@ -18,8 +18,10 @@ export interface AiApplyPayload {
   lines: Record<string, unknown>[];
 }
 
-export function AiFillDrawer({ open, onClose, docType, onApply }: {
+export function AiFillDrawer({ open, onClose, docType, onApply, initial }: {
   open: boolean; onClose: () => void; docType: string; onApply: (p: AiApplyPayload) => void;
+  /** 从 AI 助手带入的文件与描述:打开时自动开始识别 */
+  initial?: { files: File[]; text: string; seq: number } | null;
 }) {
   const { t } = useTranslation();
   const { message } = App.useApp();
@@ -42,6 +44,17 @@ export function AiFillDrawer({ open, onClose, docType, onApply }: {
     return () => clearInterval(timer);
   }, [busy]);
 
+  // 助手带入的内容:放进输入区并自动识别
+  useEffect(() => {
+    if (!open || !initial || (!initial.files.length && !initial.text.trim())) return;
+    const fs = initial.files.slice(0, MAX_FILES);
+    setFiles(fs);
+    setText(initial.text);
+    setResult(null);
+    void run({ files: fs, text: initial.text });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, initial?.seq]);
+
   const addFile = (f: File) => {
     if (f.size > MAX_SIZE) { message.error(t('p5.ai.fileTooBig', { name: f.name })); return false; }
     setFiles((fs) => {
@@ -51,11 +64,13 @@ export function AiFillDrawer({ open, onClose, docType, onApply }: {
     return false; // 阻止 antd 自己上传
   };
 
-  const run = async () => {
-    if (!text.trim() && !files.length) { message.warning(t('p5.ai.needInput')); return; }
+  const run = async (override?: { files: File[]; text: string }) => {
+    const useFiles = override?.files ?? files;
+    const useText = override?.text ?? text;
+    if (!useText.trim() && !useFiles.length) { message.warning(t('p5.ai.needInput')); return; }
     setBusy(true);
     try {
-      const r = await uploadFiles<AiFillResult>('/ai/fill', files, { docType, ...(text.trim() ? { text: text.trim() } : {}) });
+      const r = await uploadFiles<AiFillResult>('/ai/fill', useFiles, { docType, ...(useText.trim() ? { text: useText.trim() } : {}) });
       setResult(r);
       setHChoice({});
       setHChecked(Object.fromEntries(r.header.map((f) => [f.key, f.status === 'filled'])));
@@ -167,7 +182,7 @@ export function AiFillDrawer({ open, onClose, docType, onApply }: {
         >
           <Button icon={<UploadOutlined />} disabled={busy || files.length >= MAX_FILES}>{t('p5.ai.pickFiles')}</Button>
         </Upload>
-        <Button type="primary" loading={busy} onClick={run}>{t('p5.ai.start')}</Button>
+        <Button type="primary" loading={busy} onClick={() => run()}>{t('p5.ai.start')}</Button>
       </Space>
       {busy && (
         <Alert

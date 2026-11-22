@@ -1,13 +1,13 @@
 // AI 大模型配置 + AI 能力规划
 import { ApiOutlined, CheckCircleFilled, ClockCircleOutlined, SaveOutlined } from '@ant-design/icons';
-import { Alert, App, Badge, Button, Card, Col, Descriptions, Form, Input, InputNumber, Row, Space, Tag } from 'antd';
+import { Alert, App, Badge, Button, Card, Col, Descriptions, Form, Input, InputNumber, Row, Space, Switch, Tag } from 'antd';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, ApiError } from '../../api/client';
 import { pickName } from '../../utils/format';
 import { useApi } from '../../utils/useApi';
 
-interface Status { configured: boolean; baseUrl: string; model: string; temperature: number; hasKey: boolean }
+interface Status { configured: boolean; baseUrl: string; model: string; temperature: number; hasKey: boolean; disableThinking?: boolean }
 
 /** AI 能力清单:与后端 ai.module.ts 头部注释对应 */
 const CAPABILITIES = [
@@ -29,7 +29,7 @@ export default function AiSettingsPage() {
   const [form] = Form.useForm();
   const [busy, setBusy] = useState<string | null>(null);
 
-  useEffect(() => { if (data) form.setFieldsValue({ baseUrl: data.baseUrl, model: data.model, temperature: data.temperature }); }, [data, form]);
+  useEffect(() => { if (data) form.setFieldsValue({ baseUrl: data.baseUrl, model: data.model, temperature: data.temperature, disableThinking: !!data.disableThinking }); }, [data, form]);
 
   const save = async () => {
     setBusy('save');
@@ -77,7 +77,12 @@ export default function AiSettingsPage() {
             <Form.Item name="temperature" label={t('admin.temperature')}>
               <InputNumber min={0} max={2} step={0.1} />
             </Form.Item>
-            <Space>
+            <Form.Item name="disableThinking" label={t('aiset.noThink')} valuePropName="checked" extra={t('aiset.noThinkHint')}>
+              <Switch />
+            </Form.Item>
+            <Space wrap>
+              {/* 一键填入本机推荐配置:GB10 上的本地模型(多模态,可识别图片),不需要 API Key */}
+              <Button onClick={() => form.setFieldsValue({ baseUrl: 'http://100.95.142.117:11434/v1', model: 'qwen3.8:27b', temperature: 0.3, disableThinking: true })}>{t('aiset.preset')}</Button>
               <Button type="primary" icon={<SaveOutlined />} loading={busy === 'save'} onClick={save}>{t('common.save')}</Button>
               <Button icon={<ApiOutlined />} loading={busy === 'test'} disabled={!data?.configured} onClick={test}>{t('admin.test')}</Button>
             </Space>

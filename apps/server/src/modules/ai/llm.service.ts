@@ -19,6 +19,8 @@ interface AiOverride {
   baseUrl?: string;
   model?: string;
   temperature?: number;
+  /** 关闭思考(本地推理模型如 Qwen3 / DeepSeek 建议开启,回复快很多):请求带 reasoning_effort=none */
+  disableThinking?: boolean;
 }
 
 /** 厂商特有参数,如关闭思考:AI_EXTRA_BODY={"reasoning_effort":"none"} */
@@ -45,13 +47,14 @@ export class LlmService {
       model: o.model || process.env.AI_MODEL || '',
       temperature: o.temperature ?? 0.3,
       apiKey: process.env.AI_API_KEY || '',
-      extraBody: parseExtraBody(process.env.AI_EXTRA_BODY),
+      extraBody: { ...parseExtraBody(process.env.AI_EXTRA_BODY), ...(o.disableThinking ? { reasoning_effort: 'none' } : {}) },
+      disableThinking: !!o.disableThinking,
     };
   }
 
   async status() {
     const c = await this.config();
-    return { configured: Boolean(c.baseUrl && c.model), baseUrl: c.baseUrl, model: c.model, temperature: c.temperature, hasKey: Boolean(c.apiKey) };
+    return { configured: Boolean(c.baseUrl && c.model), baseUrl: c.baseUrl, model: c.model, temperature: c.temperature, hasKey: Boolean(c.apiKey), disableThinking: c.disableThinking };
   }
 
   async chat(messages: ChatMessage[], opts: { json?: boolean; temperature?: number } = {}): Promise<string> {

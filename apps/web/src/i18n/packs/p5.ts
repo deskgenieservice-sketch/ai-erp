@@ -12,7 +12,7 @@ const pack = {
         warnings: '请注意', headerTitle: '表头字段', linesTitle: '明细行(勾选要填入的行)', apply: '填入表单',
         afterApply: '填入后字段会标黄并显示「待核对」,逐个勾选核对(手动修改也算已核对)后才能保存。',
         checked: '已核对', toCheck: '待核对', checkCol: '核对',
-        unconfirmed: '以下 AI 填入的内容还没核对:{{fields}}', applied: '已填入 {{n}} 项,请逐个核对', skipped: '以下字段当前不可编辑,未填入:{{fields}}',
+        unconfirmed: '以下 AI 填入的内容还没核对:{{fields}}', applied: '已填入 {{n}} 项,请逐个核对', skipped: '以下字段当前不可编辑,未填入:{{fields}}', needManual: '还需人工补充:{{fields}}(已标红)',
       },
       stageAi: {
         btn: '智能识别', hint: '从上面已上传的文件识别结果字段,填入后须核对再提交', needFile: '请先在上面上传本次办理的结果文件',
@@ -52,7 +52,7 @@ const pack = {
         warnings: 'Please note', headerTitle: 'Header fields', linesTitle: 'Lines (tick the rows to fill in)', apply: 'Fill into form',
         afterApply: 'Filled fields are highlighted and marked "To check". Tick each one after review (editing it also counts) before saving.',
         checked: 'Checked', toCheck: 'To check', checkCol: 'Check',
-        unconfirmed: 'These AI-filled items have not been checked: {{fields}}', applied: '{{n}} items filled in, please review each one', skipped: 'These fields are not editable and were skipped: {{fields}}',
+        unconfirmed: 'These AI-filled items have not been checked: {{fields}}', applied: '{{n}} items filled in, please review each one', skipped: 'These fields are not editable and were skipped: {{fields}}', needManual: 'Still to be filled in manually: {{fields}} (highlighted)',
       },
       stageAi: {
         btn: 'Smart recognize', hint: 'Reads the result fields from the files uploaded above; check them before submitting', needFile: 'Upload the result file for this task above first',

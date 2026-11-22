@@ -29,6 +29,8 @@ import { bizToday } from '../../core/biz-date';
 const chatSchema = z.object({
   messages: z.array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().max(8000) })).min(1).max(40),
   page: z.string().max(200).optional(),
+  /** 当前页面内容摘要(单据名称、状态、已填字段、待补字段),让回答对应用户正在看的页面 */
+  context: z.string().max(6000).optional(),
 });
 const parseSchema = z.object({ text: z.string().trim().min(1).max(4000) });
 const reviewSchema = z.object({ docType: z.string().max(64), docId: z.string().max(64) });
@@ -44,6 +46,7 @@ const overrideSchema = z.object({
   baseUrl: z.union([z.url(), z.literal('')]).optional(),
   model: z.string().max(100).optional(),
   temperature: z.number().min(0).max(2).optional(),
+  disableThinking: z.boolean().optional(),
 });
 
 @Controller('ai')
@@ -91,6 +94,7 @@ class AiController {
       `当前用户:${u.nameZh}(${u.nameEn});当前页面:${dto.page ?? '-'};今天:${bizToday()}。`,
       lang === 'en-US' ? 'Always answer in English.' : '请用简体中文回答。',
       '回答简洁、可执行;涉及公司制度或数据时,如无依据要明确说明"系统中暂无该信息",不要编造。',
+      ...(dto.context ? ['用户当前打开的页面内容如下,回答要结合这张单据(如还缺哪些字段、怎么填、下一步做什么):', dto.context] : []),
       ...(useful.length
         ? ['以下是从知识库检索到的资料,优先依据资料回答,并在引用处标注 [编号]:', ...useful.map((s) => `[${s.n}] ${s.heading}\n${s.snippet}`)]
         : []),
