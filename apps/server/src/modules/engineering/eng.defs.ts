@@ -483,7 +483,12 @@ export const subVariation = variationDef('sub');
 export const subContract: DocDef = withContractNature({
   code: 'sub_contract', nameZh: '分包合同', nameEn: 'Subcontract', prefix: 'SB', perm: 'eng:sub',
   model: 'subContract', lineModel: 'subContractLine', sections: SECTIONS, customColumns: true, aiReview: 'subcontract',
-  validate: (db, d) => assertProjectActive(db, d.projectId),
+  // 分包商向我方开具的保函(与主合同同一套规则)
+  validate: async (db, d) => {
+    await assertProjectActive(db, d.projectId);
+    assertBonds(d, MAIN_BONDS);
+  },
+  computeHeader: async (_db, h) => clearBonds(h, MAIN_BONDS),
   onApproved: (db, d) => assignContractCode(db, 'subContract', d),
   fields: [
     { key: 'signedDate', labelZh: '签订日期', labelEn: 'Signed Date', type: 'date', readonly: true, section: 'basic', list: true },
@@ -494,11 +499,12 @@ export const subContract: DocDef = withContractNature({
     { key: 'contractNo', labelZh: '合同编号', labelEn: 'Contract No.', type: 'text', section: 'basic' },
     { key: 'scope', labelZh: '分包范围', labelEn: 'Scope', type: 'text', section: 'biz', span: 12 },
     { key: 'retentionRate', labelZh: '质保金比例(%)', labelEn: 'Retention (%)', type: 'number', section: 'biz', precision: 2 },
+    ...MAIN_BONDS.flatMap(bondFields),
   ],
   lineColumns: boqSectionColumns([...qtyPriceAmount(), { key: 'settledQty', labelZh: '累计已结算', labelEn: 'Settled', type: 'number', readonly: true, width: 110, precision: 3 }]),
   headerSchema: z.object({ endDate: optDate,
     projectId: z.string().min(1).max(40), subcontractorId: z.string().min(1).max(40), contractNo: optStr(60), scope: optStr(300),
-    retentionRate: pct.default(5),
+    retentionRate: pct.default(5), ...bondSchema(MAIN_BONDS),
   }),
   lineSchema: contractLineSchema,
   title: (d) => `分包 ${d.scope ?? d.contractNo ?? ''}`.trim(),
