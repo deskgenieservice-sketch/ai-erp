@@ -7,6 +7,7 @@ import {
   UploadedFile, UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import { JwtService } from '@nestjs/jwt';
 import type { Request, Response } from 'express';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
@@ -290,13 +291,59 @@ export function uploadDir() {
   return UPLOAD_DIR;
 }
 
+/** 浏览器可直接显示的类型(其余一律下载,防止在本站域名下执行 HTML / SVG 等) */
+const INLINE_MIME = /^(application\/pdf|image\/(png|jpe?g|gif|webp|bmp)|text\/plain|audio\/[\w.+-]+|video\/[\w.+-]+)$/i;
+/** 文件链接有效期(打开 / 拖到桌面保存用) */
+const FILE_LINK_TTL = '10m';
+
 @Controller('attachments')
 class AttachmentController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly access: DocAccessService,
     private readonly audit: AuditService,
+    private readonly jwt: JwtService,
   ) {}
+
+  /**
+   * 文件链接:校验查看权限后签发 10 分钟有效的链接,浏览器可直接打开(预览 / 交给电脑上的软件)或拖到桌面保存。
+   * 链接自带签名,不需要登录头;只给本人用,不要转发
+   */
+  @Post(':id/link')
+  async link(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    const a = await this.prisma.attachment.findUnique({ where: { id } });
+    if (!a) throw new BizException('common.notFound', 404);
+    await this.access.assertCanView(u, a.docType, a.docId);
+    const token = this.jwt.sign({ typ: 'file', att: a.id, sub: u.id }, { expiresIn: FILE_LINK_TTL });
+    const path = `/api/attachments/f/${token}/${encodeURIComponent(a.fileName)}`;
+    return { url: path, download: `${path}?dl=1`, mime: a.mime, fileName: a.fileName, inline: INLINE_MIME.test(a.mime ?? '') };
+  }
+
+  @Public()
+  @Get('f/:token/:name')
+  async byLink(@Param('token') token: string, @Query('dl') dl: string | undefined, @Res({ passthrough: true }) res: Response) {
+    let p: { typ?: string; att?: string; sub?: string };
+    try {
+      p = await this.jwt.verifyAsync(token);
+    } catch {
+      throw new BizException('auth.expired', 401);
+    }
+    if (p.typ !== 'file' || !p.att) throw new BizException('common.notFound', 404);
+    const [a, user] = await Promise.all([
+      this.prisma.attachment.findUnique({ where: { id: p.att } }),
+      this.prisma.user.findUnique({ where: { id: String(p.sub) }, select: { isActive: true } }),
+    ]);
+    if (!a || !user?.isActive) throw new BizException('common.notFound', 404);
+    const inline = !dl && INLINE_MIME.test(a.mime ?? '');
+    res.set({
+      'Content-Type': a.mime === 'text/plain' ? 'text/plain; charset=utf-8' : a.mime || 'application/octet-stream',
+      'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(a.fileName)}`,
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': 'sandbox',
+      'Cache-Control': 'private, max-age=600',
+    });
+    return new StreamableFile(createReadStream(join(UPLOAD_DIR, a.storagePath)));
+  }
 
   @Get()
   async list(@CurrentUser() u: AuthUser, @Query('docType') docType: string, @Query('docId') docId: string) {

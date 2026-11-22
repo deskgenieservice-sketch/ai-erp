@@ -76,3 +76,13 @@ body {
 .erp-rail-item:focus-visible { outline: 2px solid var(--rail-fg-strong); outline-offset: 1px; }
 /* 角标组件自带文字色,会盖住图标颜色;让图标跟随按钮文字色(选中时为白色) */
 .erp-rail-item .ant-badge { color: inherit; }
+
+/* 图标栏「助手」按钮:主题浅色底,可上下拖动 */
+.erp-rail-ai { color: var(--erp-primary); background: var(--erp-section-bg); box-shadow: 0 2px 6px rgba(0, 0, 0, .15); cursor: grab; touch-action: none; user-select: none; transition: box-shadow .15s; }
+.erp-rail-ai:hover { box-shadow: 0 3px 10px rgba(0, 0, 0, .22); }
+.erp-rail-ai[data-dragging='1'] { cursor: grabbing; }
+.erp-rail-ai:focus-visible { outline: 2px solid var(--erp-primary); outline-offset: 1px; }
+
+/* 聊天文件卡片悬停显示操作按钮 */
+.erp-file-card .erp-file-actions { opacity: 0; transition: opacity .15s; }
+.erp-file-card:hover .erp-file-actions, .erp-file-card:focus-within .erp-file-actions { opacity: 1; }

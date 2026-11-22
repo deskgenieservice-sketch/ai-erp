@@ -14,8 +14,11 @@ import { pickName } from '../../utils/format';
 import { useApi } from '../../utils/useApi';
 import { ContactList, DirUser } from './ContactList';
 import { MailComposeModal } from './MailComposeModal';
+import { PendingFile, PendingFiles } from './PendingFiles';
 import { MembersModal, MessageBubble, NewChatModal, SendDocModal } from './parts';
 import { Capabilities, Conv, convName, firstChar, listTime, Member, Msg, PAGE } from './types';
+
+const MAX_PENDING = 9;
 
 const KIND_TAG: Record<string, string> = { direct: 'default', group: 'blue', dept: 'green', project: 'orange' };
 
@@ -203,6 +206,12 @@ export function ChatPane({ conv, caps, signal, mobile, onBack, onRead, onRefresh
   const box = useRef<HTMLDivElement>(null);
   const anchor = useRef<{ kind: 'bottom' } | { kind: 'prepend'; h: number } | null>({ kind: 'bottom' });
   const readMark = useRef('');
+  const [pending, setPending] = useState<PendingFile[]>([]);
+  const [progress, setProgress] = useState<{ i: number; n: number } | null>(null);
+  const [dragOver, setDragOver] = useState(false);
+  const dragDepth = useRef(0);
+  const pendingCount = useRef(0);
+  useEffect(() => { pendingCount.current = pending.length; }, [pending]);
   const base = `/im/conversations/${conv.id}`;
   const isDirect = conv.kind === 'direct';
   const isOwnGroup = conv.kind === 'group';
@@ -269,32 +278,49 @@ export function ChatPane({ conv, caps, signal, mobile, onBack, onRead, onRefresh
     onRefresh();
   };
 
+  // 加入待发送区(最多 MAX_PENDING 个)
+  const addFiles = (files: File[]) => {
+    if (!files.length || dissolved) return;
+    // 多选时 beforeUpload 会连续触发,用 ref 累计数量避免读到旧的 pending
+    const room = MAX_PENDING - pendingCount.current;
+    if (files.length > room) message.warning(t('imx.pendingMax', { n: MAX_PENDING }));
+    if (room <= 0) return;
+    const take = files.slice(0, room);
+    pendingCount.current += take.length;
+    setPending((p) => [...p, ...take.map((file) => ({ key: `${Date.now()}-${Math.random().toString(36).slice(2)}`, file }))]);
+  };
+
+  // 先发文字(若有),再按顺序逐个上传并发送文件;失败即停,保留未发的
   const send = async () => {
     const content = text.trim();
-    if (!content || sending) return;
+    if ((!content && !pending.length) || sending) return;
     const mentions = [...mentionMap.current].filter(([name]) => content.includes(`@${name}`)).map(([, id]) => id);
     setSending(true);
     try {
-      await post({ kind: 'text', content, ...(mentions.length ? { mentions } : {}) });
-      setText('');
-      setMention(null);
-      mentionMap.current.clear();
+      if (content) {
+        await post({ kind: 'text', content, ...(mentions.length ? { mentions } : {}) });
+        setText('');
+        setMention(null);
+        mentionMap.current.clear();
+      }
+      const queue = [...pending];
+      for (let i = 0; i < queue.length; i++) {
+        const { key, file } = queue[i];
+        setProgress({ i: i + 1, n: queue.length });
+        try {
+          const att = await upload<{ id: string }>('/attachments', file, { docType: 'chat', docId: conv.id });
+          await post({ kind: 'file', content: file.name, attachmentId: att.id });
+        } catch (e) {
+          message.error(t('imx.sendFail', { name: file.name, msg: (e as Error).message }));
+          return;
+        }
+        setPending((p) => p.filter((x) => x.key !== key));
+      }
     } catch (e) {
       message.error((e as Error).message);
     } finally {
       setSending(false);
-    }
-  };
-
-  const sendFile = async (file: File) => {
-    setSending(true);
-    try {
-      const att = await upload<{ id: string }>('/attachments', file, { docType: 'chat', docId: conv.id });
-      await post({ kind: 'file', content: file.name, attachmentId: att.id });
-    } catch (e) {
-      message.error((e as Error).message);
-    } finally {
-      setSending(false);
+      setProgress(null);
     }
   };
 
@@ -377,6 +403,13 @@ export function ChatPane({ conv, caps, signal, mobile, onBack, onRead, onRefresh
     setMention(null);
   };
 
+  const onPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const files = Array.from(e.clipboardData.files);
+    if (!files.length) return;
+    e.preventDefault();
+    addFiles(files);
+  };
+
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.nativeEvent.isComposing) return;
     if (mention && candidates.length) {
@@ -388,9 +421,34 @@ export function ChatPane({ conv, caps, signal, mobile, onBack, onRead, onRefresh
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); }
   };
 
+  // 切换会话时清空待发送区
+  useEffect(() => { setPending([]); setDragOver(false); dragDepth.current = 0; }, [conv.id]);
+
+  const hasFiles = (e: React.DragEvent) => Array.from(e.dataTransfer.types).includes('Files');
+  const dropProps = dissolved ? {} : {
+    onDragEnter: (e: React.DragEvent) => { if (!hasFiles(e)) return; e.preventDefault(); dragDepth.current += 1; setDragOver(true); },
+    onDragOver: (e: React.DragEvent) => { if (hasFiles(e)) e.preventDefault(); },
+    onDragLeave: (e: React.DragEvent) => { if (!hasFiles(e)) return; dragDepth.current = Math.max(0, dragDepth.current - 1); if (dragDepth.current === 0) setDragOver(false); },
+    onDrop: (e: React.DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      dragDepth.current = 0;
+      setDragOver(false);
+      addFiles(Array.from(e.dataTransfer.files));
+    },
+  };
+
   const title = convName(conv);
   return (
-    <div className="flex flex-col h-full">
+    <div className="flex flex-col h-full relative" {...dropProps}>
+      {dragOver && (
+        <div
+          className="absolute inset-0 flex items-center justify-center text-base pointer-events-none"
+          style={{ zIndex: 20, background: 'rgba(255,255,255,.8)', border: `2px dashed ${token.colorPrimary}`, color: token.colorPrimary }}
+        >
+          {t('imx.dropHere')}
+        </div>
+      )}
       <div className="px-3 py-2 flex items-center gap-2" style={{ borderBottom: `1px solid ${token.colorBorderSecondary}` }}>
         {mobile && <Button type="text" icon={<ArrowLeftOutlined />} onClick={onBack} aria-label={t('im.back')} />}
         <Avatar style={{ background: token.colorPrimary }}>{firstChar(title)}</Avatar>
@@ -455,17 +513,18 @@ export function ChatPane({ conv, caps, signal, mobile, onBack, onRead, onRefresh
           </div>
         )}
         <div className="flex gap-1 mb-1">
-          <Upload showUploadList={false} beforeUpload={(f) => { void sendFile(f); return false; }}>
+          <Upload showUploadList={false} multiple beforeUpload={(f) => { addFiles([f]); return false; }}>
             <Button size="small" type="text" icon={<PaperClipOutlined />} disabled={sending}>{t('im.sendFile')}</Button>
           </Upload>
           <Button size="small" type="text" icon={<FileAddOutlined />} onClick={() => setDocOpen(true)}>{t('im.sendDoc')}</Button>
         </div>
+        <PendingFiles items={pending} disabled={sending} onRemove={(k) => setPending((p) => p.filter((x) => x.key !== k))} />
         <div className="flex gap-2 items-end">
           <Input.TextArea
             autoSize={{ minRows: 1, maxRows: 5 }} maxLength={2000} value={text} placeholder={t('im.inputPh')}
-            onChange={(e) => onTextChange(e.target.value, e.target.selectionStart)} onKeyDown={onKeyDown}
+            onChange={(e) => onTextChange(e.target.value, e.target.selectionStart)} onKeyDown={onKeyDown} onPaste={onPaste}
           />
-          <Button type="primary" icon={<SendOutlined />} loading={sending} disabled={!text.trim()} onClick={send} aria-label={t('im.send')}>{mobile ? null : t('im.send')}</Button>
+          <Button type="primary" icon={<SendOutlined />} loading={sending} disabled={!text.trim() && !pending.length} onClick={send} aria-label={t('im.send')}>{progress ? t('imx.sendingProgress', progress) : mobile ? null : t('im.send')}</Button>
         </div>
       </div>
       )}

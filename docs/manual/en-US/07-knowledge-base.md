@@ -39,7 +39,7 @@ AI answers are based on material already in the knowledge base. If nothing relev
 
 ## Global AI Assistant
 
-A robot button sits at the bottom right of the page. Click it to open the global AI assistant, available on any page, where you can ask about system operations or policies.
+The "Assistant" button sits in the left icon bar (press and drag it up or down). Click it to open the global AI assistant, available on any page, where you can ask about system operations or policies.
 
 The global AI assistant automatically consults the knowledge base when answering, so you do not need to open the knowledge base first. If the administrator has not yet configured AI, the assistant shows a "Not Configured" message.
 

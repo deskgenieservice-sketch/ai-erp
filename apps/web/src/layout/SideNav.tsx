@@ -2,16 +2,17 @@
 // - 结构来自 modules/nav.tsx;按权限过滤,空间里没有可见页面就不显示该图标
 // - 点图标回到该空间上次打开的页面;再点当前空间的图标收起 / 展开二级菜单
 // - 窄屏(< md)二级菜单改为抽屉
-import { MenuFoldOutlined } from '@ant-design/icons';
+import { MenuFoldOutlined, RobotOutlined } from '@ant-design/icons';
 import { Badge, ConfigProvider, Drawer, Grid, Menu, Tooltip } from 'antd';
 import type { MenuProps } from 'antd';
-import { CSSProperties, ReactNode, useEffect, useMemo, useState } from 'react';
+import { CSSProperties, KeyboardEvent, PointerEvent, ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { leafItems, locate, MenuDef, NAV, SpaceDef, visibleMenus } from '../modules/nav';
 import { useTheme } from '../theme/ThemeProvider';
+import { openAiAssistant } from './AiAssistant';
 import { useUnread } from './unreadStore';
 
 const COLLAPSE_KEY = 'erp_sider_collapsed';
@@ -19,11 +20,95 @@ const LAST_KEY = 'erp_nav_last';
 const RAIL_W = 64;
 const MENU_W = 208;
 const TOP = 52; // 顶栏高度
+const AI_KEY = 'erp_ai_btn_y';
+const AI_H = 56; // 助手按钮高度
+const AI_GAP = 8; // 上下留白
+const AI_DEFAULT_BOTTOM = 140; // 默认在底部「设置」按钮上方约 70px
+const AI_STEP = 16;
 
 const readJson = <T,>(key: string, fallback: T): T => {
   try { return (JSON.parse(localStorage.getItem(key) ?? '') as T) ?? fallback; } catch { return fallback; }
 };
 const writeStr = (key: string, v: string) => { try { localStorage.setItem(key, v); } catch { /* 无痕模式等 */ } };
+
+/** 图标栏里可上下拖动的「助手」按钮;位置以「距图标栏底部的像素」存本地,窗口变矮时自动夹回可视范围 */
+function AiRailButton({ railH }: { railH: number }) {
+  const { t } = useTranslation();
+  const [bottom, setBottom] = useState(() => {
+    const v = Number(readJson<number>(AI_KEY, AI_DEFAULT_BOTTOM));
+    return Number.isFinite(v) ? v : AI_DEFAULT_BOTTOM;
+  });
+  const [dragging, setDragging] = useState(false);
+  const drag = useRef<{ y: number; b: number; moved: boolean } | null>(null);
+  const suppress = useRef(false);
+
+  const clamp = (v: number) => Math.max(AI_GAP, Math.min(v, Math.max(AI_GAP, railH - AI_H - AI_GAP)));
+  const shown = clamp(bottom);
+  const save = (v: number) => writeStr(AI_KEY, String(Math.round(v)));
+
+  const onDown = (e: PointerEvent<HTMLButtonElement>) => {
+    if (e.button !== 0) return;
+    // 新的一次按下:清掉上次拖动遗留的「忽略点击」(拖动松开在按钮外时浏览器不会补发 click)
+    suppress.current = false;
+    drag.current = { y: e.clientY, b: shown, moved: false };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+  const onMove = (e: PointerEvent<HTMLButtonElement>) => {
+    const d = drag.current;
+    if (!d) return;
+    const dy = e.clientY - d.y;
+    if (!d.moved && Math.abs(dy) <= 4) return;
+    if (!d.moved) { d.moved = true; setDragging(true); }
+    setBottom(clamp(d.b - dy));
+  };
+  const onUp = (e: PointerEvent<HTMLButtonElement>) => {
+    const d = drag.current;
+    drag.current = null;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+    if (d?.moved) {
+      // 拖动结束:松开时的 click 不当作打开
+      suppress.current = true;
+      setDragging(false);
+      save(clamp(d.b - (e.clientY - d.y)));
+    }
+  };
+  const onClick = () => {
+    if (suppress.current) { suppress.current = false; return; }
+    openAiAssistant();
+  };
+  const onKey = (e: KeyboardEvent<HTMLButtonElement>) => {
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+    e.preventDefault();
+    const next = clamp(shown + (e.key === 'ArrowUp' ? AI_STEP : -AI_STEP));
+    setBottom(next);
+    save(next);
+  };
+
+  return (
+    <Tooltip title={t('nav.aiAssistantTip')} placement="right" mouseEnterDelay={0.6}>
+      <button
+        type="button"
+        aria-label={t('nav.aiAssistantTip')}
+        className="erp-rail-ai"
+        data-dragging={dragging ? '1' : undefined}
+        onPointerDown={onDown}
+        onPointerMove={onMove}
+        onPointerUp={onUp}
+        onPointerCancel={onUp}
+        onClick={onClick}
+        onKeyDown={onKey}
+        style={{
+          position: 'absolute', left: (RAIL_W - 52) / 2, bottom: shown, zIndex: 10, width: 52, height: AI_H,
+          display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 4,
+          border: 'none', borderRadius: 10,
+        }}
+      >
+        <span style={{ fontSize: 20, lineHeight: 1 }}><RobotOutlined /></span>
+        <span style={{ fontSize: 12, lineHeight: 1.2, fontWeight: 500, letterSpacing: 0.5 }}>{t('nav.aiAssistant')}</span>
+      </button>
+    </Tooltip>
+  );
+}
 
 export function SideNav() {
   const { t } = useTranslation();
@@ -34,6 +119,15 @@ export function SideNav() {
   const screens = Grid.useBreakpoint();
   const narrow = screens.md === false;
   const unread = useUnread();
+  const railRef = useRef<HTMLElement>(null);
+  const [railH, setRailH] = useState(() => window.innerHeight - TOP);
+  useEffect(() => {
+    const el = railRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setRailH(el.clientHeight));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   // 按权限过滤后的空间
   const spaces = useMemo(
@@ -127,6 +221,7 @@ export function SideNav() {
       <nav
         className="erp-no-print"
         aria-label="main"
+        ref={railRef}
         style={{
           width: RAIL_W, flex: `0 0 ${RAIL_W}px`, position: 'sticky', top: TOP, height: `calc(100vh - ${TOP}px)`, overflowY: 'auto',
           display: 'flex', flexDirection: 'column', paddingBlock: 10, ...railVars,
@@ -135,6 +230,7 @@ export function SideNav() {
         {spaces.filter((s) => !s.bottom).map(railItem)}
         <div style={{ flex: 1 }} />
         {spaces.filter((s) => s.bottom).map(railItem)}
+        <AiRailButton railH={railH} />
       </nav>
 
       {showColumn && (

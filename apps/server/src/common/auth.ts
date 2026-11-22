@@ -89,12 +89,14 @@ export class AuthGuard implements CanActivate {
     const token = header.startsWith('Bearer ') ? header.slice(7) : '';
     if (!token) throw new UnauthorizedException();
 
-    let payload: JwtPayload;
+    let payload: JwtPayload & { typ?: string };
     try {
-      payload = await this.jwt.verifyAsync<JwtPayload>(token);
+      payload = await this.jwt.verifyAsync<JwtPayload & { typ?: string }>(token);
     } catch {
       throw new BizException('auth.expired', 401);
     }
+    // 文件链接等专用令牌(带 typ)不能当登录令牌用
+    if (payload.typ) throw new BizException('auth.expired', 401);
 
     // 每次请求从库里取用户与角色:停用账号、改权限立即生效
     // ponytail: 用户量大后加 Redis 缓存(按 userId 缓存 60s,改角色时清缓存)

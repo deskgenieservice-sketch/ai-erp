@@ -1,27 +1,100 @@
 // 内部通信的子组件:消息气泡、新建聊天、成员管理、发送单据
-import { CloseOutlined, EllipsisOutlined, FileOutlined, MailOutlined, PhoneOutlined, VideoCameraOutlined } from '@ant-design/icons';
-import { Alert, App, Avatar, Button, Dropdown, Empty, Image, Input, List, Modal, Popconfirm, Select, Spin, Tabs, Tag, Typography, theme } from 'antd';
+import { CloseOutlined, EllipsisOutlined, MailOutlined, PhoneOutlined, VideoCameraOutlined } from '@ant-design/icons';
+import { Alert, App, Avatar, Button, Dropdown, Empty, Image, Input, List, Modal, Popconfirm, Select, Spin, Tabs, Tag, Tooltip, Typography, theme } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
-import { api, download, fetchBlobUrl, Paged } from '../../api/client';
+import { api, Paged } from '../../api/client';
 import { useAuth } from '../../auth/AuthProvider';
 import { pickName } from '../../utils/format';
 import { useMasterdata } from '../../utils/masterdata';
 import { DOC_ROUTES } from '..';
+import { fileIconOf, getFileLink, peekFileLink } from './fileLink';
 import { Conv, firstChar, fmtSize, Member, Msg, RECALL_MS } from './types';
 
-/** 图片附件缩略图:带令牌取 blob,卸载时释放 */
-function ImageThumb({ id }: { id: string }) {
+/** 拖出保存:Chrome / Edge 支持 DownloadURL;链接未就绪时提示稍候 */
+function useDragOut(id: string, fileName: string, mime: string) {
+  const { t } = useTranslation();
+  const { message } = App.useApp();
+  return {
+    onMouseEnter: () => { getFileLink(id).catch(() => {}); },
+    onDragStart: (e: React.DragEvent) => {
+      const link = peekFileLink(id);
+      if (!link) { e.preventDefault(); void message.info(t('imx.dragWait')); getFileLink(id).catch(() => {}); return; }
+      e.dataTransfer.setData('DownloadURL', `${mime}:${fileName}:${location.origin}${link.download}`);
+    },
+  };
+}
+
+/** 图片附件缩略图:地址取自短时效链接(不需要登录头),点击预览放大,可拖出保存 */
+function ImageThumb({ id, fileName, mime }: { id: string; fileName: string; mime: string }) {
+  const { t } = useTranslation();
   const [src, setSrc] = useState<string>();
+  const [failed, setFailed] = useState(false);
+  const dragProps = useDragOut(id, fileName, mime);
   useEffect(() => {
-    let url: string | undefined;
     let alive = true;
-    fetchBlobUrl(`/attachments/${id}/download`).then((u) => { url = u; if (alive) setSrc(u); else URL.revokeObjectURL(u); }).catch(() => {});
-    return () => { alive = false; if (url) URL.revokeObjectURL(url); };
+    getFileLink(id).then((l) => { if (alive) setSrc(l.url); }).catch(() => { if (alive) setFailed(true); });
+    return () => { alive = false; };
   }, [id]);
-  return src ? <Image src={src} style={{ maxWidth: 220, maxHeight: 200, borderRadius: 6, objectFit: 'cover' }} /> : <Spin size="small" />;
+  if (failed) return <span className="text-xs">{t('imx.linkFail')}</span>;
+  if (!src) return <div style={{ width: 120, height: 90, borderRadius: 8, background: 'rgba(0,0,0,.06)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Spin size="small" /></div>;
+  return (
+    <span draggable {...dragProps} style={{ display: 'inline-block', lineHeight: 0 }}>
+      <Image src={src} alt={fileName} style={{ maxWidth: 240, maxHeight: 240, borderRadius: 8, objectFit: 'cover' }} />
+    </span>
+  );
+}
+
+/** 微信式文件卡片:单击打开(能内联显示就新窗口,否则下载),悬停有「打开 / 下载」,可拖到桌面保存 */
+function FileCard({ id, fileName, mime, size }: { id: string; fileName: string; mime: string; size: number }) {
+  const { t } = useTranslation();
+  const { token } = theme.useToken();
+  const { message } = App.useApp();
+  const dragProps = useDragOut(id, fileName, mime);
+  const { Icon, color } = fileIconOf(fileName, mime);
+
+  const trigger = (href: string) => {
+    const a = document.createElement('a');
+    a.href = href;
+    a.download = fileName;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  };
+  const run = async (mode: 'open' | 'download') => {
+    try {
+      const l = await getFileLink(id);
+      if (mode === 'open' && l.inline) window.open(l.url, '_blank');
+      else trigger(l.download);
+    } catch (e) {
+      void message.error((e as Error).message || t('imx.linkFail'));
+    }
+  };
+  const stopRun = (mode: 'open' | 'download') => (e: React.MouseEvent) => { e.stopPropagation(); void run(mode); };
+
+  return (
+    <Tooltip title={t('imx.fileTip')} mouseEnterDelay={0.8}>
+      <div
+        className="erp-file-card flex items-center gap-3 cursor-pointer relative" role="button" tabIndex={0} draggable {...dragProps}
+        style={{ width: 260, maxWidth: '100%', padding: '10px 12px', background: '#fff', border: `1px solid ${token.colorBorderSecondary}`, borderRadius: 8, color: token.colorText }}
+        onClick={() => void run('open')}
+        onKeyDown={(e) => { if (e.key === 'Enter') void run('open'); }}
+      >
+        <div className="min-w-0 flex-1">
+          <div style={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', wordBreak: 'break-all', lineHeight: 1.35 }}>{fileName}</div>
+          <div className="text-xs mt-1" style={{ color: token.colorTextTertiary }}>{fmtSize(size)}</div>
+        </div>
+        <Icon style={{ fontSize: 40, color }} />
+        <div className="erp-file-actions absolute flex gap-1" style={{ right: 6, bottom: 4 }}>
+          <Button size="small" type="link" style={{ padding: '0 4px', height: 20 }} onClick={stopRun('open')}>{t('imx.open')}</Button>
+          <Button size="small" type="link" style={{ padding: '0 4px', height: 20 }} onClick={stopRun('download')}>{t('imx.download')}</Button>
+        </div>
+      </div>
+    </Tooltip>
+  );
 }
 
 export function MessageBubble({ m, mine, showName, onRecall, canDeleteAll, onHide, onDeleteAll, onJoin }: {
@@ -29,7 +102,7 @@ export function MessageBubble({ m, mine, showName, onRecall, canDeleteAll, onHid
 }) {
   const { t } = useTranslation();
   const { token } = theme.useToken();
-  const { message, modal } = App.useApp();
+  const { modal } = App.useApp();
   const navigate = useNavigate();
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
@@ -80,18 +153,8 @@ export function MessageBubble({ m, mine, showName, onRecall, canDeleteAll, onHid
     }
     if (m.kind === 'file' && m.attachment) {
       const a = m.attachment;
-      if (isImage) return <ImageThumb id={a.id} />;
-      return (
-        <div className="flex items-center gap-2 cursor-pointer" role="button" tabIndex={0}
-          onClick={() => download(`/attachments/${a.id}/download`, a.fileName).catch((e) => message.error(e.message))}
-          onKeyDown={(e) => e.key === 'Enter' && download(`/attachments/${a.id}/download`, a.fileName).catch((er) => message.error(er.message))}>
-          <FileOutlined style={{ fontSize: 24 }} />
-          <div className="min-w-0">
-            <div className="truncate" style={{ maxWidth: 200 }}>{a.fileName}</div>
-            <div className="text-xs" style={{ color: token.colorTextTertiary }}>{fmtSize(a.size)}</div>
-          </div>
-        </div>
-      );
+      if (isImage) return <ImageThumb id={a.id} fileName={a.fileName} mime={a.mime} />;
+      return <FileCard id={a.id} fileName={a.fileName} mime={a.mime} size={a.size} />;
     }
     if (m.kind === 'doc' && m.doc) {
       const d = m.doc;

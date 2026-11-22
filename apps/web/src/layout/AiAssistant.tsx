@@ -1,12 +1,16 @@
-// 全局 AI 助手:右下角悬浮按钮 → 侧边对话抽屉(对应样例的"在线客服"位置)
+// 全局 AI 助手:入口在左侧图标栏(SideNav),调用 openAiAssistant() 打开侧边对话抽屉
 import { ClearOutlined, RobotOutlined, SendOutlined } from '@ant-design/icons';
-import { Alert, Button, Drawer, FloatButton, Input, Spin, Tooltip } from 'antd';
+import { Alert, Button, Drawer, Input, Spin, Tooltip } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router';
 import { api, ApiError } from '../api/client';
 
 interface Msg { role: 'user' | 'assistant'; content: string }
+
+// 模块级订阅:组件挂载时注册 setOpen,外部(图标栏按钮)调用 openAiAssistant() 即打开抽屉
+let openHandler: (() => void) | null = null;
+export function openAiAssistant() { openHandler?.(); }
 
 export function AiAssistant() {
   const { t } = useTranslation();
@@ -17,6 +21,12 @@ export function AiAssistant() {
   const [busy, setBusy] = useState(false);
   const [configured, setConfigured] = useState<boolean | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const fn = () => setOpen(true);
+    openHandler = fn;
+    return () => { if (openHandler === fn) openHandler = null; };
+  }, []);
 
   useEffect(() => {
     if (open && configured === null) {
@@ -46,14 +56,6 @@ export function AiAssistant() {
 
   return (
     <>
-      <FloatButton
-        className="erp-no-print"
-        type="primary"
-        icon={<RobotOutlined />}
-        tooltip={t('ai.assistant')}
-        style={{ insetInlineEnd: 24, insetBlockEnd: 32, width: 48, height: 48 }}
-        onClick={() => setOpen(true)}
-      />
       <Drawer
         title={<span><RobotOutlined style={{ color: 'var(--erp-primary)' }} /> {t('ai.assistant')}</span>}
         open={open}
