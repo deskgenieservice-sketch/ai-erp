@@ -20,6 +20,7 @@ import { KbModule } from './modules/kb/kb.module';
 import { MaintenanceModule } from './modules/maintenance/maintenance.module';
 import { MasterdataModule } from './modules/masterdata/masterdata.module';
 import { OaModule } from './modules/oa/oa.module';
+import { MarketModule } from './modules/market/market.module';
 import { ContractsModule } from './modules/contracts/contracts.module';
 import { DataCenterModule } from './modules/datacenter/datacenter.module';
 import { ImModule } from './modules/im/im.module';
@@ -58,6 +59,7 @@ import { WorkflowModule } from './modules/workflow/workflow.module';
     TradeModule,
     EngineeringModule,
     OaModule,
+    MarketModule,
     ContractsModule,
     DataCenterModule,
     ImModule,

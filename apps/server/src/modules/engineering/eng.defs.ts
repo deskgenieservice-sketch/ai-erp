@@ -20,6 +20,7 @@ import { DocDef, DocRecord, FieldMeta, PushTarget, SectionMeta } from '../doceng
 import { issueCost, lockStock, stockBalance, unitCostOf } from '../trade/stock-cost';
 import { ATT, BID_RESULT_STAGE, contractAttachments, INSPECT_STAGE, ISSUE_STAGE, LEAVE_BACK_STAGE, OWNER_CONFIRM_STAGE, OWNER_REPLY_STAGE, PAY_ATTACHMENTS, PAY_STAGE, POA_ISSUE_STAGE, POD_STAGE, RECEIVE_FUND_STAGE, SIGN_STAGE, SUB_CONFIRM_STAGE, TRIP_BACK_STAGE, TRIP_READY_STAGE } from '../docengine/stage-kits';
 import { assertProjectActive, assignContractCode, CONTRACT_CODE_FIELD } from './contract-code';
+import { SITE_DEFS } from './site.defs';
 
 const D = (v: unknown) => new Prisma.Decimal(String(v ?? 0));
 const num = (v: unknown) => Number(v ?? 0);
@@ -881,4 +882,4 @@ export const progressReport: DocDef = {
   launchGroup: ENG_GROUP,
 };
 
-export const ENG_DEFS = [projectSetup, bid, mainContract, variationOrder, ownerMeasurement, subContract, subVariation, subSettlement, materialPlan, materialIssue, materialReturn, schedulePlan, progressReport];
+export const ENG_DEFS = [projectSetup, bid, mainContract, variationOrder, ownerMeasurement, subContract, subVariation, subSettlement, materialPlan, materialIssue, materialReturn, schedulePlan, progressReport, ...SITE_DEFS];

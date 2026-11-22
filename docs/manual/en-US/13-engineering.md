@@ -182,3 +182,14 @@ Basis: revenue = owner-measured output; cost = subcontractor settlements + mater
 ## Schedule Gantt
 
 Menu "Business → Engineering → Site Management → Schedule Gantt": select a project to see its current plan. Grey bars are planned durations, green is actual progress, the red line is today; tasks more than 10 points behind the planned progress to date turn red. Hover a bar for dates.
+
+## Construction Log
+
+One log per project per day (only one log for the same project and date may be under approval or approved). Record the weather, temperature and work area, and list each trade or subcontractor crew with its headcount and the work done; the header headcount is totalled automatically. There are also fields for equipment, materials received, quality and safety, issues or stoppages, and the plan for tomorrow. Site photos can be attached. The project lead reviews the log after submission. Project members can see each other's logs.
+
+## Quality and Safety Inspections
+
+Both documents work the same way. Enter the inspection type, location and inspectors, then list each finding with its description, severity (hazard level for safety), responsible party and deadline (not earlier than the inspection date). The header counts the findings and shows the highest level. The findings table may be empty when nothing is found.
+
+Flow: project lead review → (safety inspections with a critical hazard) general manager approval → the initiator rectifies on site when there are findings → the department head re-inspects. Rectification requires the completion date, a description and rectification photos. If the re-inspection fails, click Return and the initiator rectifies again; when it passes, enter the re-inspection date to close it. Inspections with no findings close after the lead's review. The flow can be changed under Settings → Workflows (condition fields: findings, highest level).
+

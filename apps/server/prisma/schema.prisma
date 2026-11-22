@@ -2866,3 +2866,271 @@ model PermRequest {
   @@index([deptId, docDate])
   @@index([ownerId])
 }
+
+// ============ 工程管理:施工日志 / 质量检查 / 安全检查 ============
+
+/// 施工日志(每项目每天一份)
+model ConstructionLog {
+  id            String                @id @default(cuid())
+  docNo         String                @unique
+  docDate       DateTime              @db.Date
+  status        String                @default("draft")
+  deptId        String
+  ownerId       String
+  createdById   String
+  wfInstanceId  String?
+  projectId     String
+  weather       String
+  temperature   String?
+  workArea      String?
+  headcount     Int                   @default(0) // 明细人数合计
+  equipment     String?
+  materials     String?
+  qualitySafety String?
+  problems      String?
+  nextPlan      String?
+  currency      String
+  rate          Decimal               @db.Decimal(18, 6)
+  totalAmount   Decimal               @default(0) @db.Decimal(18, 2)
+  baseAmount    Decimal               @default(0) @db.Decimal(18, 2)
+  remark        String?
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
+  lines         ConstructionLogLine[]
+
+  @@index([deptId, docDate])
+  @@index([projectId, docDate])
+}
+
+model ConstructionLogLine {
+  id          String          @id @default(cuid())
+  docId       String
+  doc         ConstructionLog @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq         Int
+  team        String // 工种 / 分包队伍
+  headcount   Int
+  workContent String
+  remark      String?
+
+  @@index([docId])
+}
+
+/// 质量检查
+model QualityInspection {
+  id            String                  @id @default(cuid())
+  docNo         String                  @unique
+  docDate       DateTime                @db.Date
+  status        String                  @default("draft")
+  deptId        String
+  ownerId       String
+  createdById   String
+  wfInstanceId  String?
+  projectId     String
+  inspectType   String
+  location      String
+  inspectors    String?
+  issueCount    Int                     @default(0)
+  maxLevel      String? // 最严重问题的等级
+  summary       String?
+  rectifiedDate DateTime?               @db.Date // 整改阶段填写
+  rectifyNote   String?
+  recheckDate   DateTime?               @db.Date // 复查阶段填写
+  recheckNote   String?
+  currency      String
+  rate          Decimal                 @db.Decimal(18, 6)
+  totalAmount   Decimal                 @default(0) @db.Decimal(18, 2)
+  baseAmount    Decimal                 @default(0) @db.Decimal(18, 2)
+  remark        String?
+  createdAt     DateTime                @default(now())
+  updatedAt     DateTime                @updatedAt
+  lines         QualityInspectionLine[]
+
+  @@index([deptId, docDate])
+  @@index([projectId])
+}
+
+model QualityInspectionLine {
+  id          String            @id @default(cuid())
+  docId       String
+  doc         QualityInspection @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq         Int
+  item        String
+  description String
+  level       String
+  responsible String?
+  deadline    DateTime?         @db.Date
+  remark      String?
+
+  @@index([docId])
+}
+
+/// 安全检查
+model SafetyInspection {
+  id            String                 @id @default(cuid())
+  docNo         String                 @unique
+  docDate       DateTime               @db.Date
+  status        String                 @default("draft")
+  deptId        String
+  ownerId       String
+  createdById   String
+  wfInstanceId  String?
+  projectId     String
+  inspectType   String
+  location      String
+  inspectors    String?
+  issueCount    Int                    @default(0)
+  maxLevel      String? // 最严重问题的等级
+  summary       String?
+  rectifiedDate DateTime?              @db.Date // 整改阶段填写
+  rectifyNote   String?
+  recheckDate   DateTime?              @db.Date // 复查阶段填写
+  recheckNote   String?
+  currency      String
+  rate          Decimal                @db.Decimal(18, 6)
+  totalAmount   Decimal                @default(0) @db.Decimal(18, 2)
+  baseAmount    Decimal                @default(0) @db.Decimal(18, 2)
+  remark        String?
+  createdAt     DateTime               @default(now())
+  updatedAt     DateTime               @updatedAt
+  lines         SafetyInspectionLine[]
+
+  @@index([deptId, docDate])
+  @@index([projectId])
+}
+
+model SafetyInspectionLine {
+  id          String           @id @default(cuid())
+  docId       String
+  doc         SafetyInspection @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq         Int
+  item        String
+  description String
+  level       String
+  responsible String?
+  deadline    DateTime?        @db.Date
+  remark      String?
+
+  @@index([docId])
+}
+
+// ============ 市场运营:商机 / 市场活动 / 客服工单 ============
+
+/// 商机(totalAmount = 预计金额)
+model Opportunity {
+  id            String    @id @default(cuid())
+  docNo         String    @unique
+  docDate       DateTime  @db.Date
+  status        String    @default("draft")
+  deptId        String
+  ownerId       String
+  createdById   String
+  wfInstanceId  String?
+  oppName       String
+  customerId    String
+  industry      String // engineering / trade / other
+  source        String
+  oppStage      String // lead / contact / proposal / negotiation
+  winRate       Int?
+  expectedClose DateTime? @db.Date
+  contact       String?
+  competitors   String?
+  requirement   String
+  nextAction    String?
+  result        String? // 结单:won / lost / abandoned
+  closeDate     DateTime? @db.Date
+  closeReason   String?
+  currency      String
+  rate          Decimal   @db.Decimal(18, 6)
+  totalAmount   Decimal   @default(0) @db.Decimal(18, 2)
+  baseAmount    Decimal   @default(0) @db.Decimal(18, 2)
+  remark        String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([deptId, docDate])
+  @@index([customerId])
+}
+
+/// 市场活动(totalAmount = 预算)
+model MarketingActivity {
+  id           String                  @id @default(cuid())
+  docNo        String                  @unique
+  docDate      DateTime                @db.Date
+  status       String                  @default("draft")
+  deptId       String
+  ownerId      String
+  createdById  String
+  wfInstanceId String?
+  activityName String
+  activityType String
+  industry     String?
+  startDate    DateTime                @db.Date
+  endDate      DateTime?               @db.Date
+  location     String?
+  leadsTarget  Int?
+  goal         String
+  actualCost   Decimal?                @db.Decimal(18, 2) // 活动总结阶段填写
+  leadsCount   Int?
+  summaryNote  String?
+  currency     String
+  rate         Decimal                 @db.Decimal(18, 6)
+  totalAmount  Decimal                 @default(0) @db.Decimal(18, 2)
+  baseAmount   Decimal                 @default(0) @db.Decimal(18, 2)
+  remark       String?
+  createdAt    DateTime                @default(now())
+  updatedAt    DateTime                @updatedAt
+  lines        MarketingActivityLine[]
+
+  @@index([deptId, docDate])
+}
+
+model MarketingActivityLine {
+  id     String            @id @default(cuid())
+  docId  String
+  doc    MarketingActivity @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq    Int
+  name   String
+  unit   String?
+  qty    Decimal           @db.Decimal(18, 3)
+  price  Decimal           @db.Decimal(18, 4)
+  amount Decimal           @db.Decimal(18, 2)
+  remark String?
+
+  @@index([docId])
+}
+
+/// 客服工单
+model ServiceTicket {
+  id           String    @id @default(cuid())
+  docNo        String    @unique
+  docDate      DateTime  @db.Date
+  status       String    @default("draft")
+  deptId       String
+  ownerId      String
+  createdById  String
+  wfInstanceId String?
+  customerId   String
+  contact      String?
+  phone        String?
+  channel      String
+  ticketType   String
+  priority     String
+  projectId    String?
+  relatedDocNo String?
+  dueDate      DateTime? @db.Date
+  subject      String
+  description  String
+  resolvedDate DateTime? @db.Date // 处理阶段填写
+  solution     String?
+  satisfaction String?
+  currency     String
+  rate         Decimal   @db.Decimal(18, 6)
+  totalAmount  Decimal   @default(0) @db.Decimal(18, 2)
+  baseAmount   Decimal   @default(0) @db.Decimal(18, 2)
+  remark       String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([deptId, docDate])
+  @@index([customerId])
+}

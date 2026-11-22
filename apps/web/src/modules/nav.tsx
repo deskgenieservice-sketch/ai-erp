@@ -81,11 +81,14 @@ export const NAV: SpaceDef[] = [
   {
     key: 'biz', labelKey: 'nav.biz', titleKey: 'nav.bizTitle', icon: <AppstoreOutlined />,
     menus: [
-      // 签约之前:客户、投标、报价
+      // 签约之前:客户、商机、市场活动、投标、报价;签约之后的客户服务
       board('market', 'nav.market', <RiseOutlined />, [
         md('partner', 'menu.mdPartner'),
+        doc('opportunity', 'market:opp'),
+        doc('marketing_activity', 'market:act'),
         only('engineering', doc('bid', 'eng:bid')),
         only('trade', doc('quotation', 'trade:qt')),
+        doc('service_ticket', 'market:svc'),
       ]),
       board('eng', 'menu.engineering', <BuildOutlined />, [
         group('eng-biz', 'nav.engBiz', [
@@ -104,6 +107,9 @@ export const NAV: SpaceDef[] = [
           doc('material_plan', 'eng:mp'),
           doc('material_issue', 'eng:mi'),
           doc('material_return', 'eng:mr'),
+          doc('construction_log', 'eng:cl'),
+          doc('quality_inspection', 'eng:qi'),
+          doc('safety_inspection', 'eng:si'),
         ]),
         group('eng-analysis', 'nav.engAnalysis', [
           page('/eng/dashboard', 'menu.engDashboard', 'eng:dashboard:view'),

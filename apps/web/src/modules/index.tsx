@@ -171,7 +171,16 @@ const ENG_DOCS = [
   { code: 'material_return', perm: 'eng:mr' },
   { code: 'schedule_plan', perm: 'eng:sp' },
   { code: 'progress_report', perm: 'eng:pr' },
+  { code: 'construction_log', perm: 'eng:cl' },
+  { code: 'quality_inspection', perm: 'eng:qi' },
+  { code: 'safety_inspection', perm: 'eng:si' },
 ];
+
+// 市场运营(各行业共用):商机、市场活动、客服工单
+const market: FrontModule = {
+  code: 'market',
+  docRoutes: Object.fromEntries(['opportunity', 'marketing_activity', 'service_ticket'].map((c) => [c, (id: string) => `/biz/${c}/${id}`])),
+};
 
 const engineering: FrontModule = {
   code: 'engineering',
@@ -248,7 +257,7 @@ const admin: FrontModule = {
   ],
 };
 
-export const MODULES: FrontModule[] = [workbench, flow, common, expense, office, trade, engineering, masterdata, roadmap, knowledge, admin];
+export const MODULES: FrontModule[] = [workbench, flow, common, expense, office, market, trade, engineering, masterdata, roadmap, knowledge, admin];
 
 export const ALL_ROUTES = MODULES.flatMap((m) => m.routes ?? []);
 export const DOC_ROUTES: Record<string, (id: string) => string> = Object.assign({}, ...MODULES.map((m) => m.docRoutes ?? {}));

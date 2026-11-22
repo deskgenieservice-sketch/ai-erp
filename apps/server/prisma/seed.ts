@@ -25,11 +25,15 @@ const INVOICE_ALL = ['finance:invoice:view', 'finance:invoice:create'];
 const TRADE_DOCS = ['qt', 'sc', 'pq', 'rq', 'po', 'gr', 'dn', 'receipt', 'payment'];
 const TRADE_VIEW = [...TRADE_DOCS.map((d) => `trade:${d}:view`), 'trade:stock:view'];
 const TRADE_ALL = [...TRADE_VIEW, ...TRADE_DOCS.map((d) => `trade:${d}:create`)];
-const ENG_DOCS = ['ps', 'bid', 'mc', 'vo', 'om', 'sub', 'svo', 'ss', 'mp', 'mi', 'mr', 'sp', 'pr'];
-const ENG_DOC_TYPES = ['project_setup', 'bid', 'main_contract', 'variation_order', 'owner_measurement', 'sub_contract', 'sub_variation', 'sub_settlement', 'material_plan', 'material_issue', 'material_return', 'schedule_plan', 'progress_report'];
+const ENG_DOCS = ['ps', 'bid', 'mc', 'vo', 'om', 'sub', 'svo', 'ss', 'mp', 'mi', 'mr', 'sp', 'pr', 'cl', 'qi', 'si'];
+const ENG_DOC_TYPES = ['project_setup', 'bid', 'main_contract', 'variation_order', 'owner_measurement', 'sub_contract', 'sub_variation', 'sub_settlement', 'material_plan', 'material_issue', 'material_return', 'schedule_plan', 'progress_report', 'construction_log', 'quality_inspection', 'safety_inspection'];
 const ENG_VIEW = [...ENG_DOCS.map((d) => `eng:${d}:view`), 'eng:dashboard:view'];
 // 项目人员不含项目看板(含毛利等经营数据,只给部门经理、财务、领导)
 const ENG_ALL = [...ENG_DOCS.map((d) => `eng:${d}:view`), ...ENG_DOCS.map((d) => `eng:${d}:create`)];
+// 市场运营:商机、市场活动、客服工单(工程 / 贸易业务人员都可发起,部门经理与领导查看)
+const MARKET_DOCS = ['opp', 'act', 'svc'];
+const MARKET_VIEW = MARKET_DOCS.map((d) => `market:${d}:view`);
+const MARKET_ALL = [...MARKET_VIEW, ...MARKET_DOCS.map((d) => `market:${d}:create`)];
 // 库管员看不到入库/发货单的价格与金额、库存台账的结存单价与金额(字段权限示例)
 const KEEPER_FIELDS = Object.fromEntries([
   ...['goods_receipt', 'delivery_note'].flatMap((d) => ['price', 'amount', 'totalAmount', 'baseAmount'].map((f) => [`${d}.${f}`, 'hidden'])),
@@ -42,19 +46,19 @@ const ROLES = [
   { code: 'secadmin', nameZh: '安全管理员', nameEn: 'Security Administrator', description: '三员之一:定义角色、为用户分配角色', permissions: ['system:role:manage', 'system:role:assign'], dataScope: 'self', sort: 2 },
   { code: 'auditor', nameZh: '审计管理员', nameEn: 'Auditor', description: '三员之一:只读审计日志', permissions: ['system:audit'], dataScope: 'self', sort: 3 },
   { code: 'employee', nameZh: '普通员工', nameEn: 'Employee', description: '填报本人单据', permissions: EMP, dataScope: 'self', sort: 10 },
-  { code: 'dept_manager', nameZh: '部门经理', nameEn: 'Department Manager', description: '审批并查看本部门及下级数据', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, 'eng:member:manage', 'analytics:view'], dataScope: 'deptTree', sort: 11 },
+  { code: 'dept_manager', nameZh: '部门经理', nameEn: 'Department Manager', description: '审批并查看本部门及下级数据', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, ...MARKET_VIEW, 'eng:member:manage', 'analytics:view'], dataScope: 'deptTree', sort: 11 },
   { code: 'finance', nameZh: '财务人员', nameEn: 'Finance Staff', description: '财务审核,收付款,查看全部报销,维护基础数据与知识库', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, 'trade:receipt:create', 'trade:payment:create', ...FIN_ALL, ...INVOICE_ALL, 'analytics:view', 'masterdata:view', 'masterdata:manage', 'kb:manage', 'hr:payroll:view', 'payroll:manage'], dataScope: 'company', dataScopes: { expense_claim: 'all', travel_claim: 'all', loan_bill: 'all', payment_request: 'all', deposit_payment: 'all' }, sort: 12 },
   // 出纳:管钱不管账——日记账、银行对账、收付款,能看凭证但不能审核(不相容岗位分离)
   { code: 'cashier', nameZh: '出纳', nameEn: 'Cashier', description: '资金日报、日记账、银行流水导入与对账、收付款;不能审核凭证', permissions: [...EMP, 'trade:receipt:view', 'trade:receipt:create', 'trade:payment:view', 'trade:payment:create', 'finance:cashier', 'finance:voucher:view', 'masterdata:view'], dataScope: 'company', sort: 12 },
   { code: 'hr', nameZh: '人事专员', nameEn: 'HR Officer', description: '维护员工工资档案、生成并提交工资表、标记发放、导出银行文件;入职/调岗/离职、岗位任职、员工证件、印章台账', permissions: [...EMP, ...HR_DOCS_ALL, 'hr:employee:manage', 'office:seal:manage', 'hr:payroll:view', 'hr:payroll:create', 'payroll:manage', 'masterdata:view'], dataScope: 'self', dataScopes: Object.fromEntries(['payroll', 'hiring_request', 'leave_request', 'overseas_trip', 'hr_onboard', 'hr_transfer', 'hr_resign'].map((d) => [d, 'all'])), sort: 15 },
-  { code: 'executive', nameZh: '公司领导', nameEn: 'Executive', description: '查看全公司数据与分析', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, 'finance:voucher:view', 'finance:invoice:view', 'analytics:view', 'data:center'], dataScope: 'all', sort: 13 },
+  { code: 'executive', nameZh: '公司领导', nameEn: 'Executive', description: '查看全公司数据与分析', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, ...MARKET_VIEW, 'finance:voucher:view', 'finance:invoice:view', 'analytics:view', 'data:center'], dataScope: 'all', sort: 13 },
   // 工程单据按「参与项目」共享(项目成员互相可见,不论所在部门);其他单据(如报销)仍只看本人
   {
     code: 'eng_staff', nameZh: '工程项目人员', nameEn: 'Project Staff', description: '立项、投标、合同、计量、变更签证、分包结算、领料与进度;工程单据在项目成员间共享',
-    permissions: [...ENG_ALL, 'trade:pq:view', 'trade:pq:create', 'masterdata:view', 'ask:use'], dataScope: 'self',
+    permissions: [...ENG_ALL, ...MARKET_ALL, 'trade:pq:view', 'trade:pq:create', 'masterdata:view', 'ask:use'], dataScope: 'self',
     dataScopes: Object.fromEntries([...ENG_DOC_TYPES, 'purchase_requisition'].map((d) => [d, 'project'])), sort: 16,
   },
-  { code: 'trade_staff', nameZh: '贸易业务员', nameEn: 'Trade Staff', description: '报价、销售合同、采购、出入库、收付款全流程', permissions: [...TRADE_ALL, ...INVOICE_ALL, 'masterdata:view', 'ask:use'], dataScope: 'self', sort: 14 },
+  { code: 'trade_staff', nameZh: '贸易业务员', nameEn: 'Trade Staff', description: '报价、销售合同、采购、出入库、收付款全流程', permissions: [...TRADE_ALL, ...MARKET_ALL, ...INVOICE_ALL, 'masterdata:view', 'ask:use'], dataScope: 'self', sort: 14 },
   { code: 'warehouse_keeper', nameZh: '库管员', nameEn: 'Warehouse Keeper', description: '出入库、工程领料发料确认与库存查询;看不到价格金额(字段权限)', permissions: ['trade:gr:view', 'trade:gr:create', 'trade:dn:view', 'trade:dn:create', 'trade:stock:view', 'eng:mi:view', 'eng:mr:view', 'ask:use'], dataScope: 'dept', dataScopes: { material_issue: 'all', material_return: 'all' }, fieldPerms: KEEPER_FIELDS, sort: 15 },
 ];
 
@@ -211,6 +215,17 @@ async function main() {
   const leader = { key: 'leader', nameZh: '部门负责人审批', nameEn: 'Department Head', assignee: { type: 'deptLeader' } };
   const fin = { key: 'finance', nameZh: '财务审核', nameEn: 'Finance Review', assignee: { type: 'role', value: 'finance', mode: 'any' } };
   const ceo = (amount: number) => ({ key: 'ceo', nameZh: '总经理审批', nameEn: 'General Manager', assignee: { type: 'role', value: 'executive', mode: 'any' }, condition: { field: 'baseAmount', op: '>', value: amount } });
+  // 经办节点:默认由发起人办理(可在流程配置里改为岗位 / 指定人)
+  const handle = (stage: string, nameZh: string, nameEn: string, actionZh: string, actionEn: string, extra: object = {}) =>
+    ({ key: stage, nameZh, nameEn, kind: 'handle', stage, actionZh, actionEn, assignee: { type: 'initiator' }, ...extra });
+  // 质量 / 安全检查:负责人确认 →(重大问题经总经理)→ 有问题时现场整改 → 负责人复查备案(不合格退回重办)
+  const hasIssue = { field: 'issueCount', op: '>', value: 0 };
+  const inspectFlow = (safety: boolean) => [
+    { ...leader, nameZh: '项目负责人确认', nameEn: 'Project Lead Review' },
+    ...(safety ? [{ ...ceo(0), condition: { field: 'maxLevel', op: '==', value: 'critical' } }] : []),
+    handle('rectify', '现场整改', 'Rectify', '提交整改', 'Submit Rectification', { condition: hasIssue }),
+    { key: 'recheck', nameZh: '复查', nameEn: 'Re-inspect', kind: 'file', stage: 'recheck', actionZh: '复查合格', actionEn: 'Passed', assignee: { type: 'deptLeader' }, condition: hasIssue },
+  ];
   const tradeFlows: [string, string, string, object[]][] = [
     ['quotation', '报价单审批', 'Quotation Approval', [leader]],
     ['purchase_requisition', '采购申请审批', 'Purchase Requisition Approval', [leader]],
@@ -242,6 +257,12 @@ async function main() {
     ['material_return', '退料审批', 'Material Return Approval', [leader, { key: 'keeper', nameZh: '库管员收料确认', nameEn: 'Warehouse Receipt', assignee: { type: 'role', value: 'warehouse_keeper', mode: 'any' } }]],
     ['schedule_plan', '进度计划审批', 'Schedule Plan Approval', [leader]],
     ['progress_report', '进度填报审批', 'Progress Report Approval', [leader]],
+    ['construction_log', '施工日志审阅', 'Construction Log Review', [{ ...leader, nameZh: '项目负责人审阅', nameEn: 'Project Lead Review' }]],
+    ['quality_inspection', '质量检查', 'Quality Inspection', inspectFlow(false)],
+    ['safety_inspection', '安全检查', 'Safety Inspection', inspectFlow(true)],
+    ['opportunity', '商机审批', 'Opportunity Approval', [leader, handle('close', '商机结单', 'Close Opportunity', '确认结单', 'Close')]],
+    ['marketing_activity', '市场活动审批', 'Marketing Activity Approval', [leader, ceo(50_000), handle('summary', '活动总结', 'Activity Review', '提交总结', 'Submit Review')]],
+    ['service_ticket', '客服工单', 'Service Ticket', [{ ...leader, nameZh: '负责人确认派单', nameEn: 'Confirm & Dispatch' }, handle('resolve', '处理完成', 'Resolve', '确认已处理', 'Resolved')]],
     ['sub_variation', '分包变更签证审批', 'Subcontract Variation Approval', [leader, fin, ceo(200_000)]],
     ['sub_settlement', '对下结算审批', 'Settlement Approval', [leader, fin]],
     ['loan_bill', '借款审批', 'Loan Approval', [leader, fin]],
