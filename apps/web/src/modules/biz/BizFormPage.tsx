@@ -348,6 +348,23 @@ export default function BizFormPage() {
     }
   };
 
+  // 新建页首次上传附件:后台自动暂存一份草稿挂附件(不提示),正式保存时附件随草稿转到单据;并发上传只建一份
+  const draftPromise = useRef<Promise<string> | null>(null);
+  const ensureDraft = (): Promise<string> => {
+    if (draftId) return Promise.resolve(draftId);
+    draftPromise.current ??= (async () => {
+      const v = nullHidden(allFields, { ...form.getFieldsValue(true) });
+      const data: Record<string, unknown> = { ...v, lines: lines.map(({ key: _k, amount: _a, ...l }) => l) };
+      if (doc?._source) data._source = doc._source;
+      const r = await api<{ id: string }>('/drafts', { body: { docType, data } });
+      setDraftId(r.id);
+      loadedDraft.current = r.id;
+      navigate(`/biz/${docType}/new?draft=${r.id}`, { replace: true, state: location.state });
+      return r.id;
+    })().finally(() => { draftPromise.current = null; });
+    return draftPromise.current;
+  };
+
   const save = async (silent = false): Promise<string | undefined> => {
     if (!guardAi()) return undefined;
     setBusy('save');
@@ -412,7 +429,7 @@ export default function BizFormPage() {
   const attachTypes = meta.attachmentTypes ?? [];
   // 新建页的附件先挂在暂存稿上,保存后转挂到单据
   const attachDocType = isNew ? 'doc_draft' : docType;
-  const attachDocId = isNew ? draftId : id ?? null;
+  const attachDocId = (isNew ? draftId : id) ?? '';
   // 里程碑 data 的键显示名:取各办理阶段的字段定义
   const dataLabels = Object.fromEntries((meta.stages ?? []).flatMap((x) => (x.fields ?? []).map((f) => [f.key, pickName({ nameZh: f.labelZh, nameEn: f.labelEn })])));
 
@@ -631,9 +648,7 @@ export default function BizFormPage() {
             <ConfigProvider componentDisabled={false}>
               <div className="mt-3">
                 <div className="mb-1" style={{ fontWeight: 600 }}>{t('dp.linesDetail')}<Typography.Text type="secondary" className="ml-2" style={{ fontWeight: 400, fontSize: 12 }}>{t('dp.linesDetailHint')}</Typography.Text></div>
-                {attachDocId
-                  ? <DocAttachments docType={attachDocType} docId={attachDocId} category="lines_detail" compact readOnly={!isNew && !a?.edit} />
-                  : <Typography.Text type="secondary">{t('p2.needSaveFirst')}</Typography.Text>}
+                <DocAttachments docType={attachDocType} docId={attachDocId} category="lines_detail" compact readOnly={!isNew && !a?.edit} ensureDocId={isNew ? ensureDraft : undefined} />
               </div>
             </ConfigProvider>
           </DocSection>
@@ -642,18 +657,13 @@ export default function BizFormPage() {
       </div>
 
       <DocSection title={t('p2.tabAttach')}>
-        {attachDocId
-          ? (
-            <>
-              {!isNew && <DocCompare docType={docType} docId={id!} />}
-              <AttachmentGroups
-                docType={attachDocType} docId={attachDocId} types={attachTypes.filter((x) => x.key !== 'lines_detail')}
-                signedCopy={meta.signedCopy} activeStage={myTask && myTask.kind !== 'approve' ? myTask.stage : null} activeTaskId={myTask?.id}
-                stageName={(k) => { const st = meta.stages?.find((x) => x.key === k); return st ? pickName(st) : k; }}
-              />
-            </>
-          )
-          : <Alert type="info" showIcon title={t('p2.needSaveFirst')} />}
+        {!isNew && <DocCompare docType={docType} docId={id!} />}
+        <AttachmentGroups
+          docType={attachDocType} docId={attachDocId} types={attachTypes.filter((x) => x.key !== 'lines_detail')}
+          signedCopy={meta.signedCopy} activeStage={myTask && myTask.kind !== 'approve' ? myTask.stage : null} activeTaskId={myTask?.id}
+          stageName={(k) => { const st = meta.stages?.find((x) => x.key === k); return st ? pickName(st) : k; }}
+          ensureDocId={isNew ? ensureDraft : undefined}
+        />
       </DocSection>
 
       {!isNew && (

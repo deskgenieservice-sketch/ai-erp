@@ -13,7 +13,11 @@ import { useApi } from '../utils/useApi';
 interface DocRef { docType: string; docId: string }
 
 /** 附件组件的可选分组参数:category 指定上传分类并只列该分类;excludeCategories 只列不属于这些分类的文件;taskId 随上传提交 */
-interface AttachmentScope { category?: string; excludeCategories?: string[]; taskId?: string; compact?: boolean; readOnly?: boolean }
+interface AttachmentScope {
+  category?: string; excludeCategories?: string[]; taskId?: string; compact?: boolean; readOnly?: boolean;
+  /** 单据还没有编号(新建未保存)时:首次上传前调用,返回可挂附件的 docId(如自动暂存的草稿) */
+  ensureDocId?: () => Promise<string>;
+}
 
 export function formatSize(n: number) {
   if (n < 1024) return `${n} B`;
@@ -25,19 +29,21 @@ export function formatSize(n: number) {
 
 interface AttachmentRow { id: string; fileName: string; size: number; mime: string; createdAt: string; uploadedById: string; uploader?: Named; category?: string | null; taskId?: string | null }
 
-export function DocAttachments({ docType, docId, category, excludeCategories, taskId, compact, readOnly }: DocRef & AttachmentScope) {
+export function DocAttachments({ docType, docId, category, excludeCategories, taskId, compact, readOnly, ensureDocId }: DocRef & AttachmentScope) {
   const { t } = useTranslation();
   const { me } = useAuth();
   const { message } = App.useApp();
   const [busy, setBusy] = useState(false);
-  const list = useApi(() => api<AttachmentRow[]>('/attachments', { query: { docType, docId } }), [docType, docId]);
+  const list = useApi(() => (docId ? api<AttachmentRow[]>('/attachments', { query: { docType, docId } }) : Promise.resolve([] as AttachmentRow[])), [docType, docId]);
   const rows = (list.data ?? []).filter((a) => (!category || a.category === category) && (!excludeCategories || !a.category || !excludeCategories.includes(a.category)));
 
   const onUpload = async (file: File) => {
     if (file.size > 20 * 1024 * 1024) { message.error(t('collab.uploadHint')); return false; }
     setBusy(true);
     try {
-      await upload('/attachments', file, { docType, docId, ...(category ? { category } : {}), ...(taskId ? { taskId } : {}) });
+      const target = docId || (await ensureDocId?.());
+      if (!target) return false;
+      await upload('/attachments', file, { docType, docId: target, ...(category ? { category } : {}), ...(taskId ? { taskId } : {}) });
       await list.reload();
     } catch (e) {
       message.error((e as ApiError).message);

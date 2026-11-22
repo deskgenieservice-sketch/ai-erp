@@ -13,7 +13,7 @@ const SYSTEM_ONLY = new Set(['compare_report']);
 
 export interface AttachmentType { key: string; labelZh: string; labelEn: string; requiredOnSubmit?: boolean; stage?: string }
 
-export function AttachmentGroups({ docType, docId, types, taskId, readOnly, hideOther, signedCopy, activeStage, activeTaskId, stageName }: {
+export function AttachmentGroups({ docType, docId, types, taskId, readOnly, hideOther, signedCopy, activeStage, activeTaskId, stageName, ensureDocId }: {
   docType: string; docId: string; types: AttachmentType[]; taskId?: string; readOnly?: boolean; hideOther?: boolean;
   /** 流程配置的签字版方式(单据页传入):none 时不显示「签字版」分类 */
   signedCopy?: 'none' | 'onSubmit' | 'afterApproval';
@@ -21,10 +21,12 @@ export function AttachmentGroups({ docType, docId, types, taskId, readOnly, hide
   activeStage?: string | null;
   activeTaskId?: string;
   stageName?: (key: string) => string;
+  /** 新建未保存时:首次上传自动暂存,返回草稿 id */
+  ensureDocId?: () => Promise<string>;
 }) {
   const { t } = useTranslation();
   const { token } = theme.useToken();
-  const { data: files } = useApi(() => api<{ category: string | null }[]>(`/attachments?docType=${encodeURIComponent(docType)}&docId=${encodeURIComponent(docId)}`), [docType, docId]);
+  const { data: files } = useApi(() => (docId ? api<{ category: string | null }[]>(`/attachments?docType=${encodeURIComponent(docType)}&docId=${encodeURIComponent(docId)}`) : Promise.resolve([])), [docType, docId]);
   const used = new Set((files ?? []).map((f) => f.category));
   // 办理面板(带 taskId)要上传本阶段的结果文件,不隐藏
   // 签字版:提交前上传 = 提交必传;批复后上传 = 「上传签字版」阶段才能传
@@ -48,13 +50,13 @@ export function AttachmentGroups({ docType, docId, types, taskId, readOnly, hide
             {stageName && x.requiredOnSubmit && <Tag color="error" className="!mb-1">{t('dp.whenSubmit')}</Tag>}
             {stageName && x.stage && <Tag color={x.stage === activeStage ? 'processing' : 'default'} className="!mb-1">{t('dp.whenStage', { stage: stageName(x.stage) })}</Tag>}
           </div>
-          <DocAttachments docType={docType} docId={docId} category={x.key} taskId={taskId ?? (x.stage && x.stage === activeStage ? activeTaskId : undefined)} compact
+          <DocAttachments docType={docType} docId={docId} category={x.key} taskId={taskId ?? (x.stage && x.stage === activeStage ? activeTaskId : undefined)} compact ensureDocId={ensureDocId}
             readOnly={readOnly || SYSTEM_ONLY.has(x.key) || !stageOpen(x)} />
         </div>
       ))}
       {!hideOther && <div className="mb-2">
         {types.length > 0 && title(t('p2.otherAttach'))}
-        <DocAttachments docType={docType} docId={docId} excludeCategories={types.map((x) => x.key)} taskId={taskId} compact={types.length > 0} readOnly={readOnly} />
+        <DocAttachments docType={docType} docId={docId} excludeCategories={types.map((x) => x.key)} taskId={taskId} compact={types.length > 0} readOnly={readOnly} ensureDocId={ensureDocId} />
       </div>}
     </div>
   );
