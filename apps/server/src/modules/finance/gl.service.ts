@@ -12,6 +12,7 @@ import { z } from 'zod';
 import { AuthUser } from '../../common/auth';
 import { BizException } from '../../common/http';
 import { PrismaService } from '../../common/prisma';
+import { companyBookWhere } from '../../core/request-context';
 import { AuditService } from '../../core/core.module';
 import { rateOn } from '../../core/fx';
 import type { Db, DraftLine } from './posting';
@@ -82,13 +83,15 @@ export class GlService {
   // ---------------- 公共 ----------------
 
   private async book(id: string) {
-    const b = await this.prisma.accountBook.findUnique({ where: { id } });
+    // 其他公司的帐套视同不存在(多公司各自记账)
+    const b = await this.prisma.accountBook.findFirst({ where: { id, ...companyBookWhere() } });
     if (!b) throw new BizException('common.notFound', 404);
     return b;
   }
 
   /** 帐套(可含全部下级帐套) */
   async bookIds(bookId: string, includeChildren: boolean) {
+    await this.book(bookId);
     const ids = [bookId];
     if (includeChildren) {
       const stack = [bookId];

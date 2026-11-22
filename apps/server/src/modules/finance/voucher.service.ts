@@ -16,6 +16,8 @@ import { BizException } from '../../common/http';
 import { PrismaService } from '../../common/prisma';
 import { generateCode } from '../../core/code-rules';
 import { AuditService } from '../../core/core.module';
+import { Registry } from '../../core/registry';
+import { companyBookWhere } from '../../core/request-context';
 import { createConnector, VoucherPayload } from './connectors';
 import { DEFAULT_FINANCE_SETTINGS, DraftLine, FinanceSettings, MANUAL_RULES, POSTING_RULES, PostingContext } from './posting';
 
@@ -30,7 +32,7 @@ type VoucherWithLines = Prisma.VoucherGetPayload<{ include: { lines: true; book:
 export class VoucherService {
   private readonly logger = new Logger('Voucher');
 
-  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService) {}
+  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly registry: Registry) {}
 
   // ---------------- 设置 ----------------
 
@@ -70,19 +72,22 @@ export class VoucherService {
 
   // ---------------- 生成 ----------------
 
-  private async defaultBook() {
-    const book = await this.prisma.accountBook.findFirst({ where: { isDefault: true, isActive: true } });
+  /** 公司的默认帐套;公司未建帐套(或未知公司)时退回全局默认帐套 */
+  private async defaultBook(companyId: string | null = null) {
+    const book =
+      (companyId && (await this.prisma.accountBook.findFirst({ where: { companyId, type: 'company', isDefault: true, isActive: true } }))) ||
+      (await this.prisma.accountBook.findFirst({ where: { isDefault: true, isActive: true }, orderBy: { createdAt: 'asc' } }));
     if (!book) throw new BizException('common.notFound', 404);
     return book;
   }
 
-  /** 项目有独立帐套 → 项目帐套;否则默认公司帐套 */
-  async bookFor(projectId: string | null) {
+  /** 项目有独立帐套 → 项目帐套;否则单据所属公司的默认帐套 */
+  async bookFor(projectId: string | null, companyId: string | null = null) {
     if (projectId) {
       const own = await this.prisma.accountBook.findFirst({ where: { projectId, isActive: true } });
       if (own) return own;
     }
-    return this.defaultBook();
+    return this.defaultBook(companyId);
   }
 
   /** 已关账期间顺延到下一个开放期间 */
@@ -136,8 +141,9 @@ export class VoucherService {
       // 按帐套合并分组
       const byBook = new Map<string, { book: Awaited<ReturnType<VoucherService['bookFor']>>; lines: DraftLine[] }>();
       const fixedBook = draft.bookId ? await tx.accountBook.findUnique({ where: { id: draft.bookId } }) : null;
+      const companyId = fixedBook ? null : ((await this.registry.docType(docType)?.companyOf?.(tx, docId)) ?? null);
       for (const g of draft.groups) {
-        const book = fixedBook ?? (await this.bookFor(g.projectId));
+        const book = fixedBook ?? (await this.bookFor(g.projectId, companyId));
         const entry = byBook.get(book.id) ?? { book, lines: [] };
         entry.lines.push(...g.lines.filter((l) => !l.debit.isZero() || !l.credit.isZero()));
         byBook.set(book.id, entry);
@@ -437,6 +443,7 @@ export class VoucherService {
    * projectId:只看某个项目(按项目辅助核算)
    */
   async trialBalance(bookId: string, period: string, includeChildren: boolean, projectId?: string) {
+    if (!(await this.prisma.accountBook.findFirst({ where: { id: bookId, ...companyBookWhere() }, select: { id: true } }))) throw new BizException('common.notFound', 404);
     const bookIds = [bookId];
     if (includeChildren) {
       const stack = [bookId];

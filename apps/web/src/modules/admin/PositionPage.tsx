@@ -3,6 +3,7 @@
 import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
 import { App, Button, Card, Col, Form, Input, InputNumber, Modal, Row, Select, Space, Switch, Table, Tag, Tree, TreeSelect } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
+import dayjs from 'dayjs';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, ApiError } from '../../api/client';
@@ -14,7 +15,7 @@ import { useApi } from '../../utils/useApi';
 export interface PositionRow extends Named {
   id: string; code: string; deptId: string; reportsToId: string | null; headcount: number | null; roleCodes: string[];
   description: string | null; isActive: boolean; sort: number; occupied: number; vacancy: number | null;
-  holders: (Named & { id: string; isPrimary: boolean; startDate?: string | null })[];
+  holders: (Named & { id: string; isPrimary: boolean; startDate?: string | null; endDate?: string | null })[];
 }
 interface RoleLite extends Named { id: string; code: string }
 interface FormValues {
@@ -99,7 +100,12 @@ export default function PositionPage() {
     {
       title: t('org2.holders'), width: 220,
       render: (_, p) => (p.holders.length
-        ? p.holders.map((h) => (h.isPrimary ? <Tag key={h.id} color="processing">{pickName(h)}</Tag> : <Tag key={h.id}>{pickName(h)}</Tag>))
+        ? p.holders.map((h) => (h.isPrimary ? <Tag key={h.id} color="processing">{pickName(h)}</Tag> : (
+          // 兼岗:有截止日期显示「至 日期」,已过期置灰
+          <Tag key={h.id} style={h.endDate && dayjs(h.endDate).endOf('day').isBefore(dayjs()) ? { color: '#bfbfbf' } : undefined}>
+            {pickName(h)}{h.endDate ? ` ${t('org3.until')} ${dayjs(h.endDate).format('YYYY-MM-DD')}` : ''}
+          </Tag>
+        )))
         : <span className="text-gray-400">{t('org2.noHolders')}</span>),
     },
     { title: t('org2.active'), dataIndex: 'isActive', width: 70, render: (v: boolean) => (v ? t('common.yes') : t('common.no')) },

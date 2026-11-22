@@ -10,6 +10,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma';
+import { currentCompanyId } from '../../core/request-context';
 import { DataScopeService } from '../../core/datascope';
 import { Registry } from '../../core/registry';
 import { bizDayEnd, bizTodayDate } from '../../core/biz-date';
@@ -29,8 +30,10 @@ export class DataCenterService {
   constructor(private readonly prisma: PrismaService, private readonly registry: Registry, private readonly dataScope: DataScopeService) {}
 
   /** 公司(含下级部门)过滤:返回部门 id 列表,null = 不过滤 */
+  /** 统计范围:指定公司,未指定时为当前公司(多公司各看各的) */
   async deptFilter(companyId?: string | null) {
-    return companyId ? this.dataScope.descendants([companyId]) : null;
+    const id = companyId ?? currentCompanyId();
+    return id ? this.dataScope.descendants([id]) : null;
   }
 
   private docName(code: string) {

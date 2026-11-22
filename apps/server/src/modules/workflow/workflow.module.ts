@@ -66,18 +66,6 @@ const definitionSchema = z.object({
   steps: z.array(stepSchema).min(1).max(20),
 });
 
-/** 「业务发起」的分组与顺序;尚未上线的流程可在 items 里占位展示(上线后由对应模块注册,自动替换) */
-const PLANNED_LAUNCH: { code: string; nameZh: string; nameEn: string; color: string; items: { nameZh: string; nameEn: string; phase: string }[] }[] = [
-  // 全部流程已上线;保留分组顺序(各模块注册的发起项按分组归入)
-  { code: 'finance', nameZh: '财务部', nameEn: 'Finance', color: '#13c2c2', items: [] },
-  { code: 'office', nameZh: '综合办公室', nameEn: 'General Office', color: '#722ed1', items: [] },
-  { code: 'hr', nameZh: '人力资源部', nameEn: 'Human Resources', color: '#f5222d', items: [] },
-  { code: 'market', nameZh: '市场开发部', nameEn: 'Business Development', color: '#fa8c16', items: [] },
-  { code: 'trade', nameZh: '国际贸易部', nameEn: 'International Trade', color: '#1677ff', items: [] },
-  { code: 'engineering', nameZh: '海外工程部', nameEn: 'Overseas Engineering', color: '#fa8c16', items: [] },
-  { code: 'legal', nameZh: '商法合规部', nameEn: 'Legal & Compliance', color: '#52c41a', items: [] },
-];
-
 @Controller('workflow')
 class WorkflowController {
   constructor(
@@ -205,20 +193,10 @@ class WorkflowController {
     return this.wf.toRead(u.id, q.page, q.pageSize);
   }
 
+  /** 业务发起:按本人可新建的单据分组(规划中的占位项不再列出,入口统一在左侧导航) */
   @Get('launch')
-  launch() {
-    const ready = this.wf.launchGroups();
-    const merged = PLANNED_LAUNCH.map((g) => {
-      const r = ready.find((x) => x.code === g.code);
-      const readyItems = (r?.items ?? []) as { nameZh: string }[];
-      return {
-        code: g.code, nameZh: g.nameZh, nameEn: g.nameEn, color: g.color,
-        items: [...readyItems, ...g.items.filter((p) => !readyItems.some((x) => x.nameZh === p.nameZh)).map((p) => ({ ...p, status: 'planned' }))],
-      };
-    });
-    // 注册了新分组但不在规划表里的,也追加进来
-    ready.filter((r) => !PLANNED_LAUNCH.some((g) => g.code === r.code)).forEach((r) => merged.push(r as never));
-    return merged;
+  launch(@CurrentUser() u: AuthUser) {
+    return this.wf.launchGroups(u);
   }
 
   @Get('history/:docType/:docId')

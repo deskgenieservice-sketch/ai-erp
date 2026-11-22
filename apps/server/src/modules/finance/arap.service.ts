@@ -16,6 +16,7 @@ import { z } from 'zod';
 import { AuthUser } from '../../common/auth';
 import { BizException } from '../../common/http';
 import { PrismaService } from '../../common/prisma';
+import { companyBookWhere } from '../../core/request-context';
 import { AuditService } from '../../core/core.module';
 import { POSTED } from './pl-closing';
 
@@ -73,7 +74,7 @@ export class ArapService {
     const lines = await this.prisma.voucherLine.findMany({
       where: {
         accountCode, [a.dim]: opts.dimValue ? opts.dimValue : { not: null },
-        voucher: { status: { in: POSTED }, book: { isActive: true }, ...(end ? { voucherDate: { lte: end } } : {}) },
+        voucher: { status: { in: POSTED }, book: { isActive: true, ...companyBookWhere() }, ...(end ? { voucherDate: { lte: end } } : {}) },
       },
       include: {
         voucher: { select: { id: true, voucherNo: true, voucherDate: true, sourceNo: true } },
@@ -114,7 +115,7 @@ export class ArapService {
       const ids = input.items.map((i) => i.voucherLineId);
       if (new Set(ids).size !== ids.length) throw new BizException('validation.failed');
       const lines = await tx.voucherLine.findMany({
-        where: { id: { in: ids }, accountCode: a.code, voucher: { status: { in: POSTED }, book: { isActive: true } } },
+        where: { id: { in: ids }, accountCode: a.code, voucher: { status: { in: POSTED }, book: { isActive: true, ...companyBookWhere() } } },
         include: { settlements: { select: { amount: true } } },
       });
       if (lines.length !== ids.length) throw new BizException('finance.arapItem', 400);

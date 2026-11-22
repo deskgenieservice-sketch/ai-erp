@@ -1,6 +1,6 @@
 // 组织架构:左树右详情,支持新增公司/下级、编辑、删除
 import { ApartmentOutlined, BankOutlined, DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
-import { App, Button, Card, Descriptions, Empty, Form, Input, InputNumber, Modal, Radio, Select, Space, Tree, TreeSelect } from 'antd';
+import { App, Button, Card, Checkbox, Descriptions, Empty, Form, Input, InputNumber, Modal, Radio, Select, Space, Tag, Tree, TreeSelect } from 'antd';
 import type { DataNode } from 'antd/es/tree';
 import type { TreeSelectProps } from 'antd';
 import { useMemo, useState } from 'react';
@@ -11,10 +11,13 @@ import { useApi } from '../../utils/useApi';
 
 interface Org {
   id: string; code: string; nameZh: string; nameEn: string; type: 'company' | 'dept';
-  parentId: string | null; leaderId: string | null; sort: number; userCount: number;
+  parentId: string | null; leaderId: string | null; sort: number; userCount: number; industries?: string[];
 }
 interface UserLite { id: string; username: string; nameZh: string; nameEn: string; deptId?: string | null; position?: string | null }
-interface FormValues { code: string; nameZh: string; nameEn: string; type: 'company' | 'dept'; parentId?: string | null; leaderId?: string | null; sort: number }
+interface FormValues { code: string; nameZh: string; nameEn: string; type: 'company' | 'dept'; parentId?: string | null; leaderId?: string | null; sort: number; industries?: string[] }
+
+// 可开通的行业
+const INDUSTRIES = ['engineering', 'trade', 'manufacturing', 'retail'] as const;
 
 export default function OrgPage() {
   const { t } = useTranslation();
@@ -40,11 +43,16 @@ export default function OrgPage() {
         .map((o) => ({
           key: o.id,
           icon: o.type === 'company' ? <BankOutlined /> : <ApartmentOutlined />,
-          title: `${pickName(o)} (${o.userCount})`,
+          title: (
+            <span>
+              {`${pickName(o)} (${o.userCount})`}
+              {o.type === 'company' && (o.industries ?? []).map((k) => <Tag key={k} className="ml-1">{t(`org3.industry_${k}`)}</Tag>)}
+            </span>
+          ),
           children: build(o.id),
         }));
     return build(null);
-  }, [orgs, byId]);
+  }, [orgs, byId, t]);
 
   // 上级下拉:同样的树结构;编辑时排除自己及其下级,避免成环
   const parentOptions = useMemo(() => {
@@ -69,7 +77,7 @@ export default function OrgPage() {
 
   const openEdit = (o: Org) => {
     form.resetFields();
-    form.setFieldsValue({ code: o.code, nameZh: o.nameZh, nameEn: o.nameEn, type: o.type, parentId: o.parentId ?? undefined, leaderId: o.leaderId ?? undefined, sort: o.sort });
+    form.setFieldsValue({ code: o.code, nameZh: o.nameZh, nameEn: o.nameEn, type: o.type, parentId: o.parentId ?? undefined, leaderId: o.leaderId ?? undefined, sort: o.sort, industries: o.industries ?? [] });
     setEditing({ id: o.id, type: o.type });
   };
 
@@ -77,7 +85,8 @@ export default function OrgPage() {
     const v = await form.validateFields();
     setSaving(true);
     try {
-      const body = { ...v, parentId: v.parentId ?? null, leaderId: v.leaderId ?? null };
+      // 行业只对公司有效(部门后端会忽略,这里也不发)
+      const body = { ...v, parentId: v.parentId ?? null, leaderId: v.leaderId ?? null, industries: v.type === 'company' ? (v.industries ?? []) : undefined };
       if (editing?.id) await api(`/iam/orgs/${editing.id}`, { method: 'PUT', body });
       else await api('/iam/orgs', { method: 'POST', body });
       message.success(t('common.saved'));
@@ -150,6 +159,11 @@ export default function OrgPage() {
             <Descriptions.Item label={t('org.nameZh')}>{selected.nameZh}</Descriptions.Item>
             <Descriptions.Item label={t('org.nameEn')}>{selected.nameEn}</Descriptions.Item>
             <Descriptions.Item label={t('org.type')}>{selected.type === 'company' ? t('org.company') : t('org.dept')}</Descriptions.Item>
+            {selected.type === 'company' && (
+              <Descriptions.Item label={t('org3.industries')}>
+                {(selected.industries ?? []).length ? selected.industries!.map((k) => <Tag key={k}>{t(`org3.industry_${k}`)}</Tag>) : '-'}
+              </Descriptions.Item>
+            )}
             <Descriptions.Item label={t('org.parent')}>{selected.parentId ? pickName(byId.get(selected.parentId)) : '-'}</Descriptions.Item>
             <Descriptions.Item label={t('org.leader')}>{leader ? pickName(leader) : '-'}</Descriptions.Item>
             <Descriptions.Item label={t('org.userCount')}>{selected.userCount}</Descriptions.Item>
@@ -173,6 +187,13 @@ export default function OrgPage() {
           <Form.Item name="nameEn" label={t('org.nameEn')} rules={[{ required: true }]}><Input /></Form.Item>
           <Form.Item name="type" label={t('org.type')} rules={[{ required: true }]}>
             <Radio.Group options={[{ value: 'company', label: t('org.company') }, { value: 'dept', label: t('org.dept') }]} />
+          </Form.Item>
+          <Form.Item noStyle shouldUpdate={(a, b) => a.type !== b.type}>
+            {({ getFieldValue }) => getFieldValue('type') === 'company' && (
+              <Form.Item name="industries" label={t('org3.industries')} extra={<span className="text-gray-400">{t('org3.companyHint')}</span>}>
+                <Checkbox.Group options={INDUSTRIES.map((k) => ({ value: k, label: t(`org3.industry_${k}`) }))} />
+              </Form.Item>
+            )}
           </Form.Item>
           <Form.Item name="parentId" label={t('org.parent')}>
             <TreeSelect allowClear showSearch treeDefaultExpandAll treeNodeFilterProp="title" placeholder={t('org.noParent')} treeData={parentOptions} />

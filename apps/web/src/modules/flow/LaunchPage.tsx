@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import { api } from '../../api/client';
+import { useAuth } from '../../auth/AuthProvider';
 import { groupByNav } from '../nav';
 import { Named, pickName } from '../../utils/format';
 import { useApi } from '../../utils/useApi';
@@ -21,13 +22,14 @@ const SPACE_COLORS: Record<string, string> = { work: '#1677ff', biz: '#fa8c16', 
 export default function LaunchPage() {
   const { t } = useTranslation();
   const { message } = App.useApp();
+  const { me } = useAuth();
   const navigate = useNavigate();
   const [q, setQ] = useState('');
   const { data, loading } = useApi(() => api<Group[]>('/workflow/launch'), []);
 
   const kw = q.trim().toLowerCase();
   const items = (data ?? []).flatMap((g) => g.items).filter((i) => !kw || i.nameZh.includes(kw) || i.nameEn.toLowerCase().includes(kw));
-  const groups = groupByNav(items, (i) => i.route).map(({ section, items: list }) => ({
+  const groups = groupByNav(items, (i) => i.route, me?.company?.industries).map(({ section, items: list }) => ({
     code: section.key,
     title: section.titleKeys.map((k) => t(k)).join(' · '),
     color: SPACE_COLORS[section.key.split('.')[0]] ?? '#8c8c8c',

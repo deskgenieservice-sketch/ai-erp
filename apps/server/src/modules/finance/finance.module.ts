@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { AuthUser, CurrentUser, RequirePerm } from '../../common/auth';
 import { BizException, pageQuery, ZodPipe } from '../../common/http';
 import { PrismaService } from '../../common/prisma';
+import { companyBookWhere } from '../../core/request-context';
 import { AuditService } from '../../core/core.module';
 import { DomainEvents } from '../../core/events';
 import { Registry } from '../../core/registry';
@@ -89,8 +90,11 @@ const mappingSchema = z.object({
 });
 
 function voucherWhere(q: z.infer<typeof voucherQuery>): Prisma.VoucherWhereInput {
+  const company = companyBookWhere();
   return {
     ...(q.bookId ? { bookId: q.bookId } : {}),
+    // 只看当前公司帐套里的凭证
+    ...(company.companyId ? { book: company } : {}),
     ...(q.status ? { status: q.status } : {}),
     ...(q.period ? { period: q.period } : {}),
     ...(q.sourceType ? { sourceType: q.sourceType } : {}),
@@ -162,7 +166,8 @@ class FinanceController {
   @RequirePerm('finance:voucher:view')
   async books() {
     const [books, counts] = await Promise.all([
-      this.prisma.accountBook.findMany({ orderBy: [{ type: 'asc' }, { code: 'asc' }] }),
+      // 只列当前公司的帐套(多公司各自记账)
+      this.prisma.accountBook.findMany({ where: companyBookWhere(), orderBy: [{ type: 'asc' }, { code: 'asc' }] }),
       this.prisma.voucher.groupBy({ by: ['bookId'], _count: true }),
     ]);
     const projects = await this.prisma.project.findMany({ where: { id: { in: books.map((b) => b.projectId).filter(Boolean) as string[] } }, select: { id: true, code: true } });
@@ -172,7 +177,7 @@ class FinanceController {
   @Post('books')
   @RequirePerm('finance:settings')
   async createBook(@CurrentUser() u: AuthUser, @Body(new ZodPipe(bookSchema)) dto: z.infer<typeof bookSchema>) {
-    const row = await this.prisma.accountBook.create({ data: { ...dto, parentId: dto.parentId ?? null, type: 'company' } });
+    const row = await this.prisma.accountBook.create({ data: { ...dto, parentId: dto.parentId ?? null, type: 'company', companyId: u.companyId } });
     await this.audit.log(u.id, 'finance.book.create', `book:${row.id}`, dto);
     return row;
   }
@@ -180,7 +185,7 @@ class FinanceController {
   @Put('books/:id')
   @RequirePerm('finance:settings')
   async updateBook(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body(new ZodPipe(bookSchema)) dto: z.infer<typeof bookSchema>) {
-    const old = await this.prisma.accountBook.findUnique({ where: { id } });
+    const old = await this.prisma.accountBook.findFirst({ where: { id, ...companyBookWhere() } });
     if (!old) throw new BizException('common.notFound', 404);
     if (dto.parentId === id) throw new BizException('iam.orgCycle');
     // 帐套编码已出现在凭证号里,不允许修改
@@ -323,7 +328,7 @@ class FinanceController {
   @Post('fx-revaluation')
   @RequirePerm('finance:voucher:manage')
   async fxRevalue(@CurrentUser() u: AuthUser, @Body(new ZodPipe(fxQuery)) dto: z.infer<typeof fxQuery>) {
-    const book = await this.prisma.accountBook.findUnique({ where: { id: dto.bookId } });
+    const book = await this.prisma.accountBook.findFirst({ where: { id: dto.bookId, ...companyBookWhere() } });
     if (!book) throw new BizException('common.notFound', 404);
     const pendingEarlier = await this.prisma.voucher.findFirst({ where: { bookId: book.id, sourceType: 'fx_revaluation', status: 'pending', period: { lt: dto.period } } });
     if (pendingEarlier) throw new BizException('finance.fxPendingEarlier', 400, { no: pendingEarlier.voucherNo });

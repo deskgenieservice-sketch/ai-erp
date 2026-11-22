@@ -100,6 +100,11 @@ export class DocEngineService {
       nameEn: def.nameEn,
       prefix: def.prefix,
       createRoute: `/biz/${def.code}/new`,
+      createPerm: `${def.perm}:create`,
+      companyOf: async (db, id) => {
+        const row = await this.delegate(def, db).findUnique({ where: { id }, select: { deptId: true } });
+        return this.dataScope.companyOf((row?.deptId as string | undefined) ?? null);
+      },
       launchGroup: def.launchGroup,
       route: (id) => `/biz/${def.code}/${id}`,
       canViewByScope: (user, id) => this.canViewByScope(def, user, id),

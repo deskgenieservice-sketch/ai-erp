@@ -1,13 +1,13 @@
 // 主框架:顶栏(Logo/应用中心/搜索/语言/待办/用户)+ 左侧导航(图标栏 + 二级菜单)+ 多页签 + 内容区 + 水印 + AI 助手
 // 样式全部来自主题变量,管理员改主题后整体联动
 import {
-  AppstoreOutlined, DownOutlined, EditOutlined, GlobalOutlined, KeyOutlined, LogoutOutlined, QuestionCircleOutlined,
+  AppstoreOutlined, BankOutlined, DownOutlined, EditOutlined, GlobalOutlined, KeyOutlined, LogoutOutlined, QuestionCircleOutlined,
 } from '@ant-design/icons';
 import { Avatar, Dropdown, Layout, Spin, Tooltip, Watermark } from 'antd';
 import { Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Outlet, useNavigate } from 'react-router';
-import { api } from '../api/client';
+import { api, companyStore } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { setLang } from '../i18n';
 import { useTheme } from '../theme/ThemeProvider';
@@ -40,6 +40,24 @@ export default function MainLayout() {
             </span>
             <span style={{ fontSize: 16, fontWeight: 600, whiteSpace: 'nowrap' }} className="hidden md:inline">{systemName}</span>
           </div>
+          {/* 多公司:切换当前公司(只有一家公司的人不显示);切换后整页重载,页签与缓存随之清空 */}
+          {me && me.companies.length > 1 && (
+            <Dropdown
+              menu={{
+                selectedKeys: me.company ? [me.company.id] : [],
+                items: me.companies.map((c) => ({ key: c.id, label: pickName(c) })),
+                onClick: ({ key }) => {
+                  if (key === me.company?.id) return;
+                  companyStore.set(key);
+                  window.location.assign('/workbench');
+                },
+              }}
+            >
+              <span className="flex items-center gap-1 cursor-pointer shrink-0" aria-label={t('nav.switchCompany')} style={{ maxWidth: 220 }}>
+                <BankOutlined /> <span className="truncate hidden sm:inline">{pickName(me.company)}</span> <DownOutlined style={{ fontSize: 10 }} />
+              </span>
+            </Dropdown>
+          )}
           <Tooltip title={t('app.appCenter')}>
             <AppstoreOutlined className="hidden sm:inline-flex" style={{ fontSize: 20, cursor: 'pointer' }} onClick={() => navigate('/workbench')} />
           </Tooltip>

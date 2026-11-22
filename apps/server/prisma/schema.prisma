@@ -18,20 +18,23 @@ datasource db {
 // ============ 组织与权限 ============
 
 model Org {
-  id        String   @id @default(cuid())
-  code      String   @unique
-  nameZh    String
-  nameEn    String
-  type      String // company | dept
-  parentId  String?
-  parent    Org?     @relation("OrgTree", fields: [parentId], references: [id])
-  children  Org[]    @relation("OrgTree")
-  leaderId  String? // 部门负责人(审批流 deptLeader 节点用)
-  sort      Int      @default(0)
-  createdAt DateTime @default(now())
+  id         String   @id @default(cuid())
+  code       String   @unique
+  nameZh     String
+  nameEn     String
+  type       String // company | dept
+  /// 公司开通的行业(type=company 时有效):engineering 工程 / trade 贸易 / manufacturing 制造 / retail 零售;空 = 未设置,全部显示
+  industries String[] @default([])
+  parentId   String?
+  parent     Org?     @relation("OrgTree", fields: [parentId], references: [id])
+  children   Org[]    @relation("OrgTree")
+  leaderId   String? // 部门负责人(审批流 deptLeader 节点用)
+  sort       Int      @default(0)
+  createdAt  DateTime @default(now())
 
   users         User[]             @relation("UserDept")
   partTimeUsers UserPartTimeDept[] @relation("PartTimeDeptOrg")
+  books         AccountBook[]      @relation("BookCompany")
   positions     Position[]         @relation("PositionDept")
 
   // 被业务单据引用(外键 Restrict:有单据引用的组织不能删)
@@ -1267,7 +1270,10 @@ model AccountBook {
   nameEn       String
   type         String // company 公司帐套 / project 项目帐套
   projectId    String?       @unique // 项目帐套对应的项目
-  isDefault    Boolean       @default(false) // 未独立核算的业务都记到默认帐套
+  isDefault    Boolean       @default(false) // 本公司未独立核算的业务都记到默认帐套(每家公司一个)
+  /// 所属公司(法人);项目帐套随上级公司帐套
+  companyId    String?
+  company      Org?          @relation("BookCompany", fields: [companyId], references: [id])
   // 归集:项目帐套挂在公司帐套下,公司总账 = 本帐套 + 全部下级项目帐套(内部往来科目汇总时自动抵消)
   parentId     String?
   parent       AccountBook?  @relation("BookTree", fields: [parentId], references: [id])
@@ -1279,6 +1285,8 @@ model AccountBook {
   isActive     Boolean       @default(true)
   createdAt    DateTime      @default(now())
   vouchers     Voucher[]
+
+  @@index([companyId])
 }
 
 /// 记账凭证:业务单据审批通过后自动生成,会计审核后推送到外部财务系统
@@ -2464,10 +2472,12 @@ model Position {
 model UserPosition {
   userId     String
   positionId String
-  isPrimary  Boolean  @default(true)
-  startDate  DateTime @default(now()) @db.Date
-  user       User     @relation("UserPositionUser", fields: [userId], references: [id], onDelete: Cascade)
-  position   Position @relation("UserPositionPos", fields: [positionId], references: [id], onDelete: Cascade)
+  isPrimary  Boolean   @default(true)
+  startDate  DateTime  @default(now()) @db.Date
+  /// 兼岗 / 临时授权的截止日(含当天);空 = 长期。过期由定时任务卸任并回收岗位角色
+  endDate    DateTime? @db.Date
+  user       User      @relation("UserPositionUser", fields: [userId], references: [id], onDelete: Cascade)
+  position   Position  @relation("UserPositionPos", fields: [positionId], references: [id], onDelete: Cascade)
 
   @@id([userId, positionId])
   @@index([positionId])
@@ -2788,4 +2798,35 @@ model ChatMessage {
   createdAt      DateTime     @default(now())
 
   @@index([conversationId, createdAt])
+}
+
+/// 权限申请单:申请临时兼任某岗位(获得该岗位的默认角色);审批通过后按起止日期任职,到期自动卸任
+model PermRequest {
+  id           String    @id @default(cuid())
+  docNo        String    @unique
+  docDate      DateTime  @db.Date
+  status       String    @default("draft")
+  deptId       String
+  ownerId      String
+  createdById  String
+  wfInstanceId String?
+  /// 想开通的功能(工作台应用编码与名称,便于审批人理解)
+  appCode      String?
+  appName      String?
+  positionId   String
+  startDate    DateTime  @db.Date
+  endDate      DateTime  @db.Date
+  reason       String
+  /// 审批通过后实际授予的时间
+  grantedAt    DateTime?
+  currency     String
+  rate         Decimal   @db.Decimal(18, 6)
+  totalAmount  Decimal   @default(0) @db.Decimal(18, 2)
+  baseAmount   Decimal   @default(0) @db.Decimal(18, 2)
+  remark       String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([deptId, docDate])
+  @@index([ownerId])
 }

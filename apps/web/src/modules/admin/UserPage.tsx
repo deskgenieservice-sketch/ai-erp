@@ -2,9 +2,10 @@
 // 分配角色属于安全管理员职责(system:role:assign),没有该权限时按钮不显示
 import { PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
 import {
-  Alert, App, Badge, Button, Card, Checkbox, Col, Drawer, Form, Input, Modal, Row, Select, Space, Table, Tag, Tooltip, Tree, TreeSelect, Typography,
+  Alert, App, Badge, Button, Card, Checkbox, Col, DatePicker, Drawer, Form, Input, Modal, Row, Select, Space, Table, Tag, Tooltip, Tree, TreeSelect, Typography,
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
+import dayjs from 'dayjs';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, ApiError, Paged } from '../../api/client';
@@ -17,8 +18,12 @@ interface UserRow extends Named {
   id: string; username: string; email: string | null; phone: string | null; bankName?: string | null; bankAccount?: string | null; position: string | null; deptId: string | null;
   locale: string; isActive: boolean; locked: boolean; lastLoginAt: string | null;
   dept: (Named & { id: string }) | null; partTimeDepts: (Named & { id: string })[]; isPartTime?: boolean; roles: (Named & { id: string; code: string; source?: 'manual' | 'position' })[];
-  positions?: (Named & { id: string; code: string; isPrimary: boolean })[];
+  positions?: (Named & { id: string; code: string; isPrimary: boolean; startDate?: string | null; endDate?: string | null })[];
 }
+// 兼岗起止日期(YYYY-MM-DD,空串表示未设)
+type OtherDates = Record<string, { startDate: string; endDate: string }>;
+const DATE_FMT = 'YYYY-MM-DD';
+const toDay = (iso?: string | null) => (iso ? dayjs(iso).format(DATE_FMT) : '');
 interface PositionLite extends Named { id: string; code: string; deptId: string; isActive: boolean }
 interface RoleRow extends Named { id: string; code: string; description: string | null; dataScope: string; isSystem: boolean }
 
@@ -35,6 +40,7 @@ export default function UserPage() {
   const [posFor, setPosFor] = useState<UserRow | null>(null);
   const [primaryPosId, setPrimaryPosId] = useState<string>();
   const [otherPosIds, setOtherPosIds] = useState<string[]>([]);
+  const [otherDates, setOtherDates] = useState<OtherDates>({});
   const [busy, setBusy] = useState(false);
 
   const orgs = useApi(() => api<OrgRow[]>('/iam/orgs'), []);
@@ -108,7 +114,12 @@ export default function UserPage() {
       title: t('org2.userPositions'), width: 200,
       render: (_, u) => (u.positions ?? []).map((p) => (p.isPrimary
         ? <Tag key={p.id} color="processing"><b>{pickName(p)}</b></Tag>
-        : <Tag key={p.id} style={{ color: '#8c8c8c' }}>{pickName(p)}</Tag>)),
+        : (
+          // 兼岗:有截止日期显示「至 日期」,已过期置灰
+          <Tag key={p.id} style={{ color: p.endDate && dayjs(p.endDate).endOf('day').isBefore(dayjs()) ? '#bfbfbf' : '#8c8c8c' }}>
+            {pickName(p)}{p.endDate ? ` ${t('org3.until')} ${toDay(p.endDate)}` : ''}
+          </Tag>
+        ))),
     },
     {
       title: t('iam.roles'),
@@ -125,7 +136,9 @@ export default function UserPage() {
           <Button type="link" size="small" onClick={() => {
             setPosFor(u);
             setPrimaryPosId(u.positions?.find((p) => p.isPrimary)?.id);
-            setOtherPosIds((u.positions ?? []).filter((p) => !p.isPrimary).map((p) => p.id));
+            const others = (u.positions ?? []).filter((p) => !p.isPrimary);
+            setOtherPosIds(others.map((p) => p.id));
+            setOtherDates(Object.fromEntries(others.map((p) => [p.id, { startDate: toDay(p.startDate), endDate: toDay(p.endDate) }])));
           }}>{t('org2.assignPos')}</Button>
           {canAssign && <Button type="link" size="small" onClick={() => { setAssigning(u); setRoleIds(u.roles.map((r) => r.id)); }}>{t('iam.assignRoles')}</Button>}
           <Button type="link" size="small" onClick={() => modal.confirm({
@@ -217,8 +230,13 @@ export default function UserPage() {
       <Modal
         title={`${t('org2.assignPosTitle')} - ${posFor ? pickName(posFor) : ''}`} open={!!posFor} onCancel={() => setPosFor(null)} width={520} destroyOnHidden
         onOk={async () => {
+          const others = otherPosIds.filter((id) => id !== primaryPosId).map((id) => ({
+            id, startDate: otherDates[id]?.startDate || null, endDate: otherDates[id]?.endDate || null,
+          }));
+          // 截止日期不能早于开始日期
+          if (others.some((o) => o.startDate && o.endDate && o.endDate < o.startDate)) { message.error(t('org3.dateRangeErr')); return; }
           await run(
-            () => api(`/iam/positions/assign/${posFor!.id}`, { method: 'PUT', body: { primaryId: primaryPosId ?? null, otherIds: otherPosIds.filter((id) => id !== primaryPosId) } }),
+            () => api(`/iam/positions/assign/${posFor!.id}`, { method: 'PUT', body: { primaryId: primaryPosId ?? null, otherIds: [], others } }),
             t('org2.posAssigned'),
           );
           setPosFor(null);
@@ -231,6 +249,20 @@ export default function UserPage() {
           <Form.Item label={t('org2.otherPos')}>
             <Select mode="multiple" allowClear showSearch optionFilterProp="label" value={otherPosIds} onChange={setOtherPosIds} options={posOptions.filter((o) => o.value !== primaryPosId)} />
           </Form.Item>
+          {otherPosIds.filter((id) => id !== primaryPosId).map((id) => {
+            const d = otherDates[id] ?? { startDate: '', endDate: '' };
+            const bad = !!d.startDate && !!d.endDate && d.endDate < d.startDate;
+            const setD = (patch: Partial<{ startDate: string; endDate: string }>) => setOtherDates((m) => ({ ...m, [id]: { ...d, ...patch } }));
+            return (
+              <Form.Item key={id} label={posOptions.find((o) => o.value === id)?.label} validateStatus={bad ? 'error' : undefined} help={bad ? t('org3.dateRangeErr') : undefined}>
+                <Space>
+                  <DatePicker placeholder={t('org3.startDate')} value={d.startDate ? dayjs(d.startDate) : null} onChange={(v) => setD({ startDate: v ? v.format(DATE_FMT) : '' })} />
+                  <DatePicker placeholder={t('org3.endDatePh')} value={d.endDate ? dayjs(d.endDate) : null} onChange={(v) => setD({ endDate: v ? v.format(DATE_FMT) : '' })}
+                    disabledDate={(c) => !!d.startDate && c.isBefore(dayjs(d.startDate), 'day')} />
+                </Space>
+              </Form.Item>
+            );
+          })}
         </Form>
       </Modal>
 

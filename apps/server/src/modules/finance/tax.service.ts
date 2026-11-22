@@ -15,6 +15,7 @@ import { z } from 'zod';
 import { AuthUser, CurrentUser, RequirePerm } from '../../common/auth';
 import { BizException, ZodPipe } from '../../common/http';
 import { PrismaService } from '../../common/prisma';
+import { companyBookWhere } from '../../core/request-context';
 import { AuditService } from '../../core/core.module';
 import { GlService } from './gl.service';
 import { POSTED } from './pl-closing';
@@ -218,7 +219,7 @@ export class TaxService {
 
   /** 月末结转增值税 / VAT(生成待审核凭证) */
   async transferVat(user: AuthUser, bookId: string, p: string, jur: 'CN' | 'NG') {
-    const book = await this.prisma.accountBook.findUnique({ where: { id: bookId } });
+    const book = await this.prisma.accountBook.findFirst({ where: { id: bookId, ...companyBookWhere() } });
     if (!book) throw new BizException('common.notFound', 404);
     if (book.closedPeriod && p <= book.closedPeriod) throw new BizException('finance.periodClosed', 400, { period: p });
     const ids = await this.vouchers.generate('vat_transfer', `${bookId}|${p}|${jur}`);

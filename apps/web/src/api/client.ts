@@ -9,6 +9,19 @@ export const tokenStore = {
   clear: () => { try { localStorage.removeItem(TOKEN_KEY); } catch { /* ignore */ } },
 };
 
+/** 当前公司(多公司切换):随每个请求带 X-Company,服务端校验是否可进入 */
+const COMPANY_KEY = 'erp_company';
+export const companyStore = {
+  get: () => { try { return localStorage.getItem(COMPANY_KEY); } catch { return null; } },
+  set: (id: string) => { try { localStorage.setItem(COMPANY_KEY, id); } catch { /* 无痕模式等 */ } },
+};
+
+/** 鉴权 + 当前公司请求头 */
+function authHeaders(token: string | null): Record<string, string> {
+  const company = companyStore.get();
+  return { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(company ? { 'X-Company': company } : {}) };
+}
+
 export class ApiError extends Error {
   constructor(message: string, public code: number, public data?: unknown) {
     super(message);
@@ -32,7 +45,7 @@ export async function api<T = unknown>(
       headers: {
         'Content-Type': 'application/json',
         'Accept-Language': i18n.language,
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...authHeaders(token),
       },
       body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
     });
@@ -63,7 +76,7 @@ export async function upload<T = unknown>(path: string, file: File, fields: Reco
   const token = tokenStore.get();
   const res = await fetch(`/api${path}`, {
     method: 'POST',
-    headers: { 'Accept-Language': i18n.language, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    headers: { 'Accept-Language': i18n.language, ...authHeaders(token) },
     body: form,
   });
   const json = (await res.json().catch(() => null)) as { code: number; message: string; data: T } | null;
@@ -81,7 +94,7 @@ export async function uploadFiles<T = unknown>(path: string, files: File[], fiel
   try {
     res = await fetch(`/api${path}`, {
       method: 'POST',
-      headers: { 'Accept-Language': i18n.language, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      headers: { 'Accept-Language': i18n.language, ...authHeaders(token) },
       body: form,
     });
   } catch {
@@ -95,7 +108,7 @@ export async function uploadFiles<T = unknown>(path: string, files: File[], fiel
 /** 下载文件:带令牌请求后生成临时链接触发保存(令牌不出现在 URL 中) */
 export async function download(path: string, fileName: string) {
   const token = tokenStore.get();
-  const res = await fetch(`/api${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  const res = await fetch(`/api${path}`, { headers: authHeaders(token) });
   if (!res.ok) {
     const json = (await res.json().catch(() => null)) as { message?: string } | null;
     throw new ApiError(json?.message ?? `HTTP ${res.status}`, res.status);
@@ -111,7 +124,7 @@ export async function download(path: string, fileName: string) {
 /** 取文件内容生成临时预览地址(带令牌请求,令牌不出现在 URL 中);用完应 URL.revokeObjectURL */
 export async function fetchBlobUrl(path: string): Promise<string> {
   const token = tokenStore.get();
-  const res = await fetch(`/api${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  const res = await fetch(`/api${path}`, { headers: authHeaders(token) });
   if (!res.ok) throw new ApiError(`HTTP ${res.status}`, res.status);
   return URL.createObjectURL(await res.blob());
 }

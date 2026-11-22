@@ -10,7 +10,7 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
-import { AuthUser, CurrentUser, hasPerm, RequirePerm } from '../../common/auth';
+import { AuthUser, CurrentUser, hasPerm, matchPerm, RequirePerm } from '../../common/auth';
 import { BizException, ZodPipe } from '../../common/http';
 import { PrismaService } from '../../common/prisma';
 import { AuditService } from '../../core/core.module';
@@ -31,6 +31,12 @@ const dup = (e: unknown, key: string): never => {
 };
 
 // ---------------- 岗位 ----------------
+
+const assignSchema = z.object({
+  primaryId: z.string().max(40).nullish(),
+  otherIds: z.array(z.string().max(40)).max(10).default([]),
+  others: z.array(z.object({ id: z.string().max(40), startDate: optDate, endDate: optDate })).max(10).default([]),
+});
 
 const positionSchema = z.object({
   code, nameZh, nameEn,
@@ -59,7 +65,7 @@ export class PositionController {
       ...p,
       occupied: holders.length,
       vacancy: p.headcount === null ? null : Math.max(0, p.headcount - holders.length),
-      holders: holders.map((h) => ({ ...h.user, isPrimary: h.isPrimary, startDate: h.startDate })),
+      holders: holders.map((h) => ({ ...h.user, isPrimary: h.isPrimary, startDate: h.startDate, endDate: h.endDate })),
     }));
   }
 
@@ -120,22 +126,52 @@ export class PositionController {
     return true;
   }
 
+  /**
+   * 能开通某权限点的岗位(权限申请时给员工挑):岗位默认角色里有角色包含该权限点。
+   * 只返回岗位名称与部门,不暴露角色细节;任何登录用户可查
+   */
+  @Get('/for-perm')
+  async forPerm(@Query('perm') perm: string) {
+    if (!perm || perm.length > 80) return [];
+    const roles = await this.prisma.role.findMany({ select: { code: true, permissions: true } });
+    const codes = roles.filter((r) => r.permissions.some((g) => g !== '*' && matchPerm(g, perm))).map((r) => r.code);
+    if (!codes.length) return [];
+    const rows = await this.prisma.position.findMany({
+      where: { isActive: true, roleCodes: { hasSome: codes } },
+      include: { dept: { select: { nameZh: true, nameEn: true } } },
+      orderBy: [{ deptId: 'asc' }, { code: 'asc' }],
+    });
+    return rows.map((p) => ({ id: p.id, code: p.code, nameZh: p.nameZh, nameEn: p.nameEn, dept: p.dept }));
+  }
+
   /** 调整某人的任职(人员维护直接改;正式的入职/调岗/离职走人事单据) */
   @Put('/assign/:userId')
   async assign(@CurrentUser() u: AuthUser, @Param('userId') userId: string,
-    @Body(new ZodPipe(z.object({ primaryId: z.string().max(40).nullish(), otherIds: z.array(z.string().max(40)).max(10).default([]) }))) dto: { primaryId?: string | null; otherIds: string[] }) {
+    @Body(new ZodPipe(assignSchema)) dto: z.infer<typeof assignSchema>) {
     if (!canManageOrg(u)) throw new BizException('common.forbidden', 403);
-    const ids = [...new Set([...(dto.primaryId ? [dto.primaryId] : []), ...dto.otherIds])];
+    // 兼岗可带起止日期(临时授权);otherIds 为不限期的兼岗(兼容旧调用)
+    const others = [...dto.otherIds.map((id) => ({ id, startDate: null, endDate: null })), ...dto.others];
+    const dates = new Map(others.map((o) => [o.id, o]));
+    const ids = [...new Set([...(dto.primaryId ? [dto.primaryId] : []), ...others.map((o) => o.id)])];
+    for (const o of others) {
+      if (o.startDate && o.endDate && o.endDate < o.startDate) throw new BizException('validation.failed', 400, undefined, [{ path: 'endDate', message: 'end before start' }]);
+    }
     if (ids.length && (await this.prisma.position.count({ where: { id: { in: ids }, isActive: true } })) !== ids.length) {
       throw new BizException('validation.failed', 400, undefined, [{ path: 'positionIds', message: 'position not found' }]);
     }
     await this.prisma.$transaction(async (tx) => {
       await tx.userPosition.deleteMany({ where: { userId, positionId: { notIn: ids } } });
       for (const pid of ids) {
+        const isPrimary = pid === dto.primaryId;
+        const d = isPrimary ? undefined : dates.get(pid);
+        const period = {
+          ...(d?.startDate ? { startDate: new Date(d.startDate) } : {}),
+          endDate: d?.endDate ? new Date(d.endDate) : null, // 主岗不设截止日
+        };
         await tx.userPosition.upsert({
           where: { userId_positionId: { userId, positionId: pid } },
-          create: { userId, positionId: pid, isPrimary: pid === dto.primaryId },
-          update: { isPrimary: pid === dto.primaryId },
+          create: { userId, positionId: pid, isPrimary, ...period },
+          update: { isPrimary, ...period },
         });
       }
       const primary = dto.primaryId ? await tx.position.findUnique({ where: { id: dto.primaryId } }) : null;

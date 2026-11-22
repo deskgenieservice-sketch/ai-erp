@@ -233,7 +233,9 @@ launch = ok(call("GET", "/workflow/launch", T["zhoushi"]))
 planned = [i["nameZh"] for g in launch for i in g["items"] if i.get("status") == "planned"]
 check("业务发起没有「规划中」流程", not planned, planned)
 names = {i["nameZh"] for g in launch for i in g["items"]}
-check("业务发起含行政 / 人事 / 法务 / 财务新流程", {"用印申请", "请假审批", "授权委托审批", "业务支付申请", "保证金付款单", "采购申请"} <= names, names)
+check("业务发起含行政 / 人事 / 法务 / 财务新流程", {"用印申请", "请假审批", "授权委托审批", "业务支付申请", "保证金付款单"} <= names, names)
+# 业务发起只列本人有权新建的单据:公司领导没有采购申请的新建权限
+check("业务发起不列无权新建的单据", "采购申请" not in names, names)
 
 print("⑧ 打印模板")
 rows = ok(call("GET", "/system/print-templates", T["sysadmin"]))

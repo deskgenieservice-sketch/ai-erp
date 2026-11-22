@@ -9,8 +9,11 @@ export interface Me extends Named {
   position: string | null;
   locale: string;
   dept: ({ id: string } & Named) | null;
-  deptIds: string[]; // 主部门在前 + 兼职部门
-  company: ({ id: string } & Named) | null;
+  deptIds: string[]; // 当前部门在前 + 主部门 + 兼职部门 + 在任岗位所在部门
+  /** 当前公司(多公司时随 X-Company 切换);industries 为开通的行业,空 = 全部 */
+  company: ({ id: string; industries: string[] } & Named) | null;
+  /** 可切换的公司 */
+  companies: ({ id: string; industries: string[] } & Named)[];
   roles: string[];
   permissions: string[];
   mustChangePwd: boolean;

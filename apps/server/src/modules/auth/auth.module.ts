@@ -64,8 +64,16 @@ class AuthController {
   @AllowWhenPwdExpired()
   @Get('me')
   async me(@CurrentUser() u: AuthUser) {
-    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: u.id }, include: { dept: true } });
-    const company = user.dept?.parentId ? await this.prisma.org.findUnique({ where: { id: user.dept.parentId } }) : null;
+    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: u.id } });
+    // 当前部门 / 当前公司按请求头 X-Company 解析(见 AuthGuard);companies 用于顶栏切换
+    const orgs = await this.prisma.org.findMany({
+      where: { id: { in: [...u.companyIds, ...(u.deptId ? [u.deptId] : [])] } },
+      select: { id: true, nameZh: true, nameEn: true, industries: true, sort: true, code: true },
+      orderBy: [{ sort: 'asc' }, { code: 'asc' }],
+    });
+    const dept = orgs.find((o) => o.id === u.deptId);
+    const companies = orgs.filter((o) => u.companyIds.includes(o.id)).map((o) => ({ id: o.id, nameZh: o.nameZh, nameEn: o.nameEn, industries: o.industries }));
+    const company = companies.find((c) => c.id === u.companyId) ?? null;
     return {
       id: user.id,
       username: user.username,
@@ -77,8 +85,9 @@ class AuthController {
       locale: user.locale,
       lastLoginAt: user.lastLoginAt,
       mustChangePwd: user.mustChangePwd,
-      dept: user.dept && { id: user.dept.id, nameZh: user.dept.nameZh, nameEn: user.dept.nameEn },
-      company: company && { id: company.id, nameZh: company.nameZh, nameEn: company.nameEn },
+      dept: dept ? { id: dept.id, nameZh: dept.nameZh, nameEn: dept.nameEn } : null,
+      company,
+      companies,
       deptIds: u.deptIds,
       roles: u.roles,
       permissions: u.permissions,

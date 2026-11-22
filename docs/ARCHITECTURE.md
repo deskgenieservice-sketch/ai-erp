@@ -268,3 +268,18 @@
 - **DocEvent 是数据中心的基础**:所有「某段时间发生了什么」「截至某日是什么状态」都从里程碑回放,历史迁移时用流程实例回填了提交与审批结果。
 - **AI 只出草稿**:填表结果逐字段带依据与把握程度,引用字段由服务端在目录中匹配,保存时带 `_ai.filled / confirmed`,未核对的不让保存。
 - **外部依赖都可缺省**:doc-diff(DOC_COMPARE_URL)、大模型(AI_BASE_URL)、外部通知通道(Webhook 订阅 notification.outbound)不配置时对应功能显示不可用,不影响流程。
+
+## 11. 多公司、行业开通与临时授权(2026-11)
+
+| 主题 | 做法 |
+|---|---|
+| 当前公司 | 请求头 `X-Company`;AuthGuard 校验是否可进入(主部门、兼职部门、在任岗位所在部门所属公司;`*` 权限可进全部公司),写入 `AuthUser.companyId/companyIds` 与请求上下文 `core/request-context.ts`(AsyncLocalStorage) |
+| 数据隔离 | `DataScopeService`:`resolve` 带 `companyDeptIds`,`where` 对列表加「部门属于当前公司」,`canSee` 按部门范围的可见性限定当前公司,本人经手 / 参与项目不受限;`assertDeptAllowed` 不允许挂到其他公司的部门 |
+| 帐套 | `AccountBook.companyId`;新建公司自动建默认帐套;凭证按单据所属公司(注册表 `companyOf`)记入该公司默认帐套;帐套列表、凭证列表、科目余额表、总账、报表、出纳日记账、往来账龄、数据中心按 `companyBookWhere()` / 当前公司过滤 |
+| 行业 | `Org.industries`(公司):engineering / trade / manufacturing / retail;前端 `nav.tsx` 的板块 / 页面标 `industry`,按当前公司行业显示;空 = 全部 |
+| 上锁功能 | `/workbench/catalog` 对没有权限的应用返回 `locked: true`;敏感前缀(system:、payroll:、hr:payroll、hr:employee、finance:voucher/settings/cashier、data:center)不返回 |
+| 权限申请 | 单据 `perm_request`(QX):申请在期限内兼任某岗位;审批 部门负责人 → 安全管理员;通过后建 `UserPosition(isPrimary=false, startDate, endDate)` 并同步岗位角色 |
+| 兼岗期限 | `UserPosition.endDate`;`syncPositionRoles` 只算在任岗位;人事到期任务每小时 `applyHoldDates` 卸任过期兼岗、给当天开始的兼岗带出角色 |
+| 业务发起 | 只列有权新建的单据(注册表 `createPerm`),不再显示「规划中」占位 |
+
+ponytail:单据编号全集团连续、基础资料与财务设置全集团共用、资金账户未区分公司(日记账已按公司帐套过滤);需要时再按公司拆分。回归:`scripts/company-test.py`(33 项)。

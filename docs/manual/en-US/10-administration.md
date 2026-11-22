@@ -17,6 +17,14 @@ The organization structure maintains companies and departments as a tree.
 
 The department head acts as the approver in the first step of the expense flow, so maintain it accurately. Update it promptly when people leave or transfer, otherwise approvers cannot be found.
 
+## Multiple Companies and Industries
+
+- When adding a company, tick the industries it runs (Engineering, Trading, Manufacturing, Retail). The left navigation and All apps only show features of the current company's industries; if none is ticked, everything is shown.
+- A new company gets its own default ledger automatically; vouchers from its documents are posted to that ledger.
+- People who can enter several companies (a secondary position in another company, or the super administrator) switch the current company at the left of the top bar. Document lists, ledgers, vouchers, cash journals, AR/AP aging and the Data Center then show only that company, and new documents belong to your department in that company.
+- Documents you submitted or took part in can still be opened from another company.
+- Partners, items, projects and accounts are shared across the group; document numbers run group-wide.
+
 ## User Management
 
 | Operation | Description |

@@ -11,6 +11,12 @@ import { WorkflowService } from '../workflow/workflow.service';
 const favSchema = z.object({ codes: z.array(z.string().max(64)).max(30) });
 const DEFAULT_FAVS = ['expense-claim', 'todo', 'launch', 'mine', 'theme'];
 
+/**
+ * 敏感功能:没权限时连入口都不显示(不出现在「全部应用」的上锁列表里)。
+ * ponytail: 写死的前缀清单;需要按公司调整时改为系统设置项
+ */
+const SENSITIVE_PERMS = ['system:', 'payroll:', 'hr:payroll', 'hr:employee', 'finance:voucher', 'finance:settings', 'finance:cashier', 'data:center'];
+
 @Controller('workbench')
 class WorkbenchController {
   constructor(
@@ -23,12 +29,16 @@ class WorkbenchController {
   async catalog(@CurrentUser() u: AuthUser) {
     const { categories, apps } = this.registry.catalog();
     const visible = apps.filter((a) => !a.perm || hasPerm(u, a.perm));
+    // 未开通的功能也列出(灰显上锁,可在工作台申请开通);敏感功能没权限就完全不显示
+    const locked = apps
+      .filter((a) => a.status === 'ready' && a.perm && !hasPerm(u, a.perm) && !SENSITIVE_PERMS.some((p) => a.perm!.startsWith(p)))
+      .map((a) => ({ ...a, locked: true }));
     const pref = await this.prisma.userPref.findUnique({ where: { userId_key: { userId: u.id, key: 'favorites' } } });
     const favorites = ((pref?.value as string[] | undefined) ?? DEFAULT_FAVS).filter((c) => visible.some((a) => a.code === c));
     return {
       favorites,
       categories: categories
-        .map((c) => ({ ...c, apps: visible.filter((a) => a.category === c.code) }))
+        .map((c) => ({ ...c, apps: [...visible, ...locked].filter((a) => a.category === c.code) }))
         .filter((c) => c.apps.length),
     };
   }

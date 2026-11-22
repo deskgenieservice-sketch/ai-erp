@@ -85,6 +85,8 @@ export class ExpenseModule implements OnModuleInit {
       nameEn: 'Expense Claim',
       prefix: 'BX',
       createRoute: '/expense/claims/new',
+      createPerm: 'expense:claim:create',
+      companyOf: async (db, id) => (await db.expenseClaim.findUnique({ where: { id }, select: { companyId: true } }))?.companyId ?? null,
       launchGroup: { code: 'finance', nameZh: '财务部', nameEn: 'Finance', color: '#13c2c2' },
       onWorkflowFinished: (db, id, r) => this.svc.onWorkflowFinished(db, id, r),
       describeForAi: (id, lang) => this.svc.describeForAi(id, lang),

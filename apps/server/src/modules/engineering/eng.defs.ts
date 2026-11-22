@@ -15,6 +15,7 @@ import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { BizException } from '../../common/http';
 import { generateCode } from '../../core/code-rules';
+import { companyOfDept } from '../../core/org';
 import { DocDef, DocRecord, FieldMeta, PushTarget, SectionMeta } from '../docengine/doc-def';
 import { issueCost, lockStock, stockBalance, unitCostOf } from '../trade/stock-cost';
 import { ATT, BID_RESULT_STAGE, contractAttachments, INSPECT_STAGE, ISSUE_STAGE, LEAVE_BACK_STAGE, OWNER_CONFIRM_STAGE, OWNER_REPLY_STAGE, PAY_ATTACHMENTS, PAY_STAGE, POA_ISSUE_STAGE, POD_STAGE, RECEIVE_FUND_STAGE, SIGN_STAGE, SUB_CONFIRM_STAGE, TRIP_BACK_STAGE, TRIP_READY_STAGE } from '../docengine/stage-kits';
@@ -157,11 +158,14 @@ export const projectSetup: DocDef = {
       });
     }
     if (d.independentBook) {
-      const parent = await db.accountBook.findFirst({ where: { isDefault: true } });
+      // 挂到立项部门所属公司的默认帐套下
+      const companyId = await companyOfDept(db, String(d.deptId));
+      const parent = (companyId && (await db.accountBook.findFirst({ where: { companyId, type: 'company', isDefault: true } })))
+        || (await db.accountBook.findFirst({ where: { isDefault: true }, orderBy: { createdAt: 'asc' } }));
       await db.accountBook.create({
         data: {
           code, nameZh: `${d.projectNameZh}(项目帐套)`, nameEn: `${d.projectNameEn} (Project Ledger)`, type: 'project',
-          projectId: project.id, parentId: parent?.id ?? null, startPeriod: (d.docDate as Date).toISOString().slice(0, 7),
+          projectId: project.id, parentId: parent?.id ?? null, companyId: parent?.companyId ?? companyId, startPeriod: (d.docDate as Date).toISOString().slice(0, 7),
         },
       });
     }

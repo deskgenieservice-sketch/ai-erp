@@ -4,15 +4,22 @@
 // ============================================================
 import { Injectable } from '@nestjs/common';
 import type { Db } from '../common/prisma';
+import { bizTodayDate } from './biz-date';
+
+/** 在任条件:已开始、未到截止日(截止日当天仍在任) */
+export function activeHoldWhere(today = bizTodayDate()) {
+  return { startDate: { lte: today }, OR: [{ endDate: null }, { endDate: { gte: today } }] };
+}
 
 @Injectable()
 export class OrgService {
   /**
    * 按任职岗位同步「岗位带出」的角色(UserRole.source = 'position'):
    * 增加岗位要求但尚未拥有的角色、删除不再需要的岗位角色;手工分配的角色不动(手工优先)。
+   * 只算在任的岗位(兼岗 / 临时授权未开始或已过截止日的不带出角色)。
    */
   async syncPositionRoles(db: Db, userId: string) {
-    const holds = await db.userPosition.findMany({ where: { userId, position: { isActive: true } }, include: { position: { select: { roleCodes: true } } } });
+    const holds = await db.userPosition.findMany({ where: { userId, position: { isActive: true }, ...activeHoldWhere() }, include: { position: { select: { roleCodes: true } } } });
     const codes = [...new Set(holds.flatMap((h) => h.position.roleCodes))];
     const wanted = codes.length ? await db.role.findMany({ where: { code: { in: codes } }, select: { id: true } }) : [];
     const wantedIds = new Set(wanted.map((r) => r.id));
@@ -50,6 +57,21 @@ export class OrgService {
     });
     await db.user.update({ where: { id: userId }, data: { position: pos.nameZh } });
     await this.syncPositionRoles(db, userId);
+  }
+
+  /**
+   * 兼岗 / 临时授权按日期生效与到期(定时任务每小时调用):
+   * 截止日已过的任职解除(主岗不受影响,主岗变动走人事单据);今天开始的任职带出角色。
+   */
+  async applyHoldDates(db: Db) {
+    const today = bizTodayDate();
+    const expired = await db.userPosition.findMany({ where: { isPrimary: false, endDate: { lt: today } }, select: { userId: true, positionId: true } });
+    if (expired.length) await db.userPosition.deleteMany({ where: { isPrimary: false, endDate: { lt: today } } });
+    // 近 2 天开始的任职也补一次同步(防止某次定时任务没跑到)
+    const started = await db.userPosition.findMany({ where: { startDate: { gte: new Date(today.getTime() - 2 * 864e5), lte: today } }, select: { userId: true } });
+    const users = [...new Set([...expired.map((e) => e.userId), ...started.map((s) => s.userId)])];
+    for (const u of users) await this.syncPositionRoles(db, u);
+    return { expired, synced: users.length };
   }
 
   /** 解除全部任职(离职) */
@@ -100,4 +122,16 @@ export class OrgService {
     }
     return null;
   }
+}
+
+/** 部门所属公司(沿上级找第一个 type=company 的组织);在事务内也可用 */
+export async function companyOfDept(db: Db, deptId: string | null): Promise<string | null> {
+  let id = deptId;
+  for (let i = 0; id && i < 20; i++) {
+    const o = await db.org.findUnique({ where: { id }, select: { id: true, type: true, parentId: true } });
+    if (!o) return null;
+    if (o.type === 'company') return o.id;
+    id = o.parentId;
+  }
+  return null;
 }

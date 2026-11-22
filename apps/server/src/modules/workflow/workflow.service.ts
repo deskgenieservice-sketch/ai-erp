@@ -9,7 +9,7 @@
 // ============================================================
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { AuthUser } from '../../common/auth';
+import { AuthUser, hasPerm } from '../../common/auth';
 import { BizException } from '../../common/http';
 import { Db, PrismaService } from '../../common/prisma';
 import { DocAccessService } from '../../core/doc-access';
@@ -752,10 +752,12 @@ export class WorkflowService {
 
 
   /** 流程中心「业务发起」:按注册的单据类型分组 */
-  launchGroups() {
+  /** 业务发起:只列本人有权新建的单据 */
+  launchGroups(user: AuthUser) {
     const groups = new Map<string, { code: string; nameZh: string; nameEn: string; color: string; items: unknown[] }>();
     for (const d of this.registry.listDocTypes()) {
       if (!d.launchGroup || !d.createRoute) continue;
+      if (d.createPerm && !hasPerm(user, d.createPerm)) continue;
       const g = groups.get(d.launchGroup.code) ?? { ...d.launchGroup, items: [] };
       g.items.push({ docType: d.code, nameZh: d.nameZh, nameEn: d.nameEn, route: d.createRoute, status: 'ready' });
       groups.set(d.launchGroup.code, g);

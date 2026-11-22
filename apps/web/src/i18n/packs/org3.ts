@@ -1,0 +1,19 @@
+// 组织开通行业 + 兼岗起止日期
+export default {
+  'zh-CN': {
+    org3: {
+      industries: '开通行业', industry_engineering: '工程', industry_trade: '贸易', industry_manufacturing: '制造', industry_retail: '零售',
+      companyHint: '新建公司时会自动建立该公司的默认帐套;未勾选行业时显示全部行业的功能',
+      startDate: '开始日期', endDate: '截止日期', endDatePh: '长期', until: '至', expired: '已过期',
+      dateRangeErr: '截止日期不能早于开始日期',
+    },
+  },
+  'en-US': {
+    org3: {
+      industries: 'Industries', industry_engineering: 'Engineering', industry_trade: 'Trading', industry_manufacturing: 'Manufacturing', industry_retail: 'Retail',
+      companyHint: 'A default ledger is created automatically for a new company; if no industry is ticked, features of all industries are shown',
+      startDate: 'Start date', endDate: 'End date', endDatePh: 'Open-ended', until: 'until', expired: 'Expired',
+      dateRangeErr: 'End date cannot be earlier than start date',
+    },
+  },
+};

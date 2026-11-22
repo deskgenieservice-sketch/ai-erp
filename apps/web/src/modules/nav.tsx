@@ -5,12 +5,13 @@
 //   - 空间尽量概括,只放 7 个;行业板块(工程、贸易,以后的制造、零售)挂在「业务」下面
 //   - 空间下第一层是板块(可折叠),板块内按业务流程先后排,可用 group 加阶段小标题
 //   - 部门不作为菜单层级,由权限决定每个人能看到什么;一个空间里没有可见页面就整块隐藏
+//   - 行业板块 / 行业专属页面标 industry,按当前公司开通的行业显示(公司未设置行业时全部显示)
 // 新增页面:在对应空间 / 板块里加一行即可,路由仍在 modules/index.tsx 注册
 // ============================================================
 import {
   AccountBookOutlined, ApartmentOutlined, AppstoreOutlined, BarChartOutlined, BuildOutlined, CalculatorOutlined,
   CheckSquareOutlined, ControlOutlined, DashboardOutlined, DatabaseOutlined, FileDoneOutlined, GlobalOutlined, HddOutlined,
-  HomeOutlined, InboxOutlined, LineChartOutlined, MessageOutlined, PayCircleOutlined, PieChartOutlined, ProfileOutlined,
+  HomeOutlined, InboxOutlined, KeyOutlined, LineChartOutlined, MessageOutlined, PayCircleOutlined, PieChartOutlined, ProfileOutlined,
   QuestionCircleOutlined, ReadOutlined, RiseOutlined, RobotOutlined, SafetyCertificateOutlined, SendOutlined,
   SettingOutlined, ShoppingCartOutlined, TeamOutlined, UserOutlined, WalletOutlined,
 } from '@ant-design/icons';
@@ -26,6 +27,8 @@ export interface MenuDef {
   match?: string[];
   /** true:渲染为阶段小标题(不可折叠),children 为该阶段的页面 */
   group?: boolean;
+  /** 所属行业(engineering / trade / manufacturing / retail):当前公司未开通该行业时整项隐藏 */
+  industry?: string;
   children?: MenuDef[];
 }
 
@@ -53,7 +56,8 @@ const md = (entity: string, labelKey: string): MenuDef =>
 const page = (path: string, labelKey: string, perm?: string, extra?: Partial<MenuDef>): MenuDef =>
   ({ key: path, labelKey, path, perm, ...extra });
 const group = (key: string, labelKey: string, children: MenuDef[]): MenuDef => ({ key, labelKey, group: true, children });
-const board = (key: string, labelKey: string, icon: ReactNode, children: MenuDef[]): MenuDef => ({ key, labelKey, icon, children });
+const board = (key: string, labelKey: string, icon: ReactNode, children: MenuDef[], industry?: string): MenuDef => ({ key, labelKey, icon, children, industry });
+const only = (industry: string, m: MenuDef): MenuDef => ({ ...m, industry });
 
 const VOUCHER = 'finance:voucher:view';
 
@@ -70,6 +74,8 @@ export const NAV: SpaceDef[] = [
       // 待办 / 已办 / 我的申请 / 待阅 / 未完成填报 / 审批代理 都是流程中心里的页签
       page('/flow/todo', 'menu.flow', undefined, { icon: <CheckSquareOutlined />, match: ['/flow/', '/drafts/'] }),
       page('/payroll/my', 'payroll.menuMy', undefined, { icon: <WalletOutlined /> }),
+      // 申请开通未授权的功能(临时兼任岗位),也可在「全部应用」点上锁的功能直接申请
+      page('/biz/perm_request', 'nav.permRequest', 'iam:permreq:view', { icon: <KeyOutlined /> }),
     ],
   },
   {
@@ -78,8 +84,8 @@ export const NAV: SpaceDef[] = [
       // 签约之前:客户、投标、报价
       board('market', 'nav.market', <RiseOutlined />, [
         md('partner', 'menu.mdPartner'),
-        doc('bid', 'eng:bid'),
-        doc('quotation', 'trade:qt'),
+        only('engineering', doc('bid', 'eng:bid')),
+        only('trade', doc('quotation', 'trade:qt')),
       ]),
       board('eng', 'menu.engineering', <BuildOutlined />, [
         group('eng-biz', 'nav.engBiz', [
@@ -104,11 +110,11 @@ export const NAV: SpaceDef[] = [
           page('/eng/relations', 'menu.projectRelations', 'eng:dashboard:view'),
           md('project', 'menu.mdProject'),
         ]),
-      ]),
+      ], 'engineering'),
       board('trade', 'nav.trade', <GlobalOutlined />, [
         doc('sales_contract', 'trade:sc'),
         doc('delivery_note', 'trade:dn'),
-      ]),
+      ], 'trade'),
       // 各行业共用:采购与库存
       board('supply', 'nav.supply', <ShoppingCartOutlined />, [
         doc('purchase_requisition', 'trade:pq'),
@@ -233,12 +239,17 @@ export const NAV: SpaceDef[] = [
   },
 ];
 
-/** 按权限过滤菜单树:没有可见子项的板块 / 阶段整块去掉 */
-export function visibleMenus(list: MenuDef[], can: (perm: string) => boolean): MenuDef[] {
+/** 行业是否开通:公司未设置行业(空)视为全部开通 */
+export const industryOn = (industry: string | undefined, industries: string[] | undefined) =>
+  !industry || !industries?.length || industries.includes(industry);
+
+/** 按权限与当前公司开通的行业过滤菜单树:没有可见子项的板块 / 阶段整块去掉 */
+export function visibleMenus(list: MenuDef[], can: (perm: string) => boolean, industries?: string[]): MenuDef[] {
   return list.flatMap((m) => {
     if (m.perm && !can(m.perm)) return [];
+    if (!industryOn(m.industry, industries)) return [];
     if (!m.children) return [m];
-    const children = visibleMenus(m.children, can);
+    const children = visibleMenus(m.children, can, industries);
     return children.length ? [{ ...m, children }] : [];
   });
 }
@@ -258,6 +269,8 @@ export interface NavSection {
   titleKeys: string[];
   /** 与左侧导航一致的排序值 */
   order: number;
+  /** 该入口所属行业(行业板块或行业专属页面) */
+  industry?: string;
 }
 
 /**
@@ -272,13 +285,14 @@ export function navSection(path: string): NavSection | undefined {
       const isBoard = !!top.children && !top.group;
       for (const m of leafItems([top])) {
         if (!m.path || !under(p, m.path) || m.path.length <= (best?.len ?? -1)) continue;
+        const industry = m.industry ?? top.industry ?? industryInside(top, m);
         best = isBoard
-          ? { key: `${s.key}.${top.key}`, titleKeys: [s.labelKey, top.labelKey], order: i * 100 + j, len: m.path.length }
-          : { key: s.key, titleKeys: [s.titleKey], order: i * 100, len: m.path.length };
+          ? { key: `${s.key}.${top.key}`, titleKeys: [s.labelKey, top.labelKey], order: i * 100 + j, len: m.path.length, industry }
+          : { key: s.key, titleKeys: [s.titleKey], order: i * 100, len: m.path.length, industry };
       }
     });
   });
-  if (best) return { key: best.key, titleKeys: best.titleKeys, order: best.order };
+  if (best) return { key: best.key, titleKeys: best.titleKeys, order: best.order, industry: best.industry };
   // 菜单项的附加归属(如 /flow/done 归「流程中心」)
   for (const [i, s] of NAV.entries()) {
     for (const [j, top] of (s.menus ?? []).entries()) {
@@ -292,13 +306,28 @@ export function navSection(path: string): NavSection | undefined {
   return i >= 0 ? { key: NAV[i].key, titleKeys: [NAV[i].titleKey], order: i * 100 } : undefined;
 }
 
-/** 按导航分组,组的顺序与左侧导航一致;归不了类的放最后「其他」 */
-export function groupByNav<T>(items: T[], pathOf: (x: T) => string | undefined): { section: NavSection; items: T[] }[] {
+/** 菜单项在某棵子树里时,取路径上最近的 industry(阶段分组等中间层) */
+function industryInside(root: MenuDef, leaf: MenuDef): string | undefined {
+  const walk = (m: MenuDef, inherited?: string): string | undefined | null => {
+    const ind = m.industry ?? inherited;
+    if (m === leaf) return ind ?? null;
+    for (const c of m.children ?? []) {
+      const r = walk(c, ind);
+      if (r !== undefined) return r;
+    }
+    return undefined;
+  };
+  return walk(root) ?? undefined;
+}
+
+/** 按导航分组,组的顺序与左侧导航一致;归不了类的放最后「其他」;当前公司未开通的行业入口不列出 */
+export function groupByNav<T>(items: T[], pathOf: (x: T) => string | undefined, industries?: string[]): { section: NavSection; items: T[] }[] {
   const other: NavSection = { key: 'other', titleKeys: ['nav.other'], order: 1e6 };
   const map = new Map<string, { section: NavSection; items: T[] }>();
   for (const x of items) {
     const path = pathOf(x);
     const section = (path && navSection(path)) || other;
+    if (!industryOn(section.industry, industries)) continue;
     if (!map.has(section.key)) map.set(section.key, { section, items: [] });
     map.get(section.key)!.items.push(x);
   }

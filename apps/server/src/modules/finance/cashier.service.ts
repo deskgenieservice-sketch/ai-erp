@@ -14,6 +14,7 @@ import { z } from 'zod';
 import { AuthUser } from '../../common/auth';
 import { BizException } from '../../common/http';
 import { PrismaService } from '../../common/prisma';
+import { companyBookWhere } from '../../core/request-context';
 import { AuditService } from '../../core/core.module';
 import { GlService } from './gl.service';
 import { POSTED } from './pl-closing';
@@ -56,10 +57,10 @@ export class CashierService {
     return b;
   }
 
-  /** 该资金账户的日记账分录条件:科目 + 币种 + 已过账(全部启用帐套;停用的帐套不计入) */
+  /** 该资金账户的日记账分录条件:科目 + 币种 + 已过账(当前公司的启用帐套;停用的帐套不计入) */
   private journalWhere(b: Bank, range: { from?: string; to?: string; before?: string } = {}): Prisma.VoucherLineWhereInput {
     const date = range.before ? { lt: toDate(range.before) } : { ...(range.from ? { gte: toDate(range.from) } : {}), ...(range.to ? { lte: toDate(range.to) } : {}) };
-    return { accountCode: b.glAccountCode, currency: b.currency, voucher: { status: { in: POSTED }, voucherDate: date, book: { isActive: true } } };
+    return { accountCode: b.glAccountCode, currency: b.currency, voucher: { status: { in: POSTED }, voucherDate: date, book: { isActive: true, ...companyBookWhere() } } };
   }
 
   /** 原币余额(按借贷方向分别汇总原币) */

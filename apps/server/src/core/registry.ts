@@ -84,6 +84,10 @@ export interface DocTypeDef {
   launchGroup?: { code: string; nameZh: string; nameEn: string; color: string };
   /** 新建页路由(业务发起入口) */
   createRoute?: string;
+  /** 新建所需权限点(业务发起只列有权新建的单据) */
+  createPerm?: string;
+  /** 单据所属公司(凭证按公司记入该公司的帐套);不提供时记默认帐套 */
+  companyOf?: (db: Db, docId: string) => Promise<string | null>;
   /** 审批结果回调(审批环节全部通过 / 驳回 / 撤回),在审批流的同一个事务里执行;之后可能还有经办 / 备案节点 */
   onWorkflowFinished?: (db: Db, docId: string, result: WfResult) => Promise<void>;
   /**

@@ -15,6 +15,7 @@ import { createHmac } from 'node:crypto';
 import ExcelJS from 'exceljs';
 import { BizException } from '../../common/http';
 import { PrismaService } from '../../common/prisma';
+import { companyBookWhere } from '../../core/request-context';
 import { GlService, prevPeriod } from './gl.service';
 import { ASSIGNABLE_CF_CODES, CF_ITEMS, CASH_PREFIXES, cashFlowItemFor, DEFAULT_CASH_FLOW_MAP, isCashAccount } from './cash-flow';
 import { PL_CATEGORIES, POSTED } from './pl-closing';
@@ -482,7 +483,7 @@ export class StatementsService {
     const ifrs = standard === 'ifrs';
     const [bs, is, cf, book, base] = await Promise.all([
       this.balanceSheet(bookId, p, includeChildren, standard, presentCurrency), this.incomeStatement(bookId, p, includeChildren, standard, presentCurrency), this.cashFlow(bookId, p, includeChildren, standard, presentCurrency),
-      this.prisma.accountBook.findUnique({ where: { id: bookId } }), this.prisma.currency.findFirst({ where: { isBase: true } }),
+      this.prisma.accountBook.findFirst({ where: { id: bookId, ...companyBookWhere() } }), this.prisma.currency.findFirst({ where: { isBase: true } }),
     ]);
     const baseCode = base?.code ?? 'CNY';
     const shown = ifrs && bs.presentCurrency ? bs.presentCurrency : baseCode;
@@ -514,7 +515,7 @@ export class StatementsService {
   // ---------------- 报送包(预留给上级 / 集团报送)----------------
 
   async reportPackage(bookId: string, p: string, includeChildren: boolean, standard: Standard = 'cas', presentCurrency?: string) {
-    const book = await this.prisma.accountBook.findUnique({ where: { id: bookId } });
+    const book = await this.prisma.accountBook.findFirst({ where: { id: bookId, ...companyBookWhere() } });
     if (!book) throw new BizException('common.notFound', 404);
     const [tb, bs, is, cf, base] = await Promise.all([
       this.gl.summary({ bookId, from: p, to: p, includeChildren }), this.balanceSheet(bookId, p, includeChildren, standard, presentCurrency),

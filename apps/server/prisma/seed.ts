@@ -16,7 +16,7 @@ const D = (n: number) => new Prisma.Decimal(n);
 
 // ---------------- 角色 ----------------
 // 员工可发起的申请:报销、差旅、借款、业务支付、保证金,以及行政 / 人事 / 法务申请
-const EMP = ['expense:claim:view', 'expense:claim:create', 'kb:view', 'ask:use', ...['finance:travel', 'finance:loan', 'finance:payreq', 'finance:deposit', 'oa:seal', 'oa:supplies', 'oa:asset', 'hr:leave', 'hr:trip', 'hr:hiring', 'legal:contract', 'legal:poa'].flatMap((p) => [`${p}:view`, `${p}:create`])];
+const EMP = ['expense:claim:view', 'expense:claim:create', 'kb:view', 'ask:use', 'iam:permreq:view', 'iam:permreq:create', ...['finance:travel', 'finance:loan', 'finance:payreq', 'finance:deposit', 'oa:seal', 'oa:supplies', 'oa:asset', 'hr:leave', 'hr:trip', 'hr:hiring', 'legal:contract', 'legal:poa'].flatMap((p) => [`${p}:view`, `${p}:create`])];
 // 人事单据:入职 / 调岗 / 离职
 const HR_DOCS_ALL = ['hr:onboard', 'hr:transfer', 'hr:resign'].flatMap((p) => [`${p}:view`, `${p}:create`]);
 const FIN_ALL = ['finance:voucher:view', 'finance:voucher:manage', 'finance:settings', 'finance:cashier', 'finance:asset:view', 'finance:asset:create'];
@@ -83,7 +83,7 @@ async function main() {
   // —— 组织 ——
   const company = await prisma.org.upsert({
     where: { code: 'HQ' }, update: {},
-    create: { code: 'HQ', type: 'company', nameZh: '示例国际工程贸易有限公司', nameEn: 'Demo International Engineering & Trading Co., Ltd.' },
+    create: { code: 'HQ', type: 'company', industries: ['engineering', 'trade'], nameZh: '示例国际工程贸易有限公司', nameEn: 'Demo International Engineering & Trading Co., Ltd.' },
   });
   const deptDefs = [
     { code: 'ENG', nameZh: '海外工程部', nameEn: 'Overseas Engineering Dept.', sort: 1, parent: 'HQ' },
@@ -247,6 +247,15 @@ async function main() {
   for (const [docType, nameZh, nameEn, steps] of tradeFlows) {
     await prisma.wfDefinition.upsert({ where: { docType }, update: {}, create: { docType, nameZh, nameEn, steps: steps as Prisma.InputJsonValue } });
   }
+
+  // —— 审批流:权限申请 = 部门负责人 → 安全管理员 ——
+  await prisma.wfDefinition.upsert({
+    where: { docType: 'perm_request' }, update: {},
+    create: {
+      docType: 'perm_request', nameZh: '权限申请审批', nameEn: 'Access Request Approval',
+      steps: [leader, { key: 'secadmin', nameZh: '安全管理员审批', nameEn: 'Security Administrator', assignee: { type: 'role', value: 'secadmin', mode: 'any' } }] as Prisma.InputJsonValue,
+    },
+  });
 
   // —— 审批流:报销单 = 部门负责人 → 财务审核 ——
   await prisma.wfDefinition.upsert({
@@ -413,7 +422,7 @@ async function seedFinance() {
 
   await prisma.accountBook.upsert({
     where: { code: 'HQ' }, update: {},
-    create: { code: 'HQ', nameZh: '公司本部帐套', nameEn: 'Head Office Ledger', type: 'company', isDefault: true, startPeriod: '2026-01' },
+    create: { code: 'HQ', nameZh: '公司本部帐套', nameEn: 'Head Office Ledger', type: 'company', isDefault: true, companyId: (await prisma.org.findUnique({ where: { code: 'HQ' } }))?.id, startPeriod: '2026-01' },
   });
 
   // —— 资金账户:每币种一个银行户对应 1002(同币种多户时请建 1002.xx 明细科目),现金对应 1001 ——

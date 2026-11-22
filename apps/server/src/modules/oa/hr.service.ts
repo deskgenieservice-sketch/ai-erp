@@ -176,7 +176,7 @@ export class HrService {
     // 外层事务只持有 advisory lock(多实例只跑一份);每张单据各自一个事务,一张出错(如目标岗位已被删)只记日志跳过,不拖累其他单
     return this.prisma.$transaction(async (lockTx) => {
       const [{ locked }] = await lockTx.$queryRaw<{ locked: boolean }[]>`SELECT pg_try_advisory_xact_lock(hashtext('hr-apply-due')) AS locked`;
-      if (!locked) return { transfers: 0, resigns: 0, failed: 0 };
+      if (!locked) return { transfers: 0, resigns: 0, failed: 0, expiredHolds: 0 };
       const now = today();
       let transfers = 0;
       let resigns = 0;
@@ -200,8 +200,18 @@ export class HrService {
           this.logger.warn(`resignation ${r.docNo} not applied: ${e instanceof Error ? e.message.split('\n').pop() : e}`);
         }
       }
-      if (transfers || resigns || failed) this.logger.log(`applied ${transfers} transfers, ${resigns} resignations, ${failed} failed`);
-      return { transfers, resigns, failed };
+      // 兼岗 / 临时授权:到期卸任、到开始日带出角色
+      let expiredHolds = 0;
+      try {
+        const r = await this.prisma.$transaction((tx) => this.org.applyHoldDates(tx));
+        expiredHolds = r.expired.length;
+        for (const e of r.expired) await this.audit.log(null, 'iam.position.expire', `user:${e.userId}`, { positionId: e.positionId });
+      } catch (e) {
+        failed++;
+        this.logger.warn(`position hold dates not applied: ${e instanceof Error ? e.message.split('\n').pop() : e}`);
+      }
+      if (transfers || resigns || failed || expiredHolds) this.logger.log(`applied ${transfers} transfers, ${resigns} resignations, ${expiredHolds} expired holds, ${failed} failed`);
+      return { transfers, resigns, failed, expiredHolds };
     }, { timeout: 120_000 });
   }
 }

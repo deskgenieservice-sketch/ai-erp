@@ -38,6 +38,10 @@ The Workbench home ("Work → Home") shows only "Frequently Used" applications b
 
 If you need an application but cannot see it, you may lack permission. See the Permissions guide.
 
+## Locked Features
+
+In "All apps", features you cannot use are grey and marked "Locked". Click one to request access; see "Permissions & Security → Requesting Access to a Feature".
+
 ## Personal Card
 
 On the right side of the Workbench is your personal card. It shows your name and four live counters:

@@ -54,6 +54,21 @@ The responsibilities do not overlap. For example, the system administrator canno
 - After 5 consecutive incorrect attempts, the account is locked for 15 minutes.
 - After an administrator resets your password, old login sessions become invalid and you must sign in again with the new password.
 
+## Multiple Positions and Temporary Access
+
+- By default you use the features of your department and position; each position carries default roles, and roles decide which features you can use.
+- To hold a position in another department long term, HR or an administrator adds it under the user's positions in "Settings → Organization & Access → Users", optionally with start and end dates (no end date = long term).
+- Secondary positions follow their dates: roles are not granted before the start date, and after the end date the position and its roles are removed automatically (checked hourly).
+- The department of a secondary position counts as your department: you can submit documents under it and see its data within your data scope.
+
+## Requesting Access to a Feature
+
+1. On the Work home page click "All apps". Features you cannot use are grey and marked "Locked". Sensitive features (payroll, ledger, system settings) are not shown at all.
+2. Click a locked feature, choose a position that grants it, enter the period (at most one year) and a reason, then submit.
+3. Approval: department head → security administrator.
+4. Once approved you hold the selected position for the period and get its features; access ends automatically. Requests are listed under "Work → Access Requests".
+5. If no position is offered, no position grants that feature yet; contact the system administrator.
+
 ## What to Do If You Cannot See a Menu or Data
 
 1. Confirm that you are using the correct account.

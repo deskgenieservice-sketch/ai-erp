@@ -1,5 +1,5 @@
 // 工作台:常用应用 + 分类应用(对应样例「工作台 / 我的应用」)+ 右侧个人信息与我的单据
-import { SearchOutlined, StarFilled, StarOutlined } from '@ant-design/icons';
+import { LockOutlined, SearchOutlined, StarFilled, StarOutlined } from '@ant-design/icons';
 import { App, Avatar, Button, Card, Col, Empty, Input, Row, Skeleton, Tag, Tooltip, Typography } from 'antd';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -10,6 +10,7 @@ import { AppIcon } from '../../components/AppIcon';
 import { FlowStatusTag } from '../../components/StatusTag';
 import { DOC_ROUTES } from '..';
 import { groupByNav } from '../nav';
+import { AccessRequestModal } from './AccessRequestModal';
 import { dateTime, money, Named, pickName } from '../../utils/format';
 import { useApi } from '../../utils/useApi';
 
@@ -21,6 +22,9 @@ export interface AppEntry extends Named {
   route?: string;
   status: 'ready' | 'planned';
   phase?: string;
+  perm?: string;
+  /** 未开通:灰显上锁,点击申请 */
+  locked?: boolean;
 }
 export interface Catalog {
   favorites: string[];
@@ -43,6 +47,7 @@ export default function WorkbenchPage() {
   const [managing, setManaging] = useState(false);
   // 首页只放常用应用;各业务入口在左侧导航。搜索、管理常用或点「全部应用」时才列出全部
   const [showAll, setShowAll] = useState(false);
+  const [requesting, setRequesting] = useState<AppEntry | null>(null);
   const expanded = showAll || managing || !!q.trim();
 
   const allApps = useMemo(() => catalog.data?.categories.flatMap((c) => c.apps) ?? [], [catalog.data]);
@@ -51,6 +56,7 @@ export default function WorkbenchPage() {
   const match = (a: AppEntry) => !q || a.nameZh.includes(q) || a.nameEn.toLowerCase().includes(q.toLowerCase());
 
   const open = (a: AppEntry) => {
+    if (a.locked) return setRequesting(a);
     if (managing) return toggleFav(a);
     if (a.status === 'ready' && a.route) navigate(a.route);
     else message.info(t('common.plannedTip', { phase: a.phase }));
@@ -63,7 +69,7 @@ export default function WorkbenchPage() {
   };
 
   const Tile = ({ a }: { a: AppEntry }) => {
-    const planned = a.status === 'planned';
+    const planned = a.status === 'planned' || !!a.locked;
     const isFav = favs.includes(a.code);
     return (
       <div
@@ -76,9 +82,13 @@ export default function WorkbenchPage() {
         <AppIcon name={a.icon} color={a.color} muted={planned} />
         <div className="min-w-0">
           <div className="truncate" style={{ fontSize: 14, color: planned ? '#999' : '#333' }}>{pickName(a)}</div>
-          {planned && <Tag style={{ marginTop: 2, fontSize: 11, lineHeight: '16px' }}>{t('common.planned')} {a.phase}</Tag>}
+          {a.locked ? (
+            <Tooltip title={t('nav.locked')}>
+              <Tag icon={<LockOutlined />} style={{ marginTop: 2, fontSize: 11, lineHeight: '16px' }}>{t('access.lockedTag')}</Tag>
+            </Tooltip>
+          ) : planned && <Tag style={{ marginTop: 2, fontSize: 11, lineHeight: '16px' }}>{t('common.planned')} {a.phase}</Tag>}
         </div>
-        {managing && (
+        {managing && !a.locked && (
           <span className="absolute right-2 top-2" style={{ color: isFav ? '#faad14' : '#ccc' }}>
             {isFav ? <StarFilled /> : <StarOutlined />}
           </span>
@@ -102,6 +112,8 @@ export default function WorkbenchPage() {
   );
 
   return (
+    <>
+    <AccessRequestModal app={requesting} onClose={() => setRequesting(null)} />
     <Row gutter={12}>
       <Col xs={24} xl={17}>
         <Card size="small" className="mb-3" styles={{ body: { padding: 12 } }}>
@@ -135,7 +147,7 @@ export default function WorkbenchPage() {
               {favApps.filter(match).length ? grid(favApps.filter(match)) : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} />}
             </Card>
             {/* 全部应用按左侧导航的 空间 / 板块 分组,与菜单同一套分类 */}
-            {expanded && groupByNav(allApps.filter(match), (a) => a.route).map(({ section, items }) => (
+            {expanded && groupByNav(allApps.filter(match), (a) => a.route, me?.company?.industries).map(({ section, items }) => (
               <Card key={section.key} size="small" className="mb-3" title={section.titleKeys.map((k) => t(k)).join(' · ')}>
                 {grid(items)}
               </Card>
@@ -193,5 +205,6 @@ export default function WorkbenchPage() {
         </Card>
       </Col>
     </Row>
+    </>
   );
 }

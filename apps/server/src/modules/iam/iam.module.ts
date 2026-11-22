@@ -20,9 +20,11 @@ import { passwordSchema } from '../auth/auth.module';
 import { DocEngineService } from '../docengine/doc-engine.service';
 import { ENTITIES } from '../masterdata/entities';
 import { STOCK_FIELD_RESOURCE } from '../trade/stock-cost';
+import { OrgService } from '../../core/org';
+import { buildPermRequestDef } from './perm-request.defs';
 import { DirectoryController, EmployeeDocController, PositionController, SealController } from './org-extra';
 import { ReminderService } from '../collab/reminders';
-import { bizTodayDate } from '../../core/biz-date';
+import { bizToday, bizTodayDate } from '../../core/biz-date';
 
 const DATA_SCOPES = ['self', 'dept', 'deptTree', 'company', 'all', 'custom', 'project'] as const;
 const code = z.string().trim().min(1).max(40).regex(/^[A-Za-z0-9_-]+$/, 'letters, digits, _ or -');
@@ -44,6 +46,8 @@ const orgSchema = z.object({
   nameZh,
   nameEn,
   type: z.enum(['company', 'dept']),
+  /** 公司开通的行业(部门忽略) */
+  industries: z.array(z.enum(['engineering', 'trade', 'manufacturing', 'retail'])).max(4).default([]),
   parentId: z.string().nullish(),
   leaderId: z.string().nullish(),
   sort: z.number().int().min(0).max(9999).default(0),
@@ -71,7 +75,20 @@ class OrgController {
   @Post()
   @RequirePerm('system:org:manage')
   async create(@CurrentUser() u: AuthUser, @Body(new ZodPipe(orgSchema)) dto: z.infer<typeof orgSchema>) {
-    const row = await this.prisma.org.create({ data: { ...dto, parentId: dto.parentId ?? null, leaderId: dto.leaderId ?? null } });
+    const row = await this.prisma.$transaction(async (tx) => {
+      const org = await tx.org.create({ data: { ...dto, industries: dto.type === 'company' ? dto.industries : [], parentId: dto.parentId ?? null, leaderId: dto.leaderId ?? null } });
+      // 新公司自动建默认帐套(每家公司独立记账);编码与公司相同,重名时加后缀
+      if (dto.type === 'company') {
+        const taken = await tx.accountBook.findUnique({ where: { code: dto.code } });
+        await tx.accountBook.create({
+          data: {
+            code: taken ? `${dto.code}-${org.id.slice(-4)}` : dto.code, nameZh: dto.nameZh, nameEn: dto.nameEn,
+            type: 'company', isDefault: true, companyId: org.id, startPeriod: bizToday().slice(0, 7),
+          },
+        });
+      }
+      return org;
+    });
     this.dataScope.invalidateOrgs();
     await this.audit.log(u.id, 'iam.org.create', `org:${row.id}`, dto);
     return row;
@@ -85,7 +102,7 @@ class OrgController {
       const subtree = await this.dataScope.descendants([id]);
       if (subtree.includes(dto.parentId)) throw new BizException('iam.orgCycle');
     }
-    const row = await this.prisma.org.update({ where: { id }, data: { ...dto, parentId: dto.parentId ?? null, leaderId: dto.leaderId ?? null } });
+    const row = await this.prisma.org.update({ where: { id }, data: { ...dto, industries: dto.type === 'company' ? dto.industries : [], parentId: dto.parentId ?? null, leaderId: dto.leaderId ?? null } });
     this.dataScope.invalidateOrgs();
     await this.audit.log(u.id, 'iam.org.update', `org:${id}`, dto);
     return row;
@@ -161,7 +178,7 @@ class UserController {
     return {
       total,
       items: rows.map(({ passwordHash: _h, roles, dept, partTimeDepts, positions, ...x }) => ({
-        positions: positions.map((p) => ({ ...p.position, isPrimary: p.isPrimary })),
+        positions: positions.map((p) => ({ ...p.position, isPrimary: p.isPrimary, startDate: p.startDate, endDate: p.endDate })),
         ...x,
         dept: dept && { id: dept.id, nameZh: dept.nameZh, nameEn: dept.nameEn },
         partTimeDepts: partTimeDepts.map((p) => ({ id: p.dept.id, nameZh: p.dept.nameZh, nameEn: p.dept.nameEn })),
@@ -420,9 +437,15 @@ class AuditController {
 
 @Module({ controllers: [OrgController, UserController, RoleController, AuditController, PositionController, DirectoryController, SealController, EmployeeDocController] })
 export class IamModule implements OnModuleInit {
-  constructor(private readonly registry: Registry, private readonly prisma: PrismaService, private readonly reminders: ReminderService) {}
+  constructor(
+    private readonly registry: Registry, private readonly prisma: PrismaService, private readonly reminders: ReminderService,
+    private readonly engine: DocEngineService, private readonly org: OrgService,
+  ) {}
 
   onModuleInit() {
+    // 权限申请单(临时兼任岗位)
+    const permReq = buildPermRequestDef(this.org);
+    this.engine.register(permReq);
     // 提醒:员工证件到期前 N 天起提醒本人与人事
     this.reminders.register({
       code: 'employee_doc_expiry', nameZh: '员工证件到期提醒', nameEn: 'Employee document expiry',
@@ -473,6 +496,8 @@ export class IamModule implements OnModuleInit {
         { code: 'system:audit', nameZh: '查看审计日志', nameEn: 'View audit log' },
         { code: 'hr:employee:manage', nameZh: '人事:岗位任职与员工证件维护', nameEn: 'HR: positions & employee documents' },
         { code: 'office:seal:manage', nameZh: '印章台账维护', nameEn: 'Manage seal register' },
+        { code: 'iam:permreq:view', nameZh: '权限申请-查看', nameEn: 'Access Request - view' },
+        { code: 'iam:permreq:create', nameZh: '权限申请-新建/提交', nameEn: 'Access Request - create & submit' },
       ],
       apps: [
         { code: 'org', category: 'system', nameZh: '组织架构', nameEn: 'Organization', icon: 'ApartmentOutlined', color: '#fa8c16', route: '/admin/orgs', status: 'ready', perm: 'system:org:manage', sort: 3 },
@@ -482,6 +507,7 @@ export class IamModule implements OnModuleInit {
         { code: 'positions', category: 'system', nameZh: '岗位管理', nameEn: 'Positions', icon: 'ClusterOutlined', color: '#fa541c', route: '/admin/positions', status: 'ready', perm: 'system:org:manage', sort: 3 },
         { code: 'seals', category: 'office', nameZh: '印章台账', nameEn: 'Seal Register', icon: 'SafetyOutlined', color: '#cf1322', route: '/office/seals', status: 'ready', sort: 20 },
         { code: 'employee-documents', category: 'office', nameZh: '员工证件', nameEn: 'Employee Documents', icon: 'IdcardOutlined', color: '#eb2f96', route: '/hr/employee-documents', status: 'ready', sort: 21 },
+        { code: 'perm_request', category: 'office', nameZh: '权限申请', nameEn: 'Access Request', icon: 'KeyOutlined', color: '#722ed1', route: '/biz/perm_request', status: 'ready', perm: 'iam:permreq:view', sort: 30 },
         { code: 'audit', category: 'system', nameZh: '审计日志', nameEn: 'Audit Log', icon: 'FileSearchOutlined', color: '#595959', route: '/admin/audit', status: 'ready', perm: 'system:audit', sort: 9 },
       ],
     });

@@ -37,7 +37,7 @@ export function SideNav() {
 
   // 按权限过滤后的空间
   const spaces = useMemo(
-    () => NAV.map((s) => ({ ...s, menus: s.menus ? visibleMenus(s.menus, can) : undefined })).filter((s) => s.path || s.menus?.length),
+    () => NAV.map((s) => ({ ...s, menus: s.menus ? visibleMenus(s.menus, can, me?.company?.industries) : undefined })).filter((s) => s.path || s.menus?.length),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [me],
   );

@@ -2,6 +2,8 @@
 // - 默认所有接口需要登录;@Public() 放行
 // - @RequirePerm('system:user:manage') 校验功能权限点;支持通配 "*"、"system:*"
 // - 令牌里带 tokenVersion,与库里不一致即失效(改密/停用/重置后旧登录立即失效)
+// - 多公司:请求头 X-Company 指定当前公司(须是本人可进入的公司,否则取主部门所属公司);
+//   deptId 为本人在当前公司的部门(主部门优先,其次兼职 / 在任岗位所在部门)
 import {
   CanActivate, createParamDecorator, ExecutionContext, Injectable, SetMetadata, UnauthorizedException,
 } from '@nestjs/common';
@@ -9,6 +11,9 @@ import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import type { Request } from 'express';
 import { BizException } from './http';
+import { DataScopeService } from '../core/datascope';
+import { bizToday } from '../core/biz-date';
+import { setCurrentCompany } from '../core/request-context';
 import { PrismaService } from './prisma';
 
 export type DataScope = 'self' | 'dept' | 'deptTree' | 'company' | 'all' | 'custom' | 'project';
@@ -24,8 +29,13 @@ export interface AuthUser {
   username: string;
   nameZh: string;
   nameEn: string;
+  /** 本人在当前公司的部门(新建单据默认挂这个部门) */
   deptId: string | null;
-  deptIds: string[]; // 主部门在前 + 兼职部门(去重)
+  deptIds: string[]; // 当前部门在前 + 主部门 + 兼职部门 + 在任岗位所在部门(去重)
+  /** 当前公司;未归属任何公司时为 null(不按公司限定) */
+  companyId: string | null;
+  /** 可切换的公司 */
+  companyIds: string[];
   roles: string[];
   permissions: string[];
   roleScopes: RoleScope[];
@@ -66,6 +76,7 @@ export class AuthGuard implements CanActivate {
     private readonly reflector: Reflector,
     private readonly jwt: JwtService,
     private readonly prisma: PrismaService,
+    private readonly dataScope: DataScopeService,
   ) {}
 
   async canActivate(ctx: ExecutionContext): Promise<boolean> {
@@ -89,19 +100,44 @@ export class AuthGuard implements CanActivate {
     // ponytail: 用户量大后加 Redis 缓存(按 userId 缓存 60s,改角色时清缓存)
     const user = await this.prisma.user.findUnique({
       where: { id: payload.sub },
-      include: { roles: { include: { role: true } }, partTimeDepts: { select: { deptId: true } } },
+      include: {
+        roles: { include: { role: true } },
+        partTimeDepts: { select: { deptId: true } },
+        positions: { select: { startDate: true, endDate: true, position: { select: { deptId: true, isActive: true } } } },
+      },
     });
     if (!user || !user.isActive || user.tokenVersion !== payload.tv) throw new BizException('auth.expired', 401);
 
+    // 在任岗位(已开始、未到期)所在部门也算本人部门:兼岗即可在该部门办事
+    const today = bizToday();
+    const posDepts = user.positions
+      .filter((p) => p.position.isActive && p.startDate.toISOString().slice(0, 10) <= today && (!p.endDate || p.endDate.toISOString().slice(0, 10) >= today))
+      .map((p) => p.position.deptId);
+    const allDepts = [...new Set([...(user.deptId ? [user.deptId] : []), ...user.partTimeDepts.map((p) => p.deptId), ...posDepts])];
+    const permissions = [...new Set(user.roles.flatMap((r) => r.role.permissions))];
+
+    // 当前公司:请求头指定且可进入 → 该公司;否则主部门所属公司
+    const companyIds = permissions.includes('*') ? await this.dataScope.allCompanies() : await this.dataScope.companiesOf(allDepts);
+    const wanted = String(req.headers['x-company'] ?? '');
+    const companyId = companyIds.includes(wanted) ? wanted : (await this.dataScope.companyOf(user.deptId)) ?? companyIds[0] ?? null;
+    let deptId = user.deptId;
+    if (companyId && deptId && (await this.dataScope.companyOf(deptId)) !== companyId) {
+      deptId = null;
+      for (const d of allDepts) if ((await this.dataScope.companyOf(d)) === companyId) { deptId = d; break; }
+    }
+
+    setCurrentCompany(companyId);
     req.user = {
       id: user.id,
       username: user.username,
       nameZh: user.nameZh,
       nameEn: user.nameEn,
-      deptId: user.deptId,
-      deptIds: [...new Set([...(user.deptId ? [user.deptId] : []), ...user.partTimeDepts.map((p) => p.deptId)])],
+      deptId,
+      deptIds: [...new Set([...(deptId ? [deptId] : []), ...allDepts])],
+      companyId,
+      companyIds,
       roles: user.roles.map((r) => r.role.code),
-      permissions: [...new Set(user.roles.flatMap((r) => r.role.permissions))],
+      permissions,
       roleScopes: user.roles.map((r) => ({
         dataScope: r.role.dataScope as DataScope,
         dataScopes: (r.role.dataScopes ?? {}) as Record<string, DataScope>,

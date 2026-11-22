@@ -4,6 +4,7 @@
 // 路由、页签标题、单据跳转会自动接上;菜单入口统一在 modules/nav.tsx 里按空间 / 板块挂。
 // ============================================================
 import { lazy, ReactNode } from 'react';
+import { leafItems, NAV } from './nav';
 
 const WorkbenchPage = lazy(() => import('./workbench/WorkbenchPage'));
 const FlowListPage = lazy(() => import('./flow/FlowListPage'));
@@ -251,6 +252,11 @@ export const MODULES: FrontModule[] = [workbench, flow, common, expense, office,
 
 export const ALL_ROUTES = MODULES.flatMap((m) => m.routes ?? []);
 export const DOC_ROUTES: Record<string, (id: string) => string> = Object.assign({}, ...MODULES.map((m) => m.docRoutes ?? {}));
+// 导航里挂了的通用单据(/biz/<类型>)都能从待办、消息等处直接打开,不必在各模块重复登记
+for (const m of leafItems(NAV.flatMap((s) => s.menus ?? []))) {
+  const code = m.path?.match(/^\/biz\/([a-z_]+)$/)?.[1];
+  if (code && !DOC_ROUTES[code]) DOC_ROUTES[code] = (id: string) => `/biz/${code}/${id}`;
+}
 
 /** 路径 → 路由定义(简单的 :param 匹配) */
 export function matchRoute(pathname: string): RouteDef | undefined {
