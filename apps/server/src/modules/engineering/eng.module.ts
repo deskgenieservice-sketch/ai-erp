@@ -3,6 +3,7 @@ import { Body, Controller, Get, Module, OnModuleInit, Param, Post, Put, Query, R
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
 import { mspdiToPlan, planToExcel, planToMspdi } from './gantt-io';
+import { batchesOf, setPlanned } from '../trade/stock-batches';
 import { Prisma } from '@prisma/client';
 import { AuthUser, CurrentUser, hasPerm, RequirePerm } from '../../common/auth';
 import { BizException } from '../../common/http';
@@ -19,7 +20,7 @@ const membersSchema = z.object({
   members: z.array(z.object({ userId: z.string().min(1).max(40), role: z.enum(['manager', 'member']).default('member') })).max(500),
 });
 
-const num = (v: Prisma.Decimal | null | undefined) => Number(v ?? 0);
+const num = (v: unknown) => Number(v ?? 0);
 
 @Controller('eng')
 class EngController {
@@ -213,6 +214,167 @@ class EngController {
   importPlan(@UploadedFile() file: Express.Multer.File | undefined) {
     if (!file) throw new BizException('validation.failed');
     return mspdiToPlan(file.buffer.toString('utf8').replace(/^\uFEFF/, ''));
+  }
+
+  // ---------------- 物资追溯 ----------------
+
+  /** 材料需用计划全貌:每行 计划量 / 已入库(本计划)/ 已领用 / 已退料 / 结余,以及相关的采购申请、采购订单、入库单、领料单、退料单 */
+  @Get('material-plans/:id/overview')
+  async planOverview(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    if (!(await this.access.canView(u, 'material_plan', id))) throw new BizException('common.forbidden', 403);
+    const plan = await this.prisma.materialPlan.findUnique({ where: { id }, include: { lines: { orderBy: { seq: 'asc' } } } });
+    if (!plan) throw new BizException('common.notFound', 404);
+    const reqs = await this.prisma.purchaseRequisition.findMany({ where: { sourceId: id }, select: { id: true, docNo: true, status: true, docDate: true } });
+    const links = reqs.length ? await this.prisma.docLink.findMany({ where: { fromType: 'purchase_requisition', fromId: { in: reqs.map((r) => r.id) }, toType: { in: ['purchase_order', 'purchase_inquiry'] } } }) : [];
+    const rqIds = links.filter((l) => l.toType === 'purchase_inquiry').map((l) => l.toId);
+    const rqLinks = rqIds.length ? await this.prisma.docLink.findMany({ where: { fromType: 'purchase_inquiry', fromId: { in: rqIds }, toType: 'purchase_order' } }) : [];
+    const poIds = [...links.filter((l) => l.toType === 'purchase_order').map((l) => l.toId), ...rqLinks.map((l) => l.toId)];
+    const pos = poIds.length ? await this.prisma.purchaseOrder.findMany({ where: { id: { in: poIds } }, select: { id: true, docNo: true, status: true, docDate: true } }) : [];
+    const grs = await this.prisma.goodsReceipt.findMany({ where: { materialPlanId: id }, select: { id: true, docNo: true, status: true, docDate: true, lines: { select: { itemId: true, qty: true } } } });
+    const issues = await this.prisma.materialIssue.findMany({ where: { projectId: plan.projectId }, select: { id: true, docNo: true, status: true, docDate: true, lines: { select: { id: true, itemId: true, part: true, qty: true, returnedQty: true } } } });
+    const itemIds = new Set(plan.lines.map((l) => l.itemId));
+    const part = (v: string | null) => String(v ?? '').trim();
+    const relIssues = issues.filter((x) => x.lines.some((l) => itemIds.has(l.itemId)));
+    const returns = relIssues.length ? await this.prisma.materialReturn.findMany({ where: { issueId: { in: relIssues.map((x) => x.id) } }, select: { id: true, docNo: true, status: true, docDate: true } }) : [];
+    const items = await this.prisma.item.findMany({ where: { id: { in: [...itemIds] } }, select: { id: true, code: true, nameZh: true, nameEn: true, uom: true } });
+    const lines = plan.lines.map((l) => {
+      const received = grs.filter((g) => g.status === 'approved').flatMap((g) => g.lines).filter((x) => x.itemId === l.itemId).reduce((s, x) => s + num(x.qty), 0);
+      const iss = issues.filter((x) => x.status === 'approved').flatMap((x) => x.lines).filter((x) => x.itemId === l.itemId && (!part(l.part) || part(x.part) === part(l.part)));
+      const issued = iss.reduce((s, x) => s + num(x.qty), 0);
+      const returned = iss.reduce((s, x) => s + num(x.returnedQty), 0);
+      return {
+        id: l.id, item: items.find((i) => i.id === l.itemId), part: l.part, planned: num(l.qty), received, issued, returned,
+        net: issued - returned, left: num(l.qty) - (issued - returned),
+      };
+    });
+    const brief = (type: string, rows: { id: string; docNo: string; status: string; docDate: Date }[]) => rows.map((r) => ({ type, id: r.id, docNo: r.docNo, status: r.status, docDate: r.docDate.toISOString().slice(0, 10) }));
+    return {
+      lines,
+      docs: [...brief('purchase_requisition', reqs), ...brief('purchase_order', pos), ...brief('goods_receipt', grs), ...brief('material_issue', relIssues), ...brief('material_return', returns)],
+    };
+  }
+
+  /** 某仓库某物料的可用批次(先进先出顺序) */
+  @Get('batches')
+  async batches(@Query('warehouseId') warehouseId: string, @Query('itemId') itemId: string) {
+    if (!warehouseId || !itemId) throw new BizException('validation.failed');
+    const rows = await this.prisma.$transaction((tx) => batchesOf(tx, warehouseId, itemId));
+    return rows.map((b) => ({ ...b, qty: num(b.qty), used: num(b.used), remaining: num(b.remaining), receiptDate: b.receiptDate.toISOString().slice(0, 10) }));
+  }
+
+  /** 领料单的批次:已审批显示实际分配;草稿显示手工指定(没有则显示先进先出预分配)与可用批次 */
+  @Get('material-issues/:id/batches')
+  async issueBatches(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    if (!(await this.access.canView(u, 'material_issue', id))) throw new BizException('common.forbidden', 403);
+    const doc = await this.prisma.materialIssue.findUnique({ where: { id }, include: { lines: { orderBy: { seq: 'asc' } } } });
+    if (!doc) throw new BizException('common.notFound', 404);
+    const allocs = await this.prisma.stockBatchAlloc.findMany({ where: { outDocType: 'material_issue', outDocId: id }, orderBy: { receiptNo: 'asc' } });
+    const items = await this.itemNames(doc.lines.map((l) => l.itemId));
+    const out = [];
+    for (const l of doc.lines) {
+      const mine = allocs.filter((a) => a.outLineId === l.id);
+      const avail = doc.status === 'approved' ? [] : await this.prisma.$transaction((tx) => batchesOf(tx, doc.warehouseId, l.itemId));
+      // 草稿未指定时按先进先出预览
+      let preview: { receiptLineId: string; receiptId: string; receiptNo: string; qty: number }[] = [];
+      if (doc.status !== 'approved' && !mine.length) {
+        let left = num(l.qty);
+        for (const b of avail) { if (left <= 0) break; const q = Math.min(left, num(b.remaining)); if (q > 0) { preview.push({ receiptLineId: b.receiptLineId, receiptId: b.receiptId, receiptNo: b.receiptNo, qty: q }); left -= q; } }
+      }
+      out.push({
+        lineId: l.id, itemId: l.itemId, itemName: items.get(l.itemId) ?? l.itemId, qty: num(l.qty), approved: doc.status === 'approved', manual: mine.some((a) => a.planned),
+        allocs: mine.length ? mine.map((a) => ({ receiptLineId: a.receiptLineId, receiptId: a.receiptId, receiptNo: a.receiptNo, qty: num(a.qty), returnedQty: num(a.returnedQty) })) : preview,
+        available: avail.map((b) => ({ receiptLineId: b.receiptLineId, receiptId: b.receiptId, receiptNo: b.receiptNo, receiptDate: b.receiptDate.toISOString().slice(0, 10), remaining: num(b.remaining) })),
+      });
+    }
+    return out;
+  }
+
+  /** 领料单草稿手工指定批次(每行数量合计须等于领料数量;传空数组恢复先进先出) */
+  @Put('material-issues/:id/batches')
+  async setIssueBatches(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body(new ZodPipe(z.object({
+    lines: z.array(z.object({ lineId: z.string().max(40), picks: z.array(z.object({ receiptLineId: z.string().max(40), qty: z.coerce.number().min(0).max(1e9) })).max(50) })).max(500),
+  }))) dto: { lines: { lineId: string; picks: { receiptLineId: string; qty: number }[] }[] }) {
+    const doc = await this.prisma.materialIssue.findUnique({ where: { id }, include: { lines: true } });
+    if (!doc) throw new BizException('common.notFound', 404);
+    if (doc.createdById !== u.id) throw new BizException('doc.notOwner', 403);
+    if (!['draft', 'rejected', 'returned', 'withdrawn'].includes(doc.status)) throw new BizException('doc.notEditable');
+    await this.prisma.$transaction(async (tx) => {
+      for (const x of dto.lines) {
+        const l = doc.lines.find((y) => y.id === x.lineId);
+        if (!l) continue;
+        await setPlanned(tx, { warehouseId: doc.warehouseId, itemId: l.itemId, qty: l.qty, outDocType: 'material_issue', outDocId: doc.id, outDocNo: doc.docNo, outLineId: l.id, picks: x.picks });
+      }
+    });
+    return true;
+  }
+
+  /** 入库单各批次的去向:入库量 / 已领 / 剩余,以及领用它的领料单、发货单 */
+  @Get('goods-receipts/:id/batches')
+  async receiptBatches(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    if (!(await this.access.canView(u, 'goods_receipt', id))) throw new BizException('common.forbidden', 403);
+    const doc = await this.prisma.goodsReceipt.findUnique({ where: { id }, include: { lines: { orderBy: { seq: 'asc' } } } });
+    if (!doc) throw new BizException('common.notFound', 404);
+    if (doc.status === 'approved') for (const l of doc.lines) await this.prisma.$transaction((tx) => batchesOf(tx, doc.warehouseId, l.itemId));
+    const allocs = await this.prisma.stockBatchAlloc.findMany({ where: { receiptId: id, planned: false }, orderBy: { createdAt: 'asc' } });
+    const items = await this.itemNames(doc.lines.map((l) => l.itemId));
+    return doc.lines.map((l) => {
+      const mine = allocs.filter((a) => a.receiptLineId === l.id);
+      const used = mine.reduce((s, a) => s + num(a.qty) - num(a.returnedQty), 0);
+      return {
+        lineId: l.id, itemId: l.itemId, itemName: items.get(l.itemId) ?? l.itemId, batch: `${doc.docNo}#${l.seq}`, qty: num(l.qty), used, remaining: Math.max(0, num(l.qty) - used),
+        consumers: mine.map((a) => ({ type: a.outDocType, id: a.outDocId, docNo: a.outDocNo, qty: num(a.qty), returnedQty: num(a.returnedQty) })),
+      };
+    });
+  }
+
+  /** 物料编码 + 名称(含已停用的物料) */
+  private async itemNames(ids: string[]) {
+    const rows = await this.prisma.item.findMany({ where: { id: { in: [...new Set(ids)] } }, select: { id: true, code: true, nameZh: true } });
+    return new Map(rows.map((r) => [r.id, `${r.code} ${r.nameZh}`]));
+  }
+
+  // ---------------- 经营计划执行 ----------------
+
+  /** 当前经营计划 vs 实际(按月):产值 = 业主计量,营业额 = 销项开票,收款 = 收款单,付款 = 付款单;均为本位币、已审批 */
+  @Get('projects/:id/plan-execution')
+  async planExecution(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    const plan = await this.prisma.businessPlan.findFirst({ where: { projectId: id, isActive: true }, include: { lines: { orderBy: { month: 'asc' } } } });
+    if (plan && !(await this.access.canView(u, 'business_plan', plan.id))) throw new BizException('common.forbidden', 403);
+    const approved = { status: 'approved', projectId: id };
+    const [om, mc, sc, ss, po] = await Promise.all([
+      this.prisma.ownerMeasurement.findMany({ where: approved, select: { id: true, docDate: true, baseAmount: true } }),
+      this.prisma.mainContract.findMany({ where: { projectId: id }, select: { id: true } }),
+      this.prisma.subContract.findMany({ where: { projectId: id }, select: { id: true } }),
+      this.prisma.subSettlement.findMany({ where: { projectId: id }, select: { id: true } }),
+      this.prisma.purchaseOrder.findMany({ where: { projectId: id }, select: { id: true } }),
+    ]);
+    const incomeSrc = [...om.map((x) => x.id), ...mc.map((x) => x.id)];
+    const costSrc = [...sc.map((x) => x.id), ...ss.map((x) => x.id), ...po.map((x) => x.id)];
+    const [inv, rec, pay] = await Promise.all([
+      this.prisma.invoice.findMany({ where: { status: 'approved', direction: 'sales', sourceId: { in: incomeSrc } }, select: { docDate: true, invoiceDate: true, baseAmount: true } }),
+      this.prisma.fundBill.findMany({ where: { status: 'approved', docType: 'receipt', sourceId: { in: incomeSrc } }, select: { docDate: true, baseAmount: true } }),
+      this.prisma.fundBill.findMany({ where: { status: 'approved', docType: 'payment', sourceId: { in: costSrc } }, select: { docDate: true, baseAmount: true } }),
+    ]);
+    const months = new Map<string, { plan: Record<string, number>; actual: Record<string, number>; remark?: string | null }>();
+    const slot = (m: string) => {
+      if (!months.has(m)) months.set(m, { plan: { output: 0, revenue: 0, receipt: 0, payment: 0 }, actual: { output: 0, revenue: 0, receipt: 0, payment: 0 } });
+      return months.get(m)!;
+    };
+    const rate = num(plan?.rate ?? 1);
+    for (const l of plan?.lines ?? []) {
+      const s = slot(l.month);
+      s.plan = { output: num(l.output) * rate, revenue: num(l.revenue) * rate, receipt: num(l.receipt) * rate, payment: num(l.payment) * rate };
+      s.remark = l.remark;
+    }
+    const add = (d: Date, k: string, v: unknown) => { slot(d.toISOString().slice(0, 7)).actual[k] += num(v); };
+    om.forEach((x) => add(x.docDate, 'output', x.baseAmount));
+    inv.forEach((x) => add(x.invoiceDate ?? x.docDate, 'revenue', x.baseAmount));
+    rec.forEach((x) => add(x.docDate, 'receipt', x.baseAmount));
+    pay.forEach((x) => add(x.docDate, 'payment', x.baseAmount));
+    return {
+      plan: plan ? { id: plan.id, docNo: plan.docNo, version: plan.version, currency: plan.currency } : null,
+      months: [...months.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([month, v]) => ({ month, ...v })),
+    };
   }
 
   /** 单个项目:月度产值与成本趋势 */

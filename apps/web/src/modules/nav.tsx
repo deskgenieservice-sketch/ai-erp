@@ -90,24 +90,38 @@ export const NAV: SpaceDef[] = [
         only('trade', doc('quotation', 'trade:qt')),
         doc('service_ticket', 'market:svc'),
       ]),
+      // 工程项目按业务子类分组,方便查找
       board('eng', 'menu.engineering', <BuildOutlined />, [
-        group('eng-biz', 'nav.engBiz', [
+        group('eng-contract', 'nav.engContract', [
           doc('project_setup', 'eng:ps'),
           doc('main_contract', 'eng:mc'),
           doc('variation_order', 'eng:vo'),
           doc('owner_measurement', 'eng:om'),
+        ]),
+        group('eng-sub', 'nav.engSub', [
           doc('sub_contract', 'eng:sub'),
           doc('sub_variation', 'eng:svo'),
           doc('sub_settlement', 'eng:ss'),
         ]),
-        group('eng-mgmt', 'nav.engMgmt', [
+        group('eng-plan', 'nav.engPlan', [
+          doc('business_plan', 'eng:bp'),
+          page('/eng/plan-execution', 'nav.planExecution', 'eng:bp:view'),
+        ]),
+        group('eng-schedule', 'nav.engSchedule', [
           doc('schedule_plan', 'eng:sp'),
           doc('progress_report', 'eng:pr'),
           page('/eng/gantt', 'menu.gantt', 'eng:sp:view'),
+          doc('construction_log', 'eng:cl'),
+        ]),
+        group('eng-material', 'nav.engMaterial', [
           doc('material_plan', 'eng:mp'),
+          // 材料入库单 = 入库单(与供应链共用,填所属项目与需用计划)
+          { ...doc('goods_receipt', 'trade:gr', 'nav.materialReceipt'), key: 'eng-goods-receipt' },
           doc('material_issue', 'eng:mi'),
           doc('material_return', 'eng:mr'),
-          doc('construction_log', 'eng:cl'),
+          { ...page('/trade/stock', 'menu.stock', 'trade:stock:view'), key: 'eng-stock' },
+        ]),
+        group('eng-qs', 'nav.engQs', [
           doc('quality_inspection', 'eng:qi'),
           doc('safety_inspection', 'eng:si'),
         ]),

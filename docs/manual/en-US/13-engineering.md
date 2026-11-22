@@ -218,3 +218,13 @@ Both documents work the same way. Enter the inspection type, location and inspec
 
 Flow: project lead review → (safety inspections with a critical hazard) general manager approval → the initiator rectifies on site when there are findings → the department head re-inspects. Rectification requires the completion date, a description and rectification photos. If the re-inspection fails, click Return and the initiator rectifies again; when it passes, enter the re-inspection date to close it. Inspections with no findings close after the lead's review. The flow can be changed under Settings → Workflows (condition fields: findings, highest level).
 
+
+## Material Receipts and Batch Tracing
+
+**Material Receipt** (Materials group) is the goods receipt used for project materials, with the project and the material plan filled in. When pushed from a purchase order, both are traced automatically (purchase order ← RFQ / requisition ← material plan); otherwise select an approved plan of the same project. An approved material plan shows a **material overview**: planned, received (this plan), issued, returned and balance per line, plus links to all related requisitions, orders, receipts, issues and returns.
+
+Each line of an approved receipt is a **batch**. A material issue draws from batches FIFO by default; after saving the draft you can **pick batches** manually (quantities must total the issue quantity). Receipts show where each batch went. Returns go back to the most recent batches first. Cost stays moving weighted average — batches trace quantities only.
+
+## Business Plan and Plan vs Actual
+
+**Project Business Plan**: monthly planned output, revenue, receipts and payments; once approved it becomes the project's current plan. **Plan vs Actual** compares it month by month with actuals (output = owner measurements, revenue = sales invoices, receipts / payments = fund bills linked to the project), flags deviations over 10% and shows cumulative curves.

@@ -773,6 +773,8 @@ model GoodsReceipt {
   warehouseId    String
   supplierId     String?
   orderId        String? // 来源采购订单
+  projectId      String? // 工程物资:所属项目
+  materialPlanId String? // 工程物资:对应的材料需用计划(从采购订单下推时自动追溯)
   currency       String
   rate           Decimal            @db.Decimal(18, 6)
   totalAmount    Decimal            @default(0) @db.Decimal(18, 2)
@@ -3165,4 +3167,75 @@ model ServiceTicket {
 
   @@index([deptId, docDate])
   @@index([customerId])
+}
+
+// ============ 物资批次:入库单行 = 批次;领料 / 发货按先进先出(可手工指定)分配到批次,只做数量追溯,成本仍按移动加权平均 ============
+
+model StockBatchAlloc {
+  id            String   @id @default(cuid())
+  receiptLineId String // 批次 = 入库单行(history 为启用批次前的历史出库)
+  receiptId     String
+  receiptNo     String
+  itemId        String
+  warehouseId   String
+  outDocType    String // material_issue / delivery_note / history
+  outDocId      String
+  outDocNo      String
+  outLineId     String
+  qty           Decimal  @db.Decimal(18, 3)
+  returnedQty   Decimal  @default(0) @db.Decimal(18, 3) // 退料退回本批次
+  planned       Boolean  @default(false) // 领料单草稿时手工指定的批次(审批通过时生效)
+  createdAt     DateTime @default(now())
+
+  @@index([receiptLineId])
+  @@index([outLineId])
+  @@index([outDocType, outDocId])
+  @@index([warehouseId, itemId])
+}
+
+// ============ 项目经营计划:按月的计划产值、营业额、收款、付款 ============
+
+/// 项目经营计划
+model BusinessPlan {
+  id           String             @id @default(cuid())
+  docNo        String             @unique
+  docDate      DateTime           @db.Date
+  status       String             @default("draft")
+  deptId       String
+  ownerId      String
+  createdById  String
+  wfInstanceId String?
+  projectId    String
+  version      String?
+  isActive     Boolean            @default(false) // 审批通过后成为项目当前经营计划
+  planOutput   Decimal            @default(0) @db.Decimal(18, 2) // 合计:计划产值
+  planRevenue  Decimal            @default(0) @db.Decimal(18, 2) // 合计:计划营业额
+  planReceipt  Decimal            @default(0) @db.Decimal(18, 2) // 合计:计划收款
+  planPayment  Decimal            @default(0) @db.Decimal(18, 2) // 合计:计划付款
+  currency     String
+  rate         Decimal            @db.Decimal(18, 6)
+  totalAmount  Decimal            @default(0) @db.Decimal(18, 2)
+  baseAmount   Decimal            @default(0) @db.Decimal(18, 2)
+  remark       String?
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+  lines        BusinessPlanLine[]
+
+  @@index([deptId, docDate])
+  @@index([projectId])
+}
+
+model BusinessPlanLine {
+  id      String       @id @default(cuid())
+  docId   String
+  doc     BusinessPlan @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq     Int
+  month   String // YYYY-MM
+  output  Decimal      @default(0) @db.Decimal(18, 2) // 计划产值
+  revenue Decimal      @default(0) @db.Decimal(18, 2) // 计划营业额
+  receipt Decimal      @default(0) @db.Decimal(18, 2) // 计划收款
+  payment Decimal      @default(0) @db.Decimal(18, 2) // 计划付款
+  remark  String?
+
+  @@index([docId])
 }

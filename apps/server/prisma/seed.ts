@@ -25,8 +25,8 @@ const INVOICE_ALL = ['finance:invoice:view', 'finance:invoice:create'];
 const TRADE_DOCS = ['qt', 'sc', 'pq', 'rq', 'po', 'gr', 'dn', 'receipt', 'payment'];
 const TRADE_VIEW = [...TRADE_DOCS.map((d) => `trade:${d}:view`), 'trade:stock:view'];
 const TRADE_ALL = [...TRADE_VIEW, ...TRADE_DOCS.map((d) => `trade:${d}:create`)];
-const ENG_DOCS = ['ps', 'bid', 'mc', 'vo', 'om', 'sub', 'svo', 'ss', 'mp', 'mi', 'mr', 'sp', 'pr', 'cl', 'qi', 'si'];
-const ENG_DOC_TYPES = ['project_setup', 'bid', 'main_contract', 'variation_order', 'owner_measurement', 'sub_contract', 'sub_variation', 'sub_settlement', 'material_plan', 'material_issue', 'material_return', 'schedule_plan', 'progress_report', 'construction_log', 'quality_inspection', 'safety_inspection'];
+const ENG_DOCS = ['ps', 'bid', 'mc', 'vo', 'om', 'sub', 'svo', 'ss', 'mp', 'mi', 'mr', 'sp', 'pr', 'cl', 'qi', 'si', 'bp'];
+const ENG_DOC_TYPES = ['project_setup', 'bid', 'main_contract', 'variation_order', 'owner_measurement', 'sub_contract', 'sub_variation', 'sub_settlement', 'material_plan', 'material_issue', 'material_return', 'schedule_plan', 'progress_report', 'construction_log', 'quality_inspection', 'safety_inspection', 'business_plan'];
 const ENG_VIEW = [...ENG_DOCS.map((d) => `eng:${d}:view`), 'eng:dashboard:view'];
 // 项目人员不含项目看板(含毛利等经营数据,只给部门经理、财务、领导)
 const ENG_ALL = [...ENG_DOCS.map((d) => `eng:${d}:view`), ...ENG_DOCS.map((d) => `eng:${d}:create`)];
@@ -55,8 +55,8 @@ const ROLES = [
   // 工程单据按「参与项目」共享(项目成员互相可见,不论所在部门);其他单据(如报销)仍只看本人
   {
     code: 'eng_staff', nameZh: '工程项目人员', nameEn: 'Project Staff', description: '立项、投标、合同、计量、变更签证、分包结算、领料与进度;工程单据在项目成员间共享',
-    permissions: [...ENG_ALL, ...MARKET_ALL, 'trade:pq:view', 'trade:pq:create', 'masterdata:view', 'ask:use'], dataScope: 'self',
-    dataScopes: Object.fromEntries([...ENG_DOC_TYPES, 'purchase_requisition'].map((d) => [d, 'project'])), sort: 16,
+    permissions: [...ENG_ALL, ...MARKET_ALL, 'trade:pq:view', 'trade:pq:create', 'trade:gr:view', 'trade:gr:create', 'trade:stock:view', 'masterdata:view', 'ask:use'], dataScope: 'self',
+    dataScopes: Object.fromEntries([...ENG_DOC_TYPES, 'purchase_requisition', 'goods_receipt'].map((d) => [d, 'project'])), sort: 16,
   },
   { code: 'trade_staff', nameZh: '贸易业务员', nameEn: 'Trade Staff', description: '报价、销售合同、采购、出入库、收付款全流程', permissions: [...TRADE_ALL, ...MARKET_ALL, ...INVOICE_ALL, 'masterdata:view', 'ask:use'], dataScope: 'self', sort: 14 },
   { code: 'warehouse_keeper', nameZh: '库管员', nameEn: 'Warehouse Keeper', description: '出入库、工程领料发料确认与库存查询;看不到价格金额(字段权限)', permissions: ['trade:gr:view', 'trade:gr:create', 'trade:dn:view', 'trade:dn:create', 'trade:stock:view', 'eng:mi:view', 'eng:mr:view', 'ask:use'], dataScope: 'dept', dataScopes: { material_issue: 'all', material_return: 'all' }, fieldPerms: KEEPER_FIELDS, sort: 15 },
@@ -257,6 +257,7 @@ async function main() {
     ['material_return', '退料审批', 'Material Return Approval', [leader, { key: 'keeper', nameZh: '库管员收料确认', nameEn: 'Warehouse Receipt', assignee: { type: 'role', value: 'warehouse_keeper', mode: 'any' } }]],
     ['schedule_plan', '进度计划审批', 'Schedule Plan Approval', [leader]],
     ['progress_report', '进度填报审批', 'Progress Report Approval', [leader]],
+    ['business_plan', '项目经营计划审批', 'Business Plan Approval', [leader, fin]],
     ['construction_log', '施工日志审阅', 'Construction Log Review', [{ ...leader, nameZh: '项目负责人审阅', nameEn: 'Project Lead Review' }]],
     ['quality_inspection', '质量检查', 'Quality Inspection', inspectFlow(false)],
     ['safety_inspection', '安全检查', 'Safety Inspection', inspectFlow(true)],

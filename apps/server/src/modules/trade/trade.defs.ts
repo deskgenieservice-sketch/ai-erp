@@ -11,6 +11,18 @@ import { z } from 'zod';
 import { BizException } from '../../common/http';
 import { DocDef, DocRecord, FieldMeta, SectionMeta } from '../docengine/doc-def';
 import { withContractNature } from '../docengine/contract-kit';
+import { allocate } from './stock-batches';
+
+/** 采购订单追溯材料需用计划:订单 ← 采购申请(或 ← 询价 ← 采购申请),采购申请的来源需用计划 */
+async function planOfOrder(db: Prisma.TransactionClient, orderId: string): Promise<string | null> {
+  const up = await db.docLink.findMany({ where: { toType: 'purchase_order', toId: orderId, fromType: { in: ['purchase_requisition', 'purchase_inquiry'] } } });
+  const reqIds = up.filter((x) => x.fromType === 'purchase_requisition').map((x) => x.fromId);
+  const rq = up.filter((x) => x.fromType === 'purchase_inquiry').map((x) => x.fromId);
+  if (rq.length) reqIds.push(...(await db.docLink.findMany({ where: { toType: 'purchase_inquiry', toId: { in: rq }, fromType: 'purchase_requisition' } })).map((x) => x.fromId));
+  if (!reqIds.length) return null;
+  const req = await db.purchaseRequisition.findFirst({ where: { id: { in: reqIds }, sourceId: { not: null } }, select: { sourceId: true } });
+  return req?.sourceId ?? null;
+}
 import { invoicePush } from '../finance/invoice.defs';
 import { assertProjectActive, assignContractCode, CONTRACT_CODE_FIELD } from '../engineering/contract-code';
 import { ATT, BID_RESULT_STAGE, contractAttachments, INSPECT_STAGE, ISSUE_STAGE, LEAVE_BACK_STAGE, OWNER_CONFIRM_STAGE, OWNER_REPLY_STAGE, PAY_ATTACHMENTS, PAY_STAGE, POA_ISSUE_STAGE, POD_STAGE, RECEIVE_FUND_STAGE, SIGN_STAGE, SUB_CONFIRM_STAGE, TRIP_BACK_STAGE, TRIP_READY_STAGE } from '../docengine/stage-kits';
@@ -397,7 +409,11 @@ export const purchaseOrder: DocDef = {
   pushTo: [
     {
       target: 'goods_receipt', labelZh: '生成入库单', labelEn: 'Create Goods Receipt',
-      map: (d) => ({ header: { orderId: d.id, supplierId: d.supplierId, taxInclusive: d.taxInclusive }, lines: remainingLines(d.lines, 'receivedQty') }),
+      // 工程采购:带出项目,并沿 采购订单 ← 询价 / 采购申请 ← 需用计划 追溯到材料需用计划
+      map: async (d, db) => ({
+        header: { orderId: d.id, supplierId: d.supplierId, taxInclusive: d.taxInclusive, projectId: d.projectId ?? null, materialPlanId: await planOfOrder(db, d.id) },
+        lines: remainingLines(d.lines, 'receivedQty'),
+      }),
     },
     {
       target: 'payment', labelZh: '生成付款单', labelEn: 'Create Payment',
@@ -422,15 +438,27 @@ export const goodsReceipt: DocDef = {
     { key: 'warehouseId', labelZh: '入库仓库', labelEn: 'Warehouse', type: 'ref', ref: 'warehouse', required: true, section: 'basic', list: true },
     { key: 'supplierId', labelZh: '供应商', labelEn: 'Supplier', type: 'ref', ref: 'partner', refFilter: { kind: 'supplier' }, section: 'basic', list: true },
     { key: 'orderId', labelZh: '来源采购订单', labelEn: 'Source PO', type: 'ref', ref: 'doc:purchase_order', readonly: true, section: 'basic' },
+    // 工程物资:所属项目与材料需用计划(从采购订单下推时自动追溯;也可手选),在需用计划上可查全貌
+    { key: 'projectId', labelZh: '所属项目', labelEn: 'Project', type: 'ref', ref: 'project', section: 'basic', list: true },
+    { key: 'materialPlanId', labelZh: '材料需用计划', labelEn: 'Material Plan', type: 'ref', ref: 'doc:material_plan', refFilter: { projectId: '@projectId' }, section: 'basic', list: true },
     { key: 'invoicedAmount', labelZh: '已开票', labelEn: 'Invoiced', type: 'money', readonly: true, section: 'biz' },
     ...TAX_HEADER_FIELDS,
   ],
   tax: { side: 'purchase' },
   lineColumns: itemLines([], 'purchase'),
-  headerSchema: z.object({ ...taxHeaderSchema, warehouseId: z.string().min(1).max(40), supplierId: optId, orderId: optId }),
+  headerSchema: z.object({ ...taxHeaderSchema, warehouseId: z.string().min(1).max(40), supplierId: optId, orderId: optId, projectId: optId, materialPlanId: optId }),
   lineSchema: sourcedLineSchema,
-  title: () => '采购入库',
-  validate: (db, d) => checkSourceRemaining(db, d, 'purchaseOrderLine', 'receivedQty'),
+  title: (d) => (d.materialPlanId ? '材料入库' : '采购入库'),
+  validate: async (db, d) => {
+    await checkSourceRemaining(db, d, 'purchaseOrderLine', 'receivedQty');
+    // 需用计划须已审批、与所属项目一致
+    if (d.materialPlanId) {
+      const plan = await db.materialPlan.findUnique({ where: { id: String(d.materialPlanId) }, select: { projectId: true, status: true } });
+      if (!plan || plan.status !== 'approved') throw new BizException('eng.grPlan');
+      if (d.projectId && plan.projectId !== d.projectId) throw new BizException('eng.grPlanProject');
+      if (!d.projectId) await db.goodsReceipt.update({ where: { id: d.id }, data: { projectId: plan.projectId } });
+    }
+  },
   onApproved: async (db, d) => {
     const warehouseId = String(d.warehouseId);
     await lockStock(db, (d.lines ?? []).map((l) => ({ itemId: String(l.itemId), warehouseId })));
@@ -505,6 +533,7 @@ export const deliveryNote: DocDef = {
         },
       });
       if (l.sourceLine) await db.salesContractLine.update({ where: { id: String(l.sourceLine) }, data: { shippedQty: { increment: D(l.qty) } } });
+      await allocate(db, { warehouseId, itemId: String(l.itemId), qty, outDocType: 'delivery_note', outDocId: d.id, outDocNo: String(d.docNo), outLineId: l.id });
     }
   },
   progress: (d) => [{ labelZh: '开票进度', labelEn: 'Invoiced', done: num(d.invoicedAmount), total: num(d.totalAmount) }],

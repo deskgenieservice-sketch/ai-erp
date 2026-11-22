@@ -18,10 +18,12 @@ import { generateCode } from '../../core/code-rules';
 import { companyOfDept } from '../../core/org';
 import { DocDef, DocRecord, FieldMeta, PushTarget, SectionMeta } from '../docengine/doc-def';
 import { issueCost, lockStock, stockBalance, unitCostOf } from '../trade/stock-cost';
+import { allocate, returnToBatches } from '../trade/stock-batches';
 import { ATT, BID_RESULT_STAGE, contractAttachments, INSPECT_STAGE, ISSUE_STAGE, LEAVE_BACK_STAGE, OWNER_CONFIRM_STAGE, OWNER_REPLY_STAGE, PAY_ATTACHMENTS, PAY_STAGE, POA_ISSUE_STAGE, POD_STAGE, RECEIVE_FUND_STAGE, SIGN_STAGE, SUB_CONFIRM_STAGE, TRIP_BACK_STAGE, TRIP_READY_STAGE } from '../docengine/stage-kits';
 import { withContractNature } from '../docengine/contract-kit';
 import { assertProjectActive, assignContractCode, CONTRACT_CODE_FIELD } from './contract-code';
 import { SITE_DEFS } from './site.defs';
+import { businessPlan } from './bizplan.defs';
 import { parsePreds, summaryCodes } from './gantt-io';
 
 const D = (v: unknown) => new Prisma.Decimal(String(v ?? 0));
@@ -672,6 +674,8 @@ export const materialIssue: DocDef = {
         },
       });
       await db.materialIssueLine.update({ where: { id: l.id }, data: { price: unit, amount: cost } });
+      // 批次追溯:按草稿时手工指定的批次,否则先进先出
+      await allocate(db, { warehouseId, itemId: String(l.itemId), qty, outDocType: 'material_issue', outDocId: d.id, outDocNo: String(d.docNo), outLineId: l.id });
       total = total.add(cost);
     }
     await db.materialIssue.update({ where: { id: d.id }, data: { totalAmount: total, baseAmount: total } });
@@ -778,6 +782,7 @@ export const materialReturn: DocDef = {
         },
       });
       await db.materialIssueLine.update({ where: { id: String(l.sourceLine) }, data: { returnedQty: { increment: D(l.qty) } } });
+      await returnToBatches(db, String(l.sourceLine), D(l.qty));
     }
   },
   app: app('RollbackOutlined', '#faad14', 10),
@@ -961,4 +966,4 @@ export const progressReport: DocDef = {
   launchGroup: ENG_GROUP,
 };
 
-export const ENG_DEFS = [projectSetup, bid, mainContract, variationOrder, ownerMeasurement, subContract, subVariation, subSettlement, materialPlan, materialIssue, materialReturn, schedulePlan, progressReport, ...SITE_DEFS];
+export const ENG_DEFS = [projectSetup, bid, mainContract, variationOrder, ownerMeasurement, subContract, subVariation, subSettlement, materialPlan, materialIssue, materialReturn, schedulePlan, progressReport, businessPlan, ...SITE_DEFS];

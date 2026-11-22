@@ -41,6 +41,8 @@ import { HandlePanel } from './HandlePanel';
 import { fieldShown } from './types';
 import { AiApplyPayload, AiFillDrawer } from './AiFillDrawer';
 import { CustomColumnModal, ExtraColumn, LineImportModal } from './LineImportModal';
+import { DocRefSelect } from './DocRefSelect';
+import { IssueBatchesPanel, PlanOverviewPanel, ReceiptBatchesPanel } from '../engineering/MaterialPanels';
 import {
   AiCheck, AiMarks, AiPayload, confirmHeaderKeys, confirmLineFields, emptyMarks, fromAiPayload, hasMarks, lineAllConfirmed, setLineConfirmed, toAiPayload,
 } from './aiFill';
@@ -467,6 +469,18 @@ export default function BizFormPage() {
     if (computed !== null) return <Col key={f.key} {...span}><Form.Item label={label}><Input disabled className="text-right" value={computed} /></Form.Item></Col>;
     if (f.ref?.startsWith('doc:')) {
       const r = doc.refDocs?.[f.key] ?? (doc._source && doc[f.key] === doc._source.id ? { docType: doc._source.type, id: doc._source.id, docNo: doc._source.docNo } : undefined);
+      // 可编辑的单据引用:下拉选已审批单据,旁边可点开查看
+      if (!f.readonly && editing && access !== 'readonly') {
+        return (
+          <Col key={f.key} {...span}>
+            <Form.Item label={label} extra={r ? <Typography.Link style={{ fontSize: 12 }} onClick={() => navigate(`/biz/${r.docType}/${r.id}`)}>{r.docNo}</Typography.Link> : undefined}>
+              <Space.Compact className="w-full">
+                <Form.Item name={f.key} noStyle><DocRefSelect f={f} form={form} /></Form.Item>
+              </Space.Compact>
+            </Form.Item>
+          </Col>
+        );
+      }
       return (
         <Col key={f.key} {...span}>
           <Form.Item label={label}>
@@ -680,6 +694,11 @@ export default function BizFormPage() {
         )}
       </Form>
       </div>
+
+      {/* 物资追溯:需用计划全貌 / 领料批次来源 / 入库批次去向 */}
+      {!isNew && docType === 'material_plan' && doc.status === 'approved' && <PlanOverviewPanel id={id!} refreshKey={version} />}
+      {!isNew && docType === 'material_issue' && <IssueBatchesPanel id={id!} editable={!!a?.edit && !editing} refreshKey={version} />}
+      {!isNew && docType === 'goods_receipt' && doc.status === 'approved' && <ReceiptBatchesPanel id={id!} refreshKey={version} />}
 
       <DocSection title={t('p2.tabAttach')}>
         {!isNew && <DocCompare docType={docType} docId={id!} />}
