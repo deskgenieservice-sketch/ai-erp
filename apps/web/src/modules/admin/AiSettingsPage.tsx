@@ -1,13 +1,38 @@
 // AI 大模型配置 + AI 能力规划
 import { ApiOutlined, CheckCircleFilled, ClockCircleOutlined, SaveOutlined } from '@ant-design/icons';
-import { Alert, App, Badge, Button, Card, Col, Descriptions, Form, Input, InputNumber, Row, Space, Switch, Tag } from 'antd';
+import { Alert, App, AutoComplete, Badge, Button, Card, Checkbox, Col, Descriptions, Form, Input, InputNumber, Row, Select, Space, Switch, Tag } from 'antd';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, ApiError } from '../../api/client';
 import { pickName } from '../../utils/format';
 import { useApi } from '../../utils/useApi';
 
-interface Status { configured: boolean; baseUrl: string; model: string; temperature: number; hasKey: boolean; disableThinking?: boolean }
+interface Status {
+  configured: boolean; baseUrl: string; model: string; temperature: number; hasKey: boolean; disableThinking?: boolean;
+  provider?: string; keySource?: 'ui' | 'env' | ''; keyMask?: string;
+}
+
+/**
+ * 模型来源预设:选中后填好接口地址与推荐模型(模型名可改,也可「获取模型列表」从厂商实时拉取)。
+ * 都是 OpenAI 兼容接口;识图(照片 / 扫描件填表)需要多模态模型,预设里已标注。
+ */
+interface Provider { key: string; nameZh: string; nameEn: string; baseUrl: string; models: string[]; cloud?: boolean; noThink?: boolean; noteZh?: string; noteEn?: string }
+const PROVIDERS: Provider[] = [
+  { key: 'gb10', nameZh: '本机 GB10(Ollama,默认)', nameEn: 'Local GB10 (Ollama, default)', baseUrl: 'http://100.95.142.117:11434/v1', models: ['qwen3.8:27b', 'gemma4:26b'], noThink: true,
+    noteZh: '不需要 API Key;qwen3.8:27b 可识图。GB10 关机或断网时 AI 不可用。', noteEn: 'No API key needed; qwen3.8:27b reads images. Unavailable when GB10 is offline.' },
+  { key: 'deepseek', nameZh: 'DeepSeek', nameEn: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1', models: ['deepseek-chat', 'deepseek-reasoner'], cloud: true,
+    noteZh: '性价比高;不支持识图,照片 / 扫描件填表请用文字版 PDF 或换其他厂商。', noteEn: 'Good value; no image input — use text PDFs or another provider for photos.' },
+  { key: 'qwen', nameZh: '通义千问(阿里云百炼)', nameEn: 'Qwen (Alibaba Cloud)', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', models: ['qwen-plus', 'qwen-max', 'qwen-turbo', 'qwen-vl-max', 'qwen-vl-plus'], cloud: true,
+    noteZh: '识图请选 qwen-vl-max / qwen-vl-plus。海外可用 dashscope-intl.aliyuncs.com。', noteEn: 'For images choose qwen-vl-max / qwen-vl-plus. Outside China use dashscope-intl.aliyuncs.com.' },
+  { key: 'kimi', nameZh: 'Kimi(月之暗面)', nameEn: 'Kimi (Moonshot)', baseUrl: 'https://api.moonshot.cn/v1', models: ['moonshot-v1-32k', 'moonshot-v1-128k', 'moonshot-v1-32k-vision-preview'], cloud: true },
+  { key: 'zhipu', nameZh: '智谱 GLM', nameEn: 'Zhipu GLM', baseUrl: 'https://open.bigmodel.cn/api/paas/v4', models: ['glm-4-plus', 'glm-4-air', 'glm-4v-plus'], cloud: true,
+    noteZh: '识图请选 glm-4v 系列。', noteEn: 'For images choose a glm-4v model.' },
+  { key: 'openai', nameZh: 'OpenAI', nameEn: 'OpenAI', baseUrl: 'https://api.openai.com/v1', models: ['gpt-4o', 'gpt-4o-mini', 'gpt-4.1', 'gpt-4.1-mini'], cloud: true },
+  { key: 'custom', nameZh: '其他(兼容 OpenAI 接口)', nameEn: 'Other (OpenAI-compatible)', baseUrl: '', models: [], cloud: true,
+    noteZh: '填写厂商提供的接口地址(通常以 /v1 结尾)、模型名和 Key。', noteEn: 'Enter the provider base URL (usually ending in /v1), model and key.' },
+];
+const providerOf = (key?: string, baseUrl?: string) => PROVIDERS.find((p) => p.key === key) ?? PROVIDERS.find((p) => p.baseUrl && baseUrl && baseUrl.startsWith(p.baseUrl)) ?? PROVIDERS[PROVIDERS.length - 1];
+const providerName = (key?: string, baseUrl?: string) => pickName(providerOf(key, baseUrl));
 
 /** AI 能力清单:与后端 ai.module.ts 头部注释对应 */
 const CAPABILITIES = [
@@ -29,12 +54,41 @@ export default function AiSettingsPage() {
   const [form] = Form.useForm();
   const [busy, setBusy] = useState<string | null>(null);
 
-  useEffect(() => { if (data) form.setFieldsValue({ baseUrl: data.baseUrl, model: data.model, temperature: data.temperature, disableThinking: !!data.disableThinking }); }, [data, form]);
+  useEffect(() => {
+    if (data) form.setFieldsValue({ provider: providerOf(data.provider, data.baseUrl).key, baseUrl: data.baseUrl, model: data.model, temperature: data.temperature, disableThinking: !!data.disableThinking, apiKey: '', clearKey: false });
+  }, [data, form]);
+  const providerKey = Form.useWatch('provider', form) as string | undefined;
+  const provider = PROVIDERS.find((p) => p.key === providerKey);
+  const [fetched, setFetched] = useState<string[]>([]);
+  const modelOptions = [...new Set([...(provider?.models ?? []), ...fetched])].map((m) => ({ value: m }));
+  const onProvider = (key: string) => {
+    const p = PROVIDERS.find((x) => x.key === key);
+    setFetched([]);
+    if (!p) return;
+    form.setFieldsValue({ ...(p.baseUrl ? { baseUrl: p.baseUrl } : {}), model: p.models[0] ?? '', disableThinking: !!p.noThink });
+  };
+  /** 从厂商拉取可用模型列表(用刚填的 Key,没填用已保存的) */
+  const fetchModels = async () => {
+    const { baseUrl, apiKey } = form.getFieldsValue(['baseUrl', 'apiKey']);
+    if (!baseUrl) { message.warning(t('aiset.needBaseUrl')); return; }
+    setBusy('models');
+    try {
+      const list = await api<string[]>('/ai/models', { body: { baseUrl, ...(apiKey ? { apiKey } : {}) } });
+      setFetched(list);
+      message.success(t('aiset.modelsFound', { n: list.length }));
+    } catch (e) {
+      message.error((e as ApiError).message);
+    } finally {
+      setBusy(null);
+    }
+  };
 
   const save = async () => {
     setBusy('save');
     try {
-      await api('/ai/settings', { method: 'PUT', body: await form.validateFields() });
+      const v = await form.validateFields();
+      if (!v.apiKey) delete v.apiKey;
+      await api('/ai/settings', { method: 'PUT', body: v });
       message.success(t('common.saved'));
       await reload();
     } catch (e) {
@@ -63,17 +117,35 @@ export default function AiSettingsPage() {
           <Alert type="info" showIcon title={t('admin.aiDesc')} className="mb-4" />
           <Descriptions size="small" column={1} bordered className="mb-4">
             <Descriptions.Item label={t('admin.aiStatus')}>
-              {data?.configured ? <Badge status="success" text={t('admin.configured')} /> : <Badge status="default" text={t('admin.notConfigured')} />}
+              {data?.configured ? <Badge status="success" text={`${t('admin.configured')} · ${providerName(data.provider, data.baseUrl)} · ${data.model}`} /> : <Badge status="default" text={t('admin.notConfigured')} />}
             </Descriptions.Item>
-            <Descriptions.Item label={t('admin.hasKey')}>{data?.hasKey ? t('admin.keyInEnv') : t('admin.keyMissing')}</Descriptions.Item>
+            <Descriptions.Item label={t('admin.hasKey')}>
+              {data?.hasKey ? `${data.keyMask}(${data.keySource === 'ui' ? t('aiset.keyFromUi') : t('admin.keyInEnv')})` : t('aiset.noKey')}
+            </Descriptions.Item>
           </Descriptions>
           <Form form={form} layout="vertical">
+            {/* 模型来源:本机 GB10(默认)或常用云端厂商,选中后自动填好接口地址与推荐模型 */}
+            <Form.Item name="provider" label={t('aiset.provider')}>
+              <Select options={PROVIDERS.map((p) => ({ value: p.key, label: `${pickName(p)}${p.cloud ? `(${t('aiset.cloud')})` : ''}` }))} onChange={onProvider} />
+            </Form.Item>
+            {provider?.noteZh && <Alert className="mb-3" type="info" showIcon title={pickName({ nameZh: provider.noteZh, nameEn: provider.noteEn ?? provider.noteZh })} />}
             <Form.Item name="baseUrl" label={t('admin.baseUrl')} rules={[{ type: 'url' }]}>
               <Input placeholder="https://api.deepseek.com/v1  |  http://127.0.0.1:11434/v1" />
             </Form.Item>
-            <Form.Item name="model" label={t('admin.model')}>
-              <Input placeholder="deepseek-chat  |  qwen3.8:27b" />
+            <Form.Item label={t('admin.model')} required>
+              <Space.Compact className="w-full">
+                <Form.Item name="model" noStyle rules={[{ required: true }]}>
+                  <AutoComplete options={modelOptions} placeholder="deepseek-chat  |  qwen3.8:27b" filterOption={(i, o) => String(o?.value ?? '').toLowerCase().includes(i.toLowerCase())} style={{ flex: 1 }} />
+                </Form.Item>
+                <Button loading={busy === 'models'} onClick={fetchModels}>{t('aiset.fetchModels')}</Button>
+              </Space.Compact>
             </Form.Item>
+            <Form.Item name="apiKey" label="API Key" extra={data?.keySource === 'ui' ? t('aiset.keyKeep', { mask: data.keyMask }) : t('aiset.keyHint')}>
+              <Input.Password autoComplete="new-password" placeholder={data?.keySource === 'ui' ? data.keyMask : provider?.cloud ? 'sk-...' : t('aiset.keyLocal')} />
+            </Form.Item>
+            {data?.keySource === 'ui' && (
+              <Form.Item name="clearKey" valuePropName="checked"><Checkbox>{t('aiset.clearKey')}</Checkbox></Form.Item>
+            )}
             <Form.Item name="temperature" label={t('admin.temperature')}>
               <InputNumber min={0} max={2} step={0.1} />
             </Form.Item>
@@ -81,8 +153,6 @@ export default function AiSettingsPage() {
               <Switch />
             </Form.Item>
             <Space wrap>
-              {/* 一键填入本机推荐配置:GB10 上的本地模型(多模态,可识别图片),不需要 API Key */}
-              <Button onClick={() => form.setFieldsValue({ baseUrl: 'http://100.95.142.117:11434/v1', model: 'qwen3.8:27b', temperature: 0.3, disableThinking: true })}>{t('aiset.preset')}</Button>
               <Button type="primary" icon={<SaveOutlined />} loading={busy === 'save'} onClick={save}>{t('common.save')}</Button>
               <Button icon={<ApiOutlined />} loading={busy === 'test'} disabled={!data?.configured} onClick={test}>{t('admin.test')}</Button>
             </Space>

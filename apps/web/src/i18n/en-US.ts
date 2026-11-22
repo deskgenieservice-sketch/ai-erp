@@ -74,7 +74,7 @@ const enUS: Messages = {
     pageBg: 'Page background', borderRadius: 'Corner radius', compact: 'Compact', watermark: 'Watermark',
     dark: 'Dark', light: 'Light', saveTheme: 'Save for everyone', resetTheme: 'Discard changes', previewArea: 'Component preview',
     themeSaved: 'Theme saved. Users will see it after refreshing.',
-    aiTitle: 'AI Model Settings', aiDesc: 'Works with any OpenAI-compatible API: OpenAI, DeepSeek, Qwen, Zhipu, Moonshot, local Ollama, etc. For security, the API key lives only in the server env var AI_API_KEY.',
+    aiTitle: 'AI Model Settings', aiDesc: 'Uses the local model on GB10 by default; switch Provider to DeepSeek, Qwen, Kimi, Zhipu, OpenAI or any OpenAI-compatible cloud model, enter the API key and save (stored encrypted). Reading photos requires a multimodal model.',
     aiStatus: 'Status', configured: 'Configured', notConfigured: 'Not configured', baseUrl: 'Base URL', model: 'Model',
     temperature: 'Temperature', hasKey: 'API Key', keyInEnv: 'Set in server environment', keyMissing: 'Not set (optional for local Ollama)',
     test: 'Test connection', testOk: 'Connected in {{ms}} ms', capabilities: 'AI Capability Roadmap', done: 'Done', plannedCap: 'Planned',

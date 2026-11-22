@@ -21,6 +21,7 @@ import { SettingsService, SystemModule } from '../system/system.module';
 import { formatReviewComment, resultInputSchema, reviewContract } from './contract-review';
 import { suggestHs } from './hs-suggest';
 import { INVOICE_MAX, recognizeInvoice } from './invoice';
+import { seal } from './secret-box';
 import { LlmService } from './llm.service';
 import { AiAssistController } from './ai-assist';
 import { AiFillService } from './ai-fill';
@@ -47,6 +48,10 @@ const overrideSchema = z.object({
   model: z.string().max(100).optional(),
   temperature: z.number().min(0).max(2).optional(),
   disableThinking: z.boolean().optional(),
+  provider: z.string().max(40).optional(),
+  /** 新填的 API Key;不传 = 保留原来的;clearKey = 清除界面保存的 Key */
+  apiKey: z.string().trim().max(500).optional(),
+  clearKey: z.boolean().optional(),
 });
 
 @Controller('ai')
@@ -69,8 +74,19 @@ class AiController {
   @Put('settings')
   @RequirePerm('system:ai')
   async saveSettings(@CurrentUser() u: AuthUser, @Body(new ZodPipe(overrideSchema)) dto: z.infer<typeof overrideSchema>) {
-    await this.settings.set('ai', dto, u.id);
+    const prev = await this.settings.get<{ apiKeySealed?: string }>('ai', {});
+    const { apiKey, clearKey, ...rest } = dto;
+    // Key 只加密存库,审计日志与返回值里都不出现明文
+    const apiKeySealed = clearKey ? undefined : apiKey ? seal(apiKey) : prev.apiKeySealed;
+    await this.settings.set('ai', { ...rest, ...(apiKeySealed ? { apiKeySealed } : {}) }, u.id);
     return this.llm.status();
+  }
+
+  /** 列出某接口地址的可用模型(界面上「获取模型列表」) */
+  @Post('models')
+  @RequirePerm('system:ai')
+  models(@Body(new ZodPipe(z.object({ baseUrl: z.url(), apiKey: z.string().trim().max(500).optional() }))) dto: { baseUrl: string; apiKey?: string }) {
+    return this.llm.listModels(dto.baseUrl, dto.apiKey);
   }
 
   @Post('test')

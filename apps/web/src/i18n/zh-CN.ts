@@ -72,7 +72,7 @@ const zhCN = {
     pageBg: '页面底色', borderRadius: '圆角', compact: '紧凑模式', watermark: '页面水印',
     dark: '深色', light: '浅色', saveTheme: '保存并全员生效', resetTheme: '撤销未保存修改', previewArea: '组件预览',
     themeSaved: '主题已保存,所有用户刷新后生效',
-    aiTitle: 'AI 大模型配置', aiDesc: '支持任意兼容 OpenAI 接口的模型:OpenAI、DeepSeek、通义千问、智谱、Moonshot、本地 Ollama 等。API Key 出于安全只放服务器环境变量 AI_API_KEY。',
+    aiTitle: 'AI 大模型配置', aiDesc: '默认使用本机 GB10 上的本地模型;可在「模型来源」切换到 DeepSeek、通义千问、Kimi、智谱、OpenAI 等云端模型,填入 API Key 保存即生效(Key 加密存储)。识图填表需要多模态模型。',
     aiStatus: '当前状态', configured: '已配置', notConfigured: '未配置', baseUrl: '接口地址(Base URL)', model: '模型名称',
     temperature: '温度', hasKey: 'API Key', keyInEnv: '已在服务器环境变量中设置', keyMissing: '未设置(本地 Ollama 可不设)',
     test: '测试连接', testOk: '连接成功,耗时 {{ms}} ms', capabilities: 'AI 能力规划', done: '已实现', plannedCap: '规划中',

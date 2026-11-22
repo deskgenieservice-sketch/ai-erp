@@ -4,6 +4,7 @@
 // API Key 只放环境变量(AI_API_KEY),不进数据库、不回传前端;地址和模型可在后台覆盖
 // ============================================================
 import { Global, Injectable, Logger, Module } from '@nestjs/common';
+import { maskKey, unseal } from './secret-box';
 import { BizException } from '../../common/http';
 import { SettingsService, SystemModule } from '../system/system.module';
 
@@ -21,6 +22,10 @@ interface AiOverride {
   temperature?: number;
   /** 关闭思考(本地推理模型如 Qwen3 / DeepSeek 建议开启,回复快很多):请求带 reasoning_effort=none */
   disableThinking?: boolean;
+  /** 模型来源(界面上的厂商预设,如 gb10 / deepseek / qwen / custom),只用于界面显示 */
+  provider?: string;
+  /** 云端模型 API Key(加密存储,见 secret-box.ts);为空时用环境变量 AI_API_KEY */
+  apiKeySealed?: string;
 }
 
 /** 厂商特有参数,如关闭思考:AI_EXTRA_BODY={"reasoning_effort":"none"} */
@@ -46,7 +51,9 @@ export class LlmService {
       baseUrl: (o.baseUrl || process.env.AI_BASE_URL || '').replace(/\/+$/, ''),
       model: o.model || process.env.AI_MODEL || '',
       temperature: o.temperature ?? 0.3,
-      apiKey: process.env.AI_API_KEY || '',
+      apiKey: unseal(o.apiKeySealed) || process.env.AI_API_KEY || '',
+      keySource: o.apiKeySealed && unseal(o.apiKeySealed) ? 'ui' : process.env.AI_API_KEY ? 'env' : '',
+      provider: o.provider || '',
       extraBody: { ...parseExtraBody(process.env.AI_EXTRA_BODY), ...(o.disableThinking ? { reasoning_effort: 'none' } : {}) },
       disableThinking: !!o.disableThinking,
     };
@@ -54,7 +61,27 @@ export class LlmService {
 
   async status() {
     const c = await this.config();
-    return { configured: Boolean(c.baseUrl && c.model), baseUrl: c.baseUrl, model: c.model, temperature: c.temperature, hasKey: Boolean(c.apiKey), disableThinking: c.disableThinking };
+    return {
+      configured: Boolean(c.baseUrl && c.model), baseUrl: c.baseUrl, model: c.model, temperature: c.temperature, disableThinking: c.disableThinking,
+      provider: c.provider, hasKey: Boolean(c.apiKey), keySource: c.keySource, keyMask: maskKey(c.apiKey),
+    };
+  }
+
+  /** 列出某接口地址可用的模型(调用 OpenAI 兼容的 GET /models);Key 不传时用已保存的 */
+  async listModels(baseUrl: string, apiKey?: string): Promise<string[]> {
+    const key = apiKey || (await this.config()).apiKey;
+    let res: Response;
+    try {
+      res = await fetch(`${baseUrl.replace(/\/+$/, '')}/models`, {
+        headers: key ? { Authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(20_000),
+      });
+    } catch (e) {
+      throw new BizException('ai.callFailed', 502, { reason: e instanceof Error ? e.message : String(e) });
+    }
+    if (!res.ok) throw new BizException('ai.callFailed', 502, { reason: `HTTP ${res.status}` });
+    const body = (await res.json().catch(() => ({}))) as { data?: { id?: string }[]; models?: { name?: string }[] };
+    const ids = (body.data ?? []).map((m) => m.id).concat((body.models ?? []).map((m) => m.name)).filter((x): x is string => !!x);
+    return [...new Set(ids)].sort();
   }
 
   async chat(messages: ChatMessage[], opts: { json?: boolean; temperature?: number } = {}): Promise<string> {
