@@ -1,0 +1,29 @@
+// 导航:图标栏空间名、板块名、流程阶段名
+export default {
+  'zh-CN': {
+    nav: {
+      im: '消息', work: '工作台', home: '首页',
+      biz: '业务', bizTitle: '业务中心', fin: '财务', finTitle: '财务中心',
+      org: '综合', orgTitle: '综合管理', data: '数据', dataTitle: '数据与知识', sys: '设置', sysTitle: '系统设置',
+      market: '市场运营', trade: '国际贸易', supply: '供应链',
+      engBiz: '项目经营', engMgmt: '工程管理', engAnalysis: '项目分析',
+      finClaim: '报账', finFund: '资金', finGl: '核算', finAsset: '资产', finTax: '税务与发票', finClose: '期末与报表', finBase: '财务资料',
+      hr: '人事', pay: '薪酬', office: '行政', legal: '合同法务', iam: '组织与权限',
+      hrOnboard: '入职审批', hrTransfer: '调岗审批', hrResign: '离职审批',
+      collapse: '收起菜单', expand: '展开菜单', allApps: '全部应用', hideApps: '收起全部',
+    },
+  },
+  'en-US': {
+    nav: {
+      im: 'Chat', work: 'Work', home: 'Home',
+      biz: 'Business', bizTitle: 'Business', fin: 'Finance', finTitle: 'Finance',
+      org: 'Admin', orgTitle: 'HR & Admin', data: 'Data', dataTitle: 'Data & Knowledge', sys: 'Settings', sysTitle: 'Settings',
+      market: 'Marketing', trade: 'Trading', supply: 'Supply Chain',
+      engBiz: 'Commercial', engMgmt: 'Site Management', engAnalysis: 'Analysis',
+      finClaim: 'Claims', finFund: 'Treasury', finGl: 'Accounting', finAsset: 'Fixed Assets', finTax: 'Tax & Invoices', finClose: 'Period End & Reports', finBase: 'Finance Data',
+      hr: 'HR', pay: 'Payroll', office: 'Office', legal: 'Contracts & Legal', iam: 'Organization & Access',
+      hrOnboard: 'Onboarding', hrTransfer: 'Transfer', hrResign: 'Resignation',
+      collapse: 'Collapse menu', expand: 'Expand menu', allApps: 'All apps', hideApps: 'Hide all',
+    },
+  },
+};

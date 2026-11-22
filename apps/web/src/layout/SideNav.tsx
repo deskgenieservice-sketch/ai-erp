@@ -1,0 +1,227 @@
+// 左侧导航:图标栏(空间)+ 二级菜单(板块 / 流程阶段 / 页面)
+// - 结构来自 modules/nav.tsx;按权限过滤,空间里没有可见页面就不显示该图标
+// - 点图标回到该空间上次打开的页面;再点当前空间的图标收起 / 展开二级菜单
+// - 窄屏(< md)二级菜单改为抽屉
+import { MenuFoldOutlined } from '@ant-design/icons';
+import { Badge, ConfigProvider, Drawer, Grid, Menu, Tooltip } from 'antd';
+import type { MenuProps } from 'antd';
+import { ReactNode, useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useLocation, useNavigate } from 'react-router';
+import { api } from '../api/client';
+import { useAuth } from '../auth/AuthProvider';
+import { leafItems, locate, MenuDef, NAV, SpaceDef, visibleMenus } from '../modules/nav';
+import { useTheme } from '../theme/ThemeProvider';
+import { useUnread } from './unreadStore';
+
+const COLLAPSE_KEY = 'erp_sider_collapsed';
+const LAST_KEY = 'erp_nav_last';
+const RAIL_W = 64;
+const MENU_W = 208;
+const TOP = 52; // 顶栏高度
+
+const readJson = <T,>(key: string, fallback: T): T => {
+  try { return (JSON.parse(localStorage.getItem(key) ?? '') as T) ?? fallback; } catch { return fallback; }
+};
+const writeStr = (key: string, v: string) => { try { localStorage.setItem(key, v); } catch { /* 无痕模式等 */ } };
+
+export function SideNav() {
+  const { t } = useTranslation();
+  const { me, can } = useAuth();
+  const { theme } = useTheme();
+  const navigate = useNavigate();
+  const { pathname, search } = useLocation();
+  const screens = Grid.useBreakpoint();
+  const narrow = screens.md === false;
+  const unread = useUnread();
+
+  // 按权限过滤后的空间
+  const spaces = useMemo(
+    () => NAV.map((s) => ({ ...s, menus: s.menus ? visibleMenus(s.menus, can) : undefined })).filter((s) => s.path || s.menus?.length),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [me],
+  );
+
+  const hit = useMemo(() => locate(pathname, spaces), [pathname, spaces]);
+  const [spaceKey, setSpaceKey] = useState(() => hit?.space ?? 'work');
+  // /search、/profile 等不在菜单里的页面:保持当前空间
+  useEffect(() => { if (hit) setSpaceKey(hit.space); }, [hit]);
+  const space = spaces.find((s) => s.key === spaceKey) ?? spaces[0];
+
+  // 记住每个空间上次打开的页面
+  const [last, setLast] = useState<Record<string, string>>(() => readJson(LAST_KEY, {}));
+  useEffect(() => {
+    if (!hit) return;
+    setLast((prev) => {
+      const next = { ...prev, [hit.space]: pathname + search };
+      writeStr(LAST_KEY, JSON.stringify(next));
+      return next;
+    });
+  }, [hit, pathname, search]);
+
+  const [collapsed, setCollapsed] = useState(() => readJson<number>(COLLAPSE_KEY, 0) === 1);
+  const setCollapsedSaved = (v: boolean) => { setCollapsed(v); writeStr(COLLAPSE_KEY, v ? '1' : '0'); };
+  const [drawerOpen, setDrawerOpen] = useState(false);
+
+  // 工作台角标 = 待办数;收到推送(tick 变化)时刷新
+  const [todo, setTodo] = useState(0);
+  useEffect(() => {
+    api<{ todo: number }>('/workflow/counts').then((d) => setTodo(d.todo)).catch(() => {});
+  }, [unread.tick]);
+  const badges: Record<string, number> = { im: unread.im, work: todo };
+
+  const enterSpace = (s: SpaceDef) => {
+    const hasMenu = !!s.menus?.length;
+    if (s.key === space?.key && hasMenu) {
+      // 再点当前空间:收起 / 展开二级菜单
+      if (narrow) setDrawerOpen(!drawerOpen);
+      else setCollapsedSaved(!collapsed);
+      return;
+    }
+    setSpaceKey(s.key);
+    const first = s.path ?? leafItems(s.menus ?? [])[0]?.path;
+    const target = last[s.key] ?? first;
+    // 上次的页面可能已无权限:只认仍在本空间内的路径
+    const ok = target && locate(target.split('?')[0], spaces)?.space === s.key;
+    if (ok || first) navigate(ok ? target : first!);
+    if (narrow && hasMenu) setDrawerOpen(true);
+  };
+
+  const dark = theme.siderTheme === 'dark';
+  const railFg = dark ? 'rgba(255,255,255,.68)' : '#5b6170';
+  const railActiveFg = dark ? '#fff' : 'var(--erp-primary)';
+  const railActiveBg = dark ? 'rgba(255,255,255,.14)' : 'var(--erp-section-bg)';
+
+  const railItem = (s: SpaceDef) => {
+    const active = s.key === space?.key;
+    return (
+      <Tooltip key={s.key} title={active && collapsed && s.menus?.length ? `${t(s.titleKey)} · ${t('nav.expand')}` : t(s.titleKey)} placement="right" mouseEnterDelay={0.6}>
+        <button
+          type="button"
+          onClick={() => enterSpace(s)}
+          aria-label={t(s.titleKey)}
+          aria-current={active ? 'page' : undefined}
+          className="erp-rail-item"
+          style={{
+            width: 52, minHeight: 54, margin: '2px auto', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 3,
+            border: 'none', borderRadius: 8, cursor: 'pointer', background: active ? railActiveBg : 'transparent', color: active ? railActiveFg : railFg,
+          }}
+        >
+          <Badge count={badges[s.key] ?? 0} size="small" overflowCount={99} offset={[4, -2]}>
+            <span style={{ fontSize: 20, lineHeight: 1, color: 'inherit' }}>{s.icon}</span>
+          </Badge>
+          <span style={{ fontSize: 12, lineHeight: 1.2, fontWeight: active ? 600 : 400 }}>{t(s.labelKey)}</span>
+        </button>
+      </Tooltip>
+    );
+  };
+
+  const hasMenu = !!space?.menus?.length;
+  const menu = hasMenu && space ? <SpaceMenu space={space} selected={hit?.space === space.key ? hit.item : undefined} onPick={(p) => { navigate(p); setDrawerOpen(false); }} /> : null;
+  const showColumn = hasMenu && !narrow && !collapsed;
+
+  return (
+    <>
+      <nav
+        className="erp-no-print"
+        aria-label="main"
+        style={{
+          width: RAIL_W, flex: `0 0 ${RAIL_W}px`, position: 'sticky', top: TOP, height: `calc(100vh - ${TOP}px)`, overflowY: 'auto',
+          background: 'var(--erp-sider-bg)', display: 'flex', flexDirection: 'column', paddingBlock: 8,
+          borderRight: dark ? undefined : '1px solid #eceef2',
+        }}
+      >
+        {spaces.filter((s) => !s.bottom).map(railItem)}
+        <div style={{ flex: 1 }} />
+        {spaces.filter((s) => s.bottom).map(railItem)}
+      </nav>
+
+      {showColumn && (
+        <aside
+          className="erp-no-print"
+          style={{
+            width: MENU_W, flex: `0 0 ${MENU_W}px`, position: 'sticky', top: TOP, height: `calc(100vh - ${TOP}px)`,
+            background: '#fff', borderRight: '1px solid #eceef2', display: 'flex', flexDirection: 'column',
+          }}
+        >
+          <ColumnHeader title={t(space!.titleKey)} action={
+            <Tooltip title={t('nav.collapse')}>
+              <MenuFoldOutlined role="button" aria-label={t('nav.collapse')} style={{ cursor: 'pointer', color: '#8a8f99' }} onClick={() => setCollapsedSaved(true)} />
+            </Tooltip>
+          } />
+          <div style={{ flex: 1, overflowY: 'auto' }}>{menu}</div>
+        </aside>
+      )}
+
+      <Drawer
+        open={narrow && drawerOpen && hasMenu}
+        onClose={() => setDrawerOpen(false)}
+        placement="left"
+        size={MENU_W + 32}
+        title={space ? t(space.titleKey) : undefined}
+        styles={{ body: { padding: 0 } }}
+      >
+        {menu}
+      </Drawer>
+    </>
+  );
+}
+
+function ColumnHeader({ title, action }: { title: string; action: ReactNode }) {
+  return (
+    <div style={{ height: 48, flex: '0 0 48px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 16px', borderBottom: '1px solid #f0f1f4' }}>
+      <span style={{ fontSize: 15, fontWeight: 600, color: '#1f2329' }}>{title}</span>
+      {action}
+    </div>
+  );
+}
+
+/** 二级菜单:板块可折叠,阶段为小标题。展开状态按空间记在本地,窗口缩放 / 抽屉切换重新挂载后保持 */
+const OPEN_KEY = 'erp_nav_open';
+
+function SpaceMenu({ space, selected, onPick }: { space: SpaceDef; selected?: string; onPick: (path: string) => void }) {
+  const { t } = useTranslation();
+  const menus = useMemo(() => space.menus ?? [], [space.menus]);
+  const paths = useMemo(() => Object.fromEntries(leafItems(menus).map((m) => [m.key, m.path!])), [menus]);
+
+  const [openMap, setOpenMap] = useState<Record<string, string[]>>(() => readJson(OPEN_KEY, {}));
+  const boards = menus.filter((m) => m.children && !m.group);
+  // 首次进入的空间:只有一个板块就展开它,否则全部收起
+  const saved = openMap[space.key] ?? (boards.length === 1 ? [boards[0].key] : []);
+  const open = saved;
+  const setOpen = (keys: string[]) => {
+    setOpenMap((prev) => {
+      const next = { ...prev, [space.key]: keys };
+      writeStr(OPEN_KEY, JSON.stringify(next));
+      return next;
+    });
+  };
+  // 打开某页时自动展开它所在的板块(之后用户仍可手动收起)
+  const activeBoard = boards.find((m) => leafItems(m.children ?? []).some((c) => c.key === selected))?.key;
+  useEffect(() => {
+    if (activeBoard && !saved.includes(activeBoard)) setOpen([...saved, activeBoard]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected, space.key]);
+
+  const toItems = (list: MenuDef[]): MenuProps['items'] =>
+    list.map((m) => {
+      if (m.group) return { type: 'group' as const, key: m.key, label: t(m.labelKey), children: toItems(m.children ?? []) };
+      if (m.children) return { key: m.key, icon: m.icon, label: t(m.labelKey), children: toItems(m.children) };
+      return { key: m.key, icon: m.icon, label: t(m.labelKey) };
+    });
+
+  return (
+    <ConfigProvider theme={{ components: { Menu: { itemBg: 'transparent', subMenuItemBg: 'transparent', itemHeight: 38, groupTitleFontSize: 12 } } }}>
+      <Menu
+        mode="inline"
+        theme="light"
+        selectedKeys={selected ? [selected] : []}
+        openKeys={open}
+        onOpenChange={setOpen}
+        items={toItems(menus)}
+        onClick={({ key }) => paths[key] && onPick(paths[key])}
+        style={{ borderInlineEnd: 'none', paddingBlock: 4 }}
+      />
+    </ConfigProvider>
+  );
+}

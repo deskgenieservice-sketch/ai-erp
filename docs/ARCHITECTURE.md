@@ -147,7 +147,8 @@
 | `SearchService.index()` | `server/src/modules/search` | 任意数据进全局检索 |
 | `KbService.retrieve()` | `server/src/modules/kb` | 任意 AI 能力接知识库 |
 | 主数据实体配置 | `server/src/modules/masterdata/entities.ts` | 新主数据只写配置即可得到增删改查界面 |
-| `FrontModule` | `web/src/modules/index.tsx` | 菜单、路由、单据跳转 |
+| `FrontModule` | `web/src/modules/index.tsx` | 路由、单据跳转 |
+| `NAV` | `web/src/modules/nav.tsx` | 导航唯一来源:图标栏 7 个空间(消息 / 工作台 / 业务 / 财务 / 综合 / 数据 / 设置)→ 板块 → 流程阶段 → 页面;行业板块(工程、贸易,以后制造、零售)挂在「业务」下,采购库存作为共用的「供应链」;部门不作菜单层级,由权限决定可见 |
 
 
 ## 8. P1+ / P2 设计

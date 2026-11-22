@@ -40,6 +40,9 @@ export default function WorkbenchPage() {
   const draftCount = useApi(() => api<{ total: number }>('/drafts/count').catch(() => undefined), []);
   const [q, setQ] = useState('');
   const [managing, setManaging] = useState(false);
+  // 首页只放常用应用;各业务入口在左侧导航。搜索、管理常用或点「全部应用」时才列出全部
+  const [showAll, setShowAll] = useState(false);
+  const expanded = showAll || managing || !!q.trim();
 
   const allApps = useMemo(() => catalog.data?.categories.flatMap((c) => c.apps) ?? [], [catalog.data]);
   const favs = catalog.data?.favorites ?? [];
@@ -118,14 +121,19 @@ export default function WorkbenchPage() {
               className="mb-3"
               title={t('workbench.favorites')}
               extra={
-                <Button type="link" size="small" onClick={() => setManaging(!managing)}>
-                  {managing ? t('workbench.doneFav') : t('workbench.manageFav')}
-                </Button>
+                <>
+                  <Button type="link" size="small" onClick={() => setShowAll(!showAll)}>
+                    {showAll ? t('nav.hideApps') : t('nav.allApps')}
+                  </Button>
+                  <Button type="link" size="small" onClick={() => setManaging(!managing)}>
+                    {managing ? t('workbench.doneFav') : t('workbench.manageFav')}
+                  </Button>
+                </>
               }
             >
               {favApps.filter(match).length ? grid(favApps.filter(match)) : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} />}
             </Card>
-            {catalog.data?.categories.map((cat) => {
+            {expanded && catalog.data?.categories.map((cat) => {
               const apps = cat.apps.filter(match);
               if (!apps.length) return null;
               return (
