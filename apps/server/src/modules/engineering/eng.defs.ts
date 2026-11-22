@@ -242,10 +242,32 @@ export const bid: DocDef = {
 
 // ---------------- 主合同 ----------------
 
+/** 保函:先选是否需要,选「是」再填金额(金额必填);选「否」不保留金额 */
+interface BondDef { key: string; amountKey: string; labelZh: string; labelEn: string }
+const MAIN_BONDS: BondDef[] = [
+  { key: 'advanceBond', amountKey: 'advanceBondAmount', labelZh: '预付款保函', labelEn: 'Advance Payment Guarantee' },
+  { key: 'performanceBond', amountKey: 'performanceBondAmount', labelZh: '履约保函', labelEn: 'Performance Bond' },
+  { key: 'retentionBond', amountKey: 'retentionBondAmount', labelZh: '质保金保函', labelEn: 'Retention Bond' },
+];
+const bondFields = (b: BondDef): FieldMeta[] => [
+  { key: b.key, labelZh: b.labelZh, labelEn: b.labelEn, type: 'boolean', section: 'biz' },
+  { key: b.amountKey, labelZh: `${b.labelZh}金额`, labelEn: `${b.labelEn} Amount`, type: 'money', section: 'biz', showWhen: { field: b.key, equals: true }, requiredWhenShown: true },
+];
+const optMoney = z.coerce.number().min(0).max(1e13).nullish().transform((v) => (v === null || v === undefined ? null : v));
+const bondSchema = (list: BondDef[]) => Object.fromEntries(list.flatMap((b) => [[b.key, z.coerce.boolean().default(false)], [b.amountKey, optMoney]]));
+const clearBonds = async (h: Record<string, unknown>, list: BondDef[]) => Object.fromEntries(list.map((b) => [b.amountKey, h[b.key] ? h[b.amountKey] ?? null : null]));
+function assertBonds(d: Record<string, unknown>, list: BondDef[]) {
+  for (const b of list) if (d[b.key] && !(Number(d[b.amountKey]) > 0)) throw new BizException('eng.bondAmount', 400, { name: b.labelZh });
+}
+
 export const mainContract: DocDef = withContractNature({
   code: 'main_contract', nameZh: '主合同', nameEn: 'Main Contract', prefix: 'MC', perm: 'eng:mc',
   model: 'mainContract', lineModel: 'mainContractLine', sections: SECTIONS, customColumns: true, aiReview: 'construction',
-  validate: (db, d) => assertProjectActive(db, d.projectId),
+  validate: async (db, d) => {
+    await assertProjectActive(db, d.projectId);
+    assertBonds(d, MAIN_BONDS);
+  },
+  computeHeader: async (_db, h) => clearBonds(h, MAIN_BONDS),
   onApproved: (db, d) => assignContractCode(db, 'mainContract', d),
   fields: [
     { key: 'signedDate', labelZh: '签订日期', labelEn: 'Signed Date', type: 'date', readonly: true, section: 'basic', list: true },
@@ -257,11 +279,12 @@ export const mainContract: DocDef = withContractNature({
     { key: 'endDate', labelZh: '竣工日期', labelEn: 'Completion', type: 'date', section: 'biz' },
     { key: 'retentionRate', labelZh: '质保金比例(%)', labelEn: 'Retention (%)', type: 'number', section: 'biz', precision: 2 },
     { key: 'advanceRate', labelZh: '预付款比例(%)', labelEn: 'Advance (%)', type: 'number', section: 'biz', precision: 2 },
+    ...MAIN_BONDS.flatMap(bondFields),
   ],
   lineColumns: boqSectionColumns([...qtyPriceAmount(), { key: 'measuredQty', labelZh: '累计已计量', labelEn: 'Measured', type: 'number', readonly: true, width: 110, precision: 3 }]),
   headerSchema: z.object({
     projectId: z.string().min(1).max(40), clientId: z.string().min(1).max(40), contractNo: optStr(60),
-    startDate: optDate, endDate: optDate, retentionRate: pct.default(5), advanceRate: pct.default(0),
+    startDate: optDate, endDate: optDate, retentionRate: pct.default(5), advanceRate: pct.default(0), ...bondSchema(MAIN_BONDS),
   }),
   lineSchema: contractLineSchema,
   title: (d) => `主合同 ${d.contractNo ?? ''}`.trim(),

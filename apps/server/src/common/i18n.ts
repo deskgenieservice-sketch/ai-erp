@@ -101,6 +101,7 @@ const messages: Dict = {
   'doc.importTooMany': { zh: '明细超过 {max} 行,请拆分为多张单据或只列大项、详细清单作为明细附件上传', en: 'More than {max} lines; split the document, or list major items and attach the detailed BOQ' },
   'doc.pushNotBusiness': { zh: '框架协议、意向书、普通协议没有明细,不能下推后续单据;请签订经营合同后再下推', en: 'Framework agreements, letters of intent and general agreements have no lines and cannot be pushed to follow-up documents' },
   'wf.signedCopyRequired': { zh: '本流程要求提交前上传已签字版,请先在附件「签字版」上传', en: 'This flow requires the signed copy before submission; upload it under Attachments → Signed Copy' },
+  'eng.bondAmount': { zh: '已选择需要{name},请填写{name}金额', en: '{name} is required; please enter its amount' },
   'eng.bidBondAmount': { zh: '需要投标保函时请填写投标保证金金额', en: 'Enter the bid bond amount when a bid bond is required' },
   'eng.clDuplicate': { zh: '该项目当天已有施工日志 {docNo},请在原日志上修改', en: 'A construction log for this project and date already exists ({docNo})' },
   'eng.inspectDeadline': { zh: '问题「{item}」的整改期限不能早于检查日期', en: 'Finding "{item}": the deadline cannot be earlier than the inspection date' },

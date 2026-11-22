@@ -1012,6 +1012,12 @@ model MainContract {
   endDate        DateTime?          @db.Date
   retentionRate  Decimal            @default(5) @db.Decimal(5, 2) // 质保金比例 %
   advanceRate    Decimal            @default(0) @db.Decimal(5, 2) // 预付款比例 %
+  advanceBond           Boolean  @default(false) // 预付款保函
+  advanceBondAmount     Decimal? @db.Decimal(18, 2)
+  performanceBond       Boolean  @default(false) // 履约保函
+  performanceBondAmount Decimal? @db.Decimal(18, 2)
+  retentionBond         Boolean  @default(false) // 质保金保函
+  retentionBondAmount   Decimal? @db.Decimal(18, 2)
   currency       String
   rate           Decimal            @db.Decimal(18, 6)
   totalAmount    Decimal            @default(0) @db.Decimal(18, 2)
