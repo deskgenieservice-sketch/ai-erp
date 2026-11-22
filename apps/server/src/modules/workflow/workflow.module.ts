@@ -64,6 +64,7 @@ const definitionSchema = z.object({
   nameEn: z.string().trim().min(1).max(100),
   enabled: z.boolean(),
   steps: z.array(stepSchema).min(1).max(20),
+  signedCopy: z.enum(['none', 'onSubmit', 'afterApproval']).default('none'),
 });
 
 @Controller('workflow')
@@ -96,8 +97,8 @@ class WorkflowController {
     const steps = dto.steps as unknown as Prisma.InputJsonValue;
     const row = await this.prisma.wfDefinition.upsert({
       where: { docType },
-      create: { docType, nameZh: dto.nameZh, nameEn: dto.nameEn, enabled: dto.enabled, steps },
-      update: { nameZh: dto.nameZh, nameEn: dto.nameEn, enabled: dto.enabled, steps },
+      create: { docType, nameZh: dto.nameZh, nameEn: dto.nameEn, enabled: dto.enabled, steps, signedCopy: dto.signedCopy },
+      update: { nameZh: dto.nameZh, nameEn: dto.nameEn, enabled: dto.enabled, steps, signedCopy: dto.signedCopy },
     });
     await this.audit.log(u.id, 'workflow.definition.update', `wf:${docType}`, dto);
     return row;

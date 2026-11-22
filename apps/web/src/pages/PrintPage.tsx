@@ -19,6 +19,7 @@ interface FieldMeta {
   ref?: string; options?: { value: string; labelZh: string; labelEn: string }[]; precision?: number;
 }
 interface Meta extends Named {
+  attachmentTypes?: { key: string; labelZh: string; labelEn: string }[];
   sections: { key: string; titleZh: string; titleEn: string }[];
   fields: FieldMeta[]; lineColumns: FieldMeta[]; amountFromHeader: boolean;
   stages?: { fields?: FieldMeta[] }[];
@@ -129,11 +130,13 @@ export default function PrintPage() {
   const tplApi = useApi(() => api<PrintTpl>(`/print-templates/${docType}`).catch(() => null), [docType]);
   // 审批记录取不到(如未走流程)时按空处理,不影响打印
   const history = useApi(() => api<History | null>(`/workflow/history/${docType}/${id}`).catch(() => null), [docType, id]);
+  // 附件清单:打印时列出文件名(明细附件在明细下方,其余按分类列在审批记录前)
+  const files = useApi(() => api<{ fileName: string; category?: string | null }[]>('/attachments', { query: { docType: docType!, docId: id! } }).catch(() => []), [docType, id]);
 
   // 审批意见处的签名图:处理人有签名就显示图,没有显示姓名
   const sigUserIds = [...new Set((history.data?.tasks ?? []).map((k) => k.assignee?.id).filter((x): x is string => !!x))].sort();
   const sigs = useSignatures(history.loading ? [] : sigUserIds);
-  const ready = !!(md && meta.data && doc.data) && !history.loading && !tplApi.loading && !sigs.loading;
+  const ready = !!(md && meta.data && doc.data) && !history.loading && !tplApi.loading && !sigs.loading && !files.loading;
   const printed = useRef(false);
   // 数据加载完成后稍等一下让页面渲染完,再自动调起打印
   useEffect(() => {
@@ -158,6 +161,13 @@ export default function PrintPage() {
   const m = { ...meta.data, fields: meta.data.fields.filter((f) => !hiddenF.has(f.key)), lineColumns: meta.data.lineColumns.filter((c) => !(tpl?.hiddenColumns ?? []).includes(c.key)) };
   const d = doc.data;
   const lines = d.lines ?? [];
+  const allFiles = files.data ?? [];
+  const fileNames = (cat: string | null) => allFiles.filter((f) => (f.category ?? null) === cat).map((f) => f.fileName).join('、');
+  const typeLabel = (k: string) => { const x = (m.attachmentTypes ?? []).find((a) => a.key === k); return x ? pickName({ nameZh: x.labelZh, nameEn: x.labelEn }) : k; };
+  const attachGroups: [string, string][] = [
+    ...[...new Set(allFiles.map((f) => f.category ?? null))].filter((c): c is string => !!c && (c !== 'lines_detail' || !m.lineColumns.length)).map((c) => [typeLabel(c), fileNames(c)] as [string, string]),
+    ...(fileNames(null) ? [[t('p2.otherAttach'), fileNames(null)] as [string, string]] : []),
+  ];
   const tasks = tpl?.showApprovals === false ? [] : history.data?.tasks ?? [];
   // 办理记录:里程碑里除「提交」以外的事件;data 的键显示名取各办理阶段的字段定义
   const handleRecords = (d.milestones ?? []).filter((m) => m.event !== 'submitted');
@@ -260,6 +270,7 @@ export default function PrintPage() {
                 </tr>
               </tbody>
             </table>
+            {fileNames('lines_detail') && <div style={{ marginTop: 4 }}>{t('dp.linesDetail')}:{fileNames('lines_detail')}</div>}
           </>
         )}
 
@@ -267,6 +278,19 @@ export default function PrintPage() {
           <div style={{ marginTop: 8, fontWeight: 600 }}>
             {t('print.amountCn')}{d.currency} {toChineseAmount(total)}
           </div>
+        )}
+
+        {attachGroups.length > 0 && (
+          <>
+            <div className="print-h">{t('p2.tabAttach')}</div>
+            <table>
+              <tbody>
+                {attachGroups.map(([label, names]) => (
+                  <tr key={label}><td style={{ width: '18%' }}>{label}</td><td>{names}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </>
         )}
 
         {tasks.length > 0 && (

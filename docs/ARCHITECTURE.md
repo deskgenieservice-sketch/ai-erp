@@ -298,3 +298,5 @@ ponytail:单据编号全集团连续、基础资料与财务设置全集团共�
 - 演示数据:GROUP(示例集团,行业空 = 全部;财务部、综合办公室)/ HQ(示例国际工程有限公司,工程)/ TRDCO(示例国际贸易有限公司,贸易)/ CTMFG(示例制造有限公司,制造),各有默认帐套。拆分前生成的历史凭证仍在原 HQ 帐套。
 
 市场运营(modules/market,各行业共用,权限前缀 market:opp / market:act / market:svc):商机(下推投标 / 报价,经办「结单」写结果)、市场活动(预算明细,经办「活动总结」记实际费用里程碑)、客服工单(经办「处理完成」)。只走流程、不过账。回归:`scripts/site-market-test.py`(40 项)。
+
+单据页一页式(11-22):表单(明细下方「明细附件」lines_detail)→ 附件(按分类标上传时机)→ 审批记录(CurrentHandler 显示当前环节与处理人)→ 修改记录 / 沟通 / 关联单据。签字版附件 WfDefinition.signedCopy:none / onSubmit(wf.start 校验 signed_copy 附件)/ afterApproval(wf.start 在最后一个审批节点后追加经办节点 stage=upload_signed,处理人=发起人)。回归:`scripts/signed-copy-test.py`(13 项)。

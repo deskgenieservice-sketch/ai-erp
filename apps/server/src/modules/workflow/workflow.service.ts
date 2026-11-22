@@ -123,6 +123,18 @@ export class WorkflowService {
     const facts = { amount: Number(input.amount ?? 0), baseAmount: Number(input.amount ?? 0), ...input.facts };
     const steps = (def.steps as unknown as WfStep[]).filter((st) => matchCondition(st.condition, facts));
     if (!steps.length) throw new BizException('wf.noDefinition', 400, { docType: input.docType });
+    // 签字版附件:提交时必传已签字版;或批复后(最后一个审批节点之后)退回申请人上传签字版
+    if (def.signedCopy === 'onSubmit') {
+      const n = await db.attachment.count({ where: { docType: input.docType, docId: input.docId, category: 'signed_copy' } });
+      if (!n) throw new BizException('wf.signedCopyRequired');
+    } else if (def.signedCopy === 'afterApproval' && !steps.some((st) => st.stage === 'upload_signed')) {
+      let at = 0;
+      steps.forEach((st, i) => { if (kindOf(st) === 'approve') at = i + 1; });
+      steps.splice(at, 0, {
+        key: 'upload_signed', nameZh: '申请人上传签字版', nameEn: 'Applicant Uploads Signed Copy', kind: 'handle', stage: 'upload_signed',
+        actionZh: '确认已上传', actionEn: 'Uploaded', assignee: { type: 'initiator' },
+      } as WfStep);
+    }
 
     const instance = await db.wfInstance.create({
       data: {

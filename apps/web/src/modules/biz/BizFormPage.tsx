@@ -9,7 +9,7 @@ import {
   ForkOutlined, PlusOutlined, PrinterOutlined, RobotOutlined, RollbackOutlined, SaveOutlined, SendOutlined, SnippetsOutlined,
 } from '@ant-design/icons';
 import {
-  Alert, App, Button, Card, Col, Drawer, Dropdown, Form, Input, Modal, Progress, Row, Select, Space, Spin, Table, Tabs, Tag, Typography,
+  Alert, App, Button, Card, Col, ConfigProvider, Drawer, Dropdown, Form, Input, Modal, Progress, Row, Select, Space, Spin, Table, Tabs, Tag, Typography,
 } from 'antd';
 import type { FormInstance } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
@@ -21,7 +21,8 @@ import { ApprovalTimeline } from '../../components/ApprovalTimeline';
 import { ApprovePanel } from '../../components/ApprovePanel';
 import { AttachmentGroups } from '../../components/AttachmentGroups';
 import { DocCompare } from '../../components/DocCompare';
-import { DocComments, DocLinks } from '../../components/DocCollab';
+import { DocAttachments, DocComments, DocLinks } from '../../components/DocCollab';
+import { CurrentHandler } from '../../components/CurrentHandler';
 import { DocSection } from '../../components/DocSection';
 import { DocStatusTag } from '../../components/StatusTag';
 import { FlowChart } from '../../components/FlowChart';
@@ -114,7 +115,6 @@ export default function BizFormPage() {
   const [aiOpen, setAiOpen] = useState(false);
   const [aiConfigured, setAiConfigured] = useState(false);
   const [aiMarks, setAiMarks] = useState<AiMarks>(emptyMarks);
-  const [tab, setTab] = useState('form');
   // 流程历史:意见栏与流程图共用
   const history = useApi(() => (id ? api<WfHistory | null>(`/workflow/history/${docType}/${id}`).catch(() => null) : Promise.resolve(null)), [docType, id, version]);
 
@@ -272,7 +272,6 @@ export default function BizFormPage() {
     });
     if (!names.length) return true;
     message.warning(t('p5.ai.unconfirmed', { fields: names.join('、') }));
-    setTab('form');
     setTimeout(() => {
       if (headerKeys.length) form.scrollToField(headerKeys[0], { behavior: 'smooth', block: 'center' });
       else if (firstLine) document.querySelector(`[data-ai-row="${firstLine}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -399,6 +398,9 @@ export default function BizFormPage() {
   const a = doc.actions;
   const myTask = doc.wf?.myTask;
   const attachTypes = meta.attachmentTypes ?? [];
+  // 新建页的附件先挂在暂存稿上,保存后转挂到单据
+  const attachDocType = isNew ? 'doc_draft' : docType;
+  const attachDocId = isNew ? draftId : id ?? null;
   // 里程碑 data 的键显示名:取各办理阶段的字段定义
   const dataLabels = Object.fromEntries((meta.stages ?? []).flatMap((x) => (x.fields ?? []).map((f) => [f.key, pickName({ nameZh: f.labelZh, nameEn: f.labelEn })])));
 
@@ -553,85 +555,95 @@ export default function BizFormPage() {
         </Row>
       )}
 
-      {/* 页签:表单 / 流程图 / 附件 / 修改记录(新建页只有表单与附件) */}
-      <Tabs
-        className="mt-2" activeKey={tab} onChange={setTab}
-        items={[
-          {
-            key: 'form', label: t('p2.tabForm'),
-            children: (
-              <Form form={form} disabled={!editing} onValuesChange={(changed) => setAiMarks((m) => confirmHeaderKeys(m, Object.keys(changed)))} labelCol={{ flex: '118px' }} labelAlign="left" labelWrap colon={false} className="erp-doc-form">
-                {meta.sections.map((s) => (
-                  <DocSection key={s.key} title={pickName({ nameZh: s.titleZh, nameEn: s.titleEn })}>
-                    <Row gutter={16}>
-                      {sectionFields(s.key).map(renderField)}
-                      {s.key === 'basic' && (
-                        <Col xs={24} md={12} xl={6}><Form.Item label={t('biz.status')}><Input disabled value={doc.wf?.handling ? t('p2.handling', { name: pickName(doc.wf.handling) }) : t(`doc.status.${doc.status}`)} /></Form.Item></Col>
-                      )}
-                      {s.key === meta.sections[meta.sections.length - 1].key && (
-                        <Col span={24}><Form.Item name="remark" label={t('biz.remark')}><Input.TextArea maxLength={1000} showCount autoSize={{ minRows: 1, maxRows: 4 }} /></Form.Item></Col>
-                      )}
-                    </Row>
-                  </DocSection>
-                ))}
-                {meta.lineColumns.length > 0 && (
-                  <DocSection title={meta.linesTitle ? pickName({ nameZh: meta.linesTitle.titleZh, nameEn: meta.linesTitle.titleEn }) : t('biz.lines')}>
-                    {editing && (
-                      <Space size={6} className="mb-2 erp-no-print" style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                        <Button size="small" icon={<PlusOutlined />} onClick={addLine}>{t('common.add')}</Button>
-                        <Button size="small" icon={<CopyOutlined />} disabled={!selected.length} onClick={copyLines}>{t('common.copy')}</Button>
-                        <Button size="small" icon={<DeleteOutlined />} disabled={!selected.length} onClick={removeLines}>{t('common.delete')}</Button>
-                        <Button size="small" icon={<ArrowUpOutlined />} disabled={!selected.length} onClick={() => move(-1)}>{t('common.moveUp')}</Button>
-                        <Button size="small" icon={<ArrowDownOutlined />} disabled={!selected.length} onClick={() => move(1)}>{t('common.moveDown')}</Button>
-                      </Space>
-                    )}
-                    <Table<DocLine>
-                      className="erp-lines" size="small" bordered rowKey="key" pagination={false} dataSource={lines} columns={cols}
-                      scroll={{ x: 900 }} onRow={(r) => ({ 'data-ai-row': r.key } as React.HTMLAttributes<HTMLElement>)}
-                      rowSelection={editing ? { selectedRowKeys: selected, onChange: (k) => setSelected(k as string[]), columnWidth: 40 } : undefined}
-                      summary={() => amountIdx < 0 || fp.amount === 'hidden' ? null : (
-                        <Table.Summary.Row>
-                          <Table.Summary.Cell index={0} colSpan={amountIdx + 1 + (editing ? 1 : 0) + (hasAiLines ? 1 : 0)} align="right">{t('common.total')}</Table.Summary.Cell>
-                          {/* 带税单据:金额列合计按明细金额(与行口径一致),价税合计看表头 */}
-                          <Table.Summary.Cell index={1} align="right">{money(meta.tax ? round2(countedLines.reduce((s, l) => s + lineAmount(l), 0)) : total)}</Table.Summary.Cell>
-                          {meta.lineColumns.slice(amountIdx + 1).map((c, i) => (
-                            <Table.Summary.Cell key={c.key} index={2 + i} align="right">{meta.tax && c.key === 'taxAmount' && fp.taxAmount !== 'hidden' ? money(taxTotals.tax) : null}</Table.Summary.Cell>
-                          ))}
-                        </Table.Summary.Row>
-                      )}
-                    />
-                  </DocSection>
-                )}
-              </Form>
-            ),
-          },
-          ...(isNew ? [] : [{
-            key: 'flow', label: t('p2.tabFlow'),
-            children: (
-              <>
-                <FlowChart history={history.data} milestones={doc.milestones} dataLabels={dataLabels} />
-                <DocSection title={t('p2.approvalRecord')}><ApprovalTimeline docType={docType} docId={id!} refreshKey={version} /></DocSection>
-              </>
-            ),
-          }]),
-          {
-            key: 'attachments', label: t('p2.tabAttach'),
-            children: isNew && !draftId
-              ? <Alert type="info" showIcon title={t('p2.needSaveFirst')} />
-              : (
-                <>
-                  {!isNew && <DocCompare docType={docType} docId={id!} />}
-                  <AttachmentGroups docType={isNew ? 'doc_draft' : docType} docId={isNew ? draftId! : id!} types={attachTypes} />
-                </>
-              ),
-          },
-          ...(isNew ? [] : [
+      {/* 一张单据一整页:表单(含明细与明细附件)→ 附件 → 审批记录;修改记录 / 沟通 / 关联单据放在最底部 */}
+      <div className="mt-2">
+      <Form form={form} disabled={!editing} onValuesChange={(changed) => setAiMarks((m) => confirmHeaderKeys(m, Object.keys(changed)))} labelCol={{ flex: '118px' }} labelAlign="left" labelWrap colon={false} className="erp-doc-form">
+        {meta.sections.map((s) => (
+          <DocSection key={s.key} title={pickName({ nameZh: s.titleZh, nameEn: s.titleEn })}>
+            <Row gutter={16}>
+              {sectionFields(s.key).map(renderField)}
+              {s.key === 'basic' && (
+                <Col xs={24} md={12} xl={6}><Form.Item label={t('biz.status')}><Input disabled value={doc.wf?.handling ? t('p2.handling', { name: pickName(doc.wf.handling) }) : t(`doc.status.${doc.status}`)} /></Form.Item></Col>
+              )}
+              {s.key === meta.sections[meta.sections.length - 1].key && (
+                <Col span={24}><Form.Item name="remark" label={t('biz.remark')}><Input.TextArea maxLength={1000} showCount autoSize={{ minRows: 1, maxRows: 4 }} /></Form.Item></Col>
+              )}
+            </Row>
+          </DocSection>
+        ))}
+        {meta.lineColumns.length > 0 && (
+          <DocSection title={meta.linesTitle ? pickName({ nameZh: meta.linesTitle.titleZh, nameEn: meta.linesTitle.titleEn }) : t('biz.lines')}>
+            {editing && (
+              <Space size={6} className="mb-2 erp-no-print" style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                <Button size="small" icon={<PlusOutlined />} onClick={addLine}>{t('common.add')}</Button>
+                <Button size="small" icon={<CopyOutlined />} disabled={!selected.length} onClick={copyLines}>{t('common.copy')}</Button>
+                <Button size="small" icon={<DeleteOutlined />} disabled={!selected.length} onClick={removeLines}>{t('common.delete')}</Button>
+                <Button size="small" icon={<ArrowUpOutlined />} disabled={!selected.length} onClick={() => move(-1)}>{t('common.moveUp')}</Button>
+                <Button size="small" icon={<ArrowDownOutlined />} disabled={!selected.length} onClick={() => move(1)}>{t('common.moveDown')}</Button>
+              </Space>
+            )}
+            <Table<DocLine>
+              className="erp-lines" size="small" bordered rowKey="key" pagination={false} dataSource={lines} columns={cols}
+              scroll={{ x: 900 }} onRow={(r) => ({ 'data-ai-row': r.key } as React.HTMLAttributes<HTMLElement>)}
+              rowSelection={editing ? { selectedRowKeys: selected, onChange: (k) => setSelected(k as string[]), columnWidth: 40 } : undefined}
+              summary={() => amountIdx < 0 || fp.amount === 'hidden' ? null : (
+                <Table.Summary.Row>
+                  <Table.Summary.Cell index={0} colSpan={amountIdx + 1 + (editing ? 1 : 0) + (hasAiLines ? 1 : 0)} align="right">{t('common.total')}</Table.Summary.Cell>
+                  {/* 带税单据:金额列合计按明细金额(与行口径一致),价税合计看表头 */}
+                  <Table.Summary.Cell index={1} align="right">{money(meta.tax ? round2(countedLines.reduce((s, l) => s + lineAmount(l), 0)) : total)}</Table.Summary.Cell>
+                  {meta.lineColumns.slice(amountIdx + 1).map((c, i) => (
+                    <Table.Summary.Cell key={c.key} index={2 + i} align="right">{meta.tax && c.key === 'taxAmount' && fp.taxAmount !== 'hidden' ? money(taxTotals.tax) : null}</Table.Summary.Cell>
+                  ))}
+                </Table.Summary.Row>
+              )}
+            />
+            {/* 明细附件:明细只列大项时,详细清单(Excel / PDF 扫描件)放这里 */}
+            <ConfigProvider componentDisabled={false}>
+              <div className="mt-3">
+                <div className="mb-1" style={{ fontWeight: 600 }}>{t('dp.linesDetail')}<Typography.Text type="secondary" className="ml-2" style={{ fontWeight: 400, fontSize: 12 }}>{t('dp.linesDetailHint')}</Typography.Text></div>
+                {attachDocId
+                  ? <DocAttachments docType={attachDocType} docId={attachDocId} category="lines_detail" compact readOnly={!isNew && !a?.edit} />
+                  : <Typography.Text type="secondary">{t('p2.needSaveFirst')}</Typography.Text>}
+              </div>
+            </ConfigProvider>
+          </DocSection>
+        )}
+      </Form>
+      </div>
+
+      <DocSection title={t('p2.tabAttach')}>
+        {attachDocId
+          ? (
+            <>
+              {!isNew && <DocCompare docType={docType} docId={id!} />}
+              <AttachmentGroups
+                docType={attachDocType} docId={attachDocId} types={attachTypes.filter((x) => x.key !== 'lines_detail')}
+                signedCopy={meta.signedCopy} activeStage={myTask && myTask.kind !== 'approve' ? myTask.stage : null} activeTaskId={myTask?.id}
+                stageName={(k) => { const st = meta.stages?.find((x) => x.key === k); return st ? pickName(st) : k; }}
+              />
+            </>
+          )
+          : <Alert type="info" showIcon title={t('p2.needSaveFirst')} />}
+      </DocSection>
+
+      {!isNew && (
+        <DocSection title={t('p2.approvalRecord')}>
+          <CurrentHandler history={history.data} />
+          <FlowChart history={history.data} milestones={doc.milestones} dataLabels={dataLabels} />
+          <ApprovalTimeline docType={docType} docId={id!} refreshKey={version} />
+        </DocSection>
+      )}
+
+      {!isNew && (
+        <Tabs
+          className="mt-2" size="small"
+          items={[
             { key: 'changes', label: t('p2.tabChanges'), children: <ChangesTab docType={docType} docId={id!} refreshKey={version} /> },
             { key: 'comments', label: t('collab.comments'), children: <DocComments docType={docType} docId={id!} /> },
             { key: 'links', label: t('collab.links'), children: <DocLinks docType={docType} docId={id!} /> },
-          ]),
-        ]}
-      />
+          ]}
+        />
+      )}
 
       {meta.aiReview && id && <ContractReviewDrawer docType={docType} docId={id} open={reviewOpen} onClose={() => setReviewOpen(false)} />}
 

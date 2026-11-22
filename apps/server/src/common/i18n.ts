@@ -95,6 +95,7 @@ const messages: Dict = {
   'eng.spDates': { zh: '任务「{task}」的计划完成日期不能早于开始日期', en: 'Task "{task}": the finish date cannot be earlier than the start date' },
   'eng.spWeight': { zh: '任务权重合计须为 100%(当前 {sum}%)', en: 'Task weights must total 100% (currently {sum}%)' },
   'eng.prPlan': { zh: '进度填报须从项目当前执行的进度计划下推,且只能填报该计划的任务', en: 'A progress report must be generated from the project\'s current schedule plan and cover only its tasks' },
+  'wf.signedCopyRequired': { zh: '本流程要求提交前上传已签字版,请先在附件「签字版」上传', en: 'This flow requires the signed copy before submission; upload it under Attachments → Signed Copy' },
   'eng.clDuplicate': { zh: '该项目当天已有施工日志 {docNo},请在原日志上修改', en: 'A construction log for this project and date already exists ({docNo})' },
   'eng.inspectDeadline': { zh: '问题「{item}」的整改期限不能早于检查日期', en: 'Finding "{item}": the deadline cannot be earlier than the inspection date' },
   'market.closeReason': { zh: '输单或放弃须填写原因', en: 'Please give a reason for a lost or abandoned opportunity' },

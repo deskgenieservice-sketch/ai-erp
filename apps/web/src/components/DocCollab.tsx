@@ -59,7 +59,7 @@ export function DocAttachments({ docType, docId, category, excludeCategories, ta
       )}
       <Table<AttachmentRow>
         size="small" rowKey="id" pagination={false} loading={list.loading} dataSource={rows} showHeader={!compact}
-        locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} /> }} scroll={{ x: 'max-content' }}
+        locale={{ emptyText: compact ? <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t('p2.noFiles')}</Typography.Text> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} /> }} scroll={{ x: 'max-content' }}
         columns={[
           { title: t('collab.attachments'), render: (_, a) => <span><PaperClipOutlined /> {a.fileName}</span> },
           { title: t('collab.size'), width: 100, align: 'right', render: (_, a) => formatSize(a.size) },

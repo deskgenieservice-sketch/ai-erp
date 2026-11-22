@@ -21,7 +21,8 @@ class DocEngineController {
 
   @Get('meta')
   async meta(@CurrentUser() u: AuthUser, @Param('docType') docType: string) {
-    return this.engine.meta(this.engine.def(docType), u, await this.fieldPerms.forUser(u));
+    const def = this.engine.def(docType);
+    return { ...this.engine.meta(def, u, await this.fieldPerms.forUser(u)), signedCopy: await this.engine.signedCopyMode(def.code) };
   }
 
   @Get()

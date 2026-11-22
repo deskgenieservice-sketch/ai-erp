@@ -49,6 +49,28 @@ Click "AI Approval Assistant" in the approval box and the AI large language mode
 - After a document is withdrawn or rejected, its status becomes "Withdrawn" or "Rejected", and the applicant can edit it and submit again.
 - A document whose approval has been completed cannot be withdrawn.
 
+## Document Page Layout
+
+Each document is a single page, from top to bottom:
+
+1. **My task** (only when it is your turn): approval comments, or the results and attachments required at a handling stage;
+2. **Form**: basic information, business details and lines. Below the lines is **Line details** — when the lines only show major items, attach the detailed list (Excel / scanned PDF) here;
+3. **Attachments**, by category, each labelled with when to upload: "Required before submit" (submission is blocked without it), "Upload at <stage>" (only the handler of that stage can upload; read-only otherwise), or any time;
+4. **Approval record**: the first line shows the current step, who has it and how long it has waited, followed by the flow chart, milestones and the full approval timeline;
+5. At the bottom: change log, discussion and related documents.
+
+The printed approval form lists the line-detail file names under the lines and the attachments by category before the approval record.
+
+## Signed Copy
+
+Under Settings → Workflows, select a document type and choose a **Signed copy** option:
+
+- **Not required** (default);
+- **Already signed — upload when submitting**: a "Signed copy" category appears, marked "Required before submit";
+- **After approval, return to the applicant to upload the signed copy**: once the last approval step passes, a step "Applicant uploads signed copy" is added; the applicant must upload it before confirming. A later filing step can return it for re-upload.
+
+Changes only affect documents submitted afterwards.
+
 ## Viewing the Flow
 
 On the document page, click "View Flow" to see the approval timeline:

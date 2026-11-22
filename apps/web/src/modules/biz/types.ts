@@ -70,6 +70,8 @@ export interface DocMeta extends Named {
   fieldPerms: Record<string, 'hidden' | 'readonly'>;
   stages?: StageMeta[];
   attachmentTypes?: AttachmentTypeMeta[];
+  /** 流程配置的签字版附件方式:none / onSubmit 提交前上传 / afterApproval 批复后申请人上传 */
+  signedCopy?: 'none' | 'onSubmit' | 'afterApproval';
   /** 下推要求来源已到达的里程碑事件 */
   pushRequires?: string | string[] | null;
 }

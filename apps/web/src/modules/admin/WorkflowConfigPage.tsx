@@ -27,7 +27,7 @@ interface WfStep extends Named {
   actionZh?: string | null;
   actionEn?: string | null;
 }
-interface Definition extends Named { enabled: boolean; steps: WfStep[] }
+interface Definition extends Named { enabled: boolean; steps: WfStep[]; signedCopy?: 'none' | 'onSubmit' | 'afterApproval' }
 interface DocTypeRow {
   docType: string; typeNameZh: string; typeNameEn: string;
   conditionFields: { key: string; nameZh: string; nameEn: string }[];
@@ -113,7 +113,7 @@ function DefinitionsTab() {
     try {
       await api(`/workflow/definitions/${row.docType}`, {
         method: 'PUT',
-        body: { nameZh: draft.nameZh.trim(), nameEn: draft.nameEn.trim(), enabled: draft.enabled, steps: steps.map(clean) },
+        body: { nameZh: draft.nameZh.trim(), nameEn: draft.nameEn.trim(), enabled: draft.enabled, steps: steps.map(clean), signedCopy: draft.signedCopy ?? 'none' },
       });
       message.success(t('common.saved'));
       await defs.reload();
@@ -189,6 +189,19 @@ function DefinitionsTab() {
                   <Switch checked={draft.enabled} onChange={(v) => setDraft({ ...draft, enabled: v })} />
                 </Col>
               </Row>
+
+              {/* 签字版附件:已签字直接上传 / 批复后退回申请人上传 */}
+              <div className="mb-4">
+                <div className="mb-1"><b>{t('dp.signedCopy')}</b></div>
+                <Radio.Group value={draft.signedCopy ?? 'none'} onChange={(e) => setDraft({ ...draft, signedCopy: e.target.value })}>
+                  <Space direction="vertical" size={4}>
+                    <Radio value="none">{t('dp.signedNone')}</Radio>
+                    <Radio value="onSubmit">{t('dp.signedOnSubmit')}</Radio>
+                    <Radio value="afterApproval">{t('dp.signedAfter')}</Radio>
+                  </Space>
+                </Radio.Group>
+                {draft.signedCopy === 'afterApproval' && <Typography.Paragraph type="secondary" className="!mt-1 !mb-0" style={{ fontSize: 12 }}>{t('dp.signedAfterTip')}</Typography.Paragraph>}
+              </div>
 
               <div className="flex items-center justify-between mb-2">
                 <b>{t('wfcfg.steps')}</b>

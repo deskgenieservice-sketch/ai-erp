@@ -131,6 +131,12 @@ export class DocEngineService {
     return list.some((st) => st.kind && st.kind !== 'approve' && st.stage && (stages.find((x) => x.key === st.stage)?.event ?? st.stage) === event);
   }
 
+  /** 流程配置的签字版附件方式:none / onSubmit / afterApproval */
+  async signedCopyMode(docType: string): Promise<string> {
+    const d = await this.prisma.wfDefinition.findUnique({ where: { docType }, select: { signedCopy: true } });
+    return d?.signedCopy ?? 'none';
+  }
+
   /** 单据可用的办理阶段:自身声明的 + 通用阶段(同 key 以自身为准) */
   stagesOf(def: DocDef): StageDef[] {
     const own = def.stages ?? [];

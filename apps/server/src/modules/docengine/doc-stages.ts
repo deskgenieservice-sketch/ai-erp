@@ -13,9 +13,17 @@ export const GENERIC_ATTACHMENT_TYPES: AttachmentType[] = [
   { key: 'sealed', labelZh: '盖章件', labelEn: 'Sealed Copy' },
   { key: 'result', labelZh: '办理结果', labelEn: 'Handling Result' },
   { key: 'compare_report', labelZh: '比对报告', labelEn: 'Comparison Report' },
+  // 签字版:流程配置「签字版附件」决定何时上传(提交前 / 批复后由申请人上传)
+  { key: 'signed_copy', labelZh: '签字版', labelEn: 'Signed Copy' },
+  // 明细附件:明细只列大项总额时,详细清单(Excel / PDF 扫描件)放在明细下方
+  { key: 'lines_detail', labelZh: '明细附件', labelEn: 'Line Details' },
 ];
 
+/** 批复后退回申请人上传签字版的经办节点(流程配置选「批复后上传」时自动追加) */
+export const UPLOAD_SIGNED_STAGE = 'upload_signed';
+
 export const GENERIC_STAGES: StageDef[] = [
+  { key: 'upload_signed', nameZh: '上传签字版', nameEn: 'Upload Signed Copy', kind: 'handle', event: 'signed_uploaded', store: 'event', attachments: ['signed_copy'] },
   { key: 'confirm', nameZh: '办理确认', nameEn: 'Confirm Handling', kind: 'handle', event: 'handled', store: 'event' },
   {
     key: 'reply', nameZh: '行政批复', nameEn: 'Official Reply', kind: 'handle', event: 'replied', store: 'event', attachments: ['approval'],

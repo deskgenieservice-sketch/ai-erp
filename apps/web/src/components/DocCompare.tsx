@@ -150,7 +150,7 @@ export function DocCompare({ docType, docId }: { docType: string; docId: string 
       <div className="mb-1" style={{ fontWeight: 600 }}>{t('p5.cmp.records')}</div>
       <Table<CompareRecord>
         size="small" rowKey="id" pagination={false} loading={records.loading} dataSource={records.data ?? []} scroll={{ x: 'max-content' }}
-        locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('p5.cmp.noRecords')} /> }}
+        locale={{ emptyText: <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t('p5.cmp.noRecords')}</Typography.Text> }}
         columns={[
           { title: t('p5.cmp.type'), width: 130, render: (_, r) => t(`p5.cmp.kind.${r.kind}`) },
           { title: t('p5.cmp.files'), render: (_, r) => <div><div>A:{r.a?.fileName ?? '—'}</div><div>B:{r.b?.fileName ?? '—'}</div></div> },

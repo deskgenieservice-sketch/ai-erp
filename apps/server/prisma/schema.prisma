@@ -240,6 +240,8 @@ model WfDefinition {
   // P1 升级为 BPMN(bpmn-js 设计器),这里的结构作为"简单线性流程"继续保留
   steps   Json
   enabled Boolean @default(true)
+  // 签字版附件:none 不需要 / onSubmit 已签字,提交时上传(必传)/ afterApproval 批复后退回申请人上传签字版(自动追加经办节点)
+  signedCopy String @default("none")
 }
 
 model WfInstance {
