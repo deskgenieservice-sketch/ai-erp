@@ -50,3 +50,35 @@ CC lets relevant people stay informed about a document without needing to approv
 - A copied colleague receives a "CC" message, and the document appears in "My To-Read" in their "Work → Workflow Center".
 - CC recipients can view the content and approval progress but cannot approve.
 - After reading, the document can be cleared from the To-Read list.
+
+## Internal Chat
+
+Click "Chat" on the left icon bar. The left pane switches between "Chats" and "Directory"; click a person in the directory to start a direct chat.
+
+- **Chat types**: direct chats and your own group chats; department and project groups are created and kept in sync automatically.
+- **Message types**: text, files / images, document cards (sharing grants view access), @ mentions, voice / video call records, sent-mail records.
+- **Recall**: you can recall your own message within 2 minutes; it disappears for everyone.
+
+### Deleting
+
+| Action | Who | Effect |
+|---|---|---|
+| Delete chat | Everyone (chat "…" menu) | Removed from your list and earlier history hidden for you only; reappears when the other side sends a new message |
+| Delete message | Everyone (message "…" menu) | Hidden for you only |
+| Delete for everyone | Owner of a group you created | Everyone sees "deleted by the group owner" |
+| Dissolve group | Group owner | History is kept but no new messages; members can then delete it from their list |
+| Leave group | Group members (the owner dissolves instead) | You leave; a record is left in the group |
+
+Department and project groups are maintained automatically and cannot be dissolved or left.
+
+### Voice / Video Calls
+
+Click "Voice call" or "Video call" at the top right of a chat. A call record appears in the chat and other members get an incoming-call notice (valid for about 90 seconds); click "Join" to enter (opens in a new window). Voice calls start with the camera off. Calling from a group starts a group call.
+
+Calls are provided by the company's own call service (Jitsi Meet) and work once the administrator has configured it; otherwise the buttons are grey.
+
+### Sending Email
+
+Click "Email" at the top right of a chat: recipients default to the other person's email (in groups you can add all members), with Cc, subject, body and attachments chosen from files in this chat. A sent-mail record is left in the chat. The sender shows your name, and replies go to your own email address (fill it in your profile).
+
+Mail goes out through the company mail server and works once the administrator has configured it; otherwise the button is grey.

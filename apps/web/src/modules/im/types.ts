@@ -5,18 +5,28 @@ import i18n from '../../i18n';
 export type ConvKind = 'direct' | 'group' | 'dept' | 'project';
 
 export interface Conv {
-  id: string; kind: ConvKind; name: string | null; nameEn: string | null; peerId: string | null; memberCount: number; role: string | null; muted: boolean;
-  lastMessageAt: string | null; last: { kind: string; content: string; recalled: boolean; sender?: { nameZh?: string; nameEn?: string } | string | null } | null; unread: number;
+  id: string; kind: ConvKind; name: string | null; nameEn: string | null; peerId: string | null; memberCount: number; role: string | null; muted: boolean; dissolved: boolean;
+  lastMessageAt: string | null; last: { kind: string; content: string; recalled: boolean; deleted: boolean; sender?: { nameZh?: string; nameEn?: string } | string | null } | null; unread: number;
 }
 
 export interface Msg {
-  id: string; kind: 'text' | 'file' | 'doc' | 'system'; senderId: string | null; sender: { id: string; nameZh: string; nameEn: string } | null;
-  createdAt: string; mentions: string[]; recalled: boolean; content: string;
+  id: string; kind: 'text' | 'file' | 'doc' | 'system' | 'call' | 'mail'; senderId: string | null; sender: { id: string; nameZh: string; nameEn: string } | null;
+  createdAt: string; mentions: string[]; recalled: boolean; deleted: boolean; content: string;
+  meta: { media?: 'audio' | 'video'; to?: string[]; subject?: string } | null;
   attachment: { id: string; fileName: string; mime: string; size: number } | null;
   doc: { docType: string; docId: string; route: string; nameZh: string } | null;
 }
 
 export interface Member { id: string; nameZh: string; nameEn: string; position: string | null; role: string }
+
+export interface Capabilities { call: boolean; mail: boolean; mailTest: boolean; myEmail: string | null }
+
+export interface IncomingCallItem {
+  messageId: string; conversationId: string; conversationKind: ConvKind; conversationName: string | null; media: 'audio' | 'video';
+  sender: { id: string; nameZh: string; nameEn: string } | null; createdAt: string;
+}
+
+export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export const PAGE = 50;
 /** 撤回时限(毫秒),与后端 2 分钟一致 */

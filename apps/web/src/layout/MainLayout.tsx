@@ -14,6 +14,7 @@ import { useTheme } from '../theme/ThemeProvider';
 import { pickName } from '../utils/format';
 import { AiAssistant } from './AiAssistant';
 import { GlobalSearch } from './GlobalSearch';
+import { IncomingCall } from './IncomingCall';
 import { NotificationBell } from './NotificationBell';
 import { SideNav } from './SideNav';
 import { TabsBar, TabsProvider } from './tabs';
@@ -120,6 +121,7 @@ export default function MainLayout() {
           </Layout>
         </Layout>
         <AiAssistant />
+        <IncomingCall />
       </Layout>
     </TabsProvider>
   );

@@ -2761,6 +2761,8 @@ model Conversation {
   projectId     String?              @unique
   createdById   String?
   lastMessageAt DateTime?
+  /// 群主解散群聊的时间(只限自建群);解散后保留记录、不能再发消息
+  dissolvedAt   DateTime?
   createdAt     DateTime             @default(now())
   members       ConversationMember[]
   messages      ChatMessage[]
@@ -2776,6 +2778,8 @@ model ConversationMember {
   joinedAt       DateTime     @default(now())
   lastReadAt     DateTime?
   muted          Boolean      @default(false)
+  /// 本人删除会话的时间:此前的消息本人不再看到;会话有新消息时重新出现在列表
+  clearedAt      DateTime?
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
 
   @@id([conversationId, userId])
@@ -2788,6 +2792,7 @@ model ChatMessage {
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   senderId       String
   /// text 文字 / file 文件图片(attachmentId)/ doc 单据卡片(docType + docId)/ system 系统消息
+  /// call 语音视频通话(meta: media, url)/ mail 邮件发送记录(meta: to, subject)
   kind           String
   content        String
   attachmentId   String?
@@ -2795,9 +2800,34 @@ model ChatMessage {
   docId          String?
   mentions       String[]     @default([])
   recalledAt     DateTime?
+  /// 仅对这些用户隐藏(本人「删除」单条消息)
+  hiddenFor      String[]     @default([])
+  /// 群主删除(对所有人删除)
+  deletedAt      DateTime?
+  deletedById    String?
+  meta           Json?
   createdAt      DateTime     @default(now())
 
   @@index([conversationId, createdAt])
+}
+
+/// 邮件发送记录(经公司企业邮箱 SMTP 发出)
+model MailLog {
+  id             String   @id @default(cuid())
+  userId         String
+  conversationId String?
+  to             String[]
+  cc             String[] @default([])
+  subject        String
+  body           String
+  attachmentIds  String[] @default([])
+  /// sent 已发送 / failed 失败
+  status         String
+  error          String?
+  messageId      String?
+  createdAt      DateTime @default(now())
+
+  @@index([userId, createdAt])
 }
 
 /// 权限申请单:申请临时兼任某岗位(获得该岗位的默认角色);审批通过后按起止日期任职,到期自动卸任

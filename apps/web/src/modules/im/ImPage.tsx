@@ -1,8 +1,8 @@
 // 内部通信(类似微信的左右两栏):左栏「消息 / 通讯录」切换,右栏对话窗口;手机宽度下两栏切换显示
 // 通讯录里点某个人 = 发起(或取回已有的)单聊并在右栏打开
 // 实时:复用顶栏角标那条 SSE(layout/unreadStore),收到推送就刷新;没有 SSE 时每 15 秒轮询
-import { ArrowLeftOutlined, FileAddOutlined, PaperClipOutlined, PlusOutlined, SearchOutlined, SendOutlined, TeamOutlined } from '@ant-design/icons';
-import { App, Avatar, Badge, Button, Card, Empty, Grid, Input, Segmented, Spin, Tag, Tooltip, Upload, theme } from 'antd';
+import { ArrowLeftOutlined, EllipsisOutlined, FileAddOutlined, MailOutlined, PaperClipOutlined, PhoneOutlined, PlusOutlined, SearchOutlined, SendOutlined, TeamOutlined, VideoCameraOutlined } from '@ant-design/icons';
+import { App, Avatar, Badge, Button, Card, Dropdown, Empty, Grid, Input, Segmented, Spin, Tag, Tooltip, Upload, theme } from 'antd';
 import dayjs from 'dayjs';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -13,8 +13,9 @@ import { refreshUnread, useUnread } from '../../layout/unreadStore';
 import { pickName } from '../../utils/format';
 import { useApi } from '../../utils/useApi';
 import { ContactList, DirUser } from './ContactList';
+import { MailComposeModal } from './MailComposeModal';
 import { MembersModal, MessageBubble, NewChatModal, SendDocModal } from './parts';
-import { Conv, convName, firstChar, listTime, Member, Msg, PAGE } from './types';
+import { Capabilities, Conv, convName, firstChar, listTime, Member, Msg, PAGE } from './types';
 
 const KIND_TAG: Record<string, string> = { direct: 'default', group: 'blue', dept: 'green', project: 'orange' };
 
@@ -35,6 +36,11 @@ export default function ImPage({ defaultTab = 'chats' }: { defaultTab?: 'chats' 
   const [q, setQ] = useState('');
   const [hits, setHits] = useState<SearchHit[] | null>(null);
   const [newOpen, setNewOpen] = useState(false);
+  const [caps, setCaps] = useState<Capabilities | null>(null);
+  const { modal } = App.useApp();
+
+  // 能力(通话 / 发信)只在页面加载时取一次
+  useEffect(() => { api<Capabilities>('/im/capabilities').then(setCaps).catch(() => {}); }, []);
 
   const convs = useApi(() => api<Conv[]>('/im/conversations'), []);
   const list = convs.data ?? [];
@@ -56,6 +62,20 @@ export default function ImPage({ defaultTab = 'chats' }: { defaultTab?: 'chats' 
     if (!kw) { setHits(null); return; }
     try { setHits(await api<SearchHit[]>('/im/search', { query: { q: kw } })); } catch { setHits([]); }
   };
+
+  // 删除会话(只对本人);正打开的会话删除后回到空状态
+  const deleteConv = (c: Conv) => modal.confirm({
+    title: t('imx.delConvTip'), okText: t('imx.ok'), cancelText: t('imx.cancel'), okButtonProps: { danger: true },
+    onOk: async () => {
+      try {
+        await api(`/im/conversations/${c.id}`, { method: 'DELETE' });
+        if (c.id === activeId) select(null);
+        await convs.reload();
+        refreshUnread();
+      } catch (e) { message.error((e as Error).message); }
+    },
+  });
+  const convMenu = (c: Conv) => ({ items: [{ key: 'del', danger: true, label: t('imx.delConv'), onClick: () => deleteConv(c) }] });
 
   const convOf = (id: string) => list.find((c) => c.id === id);
 
@@ -108,10 +128,11 @@ export default function ImPage({ defaultTab = 'chats' }: { defaultTab?: 'chats' 
           <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('im.noConv')} />
         ) : list.map((c) => {
           const name = convName(c);
-          const preview = !c.last ? '' : c.last.recalled ? t('im.recalled') : c.last.kind === 'file' ? t('im.prevFile') : c.last.kind === 'doc' ? t('im.prevDoc') : c.last.content;
+          const preview = !c.last ? '' : c.last.recalled ? t('im.recalled') : c.last.deleted ? t('imx.msgDeleted') : c.last.kind === 'call' ? t('imx.callPrev') : c.last.kind === 'mail' ? t('imx.mailPrev') : c.last.kind === 'file' ? t('im.prevFile') : c.last.kind === 'doc' ? t('im.prevDoc') : c.last.content;
           return (
+            <Dropdown key={c.id} trigger={['contextMenu']} menu={convMenu(c)}>
             <div
-              key={c.id} role="button" tabIndex={0} className="px-3 py-2 cursor-pointer flex gap-2 items-center erp-app-tile"
+              role="button" tabIndex={0} className="group px-3 py-2 cursor-pointer flex gap-2 items-center erp-app-tile"
               style={{ background: c.id === activeId ? token.colorPrimaryBg : undefined }}
               onClick={() => select(c.id)} onKeyDown={(e) => e.key === 'Enter' && select(c.id)}
             >
@@ -120,12 +141,21 @@ export default function ImPage({ defaultTab = 'chats' }: { defaultTab?: 'chats' 
               </Badge>
               <div className="min-w-0 flex-1">
                 <div className="flex justify-between gap-2">
-                  <span className="truncate"><b>{name}</b> <Tag color={KIND_TAG[c.kind]} className="!ml-1 !text-[10px] !leading-4 !px-1">{t(`im.kind.${c.kind}`)}</Tag></span>
-                  <span className="text-xs shrink-0" style={{ color: token.colorTextTertiary }}>{listTime(c.lastMessageAt)}</span>
+                  <span className="truncate"><b>{name}</b> <Tag color={KIND_TAG[c.kind]} className="!ml-1 !text-[10px] !leading-4 !px-1">{t(`im.kind.${c.kind}`)}</Tag>{c.dissolved && <Tag className="!ml-0 !text-[10px] !leading-4 !px-1">{t('imx.dissolved')}</Tag>}</span>
+                  <span className="text-xs shrink-0 flex items-center gap-1" style={{ color: token.colorTextTertiary }}>
+                    {listTime(c.lastMessageAt)}
+                    <Dropdown trigger={['click']} menu={convMenu(c)}>
+                      <Button
+                        type="text" size="small" icon={<EllipsisOutlined />} aria-label={t('imx.more')} className="!opacity-0 group-hover:!opacity-100 focus:!opacity-100"
+                        onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}
+                      />
+                    </Dropdown>
+                  </span>
                 </div>
                 <div className="truncate text-xs" style={{ color: token.colorTextSecondary }}>{preview}</div>
               </div>
             </div>
+            </Dropdown>
           );
         })}
       </div>
@@ -134,7 +164,7 @@ export default function ImPage({ defaultTab = 'chats' }: { defaultTab?: 'chats' 
   );
 
   const chatPane = active
-    ? <ChatPane key={active.id} conv={active} signal={signal} mobile={mobile} onBack={() => select(null)} onRead={() => { void convs.reload(); refreshUnread(); }} onRefresh={() => convs.reload()} />
+    ? <ChatPane key={active.id} conv={active} caps={caps} signal={signal} onGone={() => { select(null); void convs.reload(); }} mobile={mobile} onBack={() => select(null)} onRead={() => { void convs.reload(); refreshUnread(); }} onRefresh={() => convs.reload()} />
     : (
       <div className="h-full flex items-center justify-center">
         {activeId && convs.loading ? <Spin /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('im.pickConv')} />}
@@ -150,8 +180,8 @@ export default function ImPage({ defaultTab = 'chats' }: { defaultTab?: 'chats' 
   );
 }
 
-export function ChatPane({ conv, signal, mobile, onBack, onRead, onRefresh }: {
-  conv: Conv; signal: number; mobile: boolean; onBack: () => void; onRead: () => void; onRefresh: () => void;
+export function ChatPane({ conv, caps, signal, mobile, onBack, onRead, onRefresh, onGone }: {
+  conv: Conv; caps: Capabilities | null; onGone: () => void; signal: number; mobile: boolean; onBack: () => void; onRead: () => void; onRefresh: () => void;
 }) {
   const { t } = useTranslation();
   const { token } = theme.useToken();
@@ -166,6 +196,7 @@ export function ChatPane({ conv, signal, mobile, onBack, onRead, onRefresh }: {
   const [members, setMembers] = useState<Member[]>([]);
   const [membersOpen, setMembersOpen] = useState(false);
   const [docOpen, setDocOpen] = useState(false);
+  const [mailOpen, setMailOpen] = useState(false);
   const [mention, setMention] = useState<{ start: number; query: string } | null>(null);
   const [mIdx, setMIdx] = useState(0);
   const mentionMap = useRef(new Map<string, string>());
@@ -174,6 +205,9 @@ export function ChatPane({ conv, signal, mobile, onBack, onRead, onRefresh }: {
   const readMark = useRef('');
   const base = `/im/conversations/${conv.id}`;
   const isDirect = conv.kind === 'direct';
+  const isOwnGroup = conv.kind === 'group';
+  const isOwner = isOwnGroup && conv.role === 'owner';
+  const dissolved = conv.dissolved;
 
   const markRead = useCallback(() => {
     api(`${base}/read`, { method: 'POST', body: {} }).then(onRead).catch(() => {});
@@ -282,6 +316,43 @@ export function ChatPane({ conv, signal, mobile, onBack, onRead, onRefresh }: {
     });
   };
 
+  // 删除消息:仅自己隐藏 / 群主对所有人删除
+  const hideMsg = async (m: Msg) => {
+    try {
+      await api(`/im/messages/${m.id}/hide`, { method: 'POST', body: {} });
+      setMsgs((prev) => prev.filter((x) => x.id !== m.id));
+      onRefresh();
+    } catch (e) { message.error((e as Error).message); }
+  };
+  const deleteAll = async (m: Msg) => {
+    try { await api(`/im/messages/${m.id}`, { method: 'DELETE' }); await fetchLatest(); onRefresh(); } catch (e) { message.error((e as Error).message); }
+  };
+
+  // 通话:发起 / 加入都在新窗口打开
+  const openUrl = (url: string) => { window.open(url, '_blank', 'noopener'); };
+  const startCall = async (media: 'audio' | 'video') => {
+    try {
+      const r = await api<{ messageId: string; url: string }>(`${base}/call`, { method: 'POST', body: { media } });
+      openUrl(r.url);
+      await fetchLatest(true);
+      onRefresh();
+    } catch (e) { message.error((e as Error).message); }
+  };
+  const joinCall = async (m: Msg) => {
+    try { openUrl((await api<{ url: string }>(`/im/calls/${m.id}/join`)).url); } catch (e) { message.error((e as Error).message); }
+  };
+
+  // 解散 / 退出自建群
+  const groupAction = (kind: 'dissolve' | 'leave') => modal.confirm({
+    title: t(kind === 'dissolve' ? 'imx.dissolveTip' : 'imx.leaveTip'), okText: t('imx.ok'), cancelText: t('imx.cancel'), okButtonProps: { danger: kind === 'dissolve' },
+    onOk: async () => {
+      try {
+        await api(`${base}/${kind}`, { method: 'POST', body: {} });
+        if (kind === 'leave') onGone(); else onRefresh();
+      } catch (e) { message.error((e as Error).message); }
+    },
+  });
+
   // @ 成员:光标前是「@关键字」时弹出候选
   const candidates = useMemo(() => {
     if (!mention) return [];
@@ -324,7 +395,24 @@ export function ChatPane({ conv, signal, mobile, onBack, onRead, onRefresh }: {
         {mobile && <Button type="text" icon={<ArrowLeftOutlined />} onClick={onBack} aria-label={t('im.back')} />}
         <Avatar style={{ background: token.colorPrimary }}>{firstChar(title)}</Avatar>
         <b className="truncate flex-1">{title}</b>
+        <Tooltip title={caps?.call === false ? t('imx.noCall') : t('imx.audioCall')}>
+          <Button size="small" icon={<PhoneOutlined />} aria-label={t('imx.audioCall')} disabled={!caps?.call || dissolved} onClick={() => startCall('audio')} />
+        </Tooltip>
+        <Tooltip title={caps?.call === false ? t('imx.noCall') : t('imx.videoCall')}>
+          <Button size="small" icon={<VideoCameraOutlined />} aria-label={t('imx.videoCall')} disabled={!caps?.call || dissolved} onClick={() => startCall('video')} />
+        </Tooltip>
+        <Tooltip title={caps?.mail === false ? t('imx.noMail') : t('imx.mail')}>
+          <Button size="small" icon={<MailOutlined />} aria-label={t('imx.mail')} disabled={!caps?.mail || dissolved} onClick={() => setMailOpen(true)} />
+        </Tooltip>
         {!isDirect && <Button size="small" icon={<TeamOutlined />} onClick={() => setMembersOpen(true)}>{t('im.members')} ({members.length || conv.memberCount})</Button>}
+        {isOwnGroup && !dissolved && (
+          <Dropdown
+            trigger={['click']}
+            menu={{ items: [isOwner ? { key: 'dissolve', danger: true, label: t('imx.dissolve'), onClick: () => groupAction('dissolve') } : { key: 'leave', label: t('imx.leave'), onClick: () => groupAction('leave') }] }}
+          >
+            <Button size="small" type="text" icon={<EllipsisOutlined />} aria-label={t('imx.more')} />
+          </Dropdown>
+        )}
       </div>
       <div
         ref={box} className="flex-1 overflow-auto px-3" style={{ background: token.colorFillQuaternary }}
@@ -340,13 +428,16 @@ export function ChatPane({ conv, signal, mobile, onBack, onRead, onRefresh }: {
               return (
                 <div key={m.id}>
                   {gap && <div className="text-center text-xs mt-2" style={{ color: token.colorTextTertiary }}>{dayjs(m.createdAt).format(dayjs(m.createdAt).isSame(dayjs(), 'day') ? 'HH:mm' : 'MM-DD HH:mm')}</div>}
-                  <MessageBubble m={m} mine={!!me && m.senderId === me.id} showName={!isDirect} onRecall={recall} />
+                  <MessageBubble m={m} mine={!!me && m.senderId === me.id} showName={!isDirect} onRecall={recall} canDeleteAll={isOwner} onHide={hideMsg} onDeleteAll={deleteAll} onJoin={joinCall} />
                 </div>
               );
             })}
           </>
         )}
       </div>
+      {dissolved ? (
+        <div className="p-3 text-center text-sm" style={{ borderTop: `1px solid ${token.colorBorderSecondary}`, color: token.colorTextTertiary }}>{t('imx.dissolvedTip')}</div>
+      ) : (
       <div className="p-2 relative" style={{ borderTop: `1px solid ${token.colorBorderSecondary}` }}>
         {mention && candidates.length > 0 && (
           <div
@@ -377,12 +468,14 @@ export function ChatPane({ conv, signal, mobile, onBack, onRead, onRefresh }: {
           <Button type="primary" icon={<SendOutlined />} loading={sending} disabled={!text.trim()} onClick={send} aria-label={t('im.send')}>{mobile ? null : t('im.send')}</Button>
         </div>
       </div>
+      )}
       {!isDirect && (
         <MembersModal
           conv={conv} members={members} open={membersOpen} onClose={() => setMembersOpen(false)}
           onChanged={() => { api<Member[]>(`${base}/members`).then(setMembers).catch(() => {}); onRefresh(); }}
         />
       )}
+      <MailComposeModal open={mailOpen} conv={conv} members={members} msgs={msgs} caps={caps} onClose={() => setMailOpen(false)} onSent={() => { setMailOpen(false); void fetchLatest(true).catch(() => {}); onRefresh(); }} />
       <SendDocModal open={docOpen} onClose={() => setDocOpen(false)} onPick={sendDoc} />
     </div>
   );

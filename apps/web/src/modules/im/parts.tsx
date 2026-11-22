@@ -1,6 +1,7 @@
 // 内部通信的子组件:消息气泡、新建聊天、成员管理、发送单据
-import { CloseOutlined, FileOutlined } from '@ant-design/icons';
-import { Alert, App, Avatar, Button, Empty, Image, Input, List, Modal, Popconfirm, Select, Spin, Tabs, Tag, Typography, theme } from 'antd';
+import { CloseOutlined, EllipsisOutlined, FileOutlined, MailOutlined, PhoneOutlined, VideoCameraOutlined } from '@ant-design/icons';
+import { Alert, App, Avatar, Button, Dropdown, Empty, Image, Input, List, Modal, Popconfirm, Select, Spin, Tabs, Tag, Typography, theme } from 'antd';
+import dayjs from 'dayjs';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
@@ -23,22 +24,60 @@ function ImageThumb({ id }: { id: string }) {
   return src ? <Image src={src} style={{ maxWidth: 220, maxHeight: 200, borderRadius: 6, objectFit: 'cover' }} /> : <Spin size="small" />;
 }
 
-export function MessageBubble({ m, mine, showName, onRecall }: { m: Msg; mine: boolean; showName: boolean; onRecall: (m: Msg) => void }) {
+export function MessageBubble({ m, mine, showName, onRecall, canDeleteAll, onHide, onDeleteAll, onJoin }: {
+  m: Msg; mine: boolean; showName: boolean; onRecall: (m: Msg) => void; canDeleteAll: boolean; onHide: (m: Msg) => void; onDeleteAll: (m: Msg) => void; onJoin: (m: Msg) => void;
+}) {
   const { t } = useTranslation();
   const { token } = theme.useToken();
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const navigate = useNavigate();
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   if (m.kind === 'system') return <div className="text-center text-xs my-2" style={{ color: token.colorTextTertiary }}>{m.content}</div>;
   if (m.recalled) return <div className="text-center text-xs my-2" style={{ color: token.colorTextTertiary }}>{t('im.recalled')}</div>;
+  if (m.deleted) return <div className="text-center text-xs my-2" style={{ color: token.colorTextTertiary }}>{t('imx.msgDeleted')}</div>;
 
   const name = m.sender ? pickName(m.sender) : '';
   const canRecall = mine && Date.now() - new Date(m.createdAt).getTime() < RECALL_MS;
   const stop = () => clearTimeout(timer.current);
   const isImage = m.attachment?.mime.startsWith('image/');
 
+  // 删除类操作统一二次确认
+  const confirm = (title: string, danger: boolean, fn: () => void) => modal.confirm({ title, okText: t('imx.ok'), cancelText: t('imx.cancel'), okButtonProps: { danger }, onOk: fn });
+  const menuItems = [
+    ...(canRecall ? [{ key: 'recall', label: t('imx.recall'), onClick: () => onRecall(m) }] : []),
+    { key: 'hide', label: t('imx.delMsg'), onClick: () => confirm(t('imx.delMsgTip'), false, () => onHide(m)) },
+    ...(canDeleteAll ? [{ key: 'all', danger: true, label: t('imx.delAll'), onClick: () => confirm(t('imx.delAllTip'), true, () => onDeleteAll(m)) }] : []),
+  ];
+
   const body = (() => {
+    if (m.kind === 'call') {
+      const video = m.meta?.media === 'video';
+      const Icon = video ? VideoCameraOutlined : PhoneOutlined;
+      return (
+        <div className="flex items-center gap-2" style={{ minWidth: 200 }}>
+          <Icon style={{ fontSize: 22, color: token.colorPrimary }} />
+          <div className="min-w-0 flex-1">
+            <div>{t(video ? 'imx.videoCall' : 'imx.audioCall')}</div>
+            <div className="text-xs" style={{ color: token.colorTextTertiary }}>{name} · {dayjs(m.createdAt).format('HH:mm')}</div>
+          </div>
+          <Button size="small" type="primary" onClick={() => onJoin(m)}>{t('imx.join')}</Button>
+        </div>
+      );
+    }
+    if (m.kind === 'mail') {
+      const to = m.meta?.to ?? [];
+      const list = to.slice(0, 3).join(', ') + (to.length > 3 ? ` ${t('imx.mailMore', { n: to.length - 3 })}` : '');
+      return (
+        <div className="flex items-start gap-2" style={{ minWidth: 200 }}>
+          <MailOutlined style={{ fontSize: 22, color: token.colorPrimary, marginTop: 2 }} />
+          <div className="min-w-0">
+            <div style={{ wordBreak: 'break-word' }}>{t('imx.mailSent', { subject: m.meta?.subject ?? '' })}</div>
+            <div className="text-xs" style={{ color: token.colorTextTertiary, wordBreak: 'break-word' }}>{t('imx.mailTo', { list })}</div>
+          </div>
+        </div>
+      );
+    }
     if (m.kind === 'file' && m.attachment) {
       const a = m.attachment;
       if (isImage) return <ImageThumb id={a.id} />;
@@ -68,7 +107,7 @@ export function MessageBubble({ m, mine, showName, onRecall }: { m: Msg; mine: b
   })();
 
   return (
-    <div className={`flex gap-2 my-2 ${mine ? 'flex-row-reverse' : ''}`}>
+    <div className={`group flex gap-2 my-2 ${mine ? 'flex-row-reverse' : ''}`}>
       <Avatar size={32} style={{ flexShrink: 0, background: token.colorPrimary }}>{firstChar(name)}</Avatar>
       <div style={{ maxWidth: '75%' }} className={mine ? 'items-end flex flex-col' : ''}>
         {showName && !mine && <div className="text-xs mb-0.5" style={{ color: token.colorTextTertiary }}>{name}</div>}
@@ -84,6 +123,12 @@ export function MessageBubble({ m, mine, showName, onRecall }: { m: Msg; mine: b
           {body}
         </div>
       </div>
+      <Dropdown trigger={['click']} menu={{ items: menuItems }}>
+        <Button
+          type="text" size="small" icon={<EllipsisOutlined />} aria-label={t('imx.more')}
+          className="self-center !opacity-0 group-hover:!opacity-100 focus:!opacity-100"
+        />
+      </Dropdown>
     </div>
   );
 }

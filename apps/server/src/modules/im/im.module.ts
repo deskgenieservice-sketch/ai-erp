@@ -6,7 +6,7 @@
 //   - 未读数并入消息角标的 SSE 推送(notify.changed)
 // ponytail: 消息分页按时间倒序取,群消息不做已读名单;需要音视频 / 手机推送时再接 OpenIM 一类专用系统
 // ============================================================
-import { Body, Controller, Get, Injectable, Logger, Module, OnModuleDestroy, OnModuleInit, Param, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Injectable, Logger, Module, OnModuleDestroy, OnModuleInit, Param, Post, Put, Query } from '@nestjs/common';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, RequirePerm } from '../../common/auth';
 import { BizException, ZodPipe } from '../../common/http';
@@ -16,8 +16,17 @@ import { DocAccessService } from '../../core/doc-access';
 import { DomainEvents } from '../../core/events';
 import { Registry } from '../../core/registry';
 import { NotifyService } from '../collab/collab.module';
+import { ImCommController } from './im-comm';
 
 const RECALL_MS = 2 * 60_000;
+
+/** 消息附加信息里可公开给前端的部分(通话:媒体类型;邮件:收件人与主题) */
+function publicMeta(kind: string, meta: unknown) {
+  const m = (meta ?? {}) as Record<string, unknown>;
+  if (kind === 'call') return { media: m.media === 'video' ? 'video' : 'audio' };
+  if (kind === 'mail') return { to: Array.isArray(m.to) ? m.to : [], subject: String(m.subject ?? '') };
+  return null;
+}
 
 const sendSchema = z.object({
   kind: z.enum(['text', 'file', 'doc']).default('text'),
@@ -39,7 +48,8 @@ export class ImSyncService {
     const [{ n }] = await this.prisma.$queryRaw<{ n: bigint }[]>`
       SELECT count(*) AS n FROM "ChatMessage" m
       JOIN "ConversationMember" cm ON cm."conversationId" = m."conversationId" AND cm."userId" = ${userId}
-      WHERE m."createdAt" > COALESCE(cm."lastReadAt", cm."joinedAt") AND m."senderId" <> ${userId} AND m."recalledAt" IS NULL AND cm.muted = false`;
+      WHERE m."createdAt" > COALESCE(cm."lastReadAt", cm."joinedAt") AND m."senderId" <> ${userId} AND m."recalledAt" IS NULL AND m."deletedAt" IS NULL
+        AND NOT (${userId} = ANY(m."hiddenFor")) AND cm.muted = false`;
     return Number(n);
   }
 
@@ -102,23 +112,27 @@ class ImController {
   async conversations(@CurrentUser() u: AuthUser) {
     const mine = await this.prisma.conversationMember.findMany({
       where: { userId: u.id },
-      include: { conversation: { include: { members: { select: { userId: true } }, messages: { orderBy: { createdAt: 'desc' }, take: 1 } } } },
+      include: { conversation: { include: { members: { select: { userId: true } }, messages: { orderBy: { createdAt: 'desc' }, take: 10 } } } },
     });
+    // 本人删除过的会话:没有新消息前不出现在列表
+    const shown = mine.filter((m) => !m.clearedAt || (m.conversation.lastMessageAt && m.conversation.lastMessageAt > m.clearedAt));
     const peerIds = mine.filter((m) => m.conversation.kind === 'direct').flatMap((m) => m.conversation.members.map((x) => x.userId)).filter((id) => id !== u.id);
     const users = await this.prisma.user.findMany({ where: { id: { in: [...new Set([...peerIds, ...mine.flatMap((m) => m.conversation.messages.map((x) => x.senderId))])] } }, select: { id: true, nameZh: true, nameEn: true } });
     const unread = await this.prisma.$queryRaw<{ conversationId: string; n: bigint }[]>`
       SELECT m."conversationId", count(*) AS n FROM "ChatMessage" m
       JOIN "ConversationMember" cm ON cm."conversationId" = m."conversationId" AND cm."userId" = ${u.id}
-      WHERE m."createdAt" > COALESCE(cm."lastReadAt", cm."joinedAt") AND m."senderId" <> ${u.id} AND m."recalledAt" IS NULL
+      WHERE m."createdAt" > COALESCE(cm."lastReadAt", cm."joinedAt") AND m."senderId" <> ${u.id} AND m."recalledAt" IS NULL AND m."deletedAt" IS NULL
+        AND NOT (${u.id} = ANY(m."hiddenFor"))
       GROUP BY m."conversationId"`;
-    return mine.map((m) => {
+    return shown.map((m) => {
       const c = m.conversation;
       const peer = c.kind === 'direct' ? users.find((x) => x.id === c.members.find((y) => y.userId !== u.id)?.userId) : null;
-      const last = c.messages[0];
+      // 最近一条本人可见的消息(跳过本人删除前的、本人隐藏的)
+      const last = c.messages.find((x) => (!m.clearedAt || x.createdAt > m.clearedAt) && !x.hiddenFor.includes(u.id));
       return {
         id: c.id, kind: c.kind, name: peer?.nameZh ?? c.name, nameEn: peer?.nameEn ?? c.name, peerId: peer?.id ?? null, memberCount: c.members.length,
-        role: m.role, muted: m.muted, lastMessageAt: c.lastMessageAt,
-        last: last ? { kind: last.kind, content: last.recalledAt ? '' : last.content.slice(0, 80), recalled: !!last.recalledAt, sender: users.find((x) => x.id === last.senderId)?.nameZh ?? '' } : null,
+        role: m.role, muted: m.muted, lastMessageAt: c.lastMessageAt, dissolved: !!c.dissolvedAt,
+        last: last ? { kind: last.kind, content: last.recalledAt || last.deletedAt ? '' : last.content.slice(0, 80), recalled: !!last.recalledAt, deleted: !!last.deletedAt, sender: users.find((x) => x.id === last.senderId)?.nameZh ?? '' } : null,
         unread: Number(unread.find((x) => x.conversationId === c.id)?.n ?? 0),
       };
     }).sort((a, b) => (b.lastMessageAt?.getTime() ?? 0) - (a.lastMessageAt?.getTime() ?? 0));
@@ -135,6 +149,9 @@ class ImController {
       where: { directKey: key }, update: {},
       create: { kind: 'direct', directKey: key, createdById: u.id, members: { create: [{ userId: u.id }, { userId: dto.userId }] } },
     });
+    // 本人删过这个会话又主动发起:回到列表(之前的记录仍不显示)
+    await this.prisma.conversationMember.updateMany({ where: { conversationId: c.id, userId: u.id, clearedAt: { not: null } }, data: { clearedAt: new Date() } });
+    await this.prisma.conversation.update({ where: { id: c.id }, data: { lastMessageAt: new Date() } });
     return { id: c.id };
   }
 
@@ -174,24 +191,30 @@ class ImController {
   /** 消息:按时间倒序分页(before = 某条消息时间之前) */
   @Get('conversations/:id/messages')
   async messages(@CurrentUser() u: AuthUser, @Param('id') id: string, @Query('before') before?: string, @Query('limit') limit?: string) {
-    await this.member(u, id);
+    const me = await this.member(u, id);
     const take = Math.min(Math.max(Number(limit) || 50, 1), 100);
+    const range = { ...(before ? { lt: new Date(before) } : {}), ...(me.clearedAt ? { gt: me.clearedAt } : {}) };
     const rows = await this.prisma.chatMessage.findMany({
-      where: { conversationId: id, ...(before ? { createdAt: { lt: new Date(before) } } : {}) }, orderBy: { createdAt: 'desc' }, take,
+      where: { conversationId: id, NOT: { hiddenFor: { has: u.id } }, ...(Object.keys(range).length ? { createdAt: range } : {}) }, orderBy: { createdAt: 'desc' }, take,
     });
     const users = await this.prisma.user.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.senderId))] } }, select: { id: true, nameZh: true, nameEn: true } });
     const atts = await this.prisma.attachment.findMany({ where: { id: { in: rows.map((r) => r.attachmentId).filter(Boolean) as string[] } }, select: { id: true, fileName: true, mime: true, size: true } });
-    return rows.reverse().map((r) => ({
+    return rows.reverse().map((r) => {
+      const gone = !!r.recalledAt || !!r.deletedAt;
+      return {
       id: r.id, kind: r.kind, senderId: r.senderId, sender: users.find((x) => x.id === r.senderId) ?? null, createdAt: r.createdAt, mentions: r.mentions,
-      recalled: !!r.recalledAt, content: r.recalledAt ? '' : r.content,
-      attachment: r.recalledAt ? null : atts.find((a) => a.id === r.attachmentId) ?? null,
-      doc: r.recalledAt || !r.docType ? null : { docType: r.docType, docId: r.docId, route: this.registry.docType(r.docType)?.route(String(r.docId)) ?? null, nameZh: this.registry.docType(r.docType)?.nameZh ?? r.docType },
-    }));
+      recalled: !!r.recalledAt, deleted: !!r.deletedAt, content: gone ? '' : r.content,
+      meta: gone ? null : publicMeta(r.kind, r.meta),
+      attachment: gone ? null : atts.find((a) => a.id === r.attachmentId) ?? null,
+      doc: gone || !r.docType ? null : { docType: r.docType, docId: r.docId, route: this.registry.docType(r.docType)?.route(String(r.docId)) ?? null, nameZh: this.registry.docType(r.docType)?.nameZh ?? r.docType },
+    };
+    });
   }
 
   @Post('conversations/:id/messages')
   async send(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body(new ZodPipe(sendSchema)) dto: z.infer<typeof sendSchema>) {
     const m = await this.member(u, id);
+    if (m.conversation.dissolvedAt) throw new BizException('im.dissolved');
     const memberIds = (await this.prisma.conversationMember.findMany({ where: { conversationId: id }, select: { userId: true } })).map((x) => x.userId);
     let content = dto.content;
     if (dto.kind === 'text' && !content) throw new BizException('validation.failed', 400, undefined, [{ path: 'content', message: 'empty' }]);
@@ -242,13 +265,91 @@ class ImController {
     return true;
   }
 
+  // ---------------- 删除 ----------------
+
+  /** 删除会话(只对本人):此前的消息本人不再看到,会话从列表移除;有新消息时重新出现 */
+  @Delete('conversations/:id')
+  async removeConversation(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    await this.member(u, id);
+    const now = new Date();
+    await this.prisma.conversationMember.update({ where: { conversationId_userId: { conversationId: id, userId: u.id } }, data: { clearedAt: now, lastReadAt: now } });
+    this.changed([u.id]);
+    return true;
+  }
+
+  /** 删除单条消息(只对本人隐藏) */
+  @Post('messages/:id/hide')
+  async hideMessage(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    const msg = await this.prisma.chatMessage.findUnique({ where: { id }, select: { conversationId: true, hiddenFor: true } });
+    if (!msg) throw new BizException('common.notFound', 404);
+    await this.member(u, msg.conversationId);
+    if (!msg.hiddenFor.includes(u.id)) await this.prisma.chatMessage.update({ where: { id }, data: { hiddenFor: { push: u.id } } });
+    this.changed([u.id]);
+    return true;
+  }
+
+  /** 群主删除群内消息(对所有人删除,原位置显示「已被群主删除」);只限自建群 */
+  @Delete('messages/:id')
+  async deleteMessage(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    const msg = await this.prisma.chatMessage.findUnique({ where: { id } });
+    if (!msg) throw new BizException('common.notFound', 404);
+    const m = await this.member(u, msg.conversationId);
+    if (m.conversation.kind !== 'group' || m.role !== 'owner') throw new BizException('common.forbidden', 403);
+    if (msg.kind === 'system') throw new BizException('validation.failed');
+    if (!msg.deletedAt) await this.prisma.chatMessage.update({ where: { id }, data: { deletedAt: new Date(), deletedById: u.id } });
+    await this.audit.log(u.id, 'im.delete_message', `chat:${msg.conversationId}`, { messageId: id, senderId: msg.senderId });
+    this.changed(await this.memberIds(msg.conversationId));
+    return true;
+  }
+
+  /** 群主解散群聊(只限自建群):保留聊天记录,不能再发消息 */
+  @Post('conversations/:id/dissolve')
+  async dissolve(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    const m = await this.member(u, id);
+    if (m.conversation.kind !== 'group' || m.role !== 'owner') throw new BizException('common.forbidden', 403);
+    if (m.conversation.dissolvedAt) return true;
+    const now = new Date();
+    await this.prisma.conversation.update({ where: { id }, data: { dissolvedAt: now, lastMessageAt: now } });
+    await this.prisma.chatMessage.create({ data: { conversationId: id, senderId: u.id, kind: 'system', content: `${u.nameZh} 解散了群聊`, createdAt: now } });
+    await this.audit.log(u.id, 'im.dissolve', `chat:${id}`);
+    this.changed(await this.memberIds(id));
+    return true;
+  }
+
+  /** 退出群聊(只限自建群;群主不能退出,请解散) */
+  @Post('conversations/:id/leave')
+  async leave(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    const m = await this.member(u, id);
+    if (m.conversation.kind !== 'group') throw new BizException('im.autoGroup');
+    if (m.role === 'owner') throw new BizException('im.ownerCannotLeave');
+    await this.prisma.conversationMember.delete({ where: { conversationId_userId: { conversationId: id, userId: u.id } } });
+    if (!m.conversation.dissolvedAt) {
+      const now = new Date();
+      await this.prisma.chatMessage.create({ data: { conversationId: id, senderId: u.id, kind: 'system', content: `${u.nameZh} 退出了群聊`, createdAt: now } });
+      await this.prisma.conversation.update({ where: { id }, data: { lastMessageAt: now } });
+    }
+    this.changed([u.id, ...(await this.memberIds(id))]);
+    return true;
+  }
+
+  private async memberIds(conversationId: string) {
+    return (await this.prisma.conversationMember.findMany({ where: { conversationId }, select: { userId: true } })).map((x) => x.userId);
+  }
+
   /** 搜索我参与的会话里的消息 */
   @Get('search')
   async search(@CurrentUser() u: AuthUser, @Query('q') q?: string) {
     const kw = (q ?? '').trim().slice(0, 60);
     if (!kw) return [];
-    const convIds = (await this.prisma.conversationMember.findMany({ where: { userId: u.id }, select: { conversationId: true } })).map((x) => x.conversationId);
-    const rows = await this.prisma.chatMessage.findMany({ where: { conversationId: { in: convIds }, recalledAt: null, content: { contains: kw, mode: 'insensitive' } }, orderBy: { createdAt: 'desc' }, take: 50 });
+    const mine = await this.prisma.conversationMember.findMany({ where: { userId: u.id }, select: { conversationId: true, clearedAt: true } });
+    // 本人删过的会话只搜删除之后的消息;跳过撤回、群主删除、本人隐藏的
+    const rows = await this.prisma.chatMessage.findMany({
+      where: {
+        OR: mine.map((m) => ({ conversationId: m.conversationId, ...(m.clearedAt ? { createdAt: { gt: m.clearedAt } } : {}) })),
+        recalledAt: null, deletedAt: null, NOT: { hiddenFor: { has: u.id } }, content: { contains: kw, mode: 'insensitive' },
+      },
+      orderBy: { createdAt: 'desc' }, take: 50,
+    });
     return rows.map((r) => ({ id: r.id, conversationId: r.conversationId, content: r.content.slice(0, 200), createdAt: r.createdAt }));
   }
 
@@ -265,7 +366,7 @@ class ImController {
   }
 }
 
-@Module({ controllers: [ImController], providers: [ImSyncService], exports: [ImSyncService] })
+@Module({ controllers: [ImController, ImCommController], providers: [ImSyncService], exports: [ImSyncService] })
 export class ImModule implements OnModuleInit, OnModuleDestroy {
   private timer?: NodeJS.Timeout;
   constructor(private readonly registry: Registry, private readonly sync: ImSyncService, private readonly prisma: PrismaService) {}
