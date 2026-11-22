@@ -78,10 +78,6 @@ body {
 .erp-rail-item .ant-badge { color: inherit; }
 
 /* 图标栏「助手」按钮:主题浅色底,可上下拖动 */
-.erp-rail-ai { color: var(--erp-primary); background: var(--erp-section-bg); box-shadow: 0 2px 6px rgba(0, 0, 0, .15); cursor: grab; touch-action: none; user-select: none; transition: box-shadow .15s; }
-.erp-rail-ai:hover { box-shadow: 0 3px 10px rgba(0, 0, 0, .22); }
-.erp-rail-ai[data-dragging='1'] { cursor: grabbing; }
-.erp-rail-ai:focus-visible { outline: 2px solid var(--erp-primary); outline-offset: 1px; }
 
 /* 聊天文件卡片悬停显示操作按钮 */
 
@@ -96,3 +92,16 @@ body {
 /* 简单列表(替代已废弃的 antd List) */
 .erp-plain-row { padding: 8px 4px; border-bottom: 1px solid rgba(5, 5, 5, .06); }
 .erp-plain-row:last-child { border-bottom: none; }
+
+/* 右侧悬浮智能助手:贴右边缘,左侧圆角;隐藏后只露出一小截 */
+.erp-ai-float { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border: none; border-radius: 12px 0 0 12px;
+  background: var(--erp-header-bg); color: var(--erp-header-fg); box-shadow: -2px 2px 10px rgba(0, 0, 0, .18); cursor: grab; touch-action: none; user-select: none; }
+.erp-ai-float:hover { filter: brightness(1.08); }
+.erp-ai-float[data-dragging='1'], .erp-ai-tab[data-dragging='1'] { cursor: grabbing; }
+.erp-ai-hide { display: flex; align-items: center; justify-content: center; border: 1px solid #e5e6eb; border-right: none; border-radius: 8px 0 0 8px;
+  background: #fff; color: #86909c; cursor: pointer; }
+.erp-ai-hide:hover { color: var(--erp-primary); }
+.erp-ai-tab { display: flex; align-items: center; justify-content: center; border: none; border-radius: 8px 0 0 8px; padding: 0;
+  background: var(--erp-header-bg); color: var(--erp-header-fg); box-shadow: -2px 2px 8px rgba(0, 0, 0, .18); cursor: pointer; touch-action: none; user-select: none; opacity: .85; }
+.erp-ai-tab:hover { opacity: 1; width: 20px !important; }
+.erp-ai-float:focus-visible, .erp-ai-tab:focus-visible, .erp-ai-hide:focus-visible { outline: 2px solid var(--erp-primary); outline-offset: 1px; }

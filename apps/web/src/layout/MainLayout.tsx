@@ -13,6 +13,7 @@ import { setLang } from '../i18n';
 import { useTheme } from '../theme/ThemeProvider';
 import { pickName } from '../utils/format';
 import { AiAssistant } from './AiAssistant';
+import { AiFloat } from './AiFloat';
 import { GlobalSearch } from './GlobalSearch';
 import { IncomingCall } from './IncomingCall';
 import { NotificationBell } from './NotificationBell';
@@ -121,6 +122,7 @@ export default function MainLayout() {
           </Layout>
         </Layout>
         <AiAssistant />
+        <AiFloat />
         <IncomingCall />
       </Layout>
     </TabsProvider>
