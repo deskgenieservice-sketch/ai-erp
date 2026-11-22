@@ -179,7 +179,7 @@ function ColumnHeader({ title, action }: { title: string; action: ReactNode }) {
   );
 }
 
-/** 二级菜单:板块可折叠,阶段为小标题。展开状态按空间记在本地,窗口缩放 / 抽屉切换重新挂载后保持 */
+/** 二级菜单:板块与其中的子分类都可折叠,子分类默认收起、点开才展开。展开状态按空间记在本地,窗口缩放 / 抽屉切换重新挂载后保持 */
 const OPEN_KEY = 'erp_nav_open';
 
 function SpaceMenu({ space, selected, onPick }: { space: SpaceDef; selected?: string; onPick: (path: string) => void }) {
@@ -199,16 +199,27 @@ function SpaceMenu({ space, selected, onPick }: { space: SpaceDef; selected?: st
       return next;
     });
   };
-  // 打开某页时自动展开它所在的板块(之后用户仍可手动收起)
-  const activeBoard = boards.find((m) => leafItems(m.children ?? []).some((c) => c.key === selected))?.key;
+  // 打开某页时自动展开它所在的板块和子分类(之后用户仍可手动收起)
+  const ancestors = useMemo(() => {
+    const find = (list: MenuDef[], trail: string[]): string[] | null => {
+      for (const m of list) {
+        if (m.key === selected) return trail;
+        if (m.children) { const r = find(m.children, [...trail, m.key]); if (r) return r; }
+      }
+      return null;
+    };
+    return selected ? find(menus, []) ?? [] : [];
+  }, [menus, selected]);
   useEffect(() => {
-    if (activeBoard && !saved.includes(activeBoard)) setOpen([...saved, activeBoard]);
+    const missing = ancestors.filter((k) => !saved.includes(k));
+    if (missing.length) setOpen([...saved, ...missing]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected, space.key]);
 
   const toItems = (list: MenuDef[]): MenuProps['items'] =>
     list.map((m) => {
-      if (m.group) return { type: 'group' as const, key: m.key, label: t(m.labelKey), children: toItems(m.children ?? []) };
+      // 子分类:可折叠的下级菜单(默认收起),标题用小号灰字区别于板块
+      if (m.group) return { key: m.key, label: <span style={{ fontSize: 13, color: '#5c6370' }}>{t(m.labelKey)}</span>, children: toItems(m.children ?? []) };
       if (m.children) return { key: m.key, icon: m.icon, label: t(m.labelKey), children: toItems(m.children) };
       return { key: m.key, icon: m.icon, label: t(m.labelKey) };
     });
