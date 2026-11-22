@@ -1,8 +1,8 @@
 // 内部通信(类似微信的左右两栏):左栏「消息 / 通讯录」切换,右栏对话窗口;手机宽度下两栏切换显示
 // 通讯录里点某个人 = 发起(或取回已有的)单聊并在右栏打开
 // 实时:复用顶栏角标那条 SSE(layout/unreadStore),收到推送就刷新;没有 SSE 时每 15 秒轮询
-import { ArrowLeftOutlined, EllipsisOutlined, FileAddOutlined, FileOutlined, MailOutlined, PhoneOutlined, PlusCircleOutlined, PlusOutlined, SearchOutlined, SmileOutlined, TeamOutlined, VideoCameraOutlined } from '@ant-design/icons';
-import { App, Avatar, Badge, Button, Card, Dropdown, Empty, Grid, Input, Popover, Segmented, Spin, Tag, Tooltip, theme } from 'antd';
+import { ArrowLeftOutlined, CloseOutlined, EllipsisOutlined, FileAddOutlined, FileOutlined, MailOutlined, PhoneOutlined, PlusCircleOutlined, PlusOutlined, ScissorOutlined, SearchOutlined, SmileOutlined, TeamOutlined, VideoCameraOutlined } from '@ant-design/icons';
+import { App, Avatar, Badge, Button, Card, Checkbox, Dropdown, Empty, Grid, Input, Popover, Segmented, Spin, Tag, Tooltip, theme } from 'antd';
 import dayjs from 'dayjs';
 import type { TextAreaRef } from 'antd/es/input/TextArea';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -15,12 +15,18 @@ import { pickName } from '../../utils/format';
 import { useApi } from '../../utils/useApi';
 import { ContactList, DirUser } from './ContactList';
 import { EmojiPanel } from './EmojiPanel';
+import { ForwardModal } from './ForwardModal';
 import { MailComposeModal } from './MailComposeModal';
 import { PendingFile, PendingFiles } from './PendingFiles';
 import { MembersModal, MessageBubble, NewChatModal, SendDocModal } from './parts';
 import { Capabilities, Conv, convName, firstChar, listTime, Member, Msg, PAGE } from './types';
 
 const MAX_PENDING = 9;
+/** 后端单次上限:批量删除 200 条,转发 50 条 */
+const MAX_HIDE = 200;
+const MAX_FORWARD = 50;
+/** 浏览器是否支持屏幕捕获(部分手机浏览器没有) */
+const canCapture = typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getDisplayMedia;
 
 const KIND_TAG: Record<string, string> = { direct: 'default', group: 'blue', dept: 'green', project: 'orange' };
 
@@ -214,6 +220,12 @@ export function ChatPane({ conv, caps, signal, mobile, onBack, onRead, onRefresh
   const [progress, setProgress] = useState<{ i: number; n: number } | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const dragDepth = useRef(0);
+  // 引用 / 多选 / 转发
+  const [quoteMsg, setQuoteMsg] = useState<Msg | null>(null);
+  const [selectMode, setSelectMode] = useState(false);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [fwdIds, setFwdIds] = useState<string[] | null>(null);
+  const shotBusy = useRef(false);
   const pendingCount = useRef(0);
   useEffect(() => { pendingCount.current = pending.length; }, [pending]);
   const base = `/im/conversations/${conv.id}`;
@@ -302,8 +314,9 @@ export function ChatPane({ conv, caps, signal, mobile, onBack, onRead, onRefresh
     setSending(true);
     try {
       if (content) {
-        await post({ kind: 'text', content, ...(mentions.length ? { mentions } : {}) });
+        await post({ kind: 'text', content, ...(mentions.length ? { mentions } : {}), ...(quoteMsg ? { quoteId: quoteMsg.id } : {}) });
         setText('');
+        setQuoteMsg(null);
         setMention(null);
         mentionMap.current.clear();
       }
@@ -357,6 +370,84 @@ export function ChatPane({ conv, caps, signal, mobile, onBack, onRead, onRefresh
   const deleteAll = async (m: Msg) => {
     try { await api(`/im/messages/${m.id}`, { method: 'DELETE' }); await fetchLatest(); onRefresh(); } catch (e) { message.error((e as Error).message); }
   };
+
+  // 引用:输入框顶部显示引用条,聚焦输入框
+  const quoteIt = (m: Msg) => { setQuoteMsg(m); requestAnimationFrame(() => taRef.current?.focus()); };
+  const quoteSummary = (m: Msg) => (m.kind === 'file' && m.attachment ? t('imx.quoteFile', { name: m.attachment.fileName }) : m.content);
+
+  // 点引用块:滚动到原消息并短暂高亮;不在已加载范围内则忽略
+  const jumpTo = (id: string) => {
+    const el = box.current?.querySelector<HTMLElement>(`[data-msg-id="${CSS.escape(id)}"]`);
+    if (!el) return;
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    el.classList.remove('erp-im-flash');
+    void el.offsetWidth;
+    el.classList.add('erp-im-flash');
+    setTimeout(() => el.classList.remove('erp-im-flash'), 1700);
+  };
+
+  // 多选
+  const enterSelect = (m: Msg) => { setSelectMode(true); setSelected([m.id]); };
+  const exitSelect = () => { setSelectMode(false); setSelected([]); };
+  const toggleSelect = (id: string) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
+  // 按时间顺序取已选消息 id
+  const selectedIds = () => msgs.filter((m) => selected.includes(m.id)).map((m) => m.id);
+  const batchDelete = () => modal.confirm({
+    title: t('imx.batchDelTip'), okText: t('imx.ok'), cancelText: t('imx.cancel'), okButtonProps: { danger: true },
+    onOk: async () => {
+      try {
+        const ids = selectedIds();
+        for (let i = 0; i < ids.length; i += MAX_HIDE) await api('/im/messages/hide-batch', { body: { ids: ids.slice(i, i + MAX_HIDE) } });
+        setMsgs((prev) => prev.filter((x) => !ids.includes(x.id)));
+        exitSelect();
+        await fetchLatest().catch(() => {});
+        onRefresh();
+      } catch (e) { message.error((e as Error).message); }
+    },
+  });
+  const batchForward = () => {
+    const ids = selectedIds();
+    if (ids.length > MAX_FORWARD) { message.warning(t('imx.fwdMax', { n: MAX_FORWARD })); return; }
+    setFwdIds(ids);
+  };
+
+  // 截图:按需加载库,用浏览器屏幕捕获;结果放进待发送区,不自动发送
+  const startShot = async () => {
+    if (!canCapture || dissolved || selectMode || shotBusy.current) return;
+    shotBusy.current = true;
+    try {
+      const { default: ScreenShot } = await import('js-web-screen-shot');
+      const done = () => { shotBusy.current = false; };
+      new ScreenShot({
+        capture: { source: 'display-media' },
+        level: 3000,
+        writeBase64: false,
+        completeCallback: async ({ base64 }) => {
+          try {
+            const blob = await (await fetch(base64.startsWith('data:') ? base64 : `data:image/png;base64,${base64}`)).blob();
+            addFiles([new File([blob], `截图_${dayjs().format('YYYYMMDD_HHmmss')}.png`, { type: 'image/png' })]);
+          } catch (e) { message.error(t('imx.shotFail', { msg: (e as Error).message })); }
+          done();
+        },
+        closeCallback: done,
+        cancelCallback: done,
+      });
+    } catch (e) {
+      shotBusy.current = false;
+      message.error(t('imx.shotFail', { msg: (e as Error).message }));
+    }
+  };
+  // Alt+A 触发截图(监听始终拿最新的 startShot)
+  const shotRef = useRef(startShot);
+  shotRef.current = startShot;
+  useEffect(() => {
+    if (!canCapture) return;
+    const h = (e: KeyboardEvent) => {
+      if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyA') { e.preventDefault(); void shotRef.current(); }
+    };
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, []);
 
   // 通话:发起 / 加入都在新窗口打开
   const openUrl = (url: string) => { window.open(url, '_blank', 'noopener'); };
@@ -510,16 +601,38 @@ export function ChatPane({ conv, caps, signal, mobile, onBack, onRead, onRefresh
               const prev = msgs[i - 1];
               const gap = !prev || dayjs(m.createdAt).diff(prev.createdAt, 'minute') >= 5;
               return (
-                <div key={m.id}>
+                <div key={m.id} data-msg-id={m.id}>
                   {gap && <div className="text-center text-xs mt-2" style={{ color: token.colorTextTertiary }}>{dayjs(m.createdAt).format(dayjs(m.createdAt).isSame(dayjs(), 'day') ? 'HH:mm' : 'MM-DD HH:mm')}</div>}
-                  <MessageBubble m={m} mine={!!me && m.senderId === me.id} showName={!isDirect} onRecall={recall} canDeleteAll={isOwner} onHide={hideMsg} onDeleteAll={deleteAll} onJoin={joinCall} />
+                  {(() => {
+                    const bubble = <MessageBubble m={m} mine={!!me && m.senderId === me.id} showName={!isDirect} onRecall={recall} canDeleteAll={isOwner} onHide={hideMsg} onDeleteAll={deleteAll} onJoin={joinCall} onQuote={quoteIt} onForward={(x) => setFwdIds([x.id])} onMulti={enterSelect} onJump={jumpTo} />;
+                    if (!selectMode) return bubble;
+                    if (m.kind === 'system') return bubble;
+                    const selectable = !m.recalled && !m.deleted;
+                    // 多选模式:点整行切换选中,拦截气泡内部的点击(图片预览、文件打开等)
+                    return (
+                      <div
+                        className="flex items-start gap-2 cursor-pointer"
+                        onClickCapture={(e) => { if (!selectable) return; e.preventDefault(); e.stopPropagation(); toggleSelect(m.id); }}
+                      >
+                        <div style={{ width: 22, flexShrink: 0, paddingTop: 14 }}>{selectable && <Checkbox checked={selected.includes(m.id)} style={{ pointerEvents: 'none' }} />}</div>
+                        <div className="flex-1 min-w-0">{bubble}</div>
+                      </div>
+                    );
+                  })()}
                 </div>
               );
             })}
           </>
         )}
       </div>
-      {dissolved ? (
+      {selectMode ? (
+        <div className="p-2 flex items-center gap-2" style={{ borderTop: `1px solid ${token.colorBorderSecondary}`, background: '#fff' }}>
+          <span className="flex-1">{t('imx.selectedN', { n: selected.length })}</span>
+          <Button disabled={!selected.length} onClick={batchForward}>{t('imx.forward')}</Button>
+          <Button danger disabled={!selected.length} onClick={batchDelete}>{t('imx.delMsg')}</Button>
+          <Button onClick={exitSelect}>{t('imx.cancelMulti')}</Button>
+        </div>
+      ) : dissolved ? (
         <div className="p-3 text-center text-sm" style={{ borderTop: `1px solid ${token.colorBorderSecondary}`, color: token.colorTextTertiary }}>{t('imx.dissolvedTip')}</div>
       ) : (
       <div className="p-2 relative" style={{ borderTop: `1px solid ${token.colorBorderSecondary}`, background: '#fff' }}>
@@ -548,6 +661,12 @@ export function ChatPane({ conv, caps, signal, mobile, onBack, onRead, onRefresh
             className="erp-composer flex-1 min-w-0"
             style={{ border: `1px solid ${token.colorBorder}`, borderRadius: 10, background: '#fff', padding: '3px 4px' }}
           >
+            {quoteMsg && (
+              <div className="flex items-center gap-1 mx-1 mt-1 mb-1 text-xs" style={{ background: token.colorFillTertiary, color: token.colorTextSecondary, borderRadius: 6, padding: '3px 4px 3px 8px' }}>
+                <span className="truncate flex-1 min-w-0">{t('imx.quoteBar', { name: quoteMsg.sender ? pickName(quoteMsg.sender) : '', text: quoteSummary(quoteMsg) })}</span>
+                <Button type="text" size="small" icon={<CloseOutlined />} aria-label={t('imx.quoteCancel')} onClick={() => setQuoteMsg(null)} />
+              </div>
+            )}
             {pending.length > 0 && (
               <div className="px-1 pt-1">
                 <PendingFiles items={pending} disabled={sending} onRemove={(k) => setPending((p) => p.filter((x) => x.key !== k))} />
@@ -559,6 +678,7 @@ export function ChatPane({ conv, caps, signal, mobile, onBack, onRead, onRefresh
                 menu={{ items: [
                   { key: 'file', icon: <FileOutlined />, label: t('imx.fileImage'), disabled: sending, onClick: pickFiles },
                   { key: 'doc', icon: <FileAddOutlined />, label: t('imx.document'), onClick: () => setDocOpen(true) },
+                  ...(canCapture ? [{ key: 'shot', icon: <ScissorOutlined />, label: t('imx.shot'), disabled: sending, onClick: () => void startShot() }] : []),
                 ] }}
               >
                 <Button type="text" shape="circle" icon={<PlusCircleOutlined style={{ fontSize: 20 }} />} aria-label={t('imx.plus')} />
@@ -568,6 +688,11 @@ export function ChatPane({ conv, caps, signal, mobile, onBack, onRead, onRefresh
                 placeholder={mobile ? t('imx.inputShort') : t('im.inputPh')} style={{ padding: '5px 2px' }}
                 onChange={(e) => onTextChange(e.target.value, e.target.selectionStart)} onKeyDown={onKeyDown} onPaste={onPaste}
               />
+              {canCapture && (
+                <Tooltip title={t('imx.shotTip')}>
+                  <Button type="text" shape="circle" icon={<ScissorOutlined style={{ fontSize: 20 }} />} aria-label={t('imx.shot')} disabled={sending} onClick={() => void startShot()} />
+                </Tooltip>
+              )}
               <Popover trigger="click" placement="topRight" content={<EmojiPanel onPick={insertEmoji} />} styles={{ container: { padding: 8 } }}>
                 <Button type="text" shape="circle" icon={<SmileOutlined style={{ fontSize: 20 }} />} aria-label={t('imx.emoji')} />
               </Popover>
@@ -584,6 +709,10 @@ export function ChatPane({ conv, caps, signal, mobile, onBack, onRead, onRefresh
         />
       )}
       <MailComposeModal open={mailOpen} conv={conv} members={members} msgs={msgs} caps={caps} onClose={() => setMailOpen(false)} onSent={() => { setMailOpen(false); void fetchLatest(true).catch(() => {}); onRefresh(); }} />
+      <ForwardModal
+        open={!!fwdIds} messageIds={fwdIds ?? []} onClose={() => setFwdIds(null)}
+        onDone={(targets) => { setFwdIds(null); exitSelect(); if (targets.includes(conv.id)) void fetchLatest(true).catch(() => {}); onRefresh(); }}
+      />
       <SendDocModal open={docOpen} onClose={() => setDocOpen(false)} onPick={sendDoc} />
     </div>
   );

@@ -179,6 +179,40 @@ try:
     check("发信记录可查", ok(call("GET", "/im/mail", ta))["total"] >= 1)
     check("不能带不在本人会话里的附件", call("POST", "/im/mail", tc, {"to": [to], "subject": "x", "attachmentIds": [att["id"]]})[0] == 404)
     check("邮箱格式不对被拒绝", call("POST", "/im/mail", ta, {"to": ["not-an-email"], "subject": "x"})[0] == 400)
+
+    print("⑤ 引用、多选删除、转发、翻译")
+    q1 = send(ta, d, "周五前交报价")
+    r = ok(call("POST", f"/im/conversations/{d}/messages", tb, {"kind": "text", "content": "收到", "quoteId": q1}))
+    got = next(x for x in msgs(ta, d) if x["id"] == r["id"])
+    check("引用消息带原文摘要与发送人", got["quote"] and got["quote"]["content"] == "周五前交报价" and got["quote"]["sender"]["nameZh"] == "通信a", got.get("quote"))
+    g2 = ok(call("POST", "/im/groups", ta, {"name": f"引用测试{TAG}", "memberIds": [b]}))["id"]
+    check("不能引用别的会话的消息", call("POST", f"/im/conversations/{g2}/messages", ta, {"kind": "text", "content": "x", "quoteId": q1})[0] == 400)
+    ok(call("POST", f"/im/messages/{q1}/recall", ta))
+    got = next(x for x in msgs(tb, d) if x["id"] == r["id"])
+    check("原消息撤回后引用只显示已撤回", got["quote"]["gone"] and got["quote"]["content"] == "", got["quote"])
+
+    h1, h2 = send(ta, d, "批量1"), send(ta, d, "批量2")
+    res = ok(call("POST", "/im/messages/hide-batch", ta, {"ids": [h1, h2]}))
+    ids_a = {x["id"] for x in msgs(ta, d)}
+    check("批量删除只对本人", res["hidden"] == 2 and h1 not in ids_a and h2 not in ids_a and {h1, h2} <= {x["id"] for x in msgs(tb, d)})
+    check("批量删除不能动别人会话的消息", ok(call("POST", "/im/messages/hide-batch", tc, {"ids": [h1]}))["hidden"] == 0)
+
+    f_att = upload(ta, d, "forward.txt")
+    fm = ok(call("POST", f"/im/conversations/{d}/messages", ta, {"kind": "file", "attachmentId": f_att["id"]}))["id"]
+    res = ok(call("POST", "/im/messages/forward", ta, {"messageIds": [h2, fm], "conversationIds": [g2]}))
+    fw = [x for x in msgs(tb, g2) if x.get("forwarded")]
+    check("转发文字与文件到目标会话", res["sent"] == 2 and [x["kind"] for x in fw] == ["text", "file"], [x["kind"] for x in fw])
+    fwfile = next((x for x in fw if x["kind"] == "file"), None)
+    check("转发的文件另存一份,目标成员可打开", fwfile and fwfile["attachment"]["id"] != f_att["id"] and call("POST", f"/im/attachments/{fwfile['attachment']['id']}/link".replace("/im", ""), tb)[0] in (200, 201))
+    check("不是源会话成员不能转发", call("POST", "/im/messages/forward", tc, {"messageIds": [h2], "conversationIds": [g2]})[0] == 404)
+
+    st, body = call("POST", f"/im/messages/{r['id']}/translate", tb, {})
+    if st in (200, 201):
+        tr = body["data"]
+        check("中文消息默认译成英文并缓存", tr["target"] == "en" and tr["text"] and next(x for x in msgs(ta, d) if x["id"] == r["id"])["translations"]["en"] == tr["text"], tr)
+    else:
+        print(f"  - 翻译跳过(AI 不可用:{st} {body.get('message')})")
+    check("非文字消息不能翻译", call("POST", f"/im/messages/{fm}/translate", ta, {})[0] == 404)
 finally:
     for uid in test_users:
         call("PUT", f"/iam/users/{uid}/active", T["sysadmin"], {"isActive": False})

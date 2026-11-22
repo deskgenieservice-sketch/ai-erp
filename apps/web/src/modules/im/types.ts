@@ -15,6 +15,13 @@ export interface Msg {
   meta: { media?: 'audio' | 'video'; to?: string[]; subject?: string } | null;
   attachment: { id: string; fileName: string; mime: string; size: number } | null;
   doc: { docType: string; docId: string; route: string; nameZh: string } | null;
+  quote?: QuoteInfo | null; forwarded?: boolean; translations?: { zh?: string; en?: string } | null;
+}
+
+/** 被引用消息的摘要;gone = 原消息已撤回或删除 */
+export interface QuoteInfo {
+  id: string; kind: string; gone: boolean; sender: { id: string; nameZh: string; nameEn: string } | null; content: string;
+  attachment: { id: string; fileName: string; mime: string; size: number } | null;
 }
 
 export interface Member { id: string; nameZh: string; nameEn: string; position: string | null; role: string }

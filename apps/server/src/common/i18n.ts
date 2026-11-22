@@ -42,6 +42,7 @@ const messages: Dict = {
   'im.callNotConfigured': { zh: '尚未配置音视频通话服务', en: 'Voice / video calls are not configured' },
   'im.mailNotConfigured': { zh: '尚未配置发信邮箱', en: 'Outgoing mail is not configured' },
   'im.mailFailed': { zh: '邮件发送失败:{{reason}}', en: 'Failed to send mail: {{reason}}' },
+  'im.aiNotConfigured': { zh: '尚未配置 AI 服务,暂不能翻译', en: 'AI is not configured; translation is unavailable' },
   'im.mailTooLarge': { zh: '附件合计不能超过 20MB', en: 'Attachments must not exceed 20 MB in total' },
   'doc.partnerBlacklisted': { zh: '往来单位「{name}」在黑名单中,不能发起业务', en: 'Business partner "{name}" is blacklisted' },
   'wf.noHandleToReturn': { zh: '前面没有可退回重办的经办节点', en: 'There is no handling step to send back to' },

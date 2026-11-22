@@ -289,4 +289,4 @@ ponytail:单据编号全集团连续、基础资料与财务设置全集团共�
 - 删除:`ConversationMember.clearedAt`(本人删除会话,此前消息本人不可见,有新消息重新出现)、`ChatMessage.hiddenFor`(单条只对本人隐藏)、`deletedAt/deletedById`(自建群群主删除)、`Conversation.dissolvedAt`(解散,只读);部门群 / 项目群不能解散或退出。
 - 通话:接入自建 Jitsi Meet(`modules/im/im-comm.ts`)。环境变量 `JITSI_URL`(必填,如 https://meet.公司域名)、`JITSI_APP_ID` + `JITSI_APP_SECRET`(Jitsi 开启 JWT 认证时填,进房链接按人签发令牌,2 小时有效)、`JITSI_DOMAIN`(令牌 sub,默认 *)。发起 = 会话里发 kind=call 消息 + 提醒;来电 = 最近 90 秒别人发起的通话,前端收到推送后查询弹窗。未配置时按钮置灰。
 - 邮件:nodemailer 经 SMTP 发出。环境变量 `SMTP_HOST`、`SMTP_PORT`(默认 465)、`SMTP_SECURE`(默认端口 465 时为 true)、`SMTP_USER`、`SMTP_PASS`、`MAIL_FROM`;企业邮箱或自有邮件中转均可。`MAIL_TRANSPORT=file` 为开发测试模式,只写 .eml 到 `MAIL_FILE_DIR`(默认 logs/mail)。发件人名 = 本人姓名,Reply-To = 本人邮箱;附件只能取自本人所在会话的文件,合计 ≤ 20MB;记录在 `MailLog`。
-- 部署未定:目前只在开发机测试,Jitsi 服务与正式 SMTP 等上线时再定。回归:`scripts/im-comm-test.py`(32 项,需以测试配置启动)。
+- 部署未定:目前只在开发机测试,Jitsi 服务与正式 SMTP 等上线时再定。回归:`scripts/im-comm-test.py`(42 项,需以测试配置启动;含引用、批量删除、转发、翻译)。

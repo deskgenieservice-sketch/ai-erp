@@ -17,6 +17,11 @@ import { DomainEvents } from '../../core/events';
 import { Registry } from '../../core/registry';
 import { NotifyService } from '../collab/collab.module';
 import { ImCommController } from './im-comm';
+import { LlmService } from '../ai/llm.service';
+import { uploadDir } from '../collab/collab.module';
+import { randomUUID } from 'node:crypto';
+import { copyFile } from 'node:fs/promises';
+import { dirname, extname, join } from 'node:path';
 
 const RECALL_MS = 2 * 60_000;
 
@@ -35,6 +40,8 @@ const sendSchema = z.object({
   docType: z.string().max(64).optional(),
   docId: z.string().max(40).optional(),
   mentions: z.array(z.string().max(40)).max(50).default([]),
+  /** 引用(回复)本会话里的某条消息 */
+  quoteId: z.string().max(40).optional(),
 });
 const groupSchema = z.object({ name: z.string().trim().min(1).max(60), memberIds: z.array(z.string().max(40)).min(1).max(500) });
 
@@ -95,6 +102,7 @@ class ImController {
     private readonly audit: AuditService,
     private readonly sync: ImSyncService,
     private readonly notify: NotifyService,
+    private readonly llm: LlmService,
   ) {}
 
   private async member(u: AuthUser, conversationId: string) {
@@ -197,13 +205,28 @@ class ImController {
     const rows = await this.prisma.chatMessage.findMany({
       where: { conversationId: id, NOT: { hiddenFor: { has: u.id } }, ...(Object.keys(range).length ? { createdAt: range } : {}) }, orderBy: { createdAt: 'desc' }, take,
     });
-    const users = await this.prisma.user.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.senderId))] } }, select: { id: true, nameZh: true, nameEn: true } });
-    const atts = await this.prisma.attachment.findMany({ where: { id: { in: rows.map((r) => r.attachmentId).filter(Boolean) as string[] } }, select: { id: true, fileName: true, mime: true, size: true } });
+    const quoteIds = [...new Set(rows.map((r) => r.quoteId).filter(Boolean) as string[])];
+    const quoted = quoteIds.length ? await this.prisma.chatMessage.findMany({ where: { id: { in: quoteIds } } }) : [];
+    const users = await this.prisma.user.findMany({ where: { id: { in: [...new Set([...rows, ...quoted].map((r) => r.senderId))] } }, select: { id: true, nameZh: true, nameEn: true } });
+    const atts = await this.prisma.attachment.findMany({ where: { id: { in: [...rows, ...quoted].map((r) => r.attachmentId).filter(Boolean) as string[] } }, select: { id: true, fileName: true, mime: true, size: true } });
+    // 引用摘要:原消息撤回 / 删除后只显示提示
+    const quoteView = (qid: string | null) => {
+      const q = qid ? quoted.find((x) => x.id === qid) : null;
+      if (!q) return null;
+      const gone = !!q.recalledAt || !!q.deletedAt;
+      const att = atts.find((a) => a.id === q.attachmentId);
+      return {
+        id: q.id, kind: q.kind, gone, sender: users.find((x) => x.id === q.senderId) ?? null,
+        content: gone ? '' : (q.kind === 'file' ? (att?.fileName ?? q.content) : q.content).slice(0, 120),
+        attachment: gone || !att ? null : att,
+      };
+    };
     return rows.reverse().map((r) => {
       const gone = !!r.recalledAt || !!r.deletedAt;
       return {
       id: r.id, kind: r.kind, senderId: r.senderId, sender: users.find((x) => x.id === r.senderId) ?? null, createdAt: r.createdAt, mentions: r.mentions,
       recalled: !!r.recalledAt, deleted: !!r.deletedAt, content: gone ? '' : r.content,
+      quote: quoteView(r.quoteId), forwarded: r.forwarded, translations: gone ? null : (r.translations ?? null),
       meta: gone ? null : publicMeta(r.kind, r.meta),
       attachment: gone ? null : atts.find((a) => a.id === r.attachmentId) ?? null,
       doc: gone || !r.docType ? null : { docType: r.docType, docId: r.docId, route: this.registry.docType(r.docType)?.route(String(r.docId)) ?? null, nameZh: this.registry.docType(r.docType)?.nameZh ?? r.docType },
@@ -233,8 +256,11 @@ class ImController {
       await this.audit.log(u.id, 'im.share_doc', `${dto.docType}:${dto.docId}`, { conversationId: id });
     }
     const mentions = dto.mentions.filter((x) => memberIds.includes(x));
+    if (dto.quoteId && !(await this.prisma.chatMessage.count({ where: { id: dto.quoteId, conversationId: id } }))) {
+      throw new BizException('validation.failed', 400, undefined, [{ path: 'quoteId', message: 'invalid' }]);
+    }
     const msg = await this.prisma.chatMessage.create({
-      data: { conversationId: id, senderId: u.id, kind: dto.kind, content: content.slice(0, 4000), attachmentId: dto.kind === 'file' ? dto.attachmentId : null, docType: dto.kind === 'doc' ? dto.docType : null, docId: dto.kind === 'doc' ? dto.docId : null, mentions },
+      data: { conversationId: id, senderId: u.id, kind: dto.kind, quoteId: dto.quoteId ?? null, content: content.slice(0, 4000), attachmentId: dto.kind === 'file' ? dto.attachmentId : null, docType: dto.kind === 'doc' ? dto.docType : null, docId: dto.kind === 'doc' ? dto.docId : null, mentions },
     });
     await this.prisma.conversation.update({ where: { id }, data: { lastMessageAt: msg.createdAt } });
     await this.prisma.conversationMember.update({ where: { conversationId_userId: { conversationId: id, userId: u.id } }, data: { lastReadAt: msg.createdAt } });
@@ -330,6 +356,90 @@ class ImController {
     }
     this.changed([u.id, ...(await this.memberIds(id))]);
     return true;
+  }
+
+  // ---------------- 多选:批量删除、转发;翻译 ----------------
+
+  /** 批量删除(只对本人隐藏) */
+  @Post('messages/hide-batch')
+  async hideBatch(@CurrentUser() u: AuthUser, @Body(new ZodPipe(z.object({ ids: z.array(z.string().max(40)).min(1).max(200) }))) dto: { ids: string[] }) {
+    const mine = (await this.prisma.conversationMember.findMany({ where: { userId: u.id }, select: { conversationId: true } })).map((x) => x.conversationId);
+    const n = await this.prisma.$executeRaw`
+      UPDATE "ChatMessage" SET "hiddenFor" = array_append("hiddenFor", ${u.id})
+      WHERE id = ANY(${dto.ids}) AND "conversationId" = ANY(${mine}) AND NOT (${u.id} = ANY("hiddenFor"))`;
+    this.changed([u.id]);
+    return { hidden: n };
+  }
+
+  /**
+   * 转发:把选中的消息逐条复制到目标会话(文字、文件、单据卡片;通话 / 邮件 / 系统消息跳过)。
+   * 文件另存一份(各会话附件互不影响);单据卡片须本人能查看,目标会话成员获得查看权
+   */
+  @Post('messages/forward')
+  async forward(@CurrentUser() u: AuthUser, @Body(new ZodPipe(z.object({
+    messageIds: z.array(z.string().max(40)).min(1).max(50), conversationIds: z.array(z.string().max(40)).min(1).max(10),
+  }))) dto: { messageIds: string[]; conversationIds: string[] }) {
+    const src = await this.prisma.chatMessage.findMany({ where: { id: { in: dto.messageIds }, recalledAt: null, deletedAt: null, kind: { in: ['text', 'file', 'doc'] } }, orderBy: { createdAt: 'asc' } });
+    for (const cid of new Set(src.map((m) => m.conversationId))) await this.member(u, cid);
+    let sent = 0;
+    for (const target of dto.conversationIds) {
+      const m = await this.member(u, target);
+      if (m.conversation.dissolvedAt) throw new BizException('im.dissolved');
+      const memberIds = await this.memberIds(target);
+      for (const msg of src) {
+        let attachmentId: string | null = null;
+        if (msg.kind === 'file') {
+          attachmentId = await this.copyAttachment(u, msg.attachmentId, target);
+          if (!attachmentId) continue;
+        }
+        if (msg.kind === 'doc' && msg.docType && msg.docId) {
+          await this.access.assertCanView(u, msg.docType, msg.docId);
+          await this.access.grant(msg.docType, msg.docId, memberIds.filter((x) => x !== u.id), 'mention');
+        }
+        const now = new Date();
+        await this.prisma.chatMessage.create({
+          data: { conversationId: target, senderId: u.id, kind: msg.kind, content: msg.content, attachmentId, docType: msg.docType, docId: msg.docId, forwarded: true, createdAt: now },
+        });
+        await this.prisma.conversation.update({ where: { id: target }, data: { lastMessageAt: now } });
+        sent++;
+      }
+      await this.prisma.conversationMember.update({ where: { conversationId_userId: { conversationId: target, userId: u.id } }, data: { lastReadAt: new Date() } });
+      this.changed(memberIds.filter((x) => x !== u.id));
+    }
+    await this.audit.log(u.id, 'im.forward', 'chat', { messages: src.length, targets: dto.conversationIds.length });
+    return { sent };
+  }
+
+  /** 复制聊天附件到另一个会话(另存一份文件,删除互不影响) */
+  private async copyAttachment(u: AuthUser, attachmentId: string | null, targetConversationId: string) {
+    const a = attachmentId ? await this.prisma.attachment.findUnique({ where: { id: attachmentId } }) : null;
+    if (!a) return null;
+    const rel = join(dirname(a.storagePath), `${randomUUID()}${extname(a.storagePath)}`);
+    await copyFile(join(uploadDir(), a.storagePath), join(uploadDir(), rel));
+    const row = await this.prisma.attachment.create({
+      data: { docType: 'chat', docId: targetConversationId, fileName: a.fileName, mime: a.mime, size: a.size, storagePath: rel, sha256: a.sha256, uploadedById: u.id },
+    });
+    return row.id;
+  }
+
+  /** 翻译(AI):不指定目标语言时,中文译成英文、其他译成中文;译文缓存在消息上 */
+  @Post('messages/:id/translate')
+  async translate(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body(new ZodPipe(z.object({ target: z.enum(['zh', 'en']).optional() }))) dto: { target?: 'zh' | 'en' }) {
+    const msg = await this.prisma.chatMessage.findUnique({ where: { id } });
+    if (!msg || msg.recalledAt || msg.deletedAt || msg.kind !== 'text') throw new BizException('common.notFound', 404);
+    await this.member(u, msg.conversationId);
+    const cjk = (msg.content.match(/[\u4e00-\u9fff]/g) ?? []).length;
+    const target = dto.target ?? (cjk / Math.max(msg.content.replace(/\s/g, '').length, 1) > 0.3 ? 'en' : 'zh');
+    const cache = (msg.translations ?? {}) as Record<string, string>;
+    if (cache[target]) return { target, text: cache[target] };
+    if (!(await this.llm.status()).configured) throw new BizException('im.aiNotConfigured');
+    const text = (await this.llm.chat([
+      { role: 'system', content: `You are a professional translator for a company's internal chat. Translate the user's message into ${target === 'zh' ? 'Simplified Chinese' : 'English'}. Keep names, numbers, document numbers and emoji unchanged. Output only the translation.` },
+      { role: 'user', content: msg.content.slice(0, 4000) },
+    ], { temperature: 0 })).trim();
+    await this.prisma.chatMessage.update({ where: { id }, data: { translations: { ...cache, [target]: text } } });
+    await this.audit.log(u.id, 'ai.translate', `chat:${msg.conversationId}`, { messageId: id, target });
+    return { target, text };
   }
 
   private async memberIds(conversationId: string) {

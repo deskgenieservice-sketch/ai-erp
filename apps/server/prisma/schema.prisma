@@ -2806,6 +2806,12 @@ model ChatMessage {
   deletedAt      DateTime?
   deletedById    String?
   meta           Json?
+  /// 引用的消息(回复某条消息)
+  quoteId        String?
+  /// 转发来的消息
+  forwarded      Boolean      @default(false)
+  /// 翻译缓存:{ zh: '...', en: '...' }
+  translations   Json?
   createdAt      DateTime     @default(now())
 
   @@index([conversationId, createdAt])

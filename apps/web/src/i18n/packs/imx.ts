@@ -15,6 +15,11 @@ export default {
       open: '打开', download: '下载', fileTip: '点击打开 · 拖到桌面保存', dragWait: '请稍候再拖', linkFail: '获取文件链接失败',
       sendMail: '发送', mailOk: '邮件已发送', noAttach: '当前会话没有可选的文件',
       emoji: '表情', plus: '更多', fileImage: '文件 / 图片', document: '单据',
+      quote: '引用', quoteBar: '引用 {{name}}:{{text}}', quoteCancel: '取消引用', quoteGone: '原消息已撤回或删除', quoteFile: '[文件] {{name}}', forwardedTag: '转发',
+      multi: '多选', selectedN: '已选 {{n}} 条', forward: '转发', cancelMulti: '取消', batchDelTip: '删除后本人不再看到这些消息', fwdMax: '一次最多转发 {{n}} 条消息',
+      fwdTitle: '转发到', fwdSearch: '搜索会话', fwdPick: '请选择要转发的会话', fwdLimit: '最多选择 {{n}} 个会话', fwdDone: '已转发', fwdEmpty: '没有可转发的会话',
+      translate: '翻译', hideTranslation: '隐藏翻译', translating: '翻译中',
+      shot: '截图', shotTip: '截图(Alt+A)', shotFail: '截图失败:{{msg}}',
     },
   },
   'en-US': {
@@ -32,6 +37,11 @@ export default {
       open: 'Open', download: 'Download', fileTip: 'Click to open · drag to desktop to save', dragWait: 'Please wait a moment, then drag', linkFail: 'Failed to get file link',
       sendMail: 'Send', mailOk: 'Email sent', noAttach: 'No files in this chat',
       emoji: 'Emoji', plus: 'More', fileImage: 'File / Image', document: 'Document',
+      quote: 'Quote', quoteBar: 'Quoting {{name}}: {{text}}', quoteCancel: 'Cancel quote', quoteGone: 'The original message was recalled or deleted', quoteFile: '[File] {{name}}', forwardedTag: 'Forwarded',
+      multi: 'Select', selectedN: '{{n}} selected', forward: 'Forward', cancelMulti: 'Cancel', batchDelTip: 'You will no longer see these messages after deleting', fwdMax: 'You can forward at most {{n}} messages at a time',
+      fwdTitle: 'Forward to', fwdSearch: 'Search chats', fwdPick: 'Select chats to forward to', fwdLimit: 'Select at most {{n}} chats', fwdDone: 'Forwarded', fwdEmpty: 'No chats available',
+      translate: 'Translate', hideTranslation: 'Hide translation', translating: 'Translating',
+      shot: 'Screenshot', shotTip: 'Screenshot (Alt+A)', shotFail: 'Screenshot failed: {{msg}}',
     },
   },
 };

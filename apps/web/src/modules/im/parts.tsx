@@ -1,6 +1,6 @@
 // 内部通信的子组件:消息气泡、新建聊天、成员管理、发送单据
 import { CloseOutlined, MailOutlined, PhoneOutlined, VideoCameraOutlined } from '@ant-design/icons';
-import { Alert, App, Avatar, Button, Dropdown, Empty, Image, Input, List, Modal, Popconfirm, Select, Spin, Tabs, Tag, Typography, theme } from 'antd';
+import { Alert, App, Avatar, Button, Dropdown, Empty, Image, Input, Modal, Popconfirm, Select, Spin, Tabs, Tag, Typography, theme } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -11,7 +11,17 @@ import { pickName } from '../../utils/format';
 import { useMasterdata } from '../../utils/masterdata';
 import { DOC_ROUTES } from '..';
 import { fileIconOf, getFileLink, peekFileLink } from './fileLink';
-import { Conv, firstChar, fmtSize, Member, Msg, RECALL_MS } from './types';
+import { Conv, firstChar, fmtSize, Member, Msg, QuoteInfo, RECALL_MS } from './types';
+
+const CJK_RE = /[\u3400-\u9fff]/;
+
+/** 引用摘要:文件显示「[文件] 文件名」,其余取文字摘要 */
+function quoteText(q: QuoteInfo, t: (k: string, o?: Record<string, unknown>) => string) {
+  if (q.gone) return t('imx.quoteGone');
+  const body = q.attachment ? t('imx.quoteFile', { name: q.attachment.fileName }) : q.content;
+  const who = q.sender ? pickName(q.sender) : '';
+  return who ? `${who}:${body}` : body;
+}
 
 /** 拖出保存:Chrome / Edge 支持 DownloadURL;链接未就绪时提示稍候 */
 function useDragOut(id: string, fileName: string, mime: string) {
@@ -89,8 +99,9 @@ function FileCard({ id, fileName, mime, size }: { id: string; fileName: string; 
   );
 }
 
-export function MessageBubble({ m, mine, showName, onRecall, canDeleteAll, onHide, onDeleteAll, onJoin }: {
+export function MessageBubble({ m, mine, showName, onRecall, canDeleteAll, onHide, onDeleteAll, onJoin, onQuote, onForward, onMulti, onJump }: {
   m: Msg; mine: boolean; showName: boolean; onRecall: (m: Msg) => void; canDeleteAll: boolean; onHide: (m: Msg) => void; onDeleteAll: (m: Msg) => void; onJoin: (m: Msg) => void;
+  onQuote: (m: Msg) => void; onForward: (m: Msg) => void; onMulti: (m: Msg) => void; onJump: (id: string) => void;
 }) {
   const { t } = useTranslation();
   const { token } = theme.useToken();
@@ -99,6 +110,8 @@ export function MessageBubble({ m, mine, showName, onRecall, canDeleteAll, onHid
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   // 右键(手机上长按)打开消息菜单
   const [menuOpen, setMenuOpen] = useState(false);
+  // 译文:展开状态只存在组件内存;已有缓存译文时点「翻译」直接展开
+  const [tr, setTr] = useState<{ open: boolean; loading: boolean; text?: string }>({ open: false, loading: false });
 
   if (m.kind === 'system') return <div className="text-center text-xs my-2" style={{ color: token.colorTextTertiary }}>{m.content}</div>;
   if (m.recalled) return <div className="text-center text-xs my-2" style={{ color: token.colorTextTertiary }}>{t('im.recalled')}</div>;
@@ -113,9 +126,31 @@ export function MessageBubble({ m, mine, showName, onRecall, canDeleteAll, onHid
   const confirm = (title: string, danger: boolean, fn: () => void) => modal.confirm({ title, okText: t('imx.ok'), cancelText: t('imx.cancel'), okButtonProps: { danger }, onOk: fn });
   const att = m.kind === 'file' ? m.attachment : null;
   const fileAction = (mode: 'open' | 'save') => () => att && openAttachment(att.id, att.fileName, mode).catch((e) => void message.error((e as Error).message || t('imx.linkFail')));
+  const canShare = m.kind === 'text' || m.kind === 'file' || m.kind === 'doc';
+  // 缓存译文:中文原文取英文,其余取中文;没有就取任意一条
+  const cachedTr = (() => {
+    const c = m.translations;
+    if (!c) return undefined;
+    return (CJK_RE.test(m.content) ? c.en ?? c.zh : c.zh ?? c.en) || undefined;
+  })();
+  const translate = async () => {
+    if (tr.loading) return;
+    if (tr.text ?? cachedTr) { setTr((s) => ({ ...s, open: true, text: s.text ?? cachedTr })); return; }
+    setTr({ open: true, loading: true });
+    try {
+      const r = await api<{ target: 'zh' | 'en'; text: string }>(`/im/messages/${m.id}/translate`, { body: {} });
+      setTr({ open: true, loading: false, text: r.text });
+    } catch (e) {
+      setTr({ open: false, loading: false });
+      void message.error((e as Error).message);
+    }
+  };
   const menuItems = [
     ...(att ? [{ key: 'open', label: t('imx.open'), onClick: fileAction('open') }, { key: 'save', label: t('imx.saveAs'), onClick: fileAction('save') }] : []),
     ...(m.kind === 'text' ? [{ key: 'copy', label: t('imx.copy'), onClick: () => void navigator.clipboard?.writeText(m.content).then(() => message.success(t('imx.copied'))) }] : []),
+    ...(m.kind === 'text' ? [{ key: 'translate', label: t('imx.translate'), onClick: () => void translate() }] : []),
+    ...(canShare ? [{ key: 'quote', label: t('imx.quote'), onClick: () => onQuote(m) }, { key: 'forward', label: t('imx.forward'), onClick: () => onForward(m) }] : []),
+    { key: 'multi', label: t('imx.multi'), onClick: () => onMulti(m) },
     ...(canRecall ? [{ key: 'recall', label: t('imx.recall'), onClick: () => onRecall(m) }] : []),
     { type: 'divider' as const },
     { key: 'hide', label: t('imx.delMsg'), onClick: () => confirm(t('imx.delMsgTip'), false, () => onHide(m)) },
@@ -181,9 +216,32 @@ export function MessageBubble({ m, mine, showName, onRecall, canDeleteAll, onHid
             onTouchStart={() => { timer.current = setTimeout(() => setMenuOpen(true), 600); }}
             onTouchEnd={stop} onTouchMove={stop} onTouchCancel={stop}
           >
+            {m.forwarded && <div className="text-xs mb-1" style={{ color: token.colorTextTertiary }}>{t('imx.forwardedTag')}</div>}
             {body}
+            {m.kind === 'text' && tr.open && (
+              <div className="mt-1 pt-1" style={{ borderTop: `1px solid ${token.colorBorderSecondary}` }}>
+                {tr.loading ? <Spin size="small" aria-label={t('imx.translating')} /> : (
+                  <div className="text-xs" style={{ color: token.colorTextSecondary, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{tr.text}</div>
+                )}
+                {!tr.loading && (
+                  <div className="text-right">
+                    <Button size="small" type="link" style={{ padding: 0, fontSize: 12, height: 'auto' }} onClick={() => setTr((s) => ({ ...s, open: false }))}>{t('imx.hideTranslation')}</Button>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </Dropdown>
+        {m.quote && (
+          <div
+            role="button" tabIndex={0} className="mt-1 text-xs"
+            style={{ background: token.colorFillTertiary, color: token.colorTextSecondary, borderRadius: 6, padding: '3px 8px', cursor: m.quote.gone ? 'default' : 'pointer', maxWidth: '100%', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', wordBreak: 'break-all', textAlign: 'left' }}
+            onClick={() => { if (m.quote && !m.quote.gone) onJump(m.quote.id); }}
+            onKeyDown={(e) => { if (e.key === 'Enter' && m.quote && !m.quote.gone) onJump(m.quote.id); }}
+          >
+            {quoteText(m.quote, t)}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -263,24 +321,22 @@ export function MembersModal({ conv, members, open, onClose, onChanged }: { conv
           <Button type="primary" disabled={!add.length} loading={busy} onClick={() => change({ add, remove: [] })}>{t('im.add')}</Button>
         </div>
       )}
-      <List
-        size="small" dataSource={members} style={{ maxHeight: 360, overflow: 'auto' }}
-        renderItem={(m) => (
-          <List.Item
-            actions={owner && m.role !== 'owner' ? [
-              <Popconfirm key="rm" title={t('im.confirmRemove')} onConfirm={() => change({ add: [], remove: [m.id] })}>
+      <div className="erp-plain-list" style={{ maxHeight: 360, overflow: 'auto' }}>
+        {members.map((m) => (
+          <div key={m.id} className="erp-plain-row flex items-center gap-2">
+            <Avatar size={28}>{firstChar(pickName(m))}</Avatar>
+            <div className="min-w-0 flex-1">
+              <div>{pickName(m)} {m.role === 'owner' && <Tag color="gold" className="!ml-1">{t('im.owner')}</Tag>}</div>
+              {m.position && <div className="text-xs" style={{ color: 'rgba(0,0,0,.45)' }}>{m.position}</div>}
+            </div>
+            {owner && m.role !== 'owner' && (
+              <Popconfirm title={t('im.confirmRemove')} onConfirm={() => change({ add: [], remove: [m.id] })}>
                 <Button type="text" size="small" danger icon={<CloseOutlined />} aria-label={t('im.remove')} />
-              </Popconfirm>,
-            ] : undefined}
-          >
-            <List.Item.Meta
-              avatar={<Avatar size={28}>{firstChar(pickName(m))}</Avatar>}
-              title={<span>{pickName(m)} {m.role === 'owner' && <Tag color="gold" className="!ml-1">{t('im.owner')}</Tag>}</span>}
-              description={m.position}
-            />
-          </List.Item>
-        )}
-      />
+              </Popconfirm>
+            )}
+          </div>
+        ))}
+      </div>
     </Modal>
   );
 }
@@ -314,17 +370,19 @@ export function SendDocModal({ open, onClose, onPick }: { open: boolean; onClose
     <Modal title={t('im.sendDoc')} open={open} onCancel={onClose} footer={null} destroyOnHidden>
       <Tabs size="small" activeKey={mode} onChange={(v) => setMode(v as 'todo' | 'mine')} items={[{ key: 'todo', label: t('im.docTodo') }, { key: 'mine', label: t('im.docMine') }]} />
       <Input allowClear placeholder={t('im.docSearch')} value={kw} onChange={(e) => setKw(e.target.value)} className="mb-2" />
-      <List
-        size="small" loading={loading || sending} dataSource={list} locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} /> }} style={{ maxHeight: 360, overflow: 'auto' }}
-        renderItem={(r) => (
-          <List.Item className="cursor-pointer erp-app-tile" onClick={() => pick(r)}>
-            <div className="min-w-0">
-              <div className="truncate"><Tag color="blue">{t(`doctype.${r.docType}`, { defaultValue: r.docTypeNameZh ?? r.docType })}</Tag>{r.title}</div>
-              <Typography.Text type="secondary" className="text-xs">{r.docNo}</Typography.Text>
+      <Spin spinning={loading || sending}>
+        <div className="erp-plain-list" style={{ maxHeight: 360, overflow: 'auto' }}>
+          {!list.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} />}
+          {list.map((r) => (
+            <div key={`${r.docType}:${r.docId}`} className="erp-plain-row cursor-pointer erp-app-tile" role="button" tabIndex={0} onClick={() => pick(r)} onKeyDown={(e) => { if (e.key === 'Enter') pick(r); }}>
+              <div className="min-w-0">
+                <div className="truncate"><Tag color="blue">{t(`doctype.${r.docType}`, { defaultValue: r.docTypeNameZh ?? r.docType })}</Tag>{r.title}</div>
+                <Typography.Text type="secondary" className="text-xs">{r.docNo}</Typography.Text>
+              </div>
             </div>
-          </List.Item>
-        )}
-      />
+          ))}
+        </div>
+      </Spin>
     </Modal>
   );
 }

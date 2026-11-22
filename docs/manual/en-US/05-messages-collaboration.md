@@ -69,6 +69,14 @@ Click "Chat" on the left icon bar. The left pane switches between "Chats" and "D
 - **Right-click menu** (long-press on phones): files / images have "Open" and "Save as", text has "Copy", plus Recall (within 2 minutes) and Delete; owners of groups they created also get "Delete for everyone".
 - The file link used for opening / dragging is valid for 10 minutes and is for you only; do not forward it.
 
+### Quote, Multi-select, Forward, Translate, Screenshot (like WeChat)
+
+- **Quote**: right-click a message → "Quote"; a quote bar appears in the input box and the sent message shows the quoted text below it; click the quote to jump back to the original.
+- **Multi-select**: right-click → "Multi-select", tick several messages, then "Forward" or "Delete" (delete is for you only).
+- **Forward**: right-click → "Forward", or forward after multi-select, to up to 10 chats at once; files are copied and document cards grant view access. Forwarded messages show a small "Forwarded" label.
+- **Translate**: right-click a text message → "Translate"; Chinese becomes English and other languages become Chinese, shown under the message with "Hide translation" (requires AI to be configured).
+- **Screenshot**: click the scissors in the input box, "+" → "Screenshot", or press Alt+A in the chat. The browser first asks which screen or window to capture (a browser security rule, every time); then select an area and annotate with rectangle, circle, arrow, pen, mosaic, text and undo; confirm to put the screenshot in the input box and press Send. Most phone browsers do not support it.
+
 ### Deleting
 
 | Action | Who | Effect |

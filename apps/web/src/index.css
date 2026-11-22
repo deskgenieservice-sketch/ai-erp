@@ -89,3 +89,10 @@ body {
 .erp-composer textarea, .erp-composer textarea:focus, .erp-composer textarea:focus-visible { outline: none !important; box-shadow: none !important; }
 .erp-composer { transition: border-color .15s; }
 .erp-composer:focus-within { border-color: var(--erp-primary) !important; }
+
+/* 聊天:点击引用块跳转到原消息后的短暂高亮 */
+@keyframes erp-im-flash { 0%, 60% { background: rgba(250, 173, 20, .28); } 100% { background: transparent; } }
+.erp-im-flash { animation: erp-im-flash 1.6s ease-out; }
+/* 简单列表(替代已废弃的 antd List) */
+.erp-plain-row { padding: 8px 4px; border-bottom: 1px solid rgba(5, 5, 5, .06); }
+.erp-plain-row:last-child { border-bottom: none; }
