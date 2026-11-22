@@ -545,7 +545,7 @@ export function ChatPane({ conv, caps, signal, mobile, onBack, onRead, onRefresh
         <div className="flex gap-2 items-end">
           {/* 输入框:左侧「+」、右侧表情都在框内;待发送文件也显示在框内,框随内容自动变高 */}
           <div
-            className="flex-1 min-w-0"
+            className="erp-composer flex-1 min-w-0"
             style={{ border: `1px solid ${token.colorBorder}`, borderRadius: 10, background: '#fff', padding: '3px 4px' }}
           >
             {pending.length > 0 && (

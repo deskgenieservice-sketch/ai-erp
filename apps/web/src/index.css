@@ -84,3 +84,8 @@ body {
 .erp-rail-ai:focus-visible { outline: 2px solid var(--erp-primary); outline-offset: 1px; }
 
 /* 聊天文件卡片悬停显示操作按钮 */
+
+/* 聊天输入框:文字区不单独画框,与「+」、表情融为一体;输入时只让外框轻微变色 */
+.erp-composer textarea, .erp-composer textarea:focus, .erp-composer textarea:focus-visible { outline: none !important; box-shadow: none !important; }
+.erp-composer { transition: border-color .15s; }
+.erp-composer:focus-within { border-color: var(--erp-primary) !important; }
