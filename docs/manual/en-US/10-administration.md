@@ -21,7 +21,8 @@ The department head acts as the approver in the first step of the expense flow, 
 
 - When adding a company, tick the industries it runs (Engineering, Trading, Manufacturing, Retail). The left navigation and All apps only show features of the current company's industries; if none is ticked, everything is shown.
 - A new company gets its own default ledger automatically; vouchers from its documents are posted to that ledger.
-- People who can enter several companies (a secondary position in another company, or the super administrator) switch the current company at the left of the top bar. Document lists, ledgers, vouchers, cash journals, AR/AP aging and the Data Center then show only that company, and new documents belong to your department in that company.
+- **Each person belongs to one company** (the company of their main department): they see only that company's data and the features of its industries, with no company switcher; a secondary position in another company does not give access to it.
+- **Administrators see everything**: the top bar defaults to "All companies", showing every company's data and all industries' features; they can pick one company to see only that one (document lists, ledgers, vouchers, cash journals, AR/AP aging and the Data Center follow).
 - Documents you submitted or took part in can still be opened from another company.
 - Partners, items, projects and accounts are shared across the group; document numbers run group-wide.
 

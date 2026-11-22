@@ -273,7 +273,7 @@
 
 | 主题 | 做法 |
 |---|---|
-| 当前公司 | 请求头 `X-Company`;AuthGuard 校验是否可进入(主部门、兼职部门、在任岗位所在部门所属公司;`*` 权限可进全部公司),写入 `AuthUser.companyId/companyIds` 与请求上下文 `core/request-context.ts`(AsyncLocalStorage) |
+| 当前公司 | 个人只属于主部门所属的一家公司,不能切换;管理员(`*`)默认「全部公司」(companyId = null,不按公司限定,显示全部行业),请求头 `X-Company` 可只看某家;写入 `AuthUser.companyId/companyIds` 与请求上下文 `core/request-context.ts`(AsyncLocalStorage) |
 | 数据隔离 | `DataScopeService`:`resolve` 带 `companyDeptIds`,`where` 对列表加「部门属于当前公司」,`canSee` 按部门范围的可见性限定当前公司,本人经手 / 参与项目不受限;`assertDeptAllowed` 不允许挂到其他公司的部门 |
 | 帐套 | `AccountBook.companyId`;新建公司自动建默认帐套;凭证按单据所属公司(注册表 `companyOf`)记入该公司默认帐套;帐套列表、凭证列表、科目余额表、总账、报表、出纳日记账、往来账龄、数据中心按 `companyBookWhere()` / 当前公司过滤 |
 | 行业 | `Org.industries`(公司):engineering / trade / manufacturing / retail;前端 `nav.tsx` 的板块 / 页面标 `industry`,按当前公司行业显示;空 = 全部 |
