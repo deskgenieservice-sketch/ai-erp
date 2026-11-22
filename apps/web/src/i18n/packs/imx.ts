@@ -2,7 +2,7 @@
 export default {
   'zh-CN': {
     imx: {
-      saveAs: '另存为', copy: '复制', copied: '已复制',
+      inputShort: '输入消息', saveAs: '另存为', copy: '复制', copied: '已复制',
       more: '更多', callPrev: '[通话]', mailPrev: '[邮件]', recall: '撤回', delConv: '删除会话', delConvTip: '删除后本人不再看到此前的聊天记录', delMsg: '删除', delMsgTip: '仅对自己删除这条消息?', delAll: '删除(所有人)', delAllTip: '将对所有成员删除这条消息,确定吗?',
       msgDeleted: '该消息已被群主删除', dissolve: '解散群聊', dissolveTip: '解散后所有成员不能再发言,确定解散吗?', leave: '退出群聊', leaveTip: '退出后将不再收到该群消息,确定退出吗?',
       dissolved: '已解散', dissolvedTip: '该群聊已解散', ok: '确定', cancel: '取消',
@@ -14,11 +14,12 @@ export default {
       dropHere: '松开即可添加文件', pendingMax: '最多同时添加 {{n}} 个文件', removeFile: '移除', sendingProgress: '正在发送 {{i}}/{{n}}', sendFail: '文件「{{name}}」发送失败:{{msg}}',
       open: '打开', download: '下载', fileTip: '点击打开 · 拖到桌面保存', dragWait: '请稍候再拖', linkFail: '获取文件链接失败',
       sendMail: '发送', mailOk: '邮件已发送', noAttach: '当前会话没有可选的文件',
+      emoji: '表情', plus: '更多', fileImage: '文件 / 图片', document: '单据',
     },
   },
   'en-US': {
     imx: {
-      saveAs: 'Save as', copy: 'Copy', copied: 'Copied',
+      inputShort: 'Message', saveAs: 'Save as', copy: 'Copy', copied: 'Copied',
       more: 'More', callPrev: '[Call]', mailPrev: '[Email]', recall: 'Recall', delConv: 'Delete chat', delConvTip: 'After deletion you will no longer see earlier messages of this chat', delMsg: 'Delete', delMsgTip: 'Delete this message for yourself only?', delAll: 'Delete for everyone', delAllTip: 'This deletes the message for all members. Continue?',
       msgDeleted: 'This message was deleted by the group owner', dissolve: 'Dissolve group', dissolveTip: 'Nobody can post after dissolving. Continue?', leave: 'Leave group', leaveTip: 'You will stop receiving messages from this group. Continue?',
       dissolved: 'Dissolved', dissolvedTip: 'This group has been dissolved', ok: 'OK', cancel: 'Cancel',
@@ -30,6 +31,7 @@ export default {
       dropHere: 'Drop to add files', pendingMax: 'At most {{n}} files at a time', removeFile: 'Remove', sendingProgress: 'Sending {{i}}/{{n}}', sendFail: 'Failed to send "{{name}}": {{msg}}',
       open: 'Open', download: 'Download', fileTip: 'Click to open · drag to desktop to save', dragWait: 'Please wait a moment, then drag', linkFail: 'Failed to get file link',
       sendMail: 'Send', mailOk: 'Email sent', noAttach: 'No files in this chat',
+      emoji: 'Emoji', plus: 'More', fileImage: 'File / Image', document: 'Document',
     },
   },
 };

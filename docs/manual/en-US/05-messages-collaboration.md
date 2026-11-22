@@ -61,7 +61,8 @@ Click "Chat" on the left icon bar. The left pane switches between "Chats" and "D
 
 ### Sending Files (like WeChat)
 
-- Drag files into the chat window, paste screenshots / files with Ctrl+V in the input box, or pick several with "File". They first appear above the input box (images as thumbnails, × to remove) and are sent when you press Send or Enter; up to 9 at a time.
+- The input area works like WeChat: on a computer the first row is a toolbar ("Emoji" and "+" on the left; voice, video and email on the right), with the input box below and "Send" at the bottom right; on a phone it is one row with the input box, emoji and "+", and "+" opens a grid panel. "+" contains "File / Image" and "Document".
+- Drag files into the chat window, paste screenshots / files with Ctrl+V in the input box, or pick several via "+" → "File / Image". They first appear above the input box (images as thumbnails, × to remove) and are sent when you press Send or Enter; up to 9 at a time.
 - Images show directly in the chat (click to enlarge); other files show as file cards (type icon, name, size).
 - **Open**: click a file card. PDFs, images, text, audio and video open in the browser; Word, Excel, PowerPoint etc. are downloaded, and one click in the browser's download bar opens them in the software installed on your computer (choose "Always open files of this type" to make it one click next time). A web page cannot launch desktop software directly; this is a browser security rule.
 - **Save**: drag a file card or image to the desktop / a folder (Chrome, Edge), or right-click and choose "Save as".
@@ -82,12 +83,12 @@ Department and project groups are maintained automatically and cannot be dissolv
 
 ### Voice / Video Calls
 
-Click "Voice call" or "Video call" at the top right of a chat. A call record appears in the chat and other members get an incoming-call notice (valid for about 90 seconds); click "Join" to enter (opens in a new window). Voice calls start with the camera off. Calling from a group starts a group call.
+Click "Voice call" or "Video call" on the right of the input toolbar (in the "+" panel on phones). A call record appears in the chat and other members get an incoming-call notice (valid for about 90 seconds); click "Join" to enter (opens in a new window). Voice calls start with the camera off. Calling from a group starts a group call.
 
 Calls are provided by the company's own call service (Jitsi Meet) and work once the administrator has configured it; otherwise the buttons are grey.
 
 ### Sending Email
 
-Click "Email" at the top right of a chat: recipients default to the other person's email (in groups you can add all members), with Cc, subject, body and attachments chosen from files in this chat. A sent-mail record is left in the chat. The sender shows your name, and replies go to your own email address (fill it in your profile).
+Click "Email" on the right of the input toolbar (in the "+" panel on phones): recipients default to the other person's email (in groups you can add all members), with Cc, subject, body and attachments chosen from files in this chat. A sent-mail record is left in the chat. The sender shows your name, and replies go to your own email address (fill it in your profile).
 
 Mail goes out through the company mail server and works once the administrator has configured it; otherwise the button is grey.

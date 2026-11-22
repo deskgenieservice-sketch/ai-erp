@@ -42,7 +42,7 @@ function ImageThumb({ id, fileName, mime }: { id: string; fileName: string; mime
   if (!src) return <div style={{ width: 120, height: 90, borderRadius: 8, background: 'rgba(0,0,0,.06)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Spin size="small" /></div>;
   return (
     <span draggable {...dragProps} style={{ display: 'inline-block', lineHeight: 0 }}>
-      <Image src={src} alt={fileName} style={{ maxWidth: 240, maxHeight: 240, borderRadius: 8, objectFit: 'cover' }} />
+      <Image src={src} alt={fileName} style={{ maxWidth: 'min(240px, 56vw)', maxHeight: 240, borderRadius: 8, objectFit: 'cover' }} />
     </span>
   );
 }
@@ -76,7 +76,7 @@ function FileCard({ id, fileName, mime, size }: { id: string; fileName: string; 
   return (
     <div
       className="flex items-center gap-3 cursor-pointer" role="button" tabIndex={0} draggable {...dragProps}
-      style={{ width: 260, maxWidth: '100%', padding: '10px 12px', background: '#fff', border: `1px solid ${token.colorBorderSecondary}`, borderRadius: 8, color: token.colorText }}
+      style={{ width: 'min(260px, 58vw)', maxWidth: '100%', padding: '10px 12px', background: '#fff', border: `1px solid ${token.colorBorderSecondary}`, borderRadius: 8, color: token.colorText }}
       onClick={open}
       onKeyDown={(e) => { if (e.key === 'Enter') void open(); }}
     >

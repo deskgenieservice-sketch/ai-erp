@@ -1,9 +1,10 @@
 // 内部通信(类似微信的左右两栏):左栏「消息 / 通讯录」切换,右栏对话窗口;手机宽度下两栏切换显示
 // 通讯录里点某个人 = 发起(或取回已有的)单聊并在右栏打开
 // 实时:复用顶栏角标那条 SSE(layout/unreadStore),收到推送就刷新;没有 SSE 时每 15 秒轮询
-import { ArrowLeftOutlined, EllipsisOutlined, FileAddOutlined, MailOutlined, PaperClipOutlined, PhoneOutlined, PlusOutlined, SearchOutlined, SendOutlined, TeamOutlined, VideoCameraOutlined } from '@ant-design/icons';
-import { App, Avatar, Badge, Button, Card, Dropdown, Empty, Grid, Input, Segmented, Spin, Tag, Tooltip, Upload, theme } from 'antd';
+import { ArrowLeftOutlined, EllipsisOutlined, FileAddOutlined, FileOutlined, MailOutlined, PhoneOutlined, PlusCircleOutlined, PlusOutlined, SearchOutlined, SmileOutlined, TeamOutlined, VideoCameraOutlined } from '@ant-design/icons';
+import { App, Avatar, Badge, Button, Card, Dropdown, Empty, Grid, Input, Popover, Segmented, Spin, Tag, Tooltip, theme } from 'antd';
 import dayjs from 'dayjs';
+import type { TextAreaRef } from 'antd/es/input/TextArea';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
@@ -13,6 +14,7 @@ import { refreshUnread, useUnread } from '../../layout/unreadStore';
 import { pickName } from '../../utils/format';
 import { useApi } from '../../utils/useApi';
 import { ContactList, DirUser } from './ContactList';
+import { EmojiPanel } from './EmojiPanel';
 import { MailComposeModal } from './MailComposeModal';
 import { PendingFile, PendingFiles } from './PendingFiles';
 import { MembersModal, MessageBubble, NewChatModal, SendDocModal } from './parts';
@@ -202,6 +204,9 @@ export function ChatPane({ conv, caps, signal, mobile, onBack, onRead, onRefresh
   const [mailOpen, setMailOpen] = useState(false);
   const [mention, setMention] = useState<{ start: number; query: string } | null>(null);
   const [mIdx, setMIdx] = useState(0);
+  const [panel, setPanel] = useState<'none' | 'emoji' | 'more'>('none');
+  const taRef = useRef<TextAreaRef>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
   const mentionMap = useRef(new Map<string, string>());
   const box = useRef<HTMLDivElement>(null);
   const anchor = useRef<{ kind: 'bottom' } | { kind: 'prepend'; h: number } | null>({ kind: 'bottom' });
@@ -438,6 +443,37 @@ export function ChatPane({ conv, caps, signal, mobile, onBack, onRead, onRefresh
     },
   };
 
+  // 在光标位置插入表情,插入后保持焦点并把光标放到表情之后
+  const insertEmoji = (emoji: string) => {
+    const el = taRef.current?.resizableTextArea?.textArea;
+    const start = el?.selectionStart ?? text.length;
+    const end = el?.selectionEnd ?? text.length;
+    if (text.length + emoji.length > 2000) return;
+    setText(text.slice(0, start) + emoji + text.slice(end));
+    requestAnimationFrame(() => {
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(start + emoji.length, start + emoji.length);
+    });
+  };
+
+  const callOff = !caps?.call || dissolved;
+  const mailOff = !caps?.mail || dissolved;
+  const callTip = (k: 'audioCall' | 'videoCall') => (caps?.call === false ? t('imx.noCall') : t(`imx.${k}`));
+  const mailTip = caps?.mail === false ? t('imx.noMail') : t('imx.mail');
+  const pickFiles = () => fileInput.current?.click();
+  const canSend = !!text.trim() || pending.length > 0;
+  const sendLabel = progress ? t('imx.sendingProgress', progress) : t('im.send');
+
+  // 手机「+」面板的格子:禁用的半透明、点击只提示原因
+  const gridItems: { key: string; label: string; icon: React.ReactNode; off?: boolean; tip?: string; run: () => void }[] = [
+    { key: 'file', label: t('imx.fileImage'), icon: <FileOutlined />, off: sending, run: pickFiles },
+    { key: 'doc', label: t('imx.document'), icon: <FileAddOutlined />, run: () => setDocOpen(true) },
+    { key: 'audio', label: t('imx.audioCall'), icon: <PhoneOutlined />, off: callOff, tip: callTip('audioCall'), run: () => void startCall('audio') },
+    { key: 'video', label: t('imx.videoCall'), icon: <VideoCameraOutlined />, off: callOff, tip: callTip('videoCall'), run: () => void startCall('video') },
+    { key: 'mail', label: t('imx.mail'), icon: <MailOutlined />, off: mailOff, tip: mailTip, run: () => setMailOpen(true) },
+  ];
+
   const title = convName(conv);
   return (
     <div className="flex flex-col h-full relative" {...dropProps}>
@@ -453,15 +489,6 @@ export function ChatPane({ conv, caps, signal, mobile, onBack, onRead, onRefresh
         {mobile && <Button type="text" icon={<ArrowLeftOutlined />} onClick={onBack} aria-label={t('im.back')} />}
         <Avatar style={{ background: token.colorPrimary }}>{firstChar(title)}</Avatar>
         <b className="truncate flex-1">{title}</b>
-        <Tooltip title={caps?.call === false ? t('imx.noCall') : t('imx.audioCall')}>
-          <Button size="small" icon={<PhoneOutlined />} aria-label={t('imx.audioCall')} disabled={!caps?.call || dissolved} onClick={() => startCall('audio')} />
-        </Tooltip>
-        <Tooltip title={caps?.call === false ? t('imx.noCall') : t('imx.videoCall')}>
-          <Button size="small" icon={<VideoCameraOutlined />} aria-label={t('imx.videoCall')} disabled={!caps?.call || dissolved} onClick={() => startCall('video')} />
-        </Tooltip>
-        <Tooltip title={caps?.mail === false ? t('imx.noMail') : t('imx.mail')}>
-          <Button size="small" icon={<MailOutlined />} aria-label={t('imx.mail')} disabled={!caps?.mail || dissolved} onClick={() => setMailOpen(true)} />
-        </Tooltip>
         {!isDirect && <Button size="small" icon={<TeamOutlined />} onClick={() => setMembersOpen(true)}>{t('im.members')} ({members.length || conv.memberCount})</Button>}
         {isOwnGroup && !dissolved && (
           <Dropdown
@@ -496,7 +523,7 @@ export function ChatPane({ conv, caps, signal, mobile, onBack, onRead, onRefresh
       {dissolved ? (
         <div className="p-3 text-center text-sm" style={{ borderTop: `1px solid ${token.colorBorderSecondary}`, color: token.colorTextTertiary }}>{t('imx.dissolvedTip')}</div>
       ) : (
-      <div className="p-2 relative" style={{ borderTop: `1px solid ${token.colorBorderSecondary}` }}>
+      <div className="p-2 relative" style={{ borderTop: `1px solid ${token.colorBorderSecondary}`, background: '#fff' }}>
         {mention && candidates.length > 0 && (
           <div
             className="absolute left-2 right-2 rounded shadow overflow-auto"
@@ -512,20 +539,76 @@ export function ChatPane({ conv, caps, signal, mobile, onBack, onRead, onRefresh
             ))}
           </div>
         )}
-        <div className="flex gap-1 mb-1">
-          <Upload showUploadList={false} multiple beforeUpload={(f) => { addFiles([f]); return false; }}>
-            <Button size="small" type="text" icon={<PaperClipOutlined />} disabled={sending}>{t('im.sendFile')}</Button>
-          </Upload>
-          <Button size="small" type="text" icon={<FileAddOutlined />} onClick={() => setDocOpen(true)}>{t('im.sendDoc')}</Button>
-        </div>
-        <PendingFiles items={pending} disabled={sending} onRemove={(k) => setPending((p) => p.filter((x) => x.key !== k))} />
-        <div className="flex gap-2 items-end">
+        <input
+          ref={fileInput} type="file" multiple hidden
+          onChange={(e) => { addFiles(Array.from(e.target.files ?? [])); e.target.value = ''; }}
+        />
+        {mobile ? (<>
+          <PendingFiles items={pending} disabled={sending} onRemove={(k) => setPending((p) => p.filter((x) => x.key !== k))} />
+          <div className="flex gap-1 items-end">
+            <Input.TextArea
+              ref={taRef} autoSize={{ minRows: 1, maxRows: 4 }} maxLength={2000} value={text} placeholder={t('imx.inputShort')}
+              style={{ borderRadius: 8, background: token.colorFillTertiary, border: 'none' }}
+              // 点输入框打字时收起「+」面板(和微信一样);表情面板保留,方便连续插入
+              onFocus={() => setPanel((p) => (p === 'more' ? 'none' : p))}
+              onChange={(e) => onTextChange(e.target.value, e.target.selectionStart)} onKeyDown={onKeyDown} onPaste={onPaste}
+            />
+            <Tooltip title={t('imx.emoji')}>
+              <Button type="text" icon={<SmileOutlined style={{ fontSize: 22 }} />} aria-label={t('imx.emoji')} onClick={() => setPanel((p) => (p === 'emoji' ? 'none' : 'emoji'))} />
+            </Tooltip>
+            {canSend
+              ? <Button type="primary" loading={sending} onClick={send}>{sendLabel}</Button>
+              : <Button type="text" icon={<PlusCircleOutlined style={{ fontSize: 22 }} />} aria-label={t('imx.plus')} onClick={() => setPanel((p) => (p === 'more' ? 'none' : 'more'))} />}
+          </div>
+          {panel === 'emoji' && <div className="pt-2 flex justify-center"><EmojiPanel onPick={insertEmoji} /></div>}
+          {panel === 'more' && (
+            <div className="grid grid-cols-4 gap-3 pt-3 pb-1">
+              {gridItems.map((g) => (
+                <button
+                  key={g.key} type="button" aria-label={g.label} aria-disabled={g.off}
+                  className="flex flex-col items-center gap-1" style={{ border: 'none', background: 'transparent', padding: 0, opacity: g.off ? 0.4 : 1, cursor: g.off ? 'not-allowed' : 'pointer' }}
+                  onClick={() => { if (g.off) { if (g.tip) message.info(g.tip); return; } g.run(); }}
+                >
+                  <span className="flex items-center justify-center" style={{ width: 48, height: 48, borderRadius: 12, background: '#fff', border: `1px solid ${token.colorBorderSecondary}`, fontSize: 22 }}>{g.icon}</span>
+                  <span className="text-xs" style={{ color: token.colorTextSecondary }}>{g.label}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </>) : (<>
+          <div className="flex items-center" style={{ height: 36 }}>
+            <Popover trigger="click" placement="topLeft" content={<EmojiPanel onPick={insertEmoji} />} styles={{ container: { padding: 8 } }}>
+              <Tooltip title={t('imx.emoji')}><Button type="text" icon={<SmileOutlined style={{ fontSize: 18 }} />} aria-label={t('imx.emoji')} /></Tooltip>
+            </Popover>
+            <Dropdown
+              trigger={['click']}
+              menu={{ items: [
+                { key: 'file', icon: <FileOutlined />, label: t('imx.fileImage'), disabled: sending, onClick: pickFiles },
+                { key: 'doc', icon: <FileAddOutlined />, label: t('imx.document'), onClick: () => setDocOpen(true) },
+              ] }}
+            >
+              <Tooltip title={t('imx.plus')}><Button type="text" icon={<PlusCircleOutlined style={{ fontSize: 18 }} />} aria-label={t('imx.plus')} /></Tooltip>
+            </Dropdown>
+            <div className="flex-1" />
+            <Tooltip title={callTip('audioCall')}>
+              <Button type="text" icon={<PhoneOutlined style={{ fontSize: 18 }} />} aria-label={t('imx.audioCall')} disabled={callOff} onClick={() => startCall('audio')} />
+            </Tooltip>
+            <Tooltip title={callTip('videoCall')}>
+              <Button type="text" icon={<VideoCameraOutlined style={{ fontSize: 18 }} />} aria-label={t('imx.videoCall')} disabled={callOff} onClick={() => startCall('video')} />
+            </Tooltip>
+            <Tooltip title={mailTip}>
+              <Button type="text" icon={<MailOutlined style={{ fontSize: 18 }} />} aria-label={t('imx.mail')} disabled={mailOff} onClick={() => setMailOpen(true)} />
+            </Tooltip>
+          </div>
+          <PendingFiles items={pending} disabled={sending} onRemove={(k) => setPending((p) => p.filter((x) => x.key !== k))} />
           <Input.TextArea
-            autoSize={{ minRows: 1, maxRows: 5 }} maxLength={2000} value={text} placeholder={t('im.inputPh')}
+            ref={taRef} variant="borderless" autoSize={{ minRows: 4, maxRows: 4 }} maxLength={2000} value={text} placeholder={t('im.inputPh')}
             onChange={(e) => onTextChange(e.target.value, e.target.selectionStart)} onKeyDown={onKeyDown} onPaste={onPaste}
           />
-          <Button type="primary" icon={<SendOutlined />} loading={sending} disabled={!text.trim() && !pending.length} onClick={send} aria-label={t('im.send')}>{progress ? t('imx.sendingProgress', progress) : mobile ? null : t('im.send')}</Button>
-        </div>
+          <div className="flex justify-end pt-1">
+            <Button loading={sending} disabled={!canSend} onClick={send}>{sendLabel}</Button>
+          </div>
+        </>)}
       </div>
       )}
       {!isDirect && (
