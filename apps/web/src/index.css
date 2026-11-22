@@ -68,3 +68,9 @@ body {
 .erp-ai-confirmed .ant-form-item-control-input { box-shadow: inset 3px 0 0 var(--ant-color-success, #52c41a); border-radius: var(--erp-radius); }
 .erp-lines td.erp-ai-cell { background: var(--ant-color-warning-bg, #fffbe6) !important; box-shadow: inset 3px 0 0 var(--ant-color-warning, #faad14); }
 .erp-lines td.erp-ai-cell.erp-ai-cell-ok { background: transparent !important; box-shadow: inset 3px 0 0 var(--ant-color-success, #52c41a); }
+
+/* 左侧图标栏:颜色由 SideNav 按主题写入 --rail-* 变量 */
+.erp-rail-item { color: var(--rail-fg); background: transparent; transition: background-color .15s, color .15s, box-shadow .15s; }
+.erp-rail-item:hover { background: var(--rail-hover); color: var(--rail-fg-strong); }
+.erp-rail-item[aria-current='page'] { background: var(--rail-active-bg); color: var(--rail-active-fg); box-shadow: 0 2px 8px rgba(0, 0, 0, .18); }
+.erp-rail-item:focus-visible { outline: 2px solid var(--rail-fg-strong); outline-offset: 1px; }

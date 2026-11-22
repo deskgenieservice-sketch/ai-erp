@@ -5,13 +5,14 @@
 import { MenuFoldOutlined } from '@ant-design/icons';
 import { Badge, ConfigProvider, Drawer, Grid, Menu, Tooltip } from 'antd';
 import type { MenuProps } from 'antd';
-import { ReactNode, useEffect, useMemo, useState } from 'react';
+import { CSSProperties, ReactNode, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { leafItems, locate, MenuDef, NAV, SpaceDef, visibleMenus } from '../modules/nav';
 import { useTheme } from '../theme/ThemeProvider';
+import { readableOn, shade } from '../utils/format';
 import { useUnread } from './unreadStore';
 
 const COLLAPSE_KEY = 'erp_sider_collapsed';
@@ -87,10 +88,19 @@ export function SideNav() {
     if (narrow && hasMenu) setDrawerOpen(true);
   };
 
-  const dark = theme.siderTheme === 'dark';
-  const railFg = dark ? 'rgba(255,255,255,.68)' : '#5b6170';
-  const railActiveFg = dark ? '#fff' : 'var(--erp-primary)';
-  const railActiveBg = dark ? 'rgba(255,255,255,.14)' : 'var(--erp-section-bg)';
+  // 图标栏配色跟顶栏走:深色顶栏 → 图标栏接着顶栏颜色往下渐深,选中项白底主色;浅色顶栏 → 浅灰底,选中项主色底白字
+  const onDark = readableOn(theme.headerBg) === '#fff';
+  const railVars = (onDark
+    ? {
+      background: `linear-gradient(180deg, ${theme.headerBg} 0%, ${shade(theme.headerBg, -0.3)} 100%)`,
+      '--rail-fg': 'rgba(255,255,255,.72)', '--rail-fg-strong': '#fff', '--rail-hover': 'rgba(255,255,255,.12)',
+      '--rail-active-bg': '#fff', '--rail-active-fg': theme.primaryColor,
+    }
+    : {
+      background: '#f5f6f8', borderRight: '1px solid #e8eaee',
+      '--rail-fg': '#4e5969', '--rail-fg-strong': '#1f2329', '--rail-hover': 'rgba(0,0,0,.05)',
+      '--rail-active-bg': theme.primaryColor, '--rail-active-fg': '#fff',
+    }) as unknown as CSSProperties;
 
   const railItem = (s: SpaceDef) => {
     const active = s.key === space?.key;
@@ -103,14 +113,14 @@ export function SideNav() {
           aria-current={active ? 'page' : undefined}
           className="erp-rail-item"
           style={{
-            width: 52, minHeight: 54, margin: '2px auto', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 3,
-            border: 'none', borderRadius: 8, cursor: 'pointer', background: active ? railActiveBg : 'transparent', color: active ? railActiveFg : railFg,
+            width: 52, minHeight: 56, margin: '3px auto', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 4,
+            border: 'none', borderRadius: 10, cursor: 'pointer',
           }}
         >
           <Badge count={badges[s.key] ?? 0} size="small" overflowCount={99} offset={[4, -2]}>
             <span style={{ fontSize: 20, lineHeight: 1, color: 'inherit' }}>{s.icon}</span>
           </Badge>
-          <span style={{ fontSize: 12, lineHeight: 1.2, fontWeight: active ? 600 : 400 }}>{t(s.labelKey)}</span>
+          <span style={{ fontSize: 12, lineHeight: 1.2, fontWeight: active ? 600 : 500, letterSpacing: 0.5 }}>{t(s.labelKey)}</span>
         </button>
       </Tooltip>
     );
@@ -127,8 +137,7 @@ export function SideNav() {
         aria-label="main"
         style={{
           width: RAIL_W, flex: `0 0 ${RAIL_W}px`, position: 'sticky', top: TOP, height: `calc(100vh - ${TOP}px)`, overflowY: 'auto',
-          background: 'var(--erp-sider-bg)', display: 'flex', flexDirection: 'column', paddingBlock: 8,
-          borderRight: dark ? undefined : '1px solid #eceef2',
+          display: 'flex', flexDirection: 'column', paddingBlock: 10, ...railVars,
         }}
       >
         {spaces.filter((s) => !s.bottom).map(railItem)}
