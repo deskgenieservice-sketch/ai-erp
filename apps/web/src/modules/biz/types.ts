@@ -3,6 +3,9 @@ import type { Milestone } from '../../components/wf';
 import type { Named } from '../../utils/format';
 
 export interface FieldMeta {
+  /** 输入框为空时的灰色提示 */
+  hintZh?: string;
+  hintEn?: string;
   key: string;
   labelZh: string;
   labelEn: string;
@@ -62,6 +65,8 @@ export interface DocMeta extends Named {
   linesTitleWhen?: { field: string; equals: string; titleZh: string; titleEn: string }[] | null;
   /** 允许自定义明细列(表头 extraColumns,明细 extra) */
   customColumns?: boolean;
+  /** 「内容简介」的灰色提示语 */
+  summaryHint?: { zh: string; en: string };
   amountFromHeader: boolean;
   /** 明细无数量金额(如进度计划) */
   plainLines: boolean;

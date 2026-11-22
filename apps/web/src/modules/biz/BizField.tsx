@@ -76,6 +76,8 @@ export function FieldInput({ f, md, value, onChange, disabled, size, status, pla
   const deptValue = Form.useWatch(deptField ? [deptField] : ['__noDeptFilter__'], form) as string | undefined;
   // 只在需要禁用时传 true;传 false 会覆盖表单整体的只读状态
   const common = { disabled: disabled || f.readonly ? true : undefined, size, status, className: 'w-full' };
+  // 输入框为空时的灰色提示:调用方传入的优先,其次字段定义的提示语
+  const hint = placeholder ?? (f.readonly ? undefined : pickName({ nameZh: f.hintZh ?? '', nameEn: f.hintEn ?? f.hintZh ?? '' }) || undefined);
   switch (f.type) {
     case 'ref':
       if (f.ref && CATALOG_REFS[f.ref]) {
@@ -106,8 +108,8 @@ export function FieldInput({ f, md, value, onChange, disabled, size, status, pla
         />
       );
     case 'textarea':
-      return <Input.TextArea {...common} autoSize={{ minRows: 1, maxRows: 4 }} maxLength={1000} value={(value as string) ?? ''} onChange={(e) => onChange?.(e.target.value)} />;
+      return <Input.TextArea {...common} placeholder={hint} autoSize={{ minRows: 2, maxRows: 8 }} maxLength={1000} value={(value as string) ?? ''} onChange={(e) => onChange?.(e.target.value)} />;
     default:
-      return <Input {...common} maxLength={200} value={(value as string) ?? ''} onChange={(e) => onChange?.(e.target.value)} />;
+      return <Input {...common} placeholder={hint} maxLength={200} value={(value as string) ?? ''} onChange={(e) => onChange?.(e.target.value)} />;
   }
 }

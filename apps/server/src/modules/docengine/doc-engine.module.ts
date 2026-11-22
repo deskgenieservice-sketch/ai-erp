@@ -73,6 +73,12 @@ class DocEngineController {
     return new StreamableFile(buf);
   }
 
+  /** 编辑中实时试算金额与派生字段(不保存) */
+  @Post('compute')
+  compute(@CurrentUser() u: AuthUser, @Param('docType') docType: string, @Body() body: unknown) {
+    return this.engine.previewCompute(this.engine.def(docType), u, body);
+  }
+
   @Get('defaults')
   defaults(@CurrentUser() u: AuthUser, @Param('docType') docType: string) {
     return this.engine.defaults(this.engine.def(docType), u);

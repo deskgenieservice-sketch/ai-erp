@@ -948,6 +948,8 @@ model ProjectSetup {
   startDate       DateTime? @db.Date
   endDate         DateTime? @db.Date
   targetCost      Decimal?  @db.Decimal(18, 2) // 目标成本(本位币)
+  expectedProfit Decimal? @db.Decimal(18, 2) // 预计毛利(本位币)= 合同额 × 汇率 − 目标成本
+  expectedMargin Decimal? @db.Decimal(7, 2) // 预计毛利率 %
   independentBook Boolean   @default(false) // 独立核算:审批通过后自动开设项目帐套
   projectId       String? // 审批通过后生成的项目档案
   currency        String

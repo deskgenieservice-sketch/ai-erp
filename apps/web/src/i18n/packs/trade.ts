@@ -22,7 +22,7 @@ const pack = {
     biz: {
       push: '下推', pushTo: '生成下游单据', progress: '执行进度', source: '来源单据', fromSource: '由 {{docNo}} 下推生成,保存后自动关联',
       lines: '明细', export: '导出 Excel', owner: '业务员', dept: '部门', currency: '币种', rate: '汇率', totalAmount: '金额', baseAmount: '本位币金额',
-      remark: '备注', docNo: '单据编号', docDate: '单据日期', status: '状态', hiddenByPerm: '无权查看', print: '打印', transfer: '转办',
+      remark: '内容简介', docNo: '单据编号', docDate: '单据日期', status: '状态', hiddenByPerm: '无权查看', print: '打印', transfer: '转办',
       transferTo: '转办给', transferred: '已转办', scopeMine: '我的', scopeAll: '权限范围内全部',
     },
   },
@@ -48,7 +48,7 @@ const pack = {
     biz: {
       push: 'Generate', pushTo: 'Generate follow-up document', progress: 'Execution', source: 'Source', fromSource: 'Generated from {{docNo}}; it will be linked when saved',
       lines: 'Lines', export: 'Export Excel', owner: 'Owner', dept: 'Department', currency: 'Currency', rate: 'FX Rate', totalAmount: 'Amount', baseAmount: 'Base Amount',
-      remark: 'Remark', docNo: 'Doc No.', docDate: 'Doc Date', status: 'Status', hiddenByPerm: 'Hidden', print: 'Print', transfer: 'Transfer',
+      remark: 'Summary', docNo: 'Doc No.', docDate: 'Doc Date', status: 'Status', hiddenByPerm: 'Hidden', print: 'Print', transfer: 'Transfer',
       transferTo: 'Transfer to', transferred: 'Transferred', scopeMine: 'Mine', scopeAll: 'All in my scope',
     },
   },

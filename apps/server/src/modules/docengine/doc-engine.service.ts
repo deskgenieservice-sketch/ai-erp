@@ -21,6 +21,7 @@ import { DocLinkService } from '../collab/collab.module';
 import { SearchService } from '../search/search.module';
 import { WorkflowService } from '../workflow/workflow.service';
 import { AttachmentType, DocDef, DocRecord, StageDef } from './doc-def';
+import { DEFAULT_SUMMARY_HINT, FIELD_HINTS, SUMMARY_HINTS } from './doc-hints';
 import { GENERIC_ATTACHMENT_TYPES, GENERIC_STAGES } from './doc-stages';
 import { DocEventService } from '../../core/doc-events';
 import { applyTax } from './doc-tax';
@@ -222,6 +223,25 @@ export class DocEngineService {
     return def.lineModel ? (db as unknown as Record<string, Delegate>)[def.lineModel] : null;
   }
 
+  /**
+   * 编辑中实时试算:按与保存相同的规则算出金额与派生字段(如实付金额、扣质保金、应收净额、价税合计、毛利率),不写库。
+   * 填到一半校验不过时返回 null,前端保留原显示;受字段权限隐藏的字段不返回
+   */
+  async previewCompute(def: DocDef, user: AuthUser, body: unknown) {
+    if (!hasPerm(user, `${def.perm}:create`) && !hasPerm(user, `${def.perm}:view`)) throw new BizException('common.forbidden', 403);
+    const fp = await this.fieldPerms.forUser(user);
+    const hidden = new Set(Object.entries(fp.forResource(def.code)).filter(([, v]) => v === 'hidden').map(([k]) => k));
+    try {
+      const r = await this.build(def, this.prisma, body, fp, undefined, undefined, true);
+      const out: Record<string, unknown> = { totalAmount: r.header.totalAmount, baseAmount: r.header.baseAmount, rate: r.header.rate };
+      for (const k of r.derivedKeys) out[k] = (r.header as Record<string, unknown>)[k];
+      for (const k of hidden) delete out[k];
+      return Object.fromEntries(Object.entries(out).map(([k, v]) => [k, v instanceof Prisma.Decimal ? v.toNumber() : v instanceof Date ? v.toISOString().slice(0, 10) : v]));
+    } catch {
+      return null;
+    }
+  }
+
   assertCanCreate(user: AuthUser, def: DocDef) {
     this.assertPerm(user, def, 'create');
   }
@@ -235,7 +255,10 @@ export class DocEngineService {
   meta(def: DocDef, user: AuthUser, fp: UserFieldPerms) {
     return {
       code: def.code, nameZh: def.nameZh, nameEn: def.nameEn, prefix: def.prefix,
-      sections: def.sections, fields: def.fields, lineColumns: def.lineColumns ?? [], amountFromHeader: !!def.amountFromHeader,
+      sections: def.sections,
+      fields: def.fields.map((f) => { const x = FIELD_HINTS[def.code]?.[f.key]; return x ? { ...f, hintZh: x.zh, hintEn: x.en } : f; }),
+      summaryHint: SUMMARY_HINTS[def.code] ?? DEFAULT_SUMMARY_HINT,
+      lineColumns: def.lineColumns ?? [], amountFromHeader: !!def.amountFromHeader,
       plainLines: !!def.plainLines, aiReview: def.aiReview ?? null, totalFlag: def.totalFlag ?? null, tax: def.tax ?? null,
       stages: this.stagesOf(def).map(({ schema: _s, onDone: _d, ...st }) => st),
       attachmentTypes: this.attachmentTypesOf(def),
@@ -363,7 +386,7 @@ export class DocEngineService {
    * 校验 + 金额重算。
    * 受字段权限限制的字段不信任前端:修改时取原值;下推新建时取服务端按来源单据重新计算的值(pushed)
    */
-  private async build(def: DocDef, db: Db, body: unknown, fp: UserFieldPerms, old?: DocRecord, pushed?: { header: Record<string, unknown>; lines: Record<string, unknown>[] }) {
+  private async build(def: DocDef, db: Db, body: unknown, fp: UserFieldPerms, old?: DocRecord, pushed?: { header: Record<string, unknown>; lines: Record<string, unknown>[] }, lenient = false) {
     const bodyObj = (body ?? {}) as Record<string, unknown>;
     const restricted = fp.forResource(def.code);
     const oldS = old ? this.serialize(old) : pushed?.header;
@@ -371,7 +394,8 @@ export class DocEngineService {
     for (const f of Object.keys(restricted)) if (f !== 'lines') merged[f] = oldS ? oldS[f] : undefined;
 
     const base = builtinSchema.parse(merged);
-    const biz = def.headerSchema.parse(merged);
+    // lenient:实时试算时允许填到一半(缺的表头字段先不校验,不完整的明细行跳过)
+    const biz = lenient ? def.headerSchema.partial().parse(Object.fromEntries(Object.entries(merged).filter(([, v]) => v !== null && v !== ''))) : def.headerSchema.parse(merged);
     // 汇率按单据日期取日期汇率表(查不到用币种默认汇率),不信任前端传入
     const fx = await rateOn(db, base.currency, base.docDate);
     if (!fx) throw new BizException('validation.failed', 400, undefined, [{ path: 'currency', message: 'invalid currency' }]);
@@ -387,7 +411,8 @@ export class DocEngineService {
     if (def.lineSchema && withLines) {
       let rawLines = z.array(z.unknown()).max(MAX_LINES).parse(bodyObj.lines ?? []);
       if (def.dropZeroQty) rawLines = rawLines.filter((l) => Number((l as Record<string, unknown>).qty ?? 0) !== 0);
-      if (!rawLines.length && !def.linesOptional) throw new BizException('doc.noLines');
+      if (lenient) rawLines = rawLines.filter((raw) => def.lineSchema!.safeParse(raw).success);
+      else if (!rawLines.length && !def.linesOptional) throw new BizException('doc.noLines');
       const oldLines = new Map<string, Record<string, unknown>>([
         ...(old?.lines ?? []).map((l) => [String(l.id), this.serialize(l)] as [string, Record<string, unknown>]),
         // 下推的明细按来源行匹配
@@ -436,8 +461,9 @@ export class DocEngineService {
       total = r.gross;
       taxHeader = { netAmount: r.net, taxAmount: r.tax };
     }
-    const derived = def.computeHeader ? await def.computeHeader(db as Prisma.TransactionClient, { ...biz, ...base }, total, lines) : {};
+    const derived = def.computeHeader ? await def.computeHeader(db as Prisma.TransactionClient, { ...biz, ...base, rate }, total, lines) : {};
     return {
+      derivedKeys: [...Object.keys(derived), ...Object.keys(taxHeader)],
       header: { ...biz, ...base, ...derived, ...taxHeader, docDate: new Date(base.docDate), rate, totalAmount: total, baseAmount: total.mul(rate).toDecimalPlaces(2), ...def.fixed },
       lines,
     };
@@ -453,7 +479,7 @@ export class DocEngineService {
     const p = z.object({ filled: z.array(z.string().max(64)).max(300).default([]), confirmed: z.array(z.string().max(64)).max(300).default([]) }).parse(ai);
     const left = p.filled.filter((k) => !p.confirmed.includes(k));
     if (left.length) {
-      const builtin: Record<string, string> = { docDate: '单据日期', deptId: '部门', ownerId: '业务员', currency: '币种', remark: '备注', totalAmount: '金额' };
+      const builtin: Record<string, string> = { docDate: '单据日期', deptId: '部门', ownerId: '业务员', currency: '币种', remark: '内容简介', totalAmount: '金额' };
       const label = (k: string) => builtin[k] ?? def.fields.find((f) => f.key === k)?.labelZh ?? (def.lineColumns ?? []).find((c) => k.endsWith(`.${c.key}`))?.labelZh ?? k;
       throw new BizException('ai.unconfirmed', 400, { fields: [...new Set(left.map(label))].slice(0, 10).join('、') });
     }
@@ -752,7 +778,7 @@ export class DocEngineService {
     const o = this.serialize(old);
     const keys: { key: string; label: string }[] = [
       { key: 'docDate', label: '单据日期' }, { key: 'deptId', label: '部门' }, { key: 'ownerId', label: '业务员' }, { key: 'currency', label: '币种' },
-      { key: 'remark', label: '备注' }, ...def.fields.map((f) => ({ key: f.key, label: f.labelZh })), { key: 'totalAmount', label: '金额' },
+      { key: 'remark', label: '内容简介' }, ...def.fields.map((f) => ({ key: f.key, label: f.labelZh })), { key: 'totalAmount', label: '金额' },
     ];
     const out: { field: string; label: string; from: unknown; to: unknown }[] = [];
     for (const k of keys) {

@@ -365,6 +365,26 @@ export default function BizFormPage() {
     return draftPromise.current;
   };
 
+  // 编辑中实时试算:表头或明细变化后 0.5 秒,按服务端同一套公式算出派生金额(实付、扣质保金、应收净额、毛利率等)填回只读字段
+  const computeSeq = useRef(0);
+  const [computeTick, setComputeTick] = useState(0);
+  useEffect(() => {
+    if (!editing || !meta) return;
+    const derived = new Set(meta.fields.filter((f) => f.readonly && (f.type === 'money' || f.type === 'number') && !f.ref).map((f) => f.key));
+    if (!derived.size) return;
+    const seq = ++computeSeq.current;
+    const timer = setTimeout(async () => {
+      try {
+        const v = nullHidden(allFields, { ...form.getFieldsValue(true) });
+        const body: Record<string, unknown> = { ...v, lines: linesOn ? lines.map(({ key: _k, amount: _a, ...l }) => l) : [] };
+        const r = await api<Record<string, unknown> | null>(`/biz/${docType}/compute`, { body });
+        if (!r || seq !== computeSeq.current) return;
+        form.setFieldsValue(Object.fromEntries(Object.entries(r).filter(([k]) => derived.has(k))));
+      } catch { /* 试算失败不影响填写 */ }
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [computeTick, lines, editing, meta, linesOn]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const save = async (silent = false): Promise<string | undefined> => {
     if (!guardAi()) return undefined;
     setBusy('save');
@@ -601,7 +621,7 @@ export default function BizFormPage() {
 
       {/* 一张单据一整页:表单(含明细与明细附件)→ 附件 → 审批记录;修改记录 / 沟通 / 关联单据放在最底部 */}
       <div className="mt-2">
-      <Form form={form} disabled={!editing} onValuesChange={(changed) => setAiMarks((m) => confirmHeaderKeys(m, Object.keys(changed)))} labelCol={{ flex: '118px' }} labelAlign="left" labelWrap colon={false} className="erp-doc-form">
+      <Form form={form} disabled={!editing} onValuesChange={(changed) => { setAiMarks((m) => confirmHeaderKeys(m, Object.keys(changed))); setComputeTick((n) => n + 1); }} labelCol={{ flex: '118px' }} labelAlign="left" labelWrap colon={false} className="erp-doc-form">
         {meta.sections.map((s) => (
           <DocSection key={s.key} title={pickName({ nameZh: s.titleZh, nameEn: s.titleEn })}>
             <Row gutter={16}>
@@ -610,7 +630,12 @@ export default function BizFormPage() {
                 <Col xs={24} md={12} xl={6}><Form.Item label={t('biz.status')}><Input disabled value={doc.wf?.handling ? t('p2.handling', { name: pickName(doc.wf.handling) }) : t(`doc.status.${doc.status}`)} /></Form.Item></Col>
               )}
               {s.key === meta.sections[meta.sections.length - 1].key && (
-                <Col span={24}><Form.Item name="remark" label={t('biz.remark')}><Input.TextArea maxLength={1000} showCount autoSize={{ minRows: 1, maxRows: 4 }} /></Form.Item></Col>
+                <Col span={24}>
+                  <Form.Item name="remark" label={t('biz.remark')}>
+                    <Input.TextArea maxLength={1000} showCount autoSize={{ minRows: 3, maxRows: 12 }}
+                      placeholder={editing && meta.summaryHint ? pickName({ nameZh: meta.summaryHint.zh, nameEn: meta.summaryHint.en }) : undefined} />
+                  </Form.Item>
+                </Col>
               )}
             </Row>
           </DocSection>

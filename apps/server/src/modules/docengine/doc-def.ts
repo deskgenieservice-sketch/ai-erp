@@ -38,6 +38,9 @@ export interface FieldMeta {
   showWhen?: { field: string; equals?: unknown; notEquals?: unknown };
   /** 条件必填:与 showWhen 同时使用时,显示即必填(服务端在 validate 里同样校验) */
   requiredWhenShown?: boolean;
+  /** 输入框为空时的灰色提示(由 doc-hints.ts 按单据补上) */
+  hintZh?: string;
+  hintEn?: string;
   /** 明细导入时识别表头用的别名(列标签 labelZh / labelEn 之外,如「综合单价」「Rate」) */
   aliases?: string[];
 }

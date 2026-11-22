@@ -59,6 +59,10 @@ Each document is a single page, from top to bottom:
 4. **Approval record**: the first line shows the current step, who has it and how long it has waited, followed by the flow chart, milestones and the full approval timeline;
 5. At the bottom: change log, discussion and related documents.
 
+**Summary** (formerly Remark) is the last field of the form: three lines by default, wrapping automatically, with grey hint text showing what to cover for that document (for contracts: background, main terms, risks). Other key fields also show hints; hints are never saved.
+
+**Automatic amounts**: while editing, derived amounts are recalculated live with the same formulas used on save — line amount = qty × price, totals, base-currency amount, tax and gross amounts, retention and net receivable / payable, amount payable (claim total − loan offset), and the expected gross profit and margin on project initiation (contract value × rate − target cost).
+
 The printed approval form lists the line-detail file names under the lines and the attachments by category before the approval record.
 
 ## Signed Copy

@@ -2,7 +2,7 @@
 export default {
   'zh-CN': {
     nav: {
-      im: '消息', aiAssistant: '助手', aiAssistantTip: '智能助手(可上下拖动)', work: '工作台', home: '首页',
+      im: '消息', aiAssistant: 'AI助手', aiAssistantTip: 'AI助手(可上下拖动)', work: '工作台', home: '首页',
       biz: '业务', bizTitle: '业务中心', fin: '财务', finTitle: '财务中心',
       org: '综合', orgTitle: '综合管理', data: '数据', dataTitle: '数据与知识', sys: '设置', sysTitle: '系统设置',
       market: '市场运营', trade: '国际贸易', supply: '供应链',
@@ -15,7 +15,7 @@ export default {
   },
   'en-US': {
     nav: {
-      im: 'Chat', aiAssistant: 'Assistant', aiAssistantTip: 'AI assistant (drag up/down)', work: 'Work', home: 'Home',
+      im: 'Chat', aiAssistant: 'AI Assistant', aiAssistantTip: 'AI assistant (drag up/down)', work: 'Work', home: 'Home',
       biz: 'Business', bizTitle: 'Business', fin: 'Finance', finTitle: 'Finance',
       org: 'Admin', orgTitle: 'HR & Admin', data: 'Data', dataTitle: 'Data & Knowledge', sys: 'Settings', sysTitle: 'Settings',
       market: 'Marketing', trade: 'Trading', supply: 'Supply Chain',

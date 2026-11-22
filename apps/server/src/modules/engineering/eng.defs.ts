@@ -139,6 +139,8 @@ export const projectSetup: DocDef = {
     { key: 'startDate', labelZh: '计划开工', labelEn: 'Planned Start', type: 'date', section: 'biz' },
     { key: 'endDate', labelZh: '计划竣工', labelEn: 'Planned Completion', type: 'date', section: 'biz' },
     { key: 'targetCost', labelZh: '目标成本(本位币)', labelEn: 'Target Cost (Base)', type: 'money', section: 'biz' },
+    { key: 'expectedProfit', labelZh: '预计毛利(本位币)', labelEn: 'Expected Gross Profit (Base)', type: 'money', readonly: true, section: 'biz', list: true },
+    { key: 'expectedMargin', labelZh: '预计毛利率(%)', labelEn: 'Expected Margin (%)', type: 'number', precision: 2, readonly: true, section: 'biz', list: true },
     { key: 'independentBook', labelZh: '独立核算(单独开帐套)', labelEn: 'Separate Ledger', type: 'boolean', section: 'biz' },
     { key: 'projectId', labelZh: '生成的项目档案', labelEn: 'Created Project', type: 'ref', ref: 'project', readonly: true, section: 'biz' },
   ],
@@ -149,6 +151,13 @@ export const projectSetup: DocDef = {
     targetCost: z.coerce.number().min(0).nullish().transform((v) => (v === null || v === undefined ? null : v)),
     independentBook: z.coerce.boolean().default(false),
   }),
+  // 预计毛利 = 预计合同额 × 汇率 − 目标成本;毛利率 = 毛利 ÷ 本位币合同额(未填目标成本时为空)
+  computeHeader: async (_db, h, total) => {
+    if (h.targetCost === null || h.targetCost === undefined) return { expectedProfit: null, expectedMargin: null };
+    const revenue = total.mul(D(h.rate)).toDecimalPlaces(2);
+    const profit = revenue.sub(D(h.targetCost));
+    return { expectedProfit: profit, expectedMargin: revenue.gt(0) ? profit.div(revenue).mul(100).toDecimalPlaces(2) : null };
+  },
   title: (d) => `${d.projectCode ?? ''} ${d.projectNameZh}`.trim(),
   /**
    * 审批通过:
