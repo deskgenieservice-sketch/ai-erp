@@ -74,3 +74,5 @@ body {
 .erp-rail-item:hover { background: var(--rail-hover); color: var(--rail-fg-strong); }
 .erp-rail-item[aria-current='page'] { background: var(--rail-active-bg); color: var(--rail-active-fg); box-shadow: 0 2px 8px rgba(0, 0, 0, .18); }
 .erp-rail-item:focus-visible { outline: 2px solid var(--rail-fg-strong); outline-offset: 1px; }
+/* 角标组件自带文字色,会盖住图标颜色;让图标跟随按钮文字色(选中时为白色) */
+.erp-rail-item .ant-badge { color: inherit; }
