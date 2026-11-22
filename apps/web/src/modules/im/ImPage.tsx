@@ -1,7 +1,7 @@
 // 内部通信(类似微信的左右两栏):左栏「消息 / 通讯录」切换,右栏对话窗口;手机宽度下两栏切换显示
 // 通讯录里点某个人 = 发起(或取回已有的)单聊并在右栏打开
 // 实时:复用顶栏角标那条 SSE(layout/unreadStore),收到推送就刷新;没有 SSE 时每 15 秒轮询
-import { ArrowLeftOutlined, CloseOutlined, EllipsisOutlined, FileAddOutlined, FileOutlined, MailOutlined, PhoneOutlined, PlusCircleOutlined, PlusOutlined, ScissorOutlined, SearchOutlined, SmileOutlined, TeamOutlined, VideoCameraOutlined } from '@ant-design/icons';
+import { ArrowLeftOutlined, CloseOutlined, DownOutlined, EllipsisOutlined, FileAddOutlined, FileOutlined, MailOutlined, PhoneOutlined, PlusCircleOutlined, PlusOutlined, ScissorOutlined, SearchOutlined, SmileOutlined, TeamOutlined, VideoCameraOutlined } from '@ant-design/icons';
 import { App, Avatar, Badge, Button, Card, Checkbox, Dropdown, Empty, Grid, Input, Popover, Segmented, Spin, Tag, Tooltip, theme } from 'antd';
 import dayjs from 'dayjs';
 import type { TextAreaRef } from 'antd/es/input/TextArea';
@@ -26,7 +26,8 @@ const MAX_PENDING = 9;
 const MAX_HIDE = 200;
 const MAX_FORWARD = 50;
 /** 浏览器是否支持屏幕捕获(部分手机浏览器没有) */
-const canCapture = typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getDisplayMedia;
+/** 截取其他窗口 / 整个屏幕需要浏览器屏幕捕获(会弹出选择窗口);截当前窗口不需要 */
+const canCaptureScreen = typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getDisplayMedia;
 
 const KIND_TAG: Record<string, string> = { direct: 'default', group: 'blue', dept: 'green', project: 'orange' };
 
@@ -412,15 +413,17 @@ export function ChatPane({ conv, caps, signal, mobile, onBack, onRead, onRefresh
   };
 
   // 截图:按需加载库,用浏览器屏幕捕获;结果放进待发送区,不自动发送
-  const startShot = async () => {
-    if (!canCapture || dissolved || selectMode || shotBusy.current) return;
+  // page = 直接截当前窗口(和微信一样点了就截,不弹选择框);screen = 截其他窗口 / 整个屏幕(浏览器会让你选)
+  const startShot = async (mode: 'page' | 'screen' = 'page') => {
+    if (dissolved || selectMode || shotBusy.current) return;
+    if (mode === 'screen' && !canCaptureScreen) return;
     shotBusy.current = true;
     try {
       const { default: ScreenShot } = await import('js-web-screen-shot');
       const done = () => { shotBusy.current = false; };
       new ScreenShot({
-        capture: { source: 'display-media' },
-        level: 3000,
+        capture: { source: mode === 'page' ? 'dom' : 'display-media' },
+        level: 1500, // 高于弹窗(1000),低于全局提示(2010),框选提示不被遮住
         writeBase64: false,
         completeCallback: async ({ base64 }) => {
           try {
@@ -432,6 +435,7 @@ export function ChatPane({ conv, caps, signal, mobile, onBack, onRead, onRefresh
         closeCallback: done,
         cancelCallback: done,
       });
+      message.info({ content: t('imx.shotHint'), key: 'shot-hint', duration: 3 });
     } catch (e) {
       shotBusy.current = false;
       message.error(t('imx.shotFail', { msg: (e as Error).message }));
@@ -441,7 +445,6 @@ export function ChatPane({ conv, caps, signal, mobile, onBack, onRead, onRefresh
   const shotRef = useRef(startShot);
   shotRef.current = startShot;
   useEffect(() => {
-    if (!canCapture) return;
     const h = (e: KeyboardEvent) => {
       if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyA') { e.preventDefault(); void shotRef.current(); }
     };
@@ -678,7 +681,8 @@ export function ChatPane({ conv, caps, signal, mobile, onBack, onRead, onRefresh
                 menu={{ items: [
                   { key: 'file', icon: <FileOutlined />, label: t('imx.fileImage'), disabled: sending, onClick: pickFiles },
                   { key: 'doc', icon: <FileAddOutlined />, label: t('imx.document'), onClick: () => setDocOpen(true) },
-                  ...(canCapture ? [{ key: 'shot', icon: <ScissorOutlined />, label: t('imx.shot'), disabled: sending, onClick: () => void startShot() }] : []),
+                  { key: 'shot', icon: <ScissorOutlined />, label: t('imx.shot'), disabled: sending, onClick: () => void startShot('page') },
+                  ...(canCaptureScreen ? [{ key: 'shotScreen', icon: <ScissorOutlined />, label: t('imx.shotScreen'), disabled: sending, onClick: () => void startShot('screen') }] : []),
                 ] }}
               >
                 <Button type="text" shape="circle" icon={<PlusCircleOutlined style={{ fontSize: 20 }} />} aria-label={t('imx.plus')} />
@@ -688,11 +692,20 @@ export function ChatPane({ conv, caps, signal, mobile, onBack, onRead, onRefresh
                 placeholder={mobile ? t('imx.inputShort') : t('im.inputPh')} style={{ padding: '5px 2px' }}
                 onChange={(e) => onTextChange(e.target.value, e.target.selectionStart)} onKeyDown={onKeyDown} onPaste={onPaste}
               />
-              {canCapture && (
+              {/* 剪刀:点一下截当前窗口;旁边小箭头可选截其他窗口 / 整个屏幕 */}
+              <span className="inline-flex items-center">
                 <Tooltip title={t('imx.shotTip')}>
-                  <Button type="text" shape="circle" icon={<ScissorOutlined style={{ fontSize: 20 }} />} aria-label={t('imx.shot')} disabled={sending} onClick={() => void startShot()} />
+                  <Button type="text" shape="circle" icon={<ScissorOutlined style={{ fontSize: 20 }} />} aria-label={t('imx.shot')} disabled={sending} onClick={() => void startShot('page')} />
                 </Tooltip>
-              )}
+                {canCaptureScreen && (
+                  <Dropdown trigger={['click']} menu={{ items: [
+                    { key: 'page', label: t('imx.shotPage'), onClick: () => void startShot('page') },
+                    { key: 'screen', label: t('imx.shotScreen'), onClick: () => void startShot('screen') },
+                  ] }}>
+                    <Button type="text" size="small" icon={<DownOutlined style={{ fontSize: 10 }} />} aria-label={t('imx.shotMore')} disabled={sending} style={{ width: 16, minWidth: 16, padding: 0, marginLeft: -4 }} />
+                  </Dropdown>
+                )}
+              </span>
               <Popover trigger="click" placement="topRight" content={<EmojiPanel onPick={insertEmoji} />} styles={{ container: { padding: 8 } }}>
                 <Button type="text" shape="circle" icon={<SmileOutlined style={{ fontSize: 20 }} />} aria-label={t('imx.emoji')} />
               </Popover>

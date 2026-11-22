@@ -75,7 +75,7 @@ Click "Chat" on the left icon bar. The left pane switches between "Chats" and "D
 - **Multi-select**: right-click → "Multi-select", tick several messages, then "Forward" or "Delete" (delete is for you only).
 - **Forward**: right-click → "Forward", or forward after multi-select, to up to 10 chats at once; files are copied and document cards grant view access. Forwarded messages show a small "Forwarded" label.
 - **Translate**: right-click a text message → "Translate"; Chinese becomes English and other languages become Chinese, shown under the message with "Hide translation" (requires AI to be configured).
-- **Screenshot**: click the scissors in the input box, "+" → "Screenshot", or press Alt+A in the chat. The browser first asks which screen or window to capture (a browser security rule, every time); then select an area and annotate with rectangle, circle, arrow, pen, mosaic, text and undo; confirm to put the screenshot in the input box and press Send. Most phone browsers do not support it.
+- **Screenshot**: click the scissors in the input box, "+" → "Screenshot", or press Alt+A in the chat to capture the current window right away; drag to select an area and a toolbar appears: rectangle, circle, arrow, pen (doodle), mosaic, text, undo. Click ✓ to put the screenshot in the input box, then press Send (Esc cancels). To capture another window or the whole screen, click the small arrow next to the scissors and choose "Capture another window / screen" (the browser asks which window first).
 
 ### Deleting
 
