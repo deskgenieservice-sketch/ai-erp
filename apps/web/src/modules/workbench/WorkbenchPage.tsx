@@ -9,6 +9,7 @@ import { useAuth } from '../../auth/AuthProvider';
 import { AppIcon } from '../../components/AppIcon';
 import { FlowStatusTag } from '../../components/StatusTag';
 import { DOC_ROUTES } from '..';
+import { groupByNav } from '../nav';
 import { dateTime, money, Named, pickName } from '../../utils/format';
 import { useApi } from '../../utils/useApi';
 
@@ -133,15 +134,12 @@ export default function WorkbenchPage() {
             >
               {favApps.filter(match).length ? grid(favApps.filter(match)) : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} />}
             </Card>
-            {expanded && catalog.data?.categories.map((cat) => {
-              const apps = cat.apps.filter(match);
-              if (!apps.length) return null;
-              return (
-                <Card key={cat.code} size="small" className="mb-3" title={pickName(cat)}>
-                  {grid(apps)}
-                </Card>
-              );
-            })}
+            {/* 全部应用按左侧导航的 空间 / 板块 分组,与菜单同一套分类 */}
+            {expanded && groupByNav(allApps.filter(match), (a) => a.route).map(({ section, items }) => (
+              <Card key={section.key} size="small" className="mb-3" title={section.titleKeys.map((k) => t(k)).join(' · ')}>
+                {grid(items)}
+              </Card>
+            ))}
           </>
         )}
       </Col>

@@ -5,7 +5,7 @@ order: 15
 
 # Office, HR & Legal Requests
 
-Open them from the left menu "Office & HR", or from "Workflow → Start a Process" under General Office, Human Resources and Legal & Compliance. They work like every other document: add → save → submit → approve, with print, export, attachments and discussion.
+Open them from the "Admin" space in the left icon bar (HR, Office, Contracts & Legal and Payroll sections), or from "Work → Start a Process" under General Office, Human Resources and Legal & Compliance. They work like every other document: add → save → submit → approve, with print, export, attachments and discussion.
 
 | Document | Purpose | Key checks | Default approval |
 |---|---|---|---|
@@ -18,15 +18,15 @@ Open them from the left menu "Office & HR", or from "Workflow → Start a Proces
 | Contract Approval | Leases, services, consulting, framework agreements outside the business chain; amount = contract value | Key terms and risks required | Department head → Finance; above 500,000 base also General Manager |
 | Power of Attorney | Agent, matter, scope, term | Term up to one year | Department head → General Manager |
 
-Approval conditions (e.g. "leave days > 3", "seal type = company") can be changed under System → Approval Workflows.
+Approval conditions (e.g. "leave days > 3", "seal type = company") can be changed under Settings → System → Approval Workflows.
 
 ## Finance requests
 
-Menu "Finance":
+Menu "Finance → Claims":
 
 - **Payment Request**: payments without a contract, typed as expense / prepayment / taxes. Expenses need an expense account (a reimbursable GL account). On approval a voucher is generated (expense: the selected account, or contract cost for engineering projects; prepayment: Prepayments; taxes: Taxes payable; credit Bank).
 - **Deposit Payment**: bid, performance and quality bonds. Voucher: Dr Deposits paid / Cr Bank. When a deposit comes back, use "Generate → Record Refund (Receipt)" on the original; partial refunds accumulate in "Refunded" and the refund voucher credits Deposits paid. Deposits cannot be paid out again through a payment.
 
 ## Purchase Requisition
 
-Menu "Trading → Purchase Requisition": the requesting department enters items, quantities and estimated prices per project. After department-head approval, generate an RFQ or a purchase order directly. Engineering material plans can also generate requisitions.
+Menu "Business → Supply Chain → Purchase Requisition": the requesting department enters items, quantities and estimated prices per project. After department-head approval, generate an RFQ or a purchase order directly. Engineering material plans can also generate requisitions.

@@ -251,6 +251,60 @@ export function leafItems(list: MenuDef[]): MenuDef[] {
 const under = (pathname: string, prefix: string) =>
   pathname === prefix || pathname.startsWith(prefix.endsWith('/') ? prefix : prefix + '/');
 
+export interface NavSection {
+  /** 空间 key,或 空间.板块 */
+  key: string;
+  /** 标题词条:板块内为 [空间短名, 板块名],否则 [空间标题] */
+  titleKeys: string[];
+  /** 与左侧导航一致的排序值 */
+  order: number;
+}
+
+/**
+ * 任意入口(应用目录、发起清单)按导航归到 空间 / 板块,保证全系统只有一套分类。
+ * 不看权限(调用方的数据已按权限过滤);找不到归属返回 undefined
+ */
+export function navSection(path: string): NavSection | undefined {
+  const p = path.split('?')[0];
+  let best: (NavSection & { len: number }) | undefined;
+  NAV.forEach((s, i) => {
+    (s.menus ?? []).forEach((top, j) => {
+      const isBoard = !!top.children && !top.group;
+      for (const m of leafItems([top])) {
+        if (!m.path || !under(p, m.path) || m.path.length <= (best?.len ?? -1)) continue;
+        best = isBoard
+          ? { key: `${s.key}.${top.key}`, titleKeys: [s.labelKey, top.labelKey], order: i * 100 + j, len: m.path.length }
+          : { key: s.key, titleKeys: [s.titleKey], order: i * 100, len: m.path.length };
+      }
+    });
+  });
+  if (best) return { key: best.key, titleKeys: best.titleKeys, order: best.order };
+  // 菜单项的附加归属(如 /flow/done 归「流程中心」)
+  for (const [i, s] of NAV.entries()) {
+    for (const [j, top] of (s.menus ?? []).entries()) {
+      if (!leafItems([top]).some((m) => m.match?.some((x) => under(p, x)))) continue;
+      return top.children && !top.group
+        ? { key: `${s.key}.${top.key}`, titleKeys: [s.labelKey, top.labelKey], order: i * 100 + j }
+        : { key: s.key, titleKeys: [s.titleKey], order: i * 100 };
+    }
+  }
+  const i = NAV.findIndex((s) => (s.path && under(p, s.path)) || s.match?.some((m) => under(p, m)));
+  return i >= 0 ? { key: NAV[i].key, titleKeys: [NAV[i].titleKey], order: i * 100 } : undefined;
+}
+
+/** 按导航分组,组的顺序与左侧导航一致;归不了类的放最后「其他」 */
+export function groupByNav<T>(items: T[], pathOf: (x: T) => string | undefined): { section: NavSection; items: T[] }[] {
+  const other: NavSection = { key: 'other', titleKeys: ['nav.other'], order: 1e6 };
+  const map = new Map<string, { section: NavSection; items: T[] }>();
+  for (const x of items) {
+    const path = pathOf(x);
+    const section = (path && navSection(path)) || other;
+    if (!map.has(section.key)) map.set(section.key, { section, items: [] });
+    map.get(section.key)!.items.push(x);
+  }
+  return [...map.values()].sort((a, b) => a.section.order - b.section.order);
+}
+
 /**
  * 当前路径归属:先按菜单路径最长前缀匹配,匹配不到再看 match 前缀。
  * 返回空间 key 与应高亮的菜单项 key;都匹配不到(如 /search、/profile)返回 undefined,由调用方保持当前空间

@@ -479,7 +479,7 @@ export class IamModule implements OnModuleInit {
         { code: 'users', category: 'system', nameZh: '用户管理', nameEn: 'Users', icon: 'TeamOutlined', color: '#2f54eb', route: '/admin/users', status: 'ready', perm: 'system:user:manage', sort: 4 },
         { code: 'roles', category: 'system', nameZh: '角色权限', nameEn: 'Roles & Permissions', icon: 'SafetyCertificateOutlined', color: '#eb2f96', route: '/admin/roles', status: 'ready', perm: 'system:role:manage', sort: 5 },
         { code: 'directory', category: 'office', nameZh: '通讯录', nameEn: 'Directory', icon: 'ContactsOutlined', color: '#13c2c2', route: '/directory', status: 'ready', sort: 1 },
-        { code: 'positions', category: 'system', nameZh: '岗位管理', nameEn: 'Positions', icon: 'ClusterOutlined', color: '#fa541c', route: '/admin/positions', status: 'ready', sort: 3 },
+        { code: 'positions', category: 'system', nameZh: '岗位管理', nameEn: 'Positions', icon: 'ClusterOutlined', color: '#fa541c', route: '/admin/positions', status: 'ready', perm: 'system:org:manage', sort: 3 },
         { code: 'seals', category: 'office', nameZh: '印章台账', nameEn: 'Seal Register', icon: 'SafetyOutlined', color: '#cf1322', route: '/office/seals', status: 'ready', sort: 20 },
         { code: 'employee-documents', category: 'office', nameZh: '员工证件', nameEn: 'Employee Documents', icon: 'IdcardOutlined', color: '#eb2f96', route: '/hr/employee-documents', status: 'ready', sort: 21 },
         { code: 'audit', category: 'system', nameZh: '审计日志', nameEn: 'Audit Log', icon: 'FileSearchOutlined', color: '#595959', route: '/admin/audit', status: 'ready', perm: 'system:audit', sort: 9 },

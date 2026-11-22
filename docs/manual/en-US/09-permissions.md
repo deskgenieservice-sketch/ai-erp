@@ -66,4 +66,4 @@ Do not borrow another person's account; every operation is recorded in the audit
 
 ## Field Permissions
 
-The security administrator configures them in "Access Control → Roles → Field permissions": choose a document or master data type and set each field to Visible (default), Read-only or Hidden. Hidden fields show "Hidden" on screen and are excluded from Excel exports; read-only fields can be seen but not changed.
+The security administrator configures them in "Settings → Organization & Access → Roles → Field permissions": choose a document or master data type and set each field to Visible (default), Read-only or Hidden. Hidden fields show "Hidden" on screen and are excluded from Excel exports; read-only fields can be seen but not changed.

@@ -5,7 +5,7 @@ order: 8
 
 # Analytics
 
-The Analytics page presents overall expense and approval data through a dashboard and charts, helping managers follow trends.
+The Analytics page ("Data → Expense Analysis") presents overall expense and approval data through a dashboard and charts, helping managers follow trends.
 
 ## Dashboard Metrics
 
@@ -50,7 +50,7 @@ Note: AI interpretation is for reference only and is not a basis for decisions. 
 
 ## Ask your data
 
-Menu "Knowledge → Ask Your Data". Describe the figures in one sentence, e.g. "monthly subcontract settlements by project this year" or "approved sales contract value by customer, highest first".
+Menu "Data → Ask Your Data". Describe the figures in one sentence, e.g. "monthly subcontract settlements by project this year" or "approved sales contract value by customer, highest first".
 
 - The question is turned into **query conditions** shown on screen: data (document type), measures (e.g. sum of base amount, count), grouping (by customer / project / month…) and filters (period, status…). Check them first;
 - Switch between table, bar, line and pie;

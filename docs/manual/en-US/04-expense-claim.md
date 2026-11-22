@@ -12,8 +12,8 @@ The General Expense Claim is used by employees to claim reimbursement for travel
 There are three entry points for creating an expense claim:
 
 1. Workbench: click the "General Expense Claim" application tile.
-2. Workflow Center "Initiate Business": click the "General Expense Claim" card in the Finance group.
-3. Finance Reimbursement menu: open the claim list from the left menu, then create a new one.
+2. "Work → Start a Process": click the "General Expense Claim" card in the "Finance · Claims" group.
+3. "Finance → Claims → General Expense Claim": open the claim list, then create a new one.
 
 ## Toolbar Buttons
 
@@ -115,4 +115,4 @@ Click "Scan invoice" on the toolbar or above the lines and upload an invoice pho
 
 **Duplicate claims are blocked**: on submit, an invoice number used twice in the claim, or already used in another claim in approval or approved, stops the submission and names the original claim. Manually typed invoice numbers are checked too.
 
-Scanned PDFs have no text layer; upload a photo or screenshot instead. Requires an AI model (System → AI Settings).
+Scanned PDFs have no text layer; upload a photo or screenshot instead. Requires an AI model (Settings → System → AI Settings).

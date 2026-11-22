@@ -47,6 +47,6 @@ A mentioned colleague receives an "@Mention" message and can view the document e
 CC lets relevant people stay informed about a document without needing to approve it.
 
 - When submitting, the applicant can choose CC recipients in the dialog.
-- A copied colleague receives a "CC" message, and the document appears in "My To-Read" in their Workflow Center.
+- A copied colleague receives a "CC" message, and the document appears in "My To-Read" in their "Work → Workflow Center".
 - CC recipients can view the content and approval progress but cannot approve.
 - After reading, the document can be cleared from the To-Read list.

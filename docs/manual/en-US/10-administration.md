@@ -11,7 +11,7 @@ This chapter is for administrators; regular employees do not need to read it. Ea
 
 The organization structure maintains companies and departments as a tree.
 
-1. Go to "Access Control > Organization".
+1. Go to "Settings → Organization & Access → Organization".
 2. Select a parent node and click "New" to create a company or department.
 3. Set a department head for each department.
 
@@ -29,7 +29,7 @@ The department head acts as the approver in the first step of the expense flow, 
 
 ## Roles & Permissions
 
-1. Open "Access Control → Roles" and create a role or select an existing one.
+1. Open "Settings → Organization & Access → Roles" and create a role or select an existing one.
 2. In the permission tree, tick the menus and buttons available to the role.
 3. Set the data scope (self, own department, own department and subordinates, entire company, all, specified departments).
 
@@ -58,7 +58,7 @@ The API Key is not entered on the page. It is configured through a server enviro
 
 ## Master Data Maintenance
 
-Master data includes currencies and exchange rates, expense items, project records, business partners (customers, suppliers, subcontractors), and materials (including HS codes).
+Master data includes currencies and exchange rates, expense items, project records, business partners (customers, suppliers, subcontractors), and materials (including HS codes). They now live in their own sections: Chart of Accounts, Bank & Cash Accounts, Currencies, Daily FX Rates and Tax Codes under "Finance → Finance Data"; Partners under "Business → Marketing"; Projects under "Business → Engineering → Analysis"; Materials and Warehouses under "Business → Supply Chain".
 
 - Exchange rates have two layers: "Daily FX Rates" are maintained per effective date (by Finance; Excel import is supported, and importing the same currency and date updates the existing rate). The "Default rate" under Currencies is used only when no daily rate is found.
 - Documents take the rate by **document date**: the latest rate whose effective date is on or before the document date. For example, with USD 7.10 effective 1 Nov and 7.15 effective 15 Nov, a document dated 10 Nov uses 7.10 and one dated 15 Nov or later uses 7.15.
@@ -85,7 +85,7 @@ The audit log is viewed by the audit administrator. It can be filtered by person
 
 ## Approval Workflows
 
-"System → Approval Workflows" maintains approval steps per document type:
+"Settings → System → Approval Workflows" maintains approval steps per document type:
 
 1. Select a document type on the left;
 2. For each step set a name and the approver: department head, a role, or a specific user;
@@ -101,4 +101,4 @@ Master data pages offer "Export", "Download template" and "Import". Import match
 
 ## Print templates
 
-"System → Print Templates" adjusts the print layout per document type for everyone: print title, A4 portrait / landscape, whether to print approval records and the amount in words, header fields and line columns not printed (e.g. hide cost and margin on external quotations), signature boxes (up to 8; empty = default Prepared / Reviewed / Approved / Date), and header / footer notes. "Reset to default" restores the system layout. Content hidden by field permissions is never printed.
+"Settings → System → Print Templates" adjusts the print layout per document type for everyone: print title, A4 portrait / landscape, whether to print approval records and the amount in words, header fields and line columns not printed (e.g. hide cost and margin on external quotations), signature boxes (up to 8; empty = default Prepared / Reviewed / Approved / Date), and header / footer notes. "Reset to default" restores the system layout. Content hidden by field permissions is never printed.

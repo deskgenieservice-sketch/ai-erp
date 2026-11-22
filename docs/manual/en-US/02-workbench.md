@@ -5,7 +5,7 @@ order: 2
 
 # Workbench
 
-The Workbench is the default home page after sign-in. It brings together your application entry points, to-do items, and recent documents.
+The Workbench ("Work → Home") is the default home page after sign-in. It brings together your application entry points, to-do items, and recent documents.
 
 ## Searching Applications
 
@@ -15,7 +15,7 @@ The application search box at the top of the page helps you find an application 
 2. The application list below filters instantly and shows only matching applications.
 3. Click an application tile to open the corresponding page.
 
-Clear the search box to show all applications again.
+Clear the search box to return to the default view (Frequently Used only).
 
 ## Frequently Used Applications and Manage Favorites
 
@@ -31,7 +31,7 @@ Favorites apply only to you and do not affect your colleagues.
 
 ## Application Tiles by Category
 
-Below that, the Workbench shows all application tiles grouped by business category. You see only the applications you are authorized to use.
+The Workbench home ("Work → Home") shows only "Frequently Used" applications by default. Click "All Applications", search, or click "Manage Favorites" to list every application tile, grouped by space and section (for example Finance → Claims). You see only the applications you are authorized to use.
 
 - Normal-colored tiles: live and ready to use. Click to open.
 - Gray tiles marked "Planned Px": the feature has not been released and is still in the planning stage (P1, P2, and so on indicate the planning phase). They cannot be clicked yet.
@@ -49,7 +49,7 @@ On the right side of the Workbench is your personal card. It shows your name and
 | My Done | Number of approvals you have completed |
 | My Requests | Total number of documents you have submitted |
 
-Each counter is clickable and takes you directly to the matching list in the Workflow Center, so you can handle items quickly.
+Each counter is clickable and takes you directly to the matching list in "Work → Workflow Center", so you can handle items quickly.
 
 ## My Documents
 
@@ -59,4 +59,4 @@ Each counter is clickable and takes you directly to the matching list in the Wor
 - the document status;
 - the approval step it is currently at.
 
-Click an entry to open the document, check approval progress, or continue working on it. This list lets you follow your documents without opening the Workflow Center.
+Click an entry to open the document, check approval progress, or continue working on it. This list lets you follow your documents without opening "Work → Workflow Center".

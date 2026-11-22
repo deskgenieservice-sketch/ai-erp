@@ -5,18 +5,18 @@ order: 13
 
 # Engineering Projects
 
-The engineering module covers "Project Initiation → Bid → Main Contract → Owner Measurement → Receipt" and "Subcontract → Subcontractor Settlement → Payment", plus a project dashboard that summarises revenue, cost and gross profit. Open it from the left menu "Engineering"; the submenus are: Project Initiation, Bid Quotation, Main Contract, Variation Order, Owner Measurement, Subcontract, Subcontract Variation, Subcontractor Settlement and Project Dashboard. All engineering documents work like trading documents: add, save, submit, generate, print, export, attachments, discussion and related documents.
+The engineering module covers "Project Initiation → Bid → Main Contract → Owner Measurement → Receipt" and "Subcontract → Subcontractor Settlement → Payment", plus a project dashboard that summarises revenue, cost and gross profit. Open it from the "Business" space in the left icon bar, under the Engineering section, in three groups: Commercial (Project Initiation, Main Contract, Variation Order, Owner Measurement, Subcontract, Subcontract Variation, Subcontractor Settlement), Site Management (Schedule, Progress Report, Schedule Gantt, Material Plan, Material Issue, Material Return) and Analysis (Project Dashboard, Project Overview, Projects); Bid Quotation is under "Business → Marketing". All engineering documents work like trading documents: add, save, submit, generate, print, export, attachments, discussion and related documents.
 
 ## Document chain and "Generate"
 
 ```
-Project Initiation ─approved→ Project Record (Master Data → Projects)
+Project Initiation ─approved→ Project Record (Business → Engineering → Analysis → Projects)
 Bid Quotation ─generate "Won → Main Contract"→ Main Contract ─generate→ Owner Measurement ─generate→ Receipt
                                                  └generate→ Variation Order (on approval, updates the contract BOQ and value)
 Subcontract ─generate→ Subcontractor Settlement ─generate→ Payment
 ```
 
-1. When a project initiation is approved, the system creates a "Project Record" automatically, visible under "Master Data → Projects";
+1. When a project initiation is approved, the system creates a "Project Record" automatically, visible under "Business → Engineering → Analysis → Projects";
 2. After winning a bid, click "Generate" on the bid quotation and choose "Won → Main Contract";
 3. After the main contract is approved, generate an owner measurement; after the measurement is approved, Finance generates a receipt from it;
 4. After a subcontract is approved, generate a subcontractor settlement; after the settlement is approved, generate a payment;
@@ -124,7 +124,7 @@ A settlement is generated from a subcontract and works like an owner measurement
 
 ### Project members
 
-Open "Engineering → Project Overview", select a project and click "Project Members".
+Open "Business → Engineering → Analysis → Project Overview", select a project and click "Project Members".
 
 - When a project initiation is approved, the initiator and the proposed project manager are added automatically;
 - The project manager, or users with the member-management permission (department managers by default), can add or remove members and change roles; the project manager on file is always kept;
@@ -151,7 +151,7 @@ Issues materials from a warehouse to a project. Choose the project, warehouse an
 
 ## Project Dashboard
 
-Menu "Engineering → Project Dashboard". Access: department managers, Finance and company leaders; project staff do not have it by default. One row per project:
+Menu "Business → Engineering → Analysis → Project Dashboard". Access: department managers, Finance and company leaders; project staff do not have it by default. One row per project:
 
 | Column | Meaning |
 |---|---|
@@ -181,4 +181,4 @@ Basis: revenue = owner-measured output; cost = subcontractor settlements + mater
 
 ## Schedule Gantt
 
-Menu "Engineering → Schedule Gantt": select a project to see its current plan. Grey bars are planned durations, green is actual progress, the red line is today; tasks more than 10 points behind the planned progress to date turn red. Hover a bar for dates.
+Menu "Business → Engineering → Site Management → Schedule Gantt": select a project to see its current plan. Grey bars are planned durations, green is actual progress, the red line is today; tasks more than 10 points behind the planned progress to date turn red. Hover a bar for dates.

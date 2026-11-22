@@ -19,17 +19,17 @@ Account security: after 5 consecutive incorrect password attempts, the account i
 
 ## Interface Layout
 
-After signing in, the interface consists of a top bar, a left-hand menu, and a content area.
+After signing in, the interface consists of a top bar, a left-hand icon bar, a second-level menu, and a content area.
 
 | Area | Description |
 |---|---|
 | Top bar logo | Shows the company brand name; click it to return to the Workbench |
-| App Center (nine-dot grid icon) | Opens a categorized list for quickly entering any application |
+| App Center (nine-dot grid icon) | Returns to the Work home page; click "All apps" to see every app grouped by space and section |
 | Global search | Searches documents, applications, and knowledge base content |
 | Language switch | Switches the interface language between "中文" and "EN" |
 | Message bell | Shows the number of unread messages; click to view them |
 | User menu | Click your avatar or name to choose "Change Password" or "Log Out" |
-| Left menu | Lists menus by function module; click the collapse button to fold it and gain more working space |
+| Left icon bar | Seven "spaces": Chat, Work, Business, Finance, Admin, Data and Settings (Settings is pinned at the bottom). Click an icon and the second-level menu on the right lists "section → process stage → page". Click the current icon again, or the button at the top right of the second-level menu, to collapse it; on a phone-width screen it slides out from the left. Pages you have no permission for are hidden, and a space with no available page hides its icon. Clicking an icon returns you to the page last opened in that space. The Chat icon shows the unread chat count and the Work icon shows your to-do count |
 
 ## Catalog picker
 

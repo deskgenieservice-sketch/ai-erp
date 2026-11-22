@@ -24,11 +24,11 @@ Common document prefixes: expense claim BX, travel CL, loan JK, sales contract S
 Notes:
 
 - Every contract must select an already-initiated PJ project. Trading business is initiated as a "trading project": the initiation form has a "Project type: Engineering / Trading" field.
-- "System Admin → Numbering Rules" (system administrator) lets you change the prefix, date segment (year / year-month / year-month-day / none) and serial length. Changes only affect codes generated afterwards.
+- "Settings → System → Numbering Rules" (system administrator) lets you change the prefix, date segment (year / year-month / year-month-day / none) and serial length. Changes only affect codes generated afterwards.
 
 ### Project Overview and Search
 
-1. Open "Engineering → Project Overview";
+1. Open "Business → Engineering → Analysis → Project Overview";
 2. Select a project; the page shows a tree: PJ → contracts (CT) → downstream documents;
 3. Click any node to open that document.
 
@@ -36,7 +36,7 @@ Typing a PJ or CT code in global search finds all related documents.
 
 ## Loan Request
 
-Menu: Finance → Loan Request. Used by employees.
+Menu: Finance → Claims → Loan Request. Used by employees.
 
 | Field | Description |
 |---|---|
@@ -50,7 +50,7 @@ Approval: department head → Finance.
 
 ## Travel Expense Claim
 
-Menu: Finance → Travel Expense Claim (separate from the general expense claim).
+Menu: Finance → Claims → Travel Expense Claim (separate from the general expense claim).
 
 ### Steps
 
@@ -94,7 +94,7 @@ Menu: Finance → Travel Expense Claim (separate from the general expense claim)
 
 ## Chart of Accounts
 
-Menu: Master Data → Chart of Accounts. **Only Finance staff can maintain it.**
+Menu: Finance → Finance Data → Chart of Accounts. **Only Finance staff can maintain it.**
 
 | Field | Description |
 |---|---|
@@ -141,7 +141,7 @@ Notes:
 
 ## Voucher Management
 
-Menu: Finance → Voucher Management.
+Menu: Finance → Accounting → Voucher Management.
 
 Statuses: Pending review / Reviewed / Pushed / Push failed / Voided.
 
@@ -207,7 +207,7 @@ Page: Finance Settings & Integration (Finance staff).
 
 ## FX revaluation
 
-Menu "Finance → FX Revaluation". Vouchers are converted at the transaction-date rate and keep the original currency; at month end, foreign-currency monetary accounts are revalued at the closing rate:
+Menu "Finance → Period End & Reports → FX Revaluation". Vouchers are converted at the transaction-date rate and keep the original currency; at month end, foreign-currency monetary accounts are revalued at the closing rate:
 
 1. Tick "FX Revaluation" on the accounts (default: Bank, Receivables, Prepayments, Deposits paid, Payables, Advances from customers);
 2. Enter the closing rate for the last day of the month under Daily Rates;
@@ -232,13 +232,13 @@ External codes of accounts, departments, projects, partners and employees are ma
 
 The system has its own general ledger: besides auto-generated business vouchers, day-to-day bookkeeping, ledgers, period close and statements all happen here. The Kingdee / Yonyou / SAP connectors and the report package are kept only as optional outbound channels.
 
-**Opening balances** (Finance → Opening Balances): balances before the ledger's start period, entered in each account's normal direction (negative for the opposite side), with dimension lines for partners, employees, etc. They must balance and are saved as an "opening" voucher in the month before the start period. P&L accounts have no opening balance. Locked once the start period is closed.
+**Opening balances** (Finance → Accounting → Opening Balances): balances before the ledger's start period, entered in each account's normal direction (negative for the opposite side), with dimension lines for partners, employees, etc. They must balance and are saved as an "opening" voucher in the month before the start period. P&L accounts have no opening balance. Locked once the start period is closed.
 
 **Manual vouchers** (Vouchers → New voucher): accruals, depreciation, taxes, adjustments. One of debit / credit per line; foreign lines take the original amount and the daily rate unless a rate is given; required dimensions must be filled. Saved as pending; **the preparer cannot approve their own voucher**. Pending manual vouchers can be edited or deleted; approved ones are corrected by reversal. No postings in closed periods or before the start period.
 
 **Ledgers**: account summary (any period range, with parent roll-ups), detail ledger (opening → each entry with running balance → month total / year to date) and dimension balances (an account by partner / project / department / employee / contract, for reconciliations and project detail). Company ledgers can include sub-ledgers.
 
-**Period close** (Finance → Period Close): month by month ① approve vouchers ② FX revaluation (if any foreign balances) ③ generate the P&L closing voucher and have another accountant approve it ④ close. P&L closing moves income and expense balances to current-year profit (keeping project and department); December also moves the year's profit to retained earnings. Only the latest closed period can be reopened.
+**Period close** (Finance → Period End & Reports → Period Close): month by month ① approve vouchers ② FX revaluation (if any foreign balances) ③ generate the P&L closing voucher and have another accountant approve it ④ close. P&L closing moves income and expense balances to current-year profit (keeping project and department); December also moves the year's profit to retained earnings. Only the latest closed period can be reopened.
 
 **Financial statements**: balance sheet (closing / start of year) and income statement (period / year to date) in the standard Chinese GAAP format. Unclosed P&L is included in retained earnings, so the balance sheet balances at any time; accounts with balances but no statement line are flagged. Export to Excel.
 
@@ -246,9 +246,9 @@ The system has its own general ledger: besides auto-generated business vouchers,
 
 ## Cashier
 
-Open "Finance → Cashier" (permission `finance:cashier`, granted to Finance Staff and the Cashier role). The Cashier role handles money and can view vouchers but **cannot approve them** (segregation of duties).
+Open "Finance → Treasury → Cashier" (permission `finance:cashier`, granted to Finance Staff and the Cashier role). The Cashier role handles money and can view vouchers but **cannot approve them** (segregation of duties).
 
-**Bank & cash accounts** (Master Data → Bank & Cash Accounts, maintained with the finance-settings permission): each bank account or cash box maps to one GL account plus a currency. A GL account + currency pair can belong to only one account; **if you hold several bank accounts in the same currency, give each its own sub-account** (e.g. 1002.01, 1002.02). Receipts and payments let you pick the receiving / paying account and the voucher posts to its GL account; loans, payment requests and deposits raised by staff use the first bank account (by sort order) in the document currency.
+**Bank & cash accounts** (Finance → Finance Data → Bank & Cash Accounts, maintained with the finance-settings permission): each bank account or cash box maps to one GL account plus a currency. A GL account + currency pair can belong to only one account; **if you hold several bank accounts in the same currency, give each its own sub-account** (e.g. 1002.01, 1002.02). Receipts and payments let you pick the receiving / paying account and the voucher posts to its GL account; loans, payment requests and deposits raised by staff use the first bank account (by sort order) in the document currency.
 
 **Fund report**: opening, receipts, payments and closing per account in the original currency, plus the closing balance in base currency. Figures come straight from approved vouchers, so cashier and accounting always agree; pending vouchers and deactivated ledgers are excluded.
 
@@ -266,7 +266,7 @@ Open "Finance → Cashier" (permission `finance:cashier`, granted to Finance Sta
 
 ## AR/AP settlement and aging
 
-Open "Finance → AR/AP Settlement & Aging". Receivable / payable accounts are leaf accounts with a partner or employee dimension (receivables, prepayments, payables, advances, retention, employee advances, reimbursements payable…). Viewing needs the voucher-view permission; settling needs voucher-manage (the Cashier role can only view).
+Open "Finance → Accounting → AR/AP Settlement & Aging". Receivable / payable accounts are leaf accounts with a partner or employee dimension (receivables, prepayments, payables, advances, retention, employee advances, reimbursements payable…). Viewing needs the voucher-view permission; settling needs voucher-manage (the Cashier role can only view).
 
 **Aging**: pick an account and an as-of date to see each partner's (or employee's) balance split into age buckets (30/60/90/180/365 days by default; editable). Age counts from the posting date. Settled amounts are deducted first; remaining receipts / payments are applied first-in-first-out to the oldest open items, so **aging is accurate even without settling**. Any excess (over-payments, advances) appears under "Unapplied credits". Export to Excel; click a name to settle.
 
@@ -278,23 +278,23 @@ Open "Finance → AR/AP Settlement & Aging". Receivable / payable accounts are l
 
 ## Fixed assets and depreciation
 
-**Asset cards** ("Finance → Fixed Asset", permission `finance:asset`): acquisition date, department, cost (amount), category, project, funding, useful life in months, salvage rate, etc. After finance approval the asset is capitalised: "Paid by bank" posts Dr fixed assets / Cr bank; "On credit" credits other payables - third parties (supplier required); "Opening asset" posts nothing because the cost and accumulated depreciation are already in the opening balances. Approved cards are locked.
+**Asset cards** ("Finance → Fixed Assets → Fixed Asset", permission `finance:asset`): acquisition date, department, cost (amount), category, project, funding, useful life in months, salvage rate, etc. After finance approval the asset is capitalised: "Paid by bank" posts Dr fixed assets / Cr bank; "On credit" credits other payables - third parties (supplier required); "Opening asset" posts nothing because the cost and accumulated depreciation are already in the opening balances. Approved cards are locked.
 
 Enter assets bought before go-live as opening assets with their accumulated depreciation and months already depreciated, and set "Depreciate from" to the go-live period.
 
-**Asset register & depreciation** ("Finance → Asset Register & Depreciation"): pick a period to see cost, monthly charge, this period's charge, accumulated depreciation, net book value and status.
+**Asset register & depreciation** ("Finance → Fixed Assets → Asset Register & Depreciation"): pick a period to see cost, monthly charge, this period's charge, accumulated depreciation, net book value and status.
 - Straight-line: monthly = cost × (1 − salvage rate) ÷ life; opening assets use remaining depreciable ÷ remaining months; the last month absorbs rounding so the asset ends exactly fully depreciated.
 - Depreciation starts the month after acquisition and includes the disposal month.
 - "Run depreciation" creates pending vouchers: Dr admin expense - depreciation (by department), or Dr contract cost - depreciation & plant for plant on construction projects (posted to the project ledger); Cr accumulated depreciation. A period is never posted twice; reverse or void the voucher to rerun.
 - "Dispose": enter the date and a note to post Dr accumulated depreciation and assets in disposal / Cr fixed assets. Record proceeds, costs and the gain or loss with a separate voucher from "assets in disposal".
 
-**Asset change** ("Finance → Asset Change", permission `finance:asset`): adjust the cost or useful life of a posted asset. Once approved, depreciation follows the new basis from the next period, with an adjustment voucher where needed.
+**Asset change** ("Finance → Fixed Assets → Asset Change", permission `finance:asset`): adjust the cost or useful life of a posted asset. Once approved, depreciation follows the new basis from the next period, with an adjustment voucher where needed.
 
 Not yet supported: units-of-production or accelerated methods, impairment.
 
 ## Cash flow statement
 
-"Financial Statements → Cash Flow Statement" follows the PRC general-enterprise format (direct method) with this period and year-to-date columns; it is exported to Excel and included in the report package together with the balance sheet and income statement.
+"Finance → Period End & Reports → Financial Statements → Cash Flow Statement" follows the PRC general-enterprise format (direct method) with this period and year-to-date columns; it is exported to Excel and included in the report package together with the balance sheet and income statement.
 
 **How it works**: every approved voucher that touches a cash account (cash on hand 1001, bank 1002, other monetary funds 1012 and the GL accounts of bank & cash accounts) is classified by the accounts of its **non-cash lines**. A contra line that increases cash goes to the inflow item, one that decreases cash to the outflow item, so no cash-flow coding is needed on vouchers; a receipt net of bank charges is split between "cash received from sales" and "other operating payments" automatically. Transfers between cash accounts are excluded; FX revaluation goes to "effect of exchange rate changes".
 
@@ -304,13 +304,13 @@ A tag shows whether the net increase agrees with the actual change in cash accou
 
 ## Tax ledger (PRC VAT / Nigerian VAT and WHT)
 
-**Accounts and tax codes**: taxes payable is split into sub-accounts: 2221.01 input VAT, 2221.02 output VAT, 2221.04 VAT payable (PRC); 2221.10 output VAT, 2221.11 input VAT, 2221.12 VAT payable - net, 2221.13 WHT payable (Nigeria); 2221.99 other taxes; 1221.03 WHT receivable (deducted by customers, creditable against income tax). "Master Data → Tax Codes" ships PRC VAT 13% / 9% / 6% (output and input), Nigerian VAT 7.5% and WHT 2.5% / 5% / 10% (withheld and credit); users with the finance-settings permission can edit them. (In earlier versions 2221 was a posting account; it is now a parent and the "taxes payable" account setting moves to 2221.99 automatically.)
+**Accounts and tax codes**: taxes payable is split into sub-accounts: 2221.01 input VAT, 2221.02 output VAT, 2221.04 VAT payable (PRC); 2221.10 output VAT, 2221.11 input VAT, 2221.12 VAT payable - net, 2221.13 WHT payable (Nigeria); 2221.99 other taxes; 1221.03 WHT receivable (deducted by customers, creditable against income tax). "Finance → Finance Data → Tax Codes" ships PRC VAT 13% / 9% / 6% (output and input), Nigerian VAT 7.5% and WHT 2.5% / 5% / 10% (withheld and credit); users with the finance-settings permission can edit them. (In earlier versions 2221 was a posting account; it is now a parent and the "taxes payable" account setting moves to 2221.99 automatically.)
 
 **Tax codes on vouchers**: when a manual voucher line uses a tax account you can pick a tax code and enter the taxable base (blank = tax ÷ rate). The code must belong to that account. Untagged lines fall under the account's default code (first by sort order). Reversals carry the code and base.
 
 **WHT on receipts and payments**: a receipt can record "WHT deducted by customer" and a payment "WHT withheld". The WHT amount is calculated from the rate; the voucher settles the receivable / payable in full, moves the net amount through the bank and posts the difference to the WHT account, so bank reconciliation matches the statement.
 
-**Tax ledger** ("Finance → Tax Ledger"):
+**Tax ledger** ("Finance → Tax & Invoices → Tax Ledger"):
 - Returns: for a period, PRC and Nigeria each show output tax, input tax, credit brought forward, tax payable, credit carried forward, unpaid balance and payments; plus WHT withheld, remitted, outstanding and customer credit notes. Due dates are shown (PRC 15th, Nigerian VAT / WHT 21st of the following month).
 - "Close VAT for the period" creates a pending voucher offsetting output against input and moving the difference to the VAT payable account; excess input stays in the input account for next period. A period is never closed twice. Record the payment as Dr payable account / Cr bank.
 - By tax code: taxable base, tax and line count per code for a range of periods; click a code for line details including partner and TIN.
@@ -325,7 +325,7 @@ Not yet supported: input VAT verification, returns for income tax, stamp duty an
 
 Sales invoices (issued to customers) and purchase invoices (received from suppliers) are a ledger with reconciliation only and generate no voucher; output / input tax is already recognised in the shipment / receipt vouchers.
 
-1. Open "Finance → Sales Invoice / Purchase Invoice" (permission `finance:invoice`), or push from a sales contract / delivery note / purchase order / goods receipt with "Register Sales / Purchase Invoice"; the remaining uninvoiced amount is filled in;
+1. Open "Finance → Tax & Invoices → Sales Invoice / Purchase Invoice" (permission `finance:invoice`), or push from a sales contract / delivery note / purchase order / goods receipt with "Register Sales / Purchase Invoice"; the remaining uninvoiced amount is filled in;
 2. Select the partner and enter invoice number, date, net amount, tax amount and tax code;
 3. Submit for approval; once approved the invoiced amount is written back to the source document;
 4. In "Tax Ledger → Invoice reconciliation" compare book tax with registered invoice tax by period.
@@ -350,11 +350,11 @@ Translation method (IAS 21 presentation-currency translation; functional currenc
 - The cash flow statement is also translated month by month, with an extra line "Effect of exchange rate changes on cash (translation)" (closing cash - opening cash - translated net increase); no voucher drill-down is offered in a presentation currency;
 - With base-currency reporting both the reserve and OCI are 0.
 
-Notes: rates come from Master Data > Daily FX Rates (latest effective on or before the date, falling back to the currency default rate); month-end rates approximate transaction-date rates and this does not replace formal consolidation; switching the standard does not change ledger data.
+Notes: rates come from Finance → Finance Data → Daily FX Rates (latest effective on or before the date, falling back to the currency default rate); month-end rates approximate transaction-date rates and this does not replace formal consolidation; switching the standard does not change ledger data.
 
 ## Payroll
 
-Entries: "Payroll Profiles", "Payroll Settings" and "Payroll" under Finance; employees view their own slips in "My Payslips".
+Entries: "Payroll Profiles", "Payroll Settings" and "Payroll" under "Admin → Payroll"; employees view their own slips in "Work → My Payslips".
 
 1. "Payroll Profiles": maintain basic salary, allowances and tax scheme (Nigeria / China) per employee;
 2. "Payroll Settings": review and maintain pension, NHF and NSITF rates and tax bands;

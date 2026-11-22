@@ -20,7 +20,7 @@ Knowledge base content is divided into four categories:
 
 ## Browsing and Reading
 
-1. Open "Help Center" or "Knowledge Base" from the App Center or Workbench.
+1. Open "Help Center" or "Knowledge Base" from the "Data" space in the left icon bar.
 2. Select a category on the left, or pick a document from the list.
 3. Click a document title to read it.
 
