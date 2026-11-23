@@ -58,6 +58,7 @@ const zhCN = {
     scopeMine: '我的', scopeAll: '全部',
   },
   ai: {
+    collapse: '收起助手(对话保留,点右侧「AI助手」再呼出)',
     assistant: 'AI 助手', placeholder: '问我任何业务问题,如:尼日利亚项目差旅标准怎么报?', send: '发送',
     notConfigured: 'AI 大模型尚未配置。管理员可在「系统管理 → AI 配置」接入任意兼容 OpenAI 的模型。',
     fill: 'AI 填单', fillTitle: 'AI 智能填单', fillHint: '粘贴行程、发票文字,或直接描述费用,AI 会拆成明细行。例:11月10日到12日去阿布贾项目现场,机票 450 美元,酒店两晚每晚 85000 奈拉,打车 12000 奈拉',

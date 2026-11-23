@@ -60,6 +60,7 @@ const enUS: Messages = {
     scopeMine: 'Mine', scopeAll: 'All',
   },
   ai: {
+    collapse: 'Tuck away (conversation kept; reopen from the AI button on the right)',
     assistant: 'AI Assistant', placeholder: 'Ask anything, e.g. how to claim travel expenses for the Nigeria project?', send: 'Send',
     notConfigured: 'The AI model is not configured yet. An administrator can connect any OpenAI-compatible model in System → AI Settings.',
     fill: 'AI Fill', fillTitle: 'AI Smart Fill', fillHint: 'Paste an itinerary or invoice text, or just describe the expenses. AI will split them into lines. E.g.: Nov 10–12 site visit to the Abuja project, flight USD 450, hotel 2 nights NGN 85,000/night, taxi NGN 12,000',

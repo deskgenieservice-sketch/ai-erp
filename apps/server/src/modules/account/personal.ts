@@ -7,15 +7,17 @@
 //   管理员录入 银行卡也可由管理员或人事在「用户管理」里代录(不用输本人密码),同样留痕并通知本人和出纳
 //
 // 银行卡规则:每个币种最多一张默认卡(事务里保证);删除 = 停用,单据里存的是卡号快照,不影响历史单据
-import { Body, Controller, Get, Injectable, Module, Param, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Injectable, Module, Param, Post, Put, Query, Res } from '@nestjs/common';
+import { createHmac, timingSafeEqual } from 'crypto';
+import type { Response } from 'express';
 import { Prisma } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
-import { AuthUser, CurrentUser, hasPerm } from '../../common/auth';
+import { AuthUser, CurrentUser, hasPerm, Public } from '../../common/auth';
 import { BizException, ZodPipe } from '../../common/http';
 import { PrismaService } from '../../common/prisma';
 import { AuditService } from '../../core/core.module';
-import { NotifyService } from '../collab/collab.module';
+import { NotifyService, NotifyStreamService } from '../collab/collab.module';
 
 /** 工作状态(顺序即界面顺序);颜色、文字在前端 workStatus.tsx */
 export const WORK_STATUSES = ['online', 'busy', 'meeting', 'trip', 'break', 'off', 'leave'] as const;
@@ -59,6 +61,22 @@ export interface CardView {
   recentChange: boolean;
   /** 下拉用的一行文字:币种 · 银行 · 户名 · 尾号 */
   label: string;
+}
+
+// ---------------- 头像 ----------------
+// 图片由前端裁成正方形并压到 256px 以内再上传,这里只收小图;显示走带签名的地址:
+// <img> 带不上登录头,所以地址本身签名(只有登录后从接口拿到地址的人才知道),不能靠枚举用户 id 拿到别人照片。
+const AVATAR_MAX = 300 * 1024;
+const avatarSig = (userId: string, v: number) =>
+  createHmac('sha256', process.env.JWT_SECRET ?? '').update(`avatar:${userId}:${v}`).digest('base64url').slice(0, 24);
+export const avatarUrl = (userId: string, updatedAt: Date) => `/api/avatars/${userId}/${updatedAt.getTime()}/${avatarSig(userId, updatedAt.getTime())}`;
+const avatarSchema = z.object({ dataUrl: z.string().max(Math.ceil(AVATAR_MAX * 1.4) + 64) });
+/** 按文件头判断真实类型,不信前端声明的 MIME */
+function sniffImage(buf: Buffer): string | null {
+  if (buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
+  if (buf.length > 8 && buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
+  if (buf.length > 12 && buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP') return 'image/webp';
+  return null;
 }
 
 /** 银行卡读写(本人与后台共用);所有写操作留审计并通知相关人 */
@@ -198,6 +216,7 @@ class MeController {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly cards: BankCardService,
+    private readonly stream: NotifyStreamService,
   ) {}
 
   private async checkPassword(userId: string, pwd: string) {
@@ -243,9 +262,33 @@ class MeController {
     return true;
   }
 
+  /** 上传头像(dataUrl:前端裁剪压缩后的 JPEG / PNG / WebP) */
+  @Put('avatar')
+  async setAvatar(@CurrentUser() me: AuthUser, @Body(new ZodPipe(avatarSchema)) dto: z.infer<typeof avatarSchema>) {
+    const m = /^data:image\/(?:jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(dto.dataUrl);
+    const buf = m ? Buffer.from(m[1], 'base64') : null;
+    const mime = buf ? sniffImage(buf) : null;
+    if (!buf || !mime || buf.length > AVATAR_MAX) {
+      throw new BizException('validation.failed', 400, undefined, [{ path: 'dataUrl', message: 'JPEG / PNG / WebP image, at most 300 KB' }]);
+    }
+    const a = await this.prisma.userAvatar.upsert({ where: { userId: me.id }, create: { userId: me.id, data: buf, mime }, update: { data: buf, mime } });
+    await this.audit.log(me.id, 'user.avatar.update', `user:${me.id}`, { bytes: buf.length });
+    this.stream.presenceChanged(); // 让在线的同事刷新通讯录里的头像
+    return { url: avatarUrl(me.id, a.updatedAt) };
+  }
+
+  /** 恢复默认头像(姓名首字) */
+  @Delete('avatar')
+  async clearAvatar(@CurrentUser() me: AuthUser) {
+    await this.prisma.userAvatar.deleteMany({ where: { userId: me.id } });
+    this.stream.presenceChanged();
+    return true;
+  }
+
   @Put('status')
   async updateStatus(@CurrentUser() me: AuthUser, @Body(new ZodPipe(statusSchema)) dto: z.infer<typeof statusSchema>) {
     await this.prisma.user.update({ where: { id: me.id }, data: { ...dto, workStatusAt: new Date() } });
+    this.stream.presenceChanged();
     return true;
   }
 
@@ -360,8 +403,37 @@ class UserBankCardAdminController {
   }
 }
 
+@Controller('avatars')
+class AvatarController {
+  constructor(private readonly prisma: PrismaService) {}
+
+  /** 所有设了头像的人的头像地址(带签名);没设的不在表里,界面显示姓名首字 */
+  @Get()
+  async map() {
+    const rows = await this.prisma.userAvatar.findMany({ select: { userId: true, updatedAt: true } });
+    return Object.fromEntries(rows.map((r) => [r.userId, avatarUrl(r.userId, r.updatedAt)]));
+  }
+
+  /** 头像图片:不要求登录头(给 <img> 用),但地址必须带正确签名;版本号变了地址就变,可长缓存 */
+  @Public()
+  @Get(':userId/:v/:sig')
+  async image(@Param('userId') userId: string, @Param('v') v: string, @Param('sig') sig: string, @Res() res: Response) {
+    const expect = Buffer.from(avatarSig(userId, Number(v)));
+    const got = Buffer.from(sig);
+    const a = expect.length === got.length && timingSafeEqual(expect, got)
+      ? await this.prisma.userAvatar.findUnique({ where: { userId } })
+      : null;
+    if (!a || a.updatedAt.getTime() !== Number(v)) { res.status(404).end(); return; }
+    res.set({
+      'Content-Type': a.mime, 'Content-Length': String(a.data.length),
+      'Cache-Control': 'private, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff',
+    });
+    res.end(Buffer.from(a.data));
+  }
+}
+
 @Module({
-  controllers: [MeController, BankCardOptionsController, UserBankCardAdminController],
+  controllers: [MeController, BankCardOptionsController, UserBankCardAdminController, AvatarController],
   providers: [BankCardService],
   exports: [BankCardService],
 })

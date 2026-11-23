@@ -15,6 +15,23 @@ export interface PageCtx {
   missing?: () => string[];
   /** 最近一次 AI 填写的结果(助手据此提醒人工补充) */
   lastFill?: { at: number; filled: number; missing: string[] };
+  /** 对话式填报:识别后直接填入(标黄待核对,保存前须核对),返回填了什么、还缺什么、哪些要用户选 */
+  autoFill?: (files: File[], text: string, opts?: { onlyEmpty?: boolean }) => Promise<FillReport>;
+}
+
+export interface FillReport {
+  /** 「字段:值」 */
+  filled: string[];
+  /** 新增的明细行数 */
+  lines: number;
+  /** 匹配到多个的字段,需要用户说是哪一个 */
+  ambiguous: { label: string; options: string[] }[];
+  /** 必填但仍空着的字段 */
+  missing: string[];
+  /** 识别出但本单不能填的(只读 / 无权限)字段 */
+  skipped: string[];
+  /** 服务端提示(如内容和本单无关) */
+  warnings: string[];
 }
 
 let current: PageCtx | null = null;

@@ -8,6 +8,7 @@ import { useSearchParams } from 'react-router';
 import { api, ApiError } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { BankCardsPanel } from '../components/BankCards';
+import { reloadAvatars, useAvatarUrl, UserAvatar } from '../components/UserAvatar';
 import { StatusText, WORK_STATUSES, STATUS_COLOR } from '../components/WorkStatus';
 import { setLang } from '../i18n';
 import { pickName } from '../utils/format';
@@ -86,6 +87,7 @@ function BasicTab({ p, reload }: { p: Profile; reload: () => Promise<void> }) {
   const primaryPos = p.positions.find((x) => x.isPrimary) ?? p.positions[0];
   return (
     <div style={{ maxWidth: 760 }}>
+      <AvatarSetting name={pickName(p)} />
       <Descriptions size="small" bordered column={{ xs: 1, sm: 2 }} className="mb-2"
         items={[
           { key: 'u', label: t('me.username'), children: <Space size={4} align="start"><b style={{ whiteSpace: 'nowrap' }}>{p.username}</b><span style={{ color: 'rgba(0,0,0,.45)', fontSize: 12 }}>{t('me.usernameTip')}</span></Space> },
@@ -206,5 +208,85 @@ function NotifyTab({ p, reload }: { p: Profile; reload: () => Promise<void> }) {
         { key: 'status', label: t('me.workStatus'), children: <StatusText status={me?.workStatus} note={me?.workStatusNote} size={13} /> },
       ]}
     />
+  );
+}
+
+// ---------------- 头像 ----------------
+
+/** 选图 → 居中裁成正方形 → 压到 256px JPEG(超过约 90KB 就降质量),再上传 */
+async function toAvatarDataUrl(file: File): Promise<string> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = () => reject(new Error('bad image'));
+      i.src = url;
+    });
+    const side = Math.min(img.naturalWidth, img.naturalHeight);
+    const out = Math.min(256, side);
+    const canvas = document.createElement('canvas');
+    canvas.width = out; canvas.height = out;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = '#fff'; // 透明 PNG 转 JPEG 时底色用白色
+    ctx.fillRect(0, 0, out, out);
+    ctx.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, out, out);
+    let q = 0.88;
+    let data = canvas.toDataURL('image/jpeg', q);
+    while (data.length > 90_000 && q > 0.4) { q -= 0.12; data = canvas.toDataURL('image/jpeg', q); }
+    return data;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+function AvatarSetting({ name }: { name: string }) {
+  const { t } = useTranslation();
+  const { message, modal } = App.useApp();
+  const { me } = useAuth();
+  const hasPhoto = !!useAvatarUrl(me?.id);
+  const [busy, setBusy] = useState(false);
+
+  const pick = () => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/jpeg,image/png,image/webp';
+    input.onchange = async () => {
+      const f = input.files?.[0];
+      if (!f) return;
+      if (!/^image\/(jpeg|png|webp)$/.test(f.type)) { message.error(t('me.avatarType')); return; }
+      if (f.size > 10 * 1024 * 1024) { message.error(t('me.avatarTooBig')); return; }
+      setBusy(true);
+      try {
+        await api('/me/avatar', { method: 'PUT', body: { dataUrl: await toAvatarDataUrl(f) } });
+        await reloadAvatars();
+        message.success(t('common.saved'));
+      } catch (e) {
+        message.error(e instanceof ApiError ? e.message : t('me.avatarType'));
+      } finally {
+        setBusy(false);
+      }
+    };
+    input.click();
+  };
+  const reset = () => modal.confirm({
+    title: t('me.avatarReset'), content: t('me.avatarResetTip'),
+    onOk: async () => {
+      try { await api('/me/avatar', { method: 'DELETE' }); await reloadAvatars(); message.success(t('common.saved')); } catch (e) { message.error((e as ApiError).message); }
+    },
+  });
+
+  return (
+    <div className="flex items-center gap-4 mb-4">
+      <UserAvatar userId={me?.id} name={name} size={72} style={{ fontSize: 30 }} />
+      <div>
+        <div style={{ fontWeight: 600 }} className="mb-1">{t('me.avatar')}</div>
+        <Space wrap>
+          <Button onClick={pick} loading={busy}>{t(hasPhoto ? 'me.avatarChange' : 'me.avatarUpload')}</Button>
+          {hasPhoto && <Button onClick={reset}>{t('me.avatarReset')}</Button>}
+        </Space>
+        <div style={{ color: 'rgba(0,0,0,.45)', fontSize: 12, marginTop: 6 }}>{t('me.avatarTip')}</div>
+      </div>
+    </div>
   );
 }

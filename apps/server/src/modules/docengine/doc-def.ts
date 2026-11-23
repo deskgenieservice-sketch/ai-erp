@@ -9,7 +9,8 @@ import type { Prisma } from '@prisma/client';
 import type { z } from 'zod';
 import type { AuthUser } from '../../common/auth';
 
-export type FieldType = 'text' | 'textarea' | 'number' | 'money' | 'date' | 'select' | 'ref' | 'boolean';
+/** datetime:日期 + 时间(精确到分钟,如请假起止),存完整时间戳;date:纯业务日期 */
+export type FieldType = 'text' | 'textarea' | 'number' | 'money' | 'date' | 'datetime' | 'select' | 'ref' | 'boolean';
 
 /** 引用类型:主数据或上游单据;'doc:@字段名' 表示单据类型取自该字段(如收付款单的 sourceType) */
 export type RefType = 'partner' | 'item' | 'project' | 'warehouse' | 'dept' | 'company' | 'user' | 'position' | 'currency' | 'expenseAccount' | 'bankAccount' | 'taxCode' | 'userBankCard' | `doc:${string}`;
@@ -34,6 +35,13 @@ export interface FieldMeta {
   width?: number;
   /** 数字精度(明细列) */
   precision?: number;
+  /**
+   * 天数字段:起止两个日期都有时自动算(可手改)。起止是 date 时按日历天「结束 − 开始 + 1」;
+   * 是 datetime 时按半天计(上午 / 下午各 0.5,碰到哪个半天算哪个,最少 0.5),见 core/half-days.ts
+   */
+  daysFrom?: [string, string];
+  /** datetime 字段只选日期时默认的时刻(HH:mm),如开始 09:00、结束 18:00 */
+  defaultTime?: string;
   /** 条件显示:另一字段等于某值时才显示(如勾选「补充合同」才显示原合同);隐藏时前端不提交该字段 */
   showWhen?: { field: string; equals?: unknown; notEquals?: unknown };
   /** 条件必填:与 showWhen 同时使用时,显示即必填(服务端在 validate 里同样校验) */

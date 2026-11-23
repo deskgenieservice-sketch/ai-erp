@@ -19,9 +19,10 @@ export function useStatusLabel() {
   return (s?: string | null) => t(`wstatus.${norm(s)}`);
 }
 
-/** 小圆点 + 文字(通讯录名字下方、聊天标题旁) */
+/** 小圆点 + 文字(通讯录名字下方、聊天标题旁);status 为空 = 此人不在线,什么都不显示 */
 export function StatusText({ status, note, size = 12 }: { status?: string | null; note?: string | null; size?: number }) {
   const label = useStatusLabel();
+  if (!status) return null;
   const s = norm(status);
   return (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: size, color: 'rgba(0,0,0,.55)', whiteSpace: 'nowrap', minWidth: 0 }} title={note ?? undefined}>
@@ -35,6 +36,8 @@ export function StatusText({ status, note, size = 12 }: { status?: string | null
 /** size = 头像直径(px),圆点放在右下角 */
 export function StatusAvatar({ status, note, size = 32, children }: { status?: string | null; note?: string | null; size?: number; children: ReactNode }) {
   const label = useStatusLabel();
+  // 不在线:不加圆点
+  if (!status) return <>{children}</>;
   const s = norm(status);
   return (
     <Tooltip title={note ? `${label(s)} · ${note}` : label(s)} mouseEnterDelay={0.4}>

@@ -96,6 +96,13 @@ export class NotifyStreamService implements OnModuleDestroy {
   private readonly tickets = new Map<string, { userId: string; tv: number; expires: number }>();
   private readonly conns = new Map<string, Set<() => Promise<void>>>();
   private readonly timer: NodeJS.Timeout;
+  /**
+   * 在线 = 此人至少有一个页面连着这条推送通道(登录后每个页面顶栏都会连)。关页面、退出、断网即断开。
+   * presenceTick:有人上线 / 下线 / 改工作状态就 +1,随推送带给所有在线的人,前端据此刷新通讯录。
+   * ponytail: 连接表在进程内存里,只适用单实例;多实例要换 Redis 存在线表。
+   */
+  private presenceTick = 0;
+  private readonly offlineTimers = new Map<string, NodeJS.Timeout>();
 
   constructor(private readonly prisma: PrismaService, private readonly notify: NotifyService, events: DomainEvents) {
     events.on('notify.changed', (p) => this.push((p.userIds as string[]) ?? []));
@@ -109,6 +116,18 @@ export class NotifyStreamService implements OnModuleDestroy {
 
   onModuleDestroy() {
     clearInterval(this.timer);
+    for (const t of this.offlineTimers.values()) clearTimeout(t);
+  }
+
+  /** 此人此刻是否真实在线(刚断开的 8 秒宽限期内仍算在线:刷新页面不会闪成离线) */
+  isOnline(userId: string) {
+    return !!this.conns.get(userId)?.size || this.offlineTimers.has(userId);
+  }
+
+  /** 在线状态或工作状态变了:通知所有在线的人刷新通讯录 */
+  presenceChanged() {
+    this.presenceTick += 1;
+    for (const set of this.conns.values()) set.forEach((send) => void send());
   }
 
   async issueTicket(userId: string) {
@@ -142,7 +161,15 @@ export class NotifyStreamService implements OnModuleDestroy {
       closed = true;
       clearInterval(heartbeat);
       this.conns.get(t.userId)?.delete(send);
-      if (!this.conns.get(t.userId)?.size) this.conns.delete(t.userId);
+      if (!this.conns.get(t.userId)?.size) {
+        this.conns.delete(t.userId);
+        // 刷新页面会先断开再重连:等 8 秒仍没连回来才算下线,避免通讯录里一闪一闪
+        clearTimeout(this.offlineTimers.get(t.userId));
+        this.offlineTimers.set(t.userId, setTimeout(() => {
+          this.offlineTimers.delete(t.userId);
+          if (!this.conns.get(t.userId)?.size) this.presenceChanged();
+        }, 8_000));
+      }
       res.end();
     };
     /** 推送前校验账号仍有效且令牌版本未变(登出/改密/停用后断开) */
@@ -152,7 +179,7 @@ export class NotifyStreamService implements OnModuleDestroy {
         const user = await this.prisma.user.findUnique({ where: { id: t.userId }, select: { isActive: true, tokenVersion: true } });
         if (!user || !user.isActive || user.tokenVersion !== t.tv) return close();
         const data = await this.notify.unreadSummary(t.userId);
-        if (!closed) res.write(`data: ${JSON.stringify(data)}\n\n`);
+        if (!closed) res.write(`data: ${JSON.stringify({ ...data, presence: this.presenceTick })}\n\n`);
       } catch {
         close();
       }
@@ -160,10 +187,15 @@ export class NotifyStreamService implements OnModuleDestroy {
     const heartbeat = setInterval(() => !closed && res.write(': ping\n\n'), 25_000);
 
     let set = this.conns.get(t.userId);
+    const cameOnline = !set?.size && !this.offlineTimers.has(t.userId);
+    clearTimeout(this.offlineTimers.get(t.userId));
+    this.offlineTimers.delete(t.userId);
     if (!set) this.conns.set(t.userId, (set = new Set()));
     set.add(send);
     req.on('close', close);
-    void send();
+    // 刚上线:通知大家(含本人这条连接);只是又开了一个页面则只推给这条
+    if (cameOnline) this.presenceChanged();
+    else void send();
   }
 
   private push(userIds: string[]) {
@@ -480,6 +512,6 @@ class LinkController {
 @Module({
   controllers: [NotificationController, CommentController, AttachmentController, LinkController, ReminderController, DocCompareController],
   providers: [NotifyService, NotifyStreamService, DocLinkService, ReminderService, DocCompareService, NotifyMailService],
-  exports: [NotifyService, DocLinkService, ReminderService, DocCompareService],
+  exports: [NotifyService, NotifyStreamService, DocLinkService, ReminderService, DocCompareService],
 })
 export class CollabModule {}

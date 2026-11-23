@@ -4,7 +4,7 @@
 // 点某个人由父组件打开与他的对话
 // 系统管理账号(超级管理员、三员)后端已过滤,不在通讯录里
 import { ApartmentOutlined, BankOutlined, MailOutlined, PhoneOutlined, SearchOutlined, UnorderedListOutlined } from '@ant-design/icons';
-import { Avatar, Empty, Input, Segmented, Spin, Tag, Tooltip, Tree, TreeSelect, theme } from 'antd';
+import { Empty, Input, Segmented, Spin, Tag, Tooltip, Tree, TreeSelect, theme } from 'antd';
 import type { DataNode } from 'antd/es/tree';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -13,8 +13,9 @@ import { useAuth } from '../../auth/AuthProvider';
 import { Named, pickName } from '../../utils/format';
 import { buildOrgTree, OrgRow } from '../../utils/org';
 import { useApi } from '../../utils/useApi';
-import { firstChar } from './types';
 import { StatusAvatar, StatusText } from '../../components/WorkStatus';
+import { UserAvatar } from '../../components/UserAvatar';
+import { useUnread } from '../../layout/unreadStore';
 
 export interface DirUser extends Named {
   id: string; username: string; deptId: string | null; phone: string | null; email: string | null; position: string | null;
@@ -38,7 +39,9 @@ export function ContactList({ activePeerId, opening, onPick }: { activePeerId?: 
     try { localStorage.setItem('erp_contacts_mode', m); } catch { /* 浏览器禁用存储时只在本次生效 */ }
   };
   const [expanded, setExpanded] = useState<string[] | null>(null);
-  const dir = useApi(() => api<Directory>('/iam/directory'), []);
+  // 有人上线 / 下线 / 改状态时服务端推 presence,重新取一次(只显示真实在线的人的状态)
+  const { presence } = useUnread();
+  const dir = useApi(() => api<Directory>('/iam/directory'), [presence]);
   const orgs = useMemo(() => dir.data?.orgs ?? [], [dir.data]);
   const tree = useMemo(() => buildOrgTree(orgs), [orgs]);
 
@@ -86,7 +89,7 @@ export function ContactList({ activePeerId, opening, onPick }: { activePeerId?: 
     return (
       <span className="flex items-center gap-2 py-0.5 min-w-0">
         <StatusAvatar status={self ? me?.workStatus : u.workStatus} note={self ? me?.workStatusNote : u.workStatusNote} size={24}>
-          <Avatar size="small" style={{ background: self ? token.colorTextQuaternary : token.colorPrimary, flexShrink: 0 }}>{firstChar(pickName(u))}</Avatar>
+          <UserAvatar userId={u.id} name={pickName(u)} size="small" style={{ background: self ? token.colorTextQuaternary : token.colorPrimary }} />
         </StatusAvatar>
         <span className="truncate"><b>{pickName(u)}</b></span>
         <StatusText status={self ? me?.workStatus : u.workStatus} note={null} size={11} />
@@ -180,7 +183,7 @@ export function ContactList({ activePeerId, opening, onPick }: { activePeerId?: 
                     onClick={() => !self && onPick(u)} onKeyDown={(e) => !self && e.key === 'Enter' && onPick(u)}
                   >
                     <StatusAvatar status={self ? me?.workStatus : u.workStatus} note={self ? me?.workStatusNote : u.workStatusNote}>
-                      <Avatar style={{ background: self ? token.colorTextQuaternary : token.colorPrimary, flexShrink: 0 }}>{firstChar(pickName(u))}</Avatar>
+                      <UserAvatar userId={u.id} name={pickName(u)} style={{ background: self ? token.colorTextQuaternary : token.colorPrimary }} />
                     </StatusAvatar>
                     <div className="min-w-0 flex-1">
                       <div className="truncate flex items-center gap-2">

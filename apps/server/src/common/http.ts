@@ -60,6 +60,14 @@ export class AllExceptionsFilter implements ExceptionFilter {
       if (status === 401) message = t('auth.required', lang);
       if (status === 403) message = t('common.forbidden', lang);
       if (status === 404) message = t('common.notFound', lang);
+    } else if ((exception as { type?: string })?.type === 'entity.too.large') {
+      // 请求体超过上限(body-parser 抛出,不是 HttpException):给 413 和明确提示,不当成服务器故障
+      status = HttpStatus.PAYLOAD_TOO_LARGE;
+      message = t('common.tooLarge', lang);
+    } else if ((exception as { type?: string })?.type === 'entity.parse.failed') {
+      // JSON 格式坏了:是请求的问题,不是服务器故障
+      status = HttpStatus.BAD_REQUEST;
+      message = t('validation.failed', lang);
     } else {
       // 未知异常:记日志,不把内部细节暴露给前端
       this.logger.error(exception instanceof Error ? exception.stack : String(exception));

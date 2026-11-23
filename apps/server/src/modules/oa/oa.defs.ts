@@ -5,6 +5,7 @@
 //   商法合规部:合同审批单(非业务主链合同)、授权委托
 // 这些单据只走审批、不过账;审批条件字段(请假天数、印章类型等)可在流程配置里使用。
 // ============================================================
+import { halfDays } from '../../core/half-days';
 import { z } from 'zod';
 import { BizException } from '../../common/http';
 import { ATT, contractAttachments, ISSUE_STAGE, LEAVE_BACK_STAGE, POA_ISSUE_STAGE, SIGN_STAGE, TRIP_BACK_STAGE, TRIP_READY_STAGE } from '../docengine/stage-kits';
@@ -14,6 +15,13 @@ import { bizDayEnd, bizDayStart } from '../../core/biz-date';
 const optStr = (max: number) => z.string().trim().max(max).nullish().transform((v) => v || null);
 const reqStr = (max: number) => z.string().trim().min(1).max(max);
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+/**
+ * 日期或日期时间(带时区的 ISO 时间,或 YYYY-MM-DD[ HH:mm])。只给日期时补上默认时刻(开始 09:00、结束 18:00),
+ * 不带时区的按服务器时区(= 业务时区 BIZ_TZ 的默认值)解释
+ */
+const isoDateTime = (defaultTime: string) => z.string().max(40)
+  .transform((v) => (/^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v}T${defaultTime}:00` : v.replace(' ', 'T')))
+  .refine((v) => /^\d{4}-\d{2}-\d{2}T/.test(v) && !Number.isNaN(Date.parse(v)), 'invalid datetime');
 const optDate = isoDate.nullish().transform((v) => v || null);
 const optId = z.string().max(40).nullish().transform((v) => v || null);
 const optInt = (max: number) => z.coerce.number().int().min(0).max(max).nullish().transform((v) => (v === null || v === undefined ? null : v));
@@ -141,14 +149,15 @@ export const leaveRequest: DocDef = {
   model: 'leaveRequest', sections: SECTIONS,
   fields: [
     { key: 'leaveType', labelZh: '假别', labelEn: 'Leave Type', type: 'select', options: LEAVE_TYPES, required: true, section: 'basic', list: true },
-    { key: 'startDate', labelZh: '开始日期', labelEn: 'From', type: 'date', required: true, section: 'basic', list: true },
-    { key: 'endDate', labelZh: '结束日期', labelEn: 'To', type: 'date', required: true, section: 'basic', list: true },
-    { key: 'leaveDays', labelZh: '请假天数', labelEn: 'Days', type: 'number', precision: 1, required: true, section: 'basic', list: true },
+    // 起止精确到时间(半天假);只选日期时开始默认 09:00、结束默认 18:00
+    { key: 'startDate', labelZh: '开始时间', labelEn: 'From', type: 'datetime', defaultTime: '09:00', required: true, section: 'basic', list: true },
+    { key: 'endDate', labelZh: '结束时间', labelEn: 'To', type: 'datetime', defaultTime: '18:00', required: true, section: 'basic', list: true },
+    { key: 'leaveDays', labelZh: '请假天数', labelEn: 'Days', type: 'number', precision: 1, required: true, section: 'basic', list: true, daysFrom: ['startDate', 'endDate'] },
     { key: 'handoverId', labelZh: '工作交接人', labelEn: 'Handover To', type: 'ref', ref: 'user', section: 'biz' },
     { key: 'reason', labelZh: '请假事由', labelEn: 'Reason', type: 'textarea', required: true, section: 'biz', span: 24 },
   ],
   headerSchema: z.object({
-    leaveType: enumOf(LEAVE_TYPES), startDate: isoDate, endDate: isoDate, handoverId: optId, reason: reqStr(1000),
+    leaveType: enumOf(LEAVE_TYPES), startDate: isoDateTime('09:00'), endDate: isoDateTime('18:00'), handoverId: optId, reason: reqStr(1000),
     // 支持半天
     leaveDays: z.coerce.number().min(0.5).max(365).refine((v) => Number.isInteger(v * 2), 'step 0.5'),
   }),
@@ -156,9 +165,9 @@ export const leaveRequest: DocDef = {
   // 审批通过且指定了交接人:请假期间申请人的新待办自动交给交接人(审批代理)
   onApproved: async (db, d) => {
     if (!d.handoverId || d.handoverId === d.ownerId) return;
-    // 请假起止按业务时区的整天(本地 0 点到 24 点)
-    const start = bizDayStart((d.startDate as Date).toISOString().slice(0, 10));
-    const end = bizDayEnd((d.endDate as Date).toISOString().slice(0, 10));
+    // 请假起止精确到时间:代理就从离开那一刻到回来那一刻
+    const start = d.startDate as Date;
+    const end = d.endDate as Date;
     await db.delegation.create({
       data: {
         fromUserId: String(d.ownerId), toUserId: String(d.handoverId), startAt: start, endAt: end,
@@ -167,8 +176,9 @@ export const leaveRequest: DocDef = {
     });
   },
   validate: async (_db, d) => {
-    assertRange(d.startDate, d.endDate);
-    if (Number(d.leaveDays) > daysBetween(d.startDate, d.endDate)) throw new BizException('oa.leaveDays');
+    if ((d.endDate as Date) <= (d.startDate as Date)) throw new BizException('oa.dateRange');
+    // 按半天计:天数不能超过起止时间覆盖的半天数(碰到上午 / 下午各算 0.5)
+    if (Number(d.leaveDays) > halfDays(d.startDate as Date, d.endDate as Date)) throw new BizException('oa.leaveDays');
     if (d.handoverId && d.handoverId === d.ownerId) throw new BizException('oa.handoverSelf');
   },
   conditionFields: [{ key: 'leaveDays', nameZh: '请假天数', nameEn: 'Leave days' }, { key: 'leaveType', nameZh: '假别', nameEn: 'Leave type' }],
@@ -184,19 +194,20 @@ export const overseasTrip: DocDef = {
   model: 'overseasTrip', sections: SECTIONS, amountFromHeader: true,
   fields: [
     { key: 'countries', labelZh: '出访国家 / 地区', labelEn: 'Countries', type: 'text', required: true, section: 'basic', span: 12, list: true },
-    { key: 'startDate', labelZh: '出发日期', labelEn: 'Departure', type: 'date', required: true, section: 'basic', list: true },
-    { key: 'endDate', labelZh: '返回日期', labelEn: 'Return', type: 'date', required: true, section: 'basic' },
-    { key: 'tripDays', labelZh: '在外天数', labelEn: 'Days', type: 'number', precision: 0, readonly: true, section: 'basic', list: true },
+    // 与请假同一套时间逻辑:起止精确到时间,天数按日历天、以中午 12:00 分半天(core/half-days.ts)
+    { key: 'startDate', labelZh: '出发时间', labelEn: 'Departure', type: 'datetime', defaultTime: '09:00', required: true, section: 'basic', list: true },
+    { key: 'endDate', labelZh: '返回时间', labelEn: 'Return', type: 'datetime', defaultTime: '18:00', required: true, section: 'basic' },
+    { key: 'tripDays', labelZh: '在外天数', labelEn: 'Days', type: 'number', precision: 1, readonly: true, section: 'basic', list: true },
     { key: 'inviter', labelZh: '邀请单位', labelEn: 'Inviting Party', type: 'text', section: 'biz', span: 12 },
     { key: 'companions', labelZh: '随行人员', labelEn: 'Companions', type: 'text', section: 'biz', span: 12 },
     { key: 'purpose', labelZh: '出访任务', labelEn: 'Purpose', type: 'textarea', required: true, section: 'biz', span: 24 },
   ],
   headerSchema: z.object({
-    countries: reqStr(200), startDate: isoDate, endDate: isoDate, inviter: optStr(200), companions: optStr(300), purpose: reqStr(1000),
+    countries: reqStr(200), startDate: isoDateTime('09:00'), endDate: isoDateTime('18:00'), inviter: optStr(200), companions: optStr(300), purpose: reqStr(1000),
   }),
-  computeHeader: async (_db, h) => ({ tripDays: Math.max(0, daysBetween(h.startDate, h.endDate)) }),
+  computeHeader: async (_db, h) => ({ tripDays: h.startDate instanceof Date && h.endDate instanceof Date ? halfDays(h.startDate, h.endDate) : 0 }),
   title: (d) => `出访 ${d.countries}`,
-  validate: async (_db, d) => assertRange(d.startDate, d.endDate),
+  validate: async (_db, d) => { if ((d.endDate as Date) <= (d.startDate as Date)) throw new BizException('oa.dateRange'); },
   conditionFields: [{ key: 'tripDays', nameZh: '在外天数', nameEn: 'Days abroad' }],
   stages: [TRIP_READY_STAGE, TRIP_BACK_STAGE], attachmentTypes: [ATT.invitation, ATT.travelDocs],
   app: app('GlobalOutlined', '#eb2f96', 5),

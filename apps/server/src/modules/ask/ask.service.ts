@@ -126,7 +126,7 @@ export class AskService {
       for (const f of def.fields) {
         if (f.ref?.startsWith('doc:') || f.type === 'textarea' || f.type === 'boolean') continue;
         if (columns.some((c) => c.key === f.key)) continue;
-        const type: ColType = f.type === 'money' || f.type === 'number' ? 'number' : f.type === 'date' ? 'date' : f.type === 'select' ? 'select' : f.type === 'ref' ? 'ref' : 'text';
+        const type: ColType = f.type === 'money' || f.type === 'number' ? 'number' : (f.type === 'date' || f.type === 'datetime') ? 'date' : f.type === 'select' ? 'select' : f.type === 'ref' ? 'ref' : 'text';
         columns.push(col(f.key, f.labelZh, f.labelEn, type, f.ref, f.options));
       }
       out.push({

@@ -340,7 +340,10 @@ try:
     ok(submit(T[xn], "leave_request", lv))
     approve_all("leave_request", lv)
     dls = [x for x in ok(call("GET", "/workflow/delegations", T[xn])) if x.get("sourceId") == lv]
-    check("请假通过后生成 申请人→交接人 的代理,且当前生效", len(dls) == 1 and dls[0]["toUserId"] == Y and dls[0]["effective"], dls)
+    # 请假起止精确到时间:只填日期时从开始当天 09:00 到结束当天 18:00,代理时段与请假时段一致(不再按整天零点生效)
+    lvd = ok(call("GET", f"/biz/leave_request/{lv}", T[xn]))
+    check("请假通过后生成 申请人→交接人 的代理,时段与请假起止一致", len(dls) == 1 and dls[0]["toUserId"] == Y
+          and dls[0]["startAt"][:16] == str(lvd["startDate"])[:16] and dls[0]["endAt"][:16] == str(lvd["endDate"])[:16], (dls, lvd.get("startDate"), lvd.get("endDate")))
     for x in dls:
         ok(call("DELETE", f"/workflow/delegations/{x['id']}", T[xn]))
 

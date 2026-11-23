@@ -7,6 +7,7 @@
 //   员工证件                   hr:employee:manage;本人可查看自己的
 //   通讯录                     所有登录用户(不含银行账户等敏感信息)
 // ============================================================
+import { NotifyStreamService } from '../collab/collab.module';
 import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
@@ -187,7 +188,7 @@ export class PositionController {
 
 @Controller('iam/directory')
 export class DirectoryController {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly stream: NotifyStreamService) {}
 
   /** 通讯录:组织树 + 在职人员(姓名、部门、岗位、电话、邮箱) */
   @Get()
@@ -215,8 +216,12 @@ export class DirectoryController {
     const people = users.filter((u) => !u.roles.length || u.roles.some((r) => !SYSTEM_ROLES.includes(r.role.code)));
     return {
       orgs,
-      users: people.map(({ partTimeDepts, positions, roles: _r, ...x }) => ({
+      // 工作状态只对真实在线(登录且开着页面)的人返回;没返回状态 = 此人没上线
+      users: people.map(({ partTimeDepts, positions, roles: _r, workStatus, workStatusNote, ...x }) => ({
         ...x,
+        online: this.stream.isOnline(x.id),
+        workStatus: this.stream.isOnline(x.id) ? workStatus : null,
+        workStatusNote: this.stream.isOnline(x.id) ? workStatusNote : null,
         partTimeDeptIds: partTimeDepts.map((p) => p.deptId),
         positions: positions.map((p) => ({ ...p.position, isPrimary: p.isPrimary })).sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary)),
       })),

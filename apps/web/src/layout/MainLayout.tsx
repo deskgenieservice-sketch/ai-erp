@@ -3,7 +3,7 @@
 import {
   AppstoreOutlined, BankOutlined, DownOutlined, EditOutlined, GlobalOutlined, KeyOutlined, LogoutOutlined, QuestionCircleOutlined, UserOutlined,
 } from '@ant-design/icons';
-import { App, Avatar, Dropdown, Layout, Spin, Tooltip, Watermark } from 'antd';
+import { App, Dropdown, Layout, Spin, Tooltip, Watermark } from 'antd';
 import { Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Outlet, useNavigate } from 'react-router';
@@ -19,6 +19,7 @@ import { IncomingCall } from './IncomingCall';
 import { NotificationBell } from './NotificationBell';
 import { SideNav } from './SideNav';
 import { STATUS_COLOR, StatusAvatar, WORK_STATUSES } from '../components/WorkStatus';
+import { UserAvatar } from '../components/UserAvatar';
 import { TabsBar, TabsProvider } from './tabs';
 
 const { Header, Content } = Layout;
@@ -125,7 +126,7 @@ export default function MainLayout() {
           >
             <span className="flex items-center gap-2 cursor-pointer">
               <StatusAvatar status={me?.workStatus} note={me?.workStatusNote} size={30}>
-                <Avatar size={30} style={{ background: 'rgba(255,255,255,.25)', color: fg }}>{pickName(me).slice(0, 1)}</Avatar>
+                <UserAvatar userId={me?.id} name={pickName(me)} size={30} style={{ background: 'rgba(255,255,255,.25)', color: fg }} />
               </StatusAvatar>
               <span className="hidden sm:inline">{pickName(me)}</span>
               <DownOutlined style={{ fontSize: 10 }} />

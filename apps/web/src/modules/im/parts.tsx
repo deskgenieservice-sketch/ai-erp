@@ -1,6 +1,7 @@
 // 内部通信的子组件:消息气泡、新建聊天、成员管理、发送单据
+import { UserAvatar } from '../../components/UserAvatar';
 import { CloseOutlined, MailOutlined, PhoneOutlined, VideoCameraOutlined } from '@ant-design/icons';
-import { Alert, App, Avatar, Button, Dropdown, Empty, Image, Input, Modal, Popconfirm, Select, Spin, Tabs, Tag, Typography, theme } from 'antd';
+import { Alert, App, Button, Dropdown, Empty, Image, Input, Modal, Popconfirm, Select, Spin, Tabs, Tag, Typography, theme } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -11,7 +12,7 @@ import { pickName } from '../../utils/format';
 import { useMasterdata, userLabel } from '../../utils/masterdata';
 import { DOC_ROUTES } from '..';
 import { fileIconOf, getFileLink, peekFileLink } from './fileLink';
-import { Conv, firstChar, fmtSize, Member, Msg, QuoteInfo, RECALL_MS } from './types';
+import { Conv, fmtSize, Member, Msg, QuoteInfo, RECALL_MS } from './types';
 
 const CJK_RE = /[\u3400-\u9fff]/;
 
@@ -204,7 +205,7 @@ export function MessageBubble({ m, mine, showName, onRecall, canDeleteAll, onHid
 
   return (
     <div className={`group flex gap-2 my-2 ${mine ? 'flex-row-reverse' : ''}`}>
-      <Avatar size={32} style={{ flexShrink: 0, background: token.colorPrimary }}>{firstChar(name)}</Avatar>
+      <UserAvatar userId={m.senderId} name={name} size={32} style={{ background: token.colorPrimary }} />
       <div style={{ maxWidth: '75%' }} className={mine ? 'items-end flex flex-col' : ''}>
         {showName && !mine && <div className="text-xs mb-0.5" style={{ color: token.colorTextTertiary }}>{name}</div>}
         <Dropdown trigger={['contextMenu']} menu={{ items: menuItems }} open={menuOpen} onOpenChange={setMenuOpen}>
@@ -324,7 +325,7 @@ export function MembersModal({ conv, members, open, onClose, onChanged }: { conv
       <div className="erp-plain-list" style={{ maxHeight: 360, overflow: 'auto' }}>
         {members.map((m) => (
           <div key={m.id} className="erp-plain-row flex items-center gap-2">
-            <Avatar size={28}>{firstChar(pickName(m))}</Avatar>
+            <UserAvatar userId={m.id} name={pickName(m)} size={28} />
             <div className="min-w-0 flex-1">
               <div>{pickName(m)} {m.role === 'owner' && <Tag color="gold" className="!ml-1">{t('im.owner')}</Tag>}</div>
               {m.position && <div className="text-xs" style={{ color: 'rgba(0,0,0,.45)' }}>{m.position}</div>}

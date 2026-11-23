@@ -158,7 +158,7 @@ check("请假超 3 天经总经理", who == ["lisi", "zhoushi"], who)
 status, _ = call("POST", "/biz/leave_request", T["zhangsan"], {**ok(call("GET", "/biz/leave_request/defaults", T["zhangsan"])), "leaveType": "sick", "startDate": "2026-12-01", "endDate": "2026-12-01", "leaveDays": 0.3, "reason": "x"})
 check("请假天数须为 0.5 的倍数", status == 400)
 ot, who = flow("overseas_trip", "zhangsan", {"currency": "CNY", "totalAmount": 38000, "countries": "加纳、几内亚", "startDate": "2026-12-03", "endDate": "2026-12-16", "purpose": "市场考察"})
-check("出国在外天数自动计算 = 14,经负责人 → 财务 → 总经理", get("overseas_trip", ot)["tripDays"] == 14 and who[0] == "lisi" and who[-1] == "zhoushi" and len(who) == 3, (get("overseas_trip", ot)["tripDays"], who))
+check("出国在外天数自动计算 = 14,经负责人 → 财务 → 总经理", float(get("overseas_trip", ot)["tripDays"]) == 14 and who[0] == "lisi" and who[-1] == "zhoushi" and len(who) == 3, (get("overseas_trip", ot)["tripDays"], who))
 _, who = flow("hiring_request", "zhangsan", {"position": "测量员", "headcount": 2, "employmentType": "local", "nationality": "local", "projectId": projects["PJ20260001"]["id"], "reason": "现场测量"})
 check("用工审批经部门负责人 + 总经理", who == ["lisi", "zhoushi"], who)
 

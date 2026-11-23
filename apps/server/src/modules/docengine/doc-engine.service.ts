@@ -195,7 +195,7 @@ export class DocEngineService {
     let updated = doc;
     if ((st.store ?? 'doc') === 'doc' && Object.keys(parsed).length) {
       const data: Record<string, unknown> = { ...parsed };
-      for (const f of st.fields ?? []) if (f.type === 'date' && f.key in data) data[f.key] = data[f.key] ? new Date(String(data[f.key])) : null;
+      for (const f of st.fields ?? []) if ((f.type === 'date' || f.type === 'datetime') && f.key in data) data[f.key] = data[f.key] ? new Date(String(data[f.key])) : null;
       await this.delegate(def, tx).update({ where: { id }, data });
       updated = (await this.load(def, id, tx))!;
     }
@@ -294,7 +294,7 @@ export class DocEngineService {
       d.findMany({ where, orderBy: { createdAt: 'desc' }, skip: (q.page - 1) * q.pageSize, take: q.pageSize }),
     ]);
     const fp = await this.fieldPerms.forUser(user);
-    return { total, items: rows.map((r) => fp.mask(def.code, this.serialize(r))) };
+    return { total, items: rows.map((r) => fp.mask(def.code, this.serialize(r, def))) };
   }
 
   async defaults(def: DocDef, user: AuthUser) {
@@ -327,7 +327,7 @@ export class DocEngineService {
     const pushable = doc.status === 'approved' && linesOn(def, doc) && (!def.pushRequires || !(await this.flowIncludes(def, id, def.pushRequires)) || (await this.docEvents.reached(this.prisma, def.code, id, def.pushRequires)));
     const isOwner = doc.createdById === user.id;
     const canCreate = hasPerm(user, `${def.perm}:create`);
-    const out = fp.mask(def.code, this.serialize(doc));
+    const out = fp.mask(def.code, this.serialize(doc, def));
     // 上游单据引用:附带单据号便于显示与跳转
     const refDocs: Record<string, { docType: string; id: string; docNo: string }> = {};
     for (const f of def.fields) {
@@ -361,12 +361,14 @@ export class DocEngineService {
   }
 
   /** Decimal / Date 转成前端友好的格式 */
-  private serialize(row: Record<string, unknown>): Record<string, unknown> {
+  private serialize(row: Record<string, unknown>, def?: DocDef): Record<string, unknown> {
     const out: Record<string, unknown> = {};
+    // 单据上的 datetime 字段(如请假起止)保留完整时间
+    const dt = def ? new Set(def.fields.filter((f) => f.type === 'datetime').map((f) => f.key)) : null;
     for (const [k, v] of Object.entries(row)) {
       if (v instanceof Prisma.Decimal) out[k] = v.toString();
       // 业务日期(数据库 @db.Date)输出 YYYY-MM-DD;时间戳类字段保留完整时间
-      else if (v instanceof Date && !TIMESTAMP_FIELDS.has(k)) out[k] = v.toISOString().slice(0, 10);
+      else if (v instanceof Date && !TIMESTAMP_FIELDS.has(k) && !dt?.has(k)) out[k] = v.toISOString().slice(0, 10);
       else out[k] = v;
     }
     return out;
@@ -399,14 +401,14 @@ export class DocEngineService {
   private async build(def: DocDef, db: Db, body: unknown, fp: UserFieldPerms, old?: DocRecord, pushed?: { header: Record<string, unknown>; lines: Record<string, unknown>[] }, lenient = false) {
     const bodyObj = (body ?? {}) as Record<string, unknown>;
     const restricted = fp.forResource(def.code);
-    const oldS = old ? this.serialize(old) : pushed?.header;
+    const oldS = old ? this.serialize(old, def) : pushed?.header;
     const merged: Record<string, unknown> = { ...bodyObj };
     for (const f of Object.keys(restricted)) if (f !== 'lines') merged[f] = oldS ? oldS[f] : undefined;
     // 只读的单据引用(如来源合同 / 订单 / 计划):新建下推时取服务端按来源算出的值,修改时保留原值,前端传的一律忽略
     if (!lenient) {
       for (const f of def.fields) {
         if (!f.readonly || !f.ref?.startsWith('doc:')) continue;
-        merged[f.key] = old ? this.serialize(old)[f.key] ?? null : pushed ? pushed.header[f.key] ?? null : null;
+        merged[f.key] = old ? this.serialize(old, def)[f.key] ?? null : pushed ? pushed.header[f.key] ?? null : null;
       }
     }
     // 明细的来源行只能是下推时带出的(新建)或原单已有的(修改),防止指向其他合同 / 订单的行
@@ -469,7 +471,7 @@ export class DocEngineService {
     }
     // 业务日期字段:字符串 → Date
     for (const f of def.fields) {
-      if (f.type === 'date' && f.key in biz) (biz as Record<string, unknown>)[f.key] = biz[f.key] ? new Date(String(biz[f.key])) : null;
+      if ((f.type === 'date' || f.type === 'datetime') && f.key in biz) (biz as Record<string, unknown>)[f.key] = biz[f.key] ? new Date(String(biz[f.key])) : null;
     }
     // 整单明细派生(可读库,如工资表按档案与本年累计算个税);金额以钩子返回的 qty × price 重算
     if (def.computeLines && lines.length) {
@@ -818,8 +820,10 @@ export class DocEngineService {
 
   /** 修改留痕:表头字段前后值 + 明细行数 / 金额变化 */
   private diff(def: DocDef, old: DocRecord, header: Record<string, unknown>, lines: Record<string, unknown>[]) {
-    const norm = (v: unknown) => (v instanceof Prisma.Decimal ? v.toString() : v instanceof Date ? v.toISOString().slice(0, 10) : v === undefined ? null : v);
-    const o = this.serialize(old);
+    const dt = new Set(def.fields.filter((f) => f.type === 'datetime').map((f) => f.key));
+    // datetime 字段留痕显示到分钟;其余日期只显示日期
+    const norm = (v: unknown, k = '') => (v instanceof Prisma.Decimal ? v.toString() : v instanceof Date ? (dt.has(k) ? v.toISOString() : v.toISOString().slice(0, 10)) : v === undefined ? null : v);
+    const o = this.serialize(old, def);
     const keys: { key: string; label: string }[] = [
       { key: 'docDate', label: '单据日期' }, { key: 'deptId', label: '部门' }, { key: 'ownerId', label: '业务员' }, { key: 'currency', label: '币种' },
       { key: 'remark', label: '内容简介' }, ...def.fields.map((f) => ({ key: f.key, label: f.labelZh })), { key: 'totalAmount', label: '金额' },
@@ -827,8 +831,8 @@ export class DocEngineService {
     const out: { field: string; label: string; from: unknown; to: unknown }[] = [];
     for (const k of keys) {
       if (!(k.key in header)) continue;
-      const a = norm(o[k.key]);
-      const b = norm(header[k.key]);
+      const a = norm(o[k.key], k.key);
+      const b = norm(header[k.key], k.key);
       const same = typeof a === 'string' && typeof b === 'string' && !Number.isNaN(Number(a)) && !Number.isNaN(Number(b)) && a !== '' && b !== '' ? Number(a) === Number(b) : String(a ?? '') === String(b ?? '');
       if (!same) out.push({ field: k.key, label: k.label, from: a, to: b });
     }

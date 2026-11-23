@@ -121,6 +121,7 @@ export class AiFillService {
   private describe(f: FieldMeta) {
     const hint: Record<string, string> = {
       text: '文本', textarea: '文本', number: '数字', money: '金额数字', date: '日期 YYYY-MM-DD', boolean: 'true/false',
+      datetime: '日期时间 YYYY-MM-DD HH:mm(24 小时制;原文只说了日期、没说时刻的,开始填 09:00、结束填 18:00;只说上午的填 09:00–12:00,只说下午的填 13:00–18:00)',
     };
     if (f.type === 'select') return `${f.key}(${f.labelZh}):选项值之一 [${(f.options ?? []).map((o) => `${o.value}=${o.labelZh}`).join(', ')}]`;
     if (f.type === 'ref') {
@@ -150,6 +151,8 @@ export class AiFillService {
       `你是企业 ERP 的填单助手。根据用户提供的信息填写「${def.nameZh}${stage ? ` - ${stage.nameZh}` : ''}」,只输出一个 JSON 对象,不要解释:`,
       `{"header":{字段:值},${lineFields.length ? '"lines":[{字段:值}],' : ''}"evidence":{字段:"原文依据,不超过 40 字"},"confidence":{字段:0到1的把握程度}${lineFields.length ? ',"total":原文写明的总金额数字或null' : ''}}`,
       '规则:只填原文里有依据的字段,没有依据的不要出现(不要猜);日期 YYYY-MM-DD;金额、数量只填数字;下拉字段填选项值;引用字段填原文中的名称或编号。',
+      '例外:①说明类文字字段(事由、原因、用途、目的、任务、说明、内容简介等),用户要求代写、或对话里已有足够信息时,根据已知内容简要代写(一句话,不超过 30 字,不要编造原文没有的事实),evidence 写「代写」;②能由已知内容直接推算的可以填(天数按日历天:结束日期 − 开始日期 + 1,开始在中午 12 点及以后减 0.5,结束在中午 12 点及以前减 0.5,最少 0.5),evidence 写「推算」。',
+      '用户消息里「已填内容」是表单当前的值,仅作上下文,不要重复输出这些字段;只输出需要新填或用户明确要求修改的字段。',
       `今天是 ${bizToday()}。`,
       '表头字段:',
       ...headerFields.map((f) => `- ${this.describe(f)}`),

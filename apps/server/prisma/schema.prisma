@@ -100,6 +100,16 @@ model User {
   positions        UserPosition[]     @relation("UserPositionUser")
   documents        EmployeeDocument[] @relation("EmployeeDocUser")
   bankCards        UserBankCard[]     @relation("UserBankCardUser")
+  avatar           UserAvatar?
+}
+
+/// 头像(个人设置里上传;没有则界面显示姓名首字)。图片在前端裁成正方形压缩到 256px,这里只存小图
+model UserAvatar {
+  userId    String   @id
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  data      Bytes
+  mime      String
+  updatedAt DateTime @updatedAt
 }
 
 /// 员工个人收款银行卡:报销 / 借款 / 差旅 / 工资付到哪张卡。
@@ -1895,8 +1905,8 @@ model LeaveRequest {
   createdById  String
   wfInstanceId String?
   leaveType    String // annual 年假 / personal 事假 / sick 病假 / marriage 婚假 / maternity 产假 / bereavement 丧假 / compensatory 调休 / home 探亲假
-  startDate    DateTime @db.Date
-  endDate      DateTime @db.Date
+  startDate    DateTime // 精确到分钟(半天假);只选日期时开始 09:00、结束 18:00
+  endDate      DateTime
   leaveDays    Decimal  @db.Decimal(5, 1)
   handoverId   String? // 工作交接人
   reason       String
@@ -1922,9 +1932,9 @@ model OverseasTrip {
   createdById  String
   wfInstanceId String?
   countries    String
-  startDate    DateTime @db.Date
-  endDate      DateTime @db.Date
-  tripDays     Int      @default(0)
+  startDate    DateTime // 与请假一致:精确到分钟
+  endDate      DateTime
+  tripDays     Decimal  @default(0) @db.Decimal(5, 1) // 按半天计
   purpose      String
   companions   String? // 随行人员
   inviter      String? // 邀请单位

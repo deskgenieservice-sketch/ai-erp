@@ -14,9 +14,13 @@ import {
 import type { FormInstance } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import dayjs from 'dayjs';
+import { halfDays } from '../../utils/halfDays';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
-import { api, ApiError, download } from '../../api/client';
+import { api, ApiError, download, uploadFiles } from '../../api/client';
+import type { AiField, AiFillResult } from './aiFill';
+import type { FillReport } from '../../layout/pageContext';
 import { ApprovalTimeline } from '../../components/ApprovalTimeline';
 import { ApprovePanel } from '../../components/ApprovePanel';
 import { AttachmentGroups } from '../../components/AttachmentGroups';
@@ -306,10 +310,12 @@ export default function BizFormPage() {
   };
 
   /** 把 AI 抽屉里勾选的结果填进表单,并标「待核对」 */
-  const applyAi = (p: AiApplyPayload) => {
-    if (!meta) return;
+  const applyAi = (p: AiApplyPayload, opts: { silent?: boolean } = {}): string[] => {
+    if (!meta) return [];
     const editable = (key: string) => fp[key] !== 'hidden' && fp[key] !== 'readonly';
     const okHeader = new Set(allFields.filter((f) => !f.readonly && !f.ref?.startsWith('doc:') && editable(f.key)).map((f) => f.key));
+    // 「内容简介 / 备注」是每张单据都有的公共字段,不在 meta.fields 里,AI 填的说明放这里
+    if (editable('remark')) okHeader.add('remark');
     const okLine = new Set(meta.lineColumns.filter((c) => !c.readonly && editable(c.key)).map((c) => c.key));
     const hv: Record<string, unknown> = {};
     const skipped: string[] = [];
@@ -329,9 +335,11 @@ export default function BizFormPage() {
     }
     if (added.length) setLines((ls) => [...ls.filter((l) => !isBlank(l)), ...added]);
     setAiMarks((m) => ({ header: { ...m.header, ...Object.fromEntries(Object.keys(hv).map((k) => [k, false])) }, lines: { ...m.lines, ...lineMarks } }));
+    setComputeTick((n) => n + 1); // AI 填入后重新试算派生金额
+    // 对话式填报由 AI 助手在对话里报告结果并追问,这里不再弹提示
+    if (opts.silent) return skipped;
     message.success(t('p5.ai.applied', { n: Object.keys(hv).length + added.length }));
     if (skipped.length) message.warning(t('p5.ai.skipped', { fields: skipped.join('、') }));
-    setComputeTick((n) => n + 1); // AI 填入后重新试算派生金额
     // 提醒人工补充:必填但仍空着的字段标红,并告诉 AI 助手
     setTimeout(() => {
       const miss = missingFields();
@@ -341,6 +349,61 @@ export default function BizFormPage() {
         form.validateFields(miss.filter((m) => m.key).map((m) => m.key!)).catch(() => undefined);
       }
     }, 50);
+    return skipped;
+  };
+
+  /**
+   * 天数字段(daysFrom):起止日期都有时自动填「结束 − 开始 + 1」。
+   * 只在天数为空、或仍是上次自动算出的值时才改,用户手改过(如 1.5 天)就不覆盖。
+   */
+  const autoDaysRef = useRef<Record<string, number>>({});
+  const autoDays = (changedKeys: string[]) => {
+    for (const f of allFields) {
+      if (!f.daysFrom || !f.daysFrom.some((k) => changedKeys.includes(k))) continue;
+      const [a, b] = f.daysFrom.map((k) => form.getFieldValue(k));
+      if (!a || !b) continue;
+      // 起止带时间(datetime)按半天计;纯日期按日历天
+      const src = allFields.find((x) => x.key === f.daysFrom![0]);
+      const n = src?.type === 'datetime' ? halfDays(a, b) : dayjs(b).startOf('day').diff(dayjs(a).startOf('day'), 'day') + 1;
+      if (n < 0.5) continue;
+      const cur = form.getFieldValue(f.key);
+      if (cur === undefined || cur === null || cur === '' || cur === autoDaysRef.current[f.key]) {
+        form.setFieldValue(f.key, n);
+        autoDaysRef.current[f.key] = n;
+      }
+    }
+  };
+
+  /** 对话式填报:识别 → 直接填入「识别确定」的字段(标黄待核对)→ 报告还缺什么、哪些要用户选 */
+  const autoFill = async (files: File[], text: string, opts: { onlyEmpty?: boolean } = {}): Promise<FillReport> => {
+    const r = await uploadFiles<AiFillResult>('/ai/fill', files, { docType, ...(text.trim() ? { text: text.trim() } : {}) });
+    // 追问后的补充回答只填还空着的项,不推翻已填的(如回答「回国探亲」不该把假别从年假改成探亲假)
+    const cur = form.getFieldsValue(true) as Record<string, unknown>;
+    const isEmpty = (v: unknown) => v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length);
+    const ok = (f: AiField) => f.status === 'filled' && f.value !== null && f.value !== undefined && f.value !== ''
+      && (!opts.onlyEmpty || isEmpty(cur[f.key]));
+    // 可由起止自动算的天数(daysFrom)不用 AI 给的值,填完日期后按规则重算,口径统一
+    const derived = new Set(allFields.filter((x) => x.daysFrom).map((x) => x.key));
+    const header = r.header.filter(ok).filter((f) => !derived.has(f.key)).map((f) => ({ key: f.key, value: f.value }));
+    const lines = r.lines.map((row) => Object.fromEntries(row.filter(ok).map((f) => [f.key, f.value]))).filter((o) => Object.keys(o).length);
+    const skipped = header.length || lines.length ? applyAi({ header, lines }, { silent: true }) : [];
+    autoDays(header.map((h) => h.key));
+    await new Promise((res) => setTimeout(res, 80)); // 等表单值与明细落定再查缺项
+    const miss = missingFields();
+    if (miss.length) form.validateFields(miss.filter((m) => m.key).map((m) => m.key!)).catch(() => undefined);
+    return {
+      filled: [
+        ...r.header.filter(ok).filter((f) => !derived.has(f.key) && !skipped.includes(f.label)).map((f) => `${f.label}:${f.display ?? String(f.value)}`),
+        // 自动算的天数报表单里的实际值(按半天规则算出的),不报 AI 自己给的数
+        ...allFields.filter((x) => derived.has(x.key) && form.getFieldValue(x.key) !== undefined && form.getFieldValue(x.key) !== null && form.getFieldValue(x.key) !== '')
+          .map((x) => `${pickName({ nameZh: x.labelZh, nameEn: x.labelEn })}:${form.getFieldValue(x.key)}`),
+      ],
+      lines: lines.length,
+      ambiguous: r.header.filter((f) => f.status === 'ambiguous').map((f) => ({ label: f.label, options: (f.candidates ?? []).map((c) => c.label).slice(0, 5) })),
+      missing: miss.map((m) => m.label),
+      skipped,
+      warnings: r.warnings ?? [],
+    };
   };
 
   /** 必填但还空着的表头字段与明细单元格(按当前显示条件) */
@@ -423,6 +486,7 @@ export default function BizFormPage() {
       title: `${name}${doc.docNo ? ` ${doc.docNo}` : ''}${editing ? `(${isNew ? t('aia.ctxNew') : t('aia.ctxEditing')})` : ''}`,
       docType, fillable: editing,
       openFill: (files, text) => { setAiInit({ files: files ?? [], text: text ?? '', seq: Date.now() }); setAiOpen(true); },
+      autoFill,
       missing: () => missingFields().map((m) => m.label),
       lastFill: lastFill ?? undefined,
       summary: () => {
@@ -742,7 +806,7 @@ export default function BizFormPage() {
 
       {/* 一张单据一整页:表单(含明细与明细附件)→ 附件 → 审批记录;修改记录 / 沟通 / 关联单据放在最底部 */}
       <div className="mt-2">
-      <Form form={form} disabled={!editing} onValuesChange={(changed) => { dirtyRef.current = true; setAiMarks((m) => confirmHeaderKeys(m, Object.keys(changed))); setComputeTick((n) => n + 1); }} labelCol={{ flex: '118px' }} labelAlign="left" labelWrap colon={false} className="erp-doc-form">
+      <Form form={form} disabled={!editing} onValuesChange={(changed) => { dirtyRef.current = true; autoDays(Object.keys(changed)); setAiMarks((m) => confirmHeaderKeys(m, Object.keys(changed))); setComputeTick((n) => n + 1); }} labelCol={{ flex: '118px' }} labelAlign="left" labelWrap colon={false} className="erp-doc-form">
         {meta.sections.map((s) => (
           <DocSection key={s.key} title={pickName({ nameZh: s.titleZh, nameEn: s.titleEn })}>
             <Row gutter={16}>

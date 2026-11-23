@@ -4,6 +4,8 @@ const pack = {
   'zh-CN': {
     me: {
       title: '个人设置',
+      avatar: '头像', avatarUpload: '上传头像', avatarChange: '更换头像', avatarReset: '恢复默认头像', avatarResetTip: '恢复为姓名首字头像?',
+      avatarTip: '支持 JPG / PNG / WebP,会自动居中裁成正方形;不上传则显示姓名首字', avatarType: '请选择 JPG、PNG 或 WebP 图片', avatarTooBig: '图片不能超过 10MB',
       tabBasic: '基本信息', tabCards: '银行卡', tabSecurity: '账号安全', tabSignature: '我的签名', tabDelegation: '审批代理',
       tabDocuments: '我的证件', tabNotify: '通知与语言',
       username: '账号', usernameTip: '登录用;重名时靠账号区分,如需修改请联系管理员', name: '姓名', dept: '部门', position: '岗位', roles: '角色',
@@ -43,6 +45,8 @@ const pack = {
   'en-US': {
     me: {
       title: 'My Settings',
+      avatar: 'Avatar', avatarUpload: 'Upload photo', avatarChange: 'Change photo', avatarReset: 'Use default', avatarResetTip: 'Go back to the initial-letter avatar?',
+      avatarTip: 'JPG / PNG / WebP, cropped to a centered square automatically; without a photo your initial is shown', avatarType: 'Choose a JPG, PNG or WebP image', avatarTooBig: 'Images must be under 10 MB',
       tabBasic: 'Profile', tabCards: 'Bank Cards', tabSecurity: 'Security', tabSignature: 'Signature', tabDelegation: 'Delegation',
       tabDocuments: 'My Documents', tabNotify: 'Notifications',
       username: 'Account', usernameTip: 'Used to sign in and to tell people with the same name apart; ask an admin to change it', name: 'Name', dept: 'Department', position: 'Position', roles: 'Roles',

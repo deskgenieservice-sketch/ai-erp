@@ -60,6 +60,7 @@ export function FieldText({ f, value, md, refDoc }: { f: FieldMeta; value: unkno
   if (f.ref === 'userBankCard') return <BankCardText id={String(value)} />;
   if (f.ref) return <span>{refLabel(md, f.ref, value)}</span>;
   if (f.type === 'boolean') return <span>{value ? i18n.t('common.yes') : i18n.t('common.no')}</span>;
+  if (f.type === 'datetime') return <span>{dayjs(String(value)).isValid() ? dayjs(String(value)).format('YYYY-MM-DD HH:mm') : String(value)}</span>;
   if (f.type === 'money') return <span>{money(value)}</span>;
   if (f.type === 'number') return <span>{Number(value).toLocaleString('en-US', { maximumFractionDigits: f.precision ?? 4 })}</span>;
   if (f.type === 'select') {
@@ -116,6 +117,15 @@ export function FieldInput({ f, md, value, onChange, disabled, size, status, pla
       return <Switch disabled={common.disabled} checked={Boolean(value)} onChange={(v) => onChange?.(v)} checkedChildren={t('common.yes')} unCheckedChildren={t('common.no')} />;
     case 'date':
       return <DatePicker {...common} value={value ? dayjs(String(value)) : null} onChange={(d) => onChange?.(d ? d.format('YYYY-MM-DD') : null)} />;
+    case 'datetime':
+      // 精确到分钟(半小时一档);只选日期时用字段的默认时刻(如开始 09:00、结束 18:00);提交带时区的 ISO 时间
+      return (
+        <DatePicker
+          {...common} format="YYYY-MM-DD HH:mm" needConfirm={false}
+          showTime={{ format: 'HH:mm', minuteStep: 30, defaultOpenValue: dayjs(f.defaultTime ?? '09:00', 'HH:mm') }}
+          value={value ? dayjs(String(value)) : null} onChange={(d) => onChange?.(d ? d.second(0).format() : null)}
+        />
+      );
     case 'number':
     case 'money':
       return (

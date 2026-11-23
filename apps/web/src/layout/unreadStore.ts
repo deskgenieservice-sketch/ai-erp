@@ -3,15 +3,16 @@
 import { useSyncExternalStore } from 'react';
 import { api } from '../api/client';
 
-export interface UnreadState { total: number; im: number; tick: number; sseOk: boolean }
+/** presence:服务端在线 / 工作状态版本号,变了就刷新通讯录里的状态 */
+export interface UnreadState { total: number; im: number; tick: number; sseOk: boolean; presence: number }
 
-let state: UnreadState = { total: 0, im: 0, tick: 0, sseOk: false };
+let state: UnreadState = { total: 0, im: 0, tick: 0, sseOk: false, presence: 0 };
 const listeners = new Set<() => void>();
 
 const emit = () => listeners.forEach((l) => l());
 
-export function publishUnread(d: { total?: number; im?: number }) {
-  state = { ...state, total: d.total ?? state.total, im: d.im ?? state.im, tick: state.tick + 1 };
+export function publishUnread(d: { total?: number; im?: number; presence?: number }) {
+  state = { ...state, total: d.total ?? state.total, im: d.im ?? state.im, tick: state.tick + 1, presence: d.presence ?? state.presence };
   emit();
 }
 

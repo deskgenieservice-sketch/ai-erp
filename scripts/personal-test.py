@@ -88,7 +88,8 @@ try:
     check("/auth/me 带出工作状态", me["workStatus"] == "meeting" and me["workStatusNote"] == "下午 3 点回来", me.get("workStatus"))
     d = ok(call("GET", "/iam/directory", T["lisi"]))
     zs = next((u for u in d["users"] if u["id"] == ZS), {})
-    check("同事在通讯录里看到状态与备注", zs.get("workStatus") == "meeting" and zs.get("workStatusNote") == "下午 3 点回来", zs)
+    # 只有真实在线(开着页面)才显示状态;张三此时没连推送通道,所以不显示(在线时的显示见 presence-test)
+    check("张三没开页面:同事在通讯录里看不到他的状态", zs.get("online") is False and zs.get("workStatus") is None, zs)
     check("通讯录仍不含银行卡等敏感字段", "bankAccount" not in zs and "bankCards" not in zs)
     check("非法状态 → 400", call("PUT", "/me/status", T["zhangsan"], {"workStatus": "sleeping"})[0] == 400)
 

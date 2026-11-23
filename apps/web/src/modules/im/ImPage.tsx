@@ -2,7 +2,7 @@
 // 通讯录里点某个人 = 发起(或取回已有的)单聊并在右栏打开
 // 实时:复用顶栏角标那条 SSE(layout/unreadStore),收到推送就刷新;没有 SSE 时每 15 秒轮询
 import { ArrowLeftOutlined, CloseOutlined, DownOutlined, EllipsisOutlined, FileAddOutlined, FileOutlined, MailOutlined, PhoneOutlined, PlusCircleOutlined, PlusOutlined, ScissorOutlined, SearchOutlined, SmileOutlined, TeamOutlined, VideoCameraOutlined } from '@ant-design/icons';
-import { App, Avatar, Badge, Button, Card, Checkbox, Dropdown, Empty, Grid, Input, Popover, Segmented, Spin, Tag, Tooltip, theme } from 'antd';
+import { App, Badge, Button, Card, Checkbox, Dropdown, Empty, Grid, Input, Popover, Segmented, Spin, Tag, Tooltip, theme } from 'antd';
 import dayjs from 'dayjs';
 import type { TextAreaRef } from 'antd/es/input/TextArea';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -15,12 +15,13 @@ import { pickName } from '../../utils/format';
 import { useApi } from '../../utils/useApi';
 import { ContactList, DirUser } from './ContactList';
 import { StatusAvatar, StatusText } from '../../components/WorkStatus';
+import { UserAvatar } from '../../components/UserAvatar';
 import { EmojiPanel } from './EmojiPanel';
 import { ForwardModal } from './ForwardModal';
 import { MailComposeModal } from './MailComposeModal';
 import { PendingFile, PendingFiles } from './PendingFiles';
 import { MembersModal, MessageBubble, NewChatModal, SendDocModal } from './parts';
-import { Capabilities, Conv, convName, firstChar, listTime, Member, Msg, PAGE } from './types';
+import { Capabilities, Conv, convName, listTime, Member, Msg, PAGE } from './types';
 
 const MAX_PENDING = 9;
 /** 后端单次上限:批量删除 200 条,转发 50 条 */
@@ -150,7 +151,7 @@ export default function ImPage({ defaultTab = 'chats' }: { defaultTab?: 'chats' 
               onClick={() => select(c.id)} onKeyDown={(e) => e.key === 'Enter' && select(c.id)}
             >
               <Badge count={c.unread} size="small" dot={c.muted} overflowCount={99}>
-                <Avatar style={{ background: token.colorPrimary }}>{firstChar(name)}</Avatar>
+                <UserAvatar userId={c.kind === 'direct' ? c.peerId : null} name={name} style={{ background: token.colorPrimary }} />
               </Badge>
               <div className="min-w-0 flex-1">
                 <div className="flex justify-between gap-2">
@@ -200,12 +201,13 @@ export function ChatPane({ conv, caps, signal, mobile, onBack, onRead, onRefresh
   const { token } = theme.useToken();
   const { message, modal } = App.useApp();
   const { me } = useAuth();
-  // 单聊对方的工作状态(通讯录同一份数据;切换会话时重新取,能看到对方刚改的状态)
+  // 单聊对方的工作状态(通讯录同一份数据;对方不在线则不显示;上线 / 下线 / 改状态时实时刷新)
+  const { presence } = useUnread();
   const peer = useApi(
     () => (conv.kind === 'direct' && conv.peerId
       ? api<{ users: DirUser[] }>('/iam/directory').then((d) => d.users.find((u) => u.id === conv.peerId) ?? null)
       : Promise.resolve(null)),
-    [conv.id, conv.peerId],
+    [conv.id, conv.peerId, presence],
   );
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -580,8 +582,8 @@ export function ChatPane({ conv, caps, signal, mobile, onBack, onRead, onRefresh
       <div className="px-3 py-2 flex items-center gap-2" style={{ borderBottom: `1px solid ${token.colorBorderSecondary}` }}>
         {mobile && <Button type="text" icon={<ArrowLeftOutlined />} onClick={onBack} aria-label={t('im.back')} />}
         {conv.kind === 'direct' && peer.data
-          ? <StatusAvatar status={peer.data.workStatus} note={peer.data.workStatusNote}><Avatar style={{ background: token.colorPrimary }}>{firstChar(title)}</Avatar></StatusAvatar>
-          : <Avatar style={{ background: token.colorPrimary }}>{firstChar(title)}</Avatar>}
+          ? <StatusAvatar status={peer.data.workStatus} note={peer.data.workStatusNote}><UserAvatar userId={conv.peerId} name={title} style={{ background: token.colorPrimary }} /></StatusAvatar>
+          : <UserAvatar userId={conv.kind === 'direct' ? conv.peerId : null} name={title} style={{ background: token.colorPrimary }} />}
         <div className="min-w-0 flex-1 flex items-center gap-2">
           <b className="truncate">{title}</b>
           {/* 单聊显示对方工作状态,发消息前就知道对方在不在 */}
