@@ -162,6 +162,8 @@ export interface DocDef {
   progress?: (doc: DocRecord) => ProgressItem[];
   /** 新建默认值 */
   defaults?: (user: AuthUser) => Record<string, unknown>;
+  /** 需要查库的默认值(如取财务设置里的科目),在 defaults 之后合并 */
+  loadDefaults?: (db: Prisma.TransactionClient, user: AuthUser) => Promise<Record<string, unknown>>;
   /** 工作台与业务发起 */
   app: { category: string; icon: string; color: string; sort: number };
   launchGroup?: { code: string; nameZh: string; nameEn: string; color: string };

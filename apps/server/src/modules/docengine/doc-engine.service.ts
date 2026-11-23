@@ -303,6 +303,7 @@ export class DocEngineService {
       docDate: bizToday(), deptId: user.deptId, myDeptIds: user.deptIds, ownerId: user.id,
       currency: 'CNY', rate: 1, status: 'draft', totalAmount: 0, baseAmount: 0, lines: [],
       ...def.defaults?.(user),
+      ...(await def.loadDefaults?.(this.prisma, user)),
     };
   }
 

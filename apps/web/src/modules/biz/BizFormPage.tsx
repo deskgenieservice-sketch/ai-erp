@@ -633,6 +633,8 @@ export default function BizFormPage() {
     }
   }
   const amountIdx = meta.lineColumns.findIndex((c) => c.key === 'amount');
+  // 表格宽度 = 各列宽之和:列多时横向滚动,保持每列宽度不被压缩
+  const linesWidth = cols.reduce((s, c) => s + Number(c.width ?? 140), editing ? 40 : 0);
   const linesTitleHit = meta.linesTitleWhen?.find((x) => String(linesTitleVal ?? doc[x.field] ?? '') === x.equals);
   const linesTitleMeta = linesTitleHit ?? meta.linesTitle;
 
@@ -736,7 +738,7 @@ export default function BizFormPage() {
             <Table<DocLine>
               className="erp-lines" size="small" bordered rowKey="key" dataSource={lines} columns={cols}
               pagination={lines.length > 100 ? { pageSize: 50, size: 'small', showSizeChanger: false, showTotal: (n) => t('li.rows', { n }) } : false}
-              scroll={{ x: 900 }} onRow={(r) => ({ 'data-ai-row': r.key } as React.HTMLAttributes<HTMLElement>)}
+              scroll={{ x: Math.max(900, linesWidth) }} onRow={(r) => ({ 'data-ai-row': r.key } as React.HTMLAttributes<HTMLElement>)}
               rowSelection={editing ? { selectedRowKeys: selected, onChange: (k) => setSelected(k as string[]), columnWidth: 40 } : undefined}
               summary={() => amountIdx < 0 || fp.amount === 'hidden' ? null : (
                 <Table.Summary.Row>

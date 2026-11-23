@@ -1425,6 +1425,7 @@ model TravelClaim {
   wfInstanceId String?
   tripReason   String // 出差事由
   projectId    String?
+  accountCode  String? // 费用科目(会计科目,末级、允许报销);为空时按财务设置的差旅费科目
   tripType     String? // domestic 境内 / overseas 境外
   loanId       String? // 核销的借款单
   loanOffset   Decimal           @default(0) @db.Decimal(18, 2) // 核销借款金额

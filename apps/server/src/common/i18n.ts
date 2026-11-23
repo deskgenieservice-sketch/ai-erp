@@ -87,6 +87,7 @@ const messages: Dict = {
   'oa.leaveDays': { zh: '请假天数不能超过起止日期之间的天数', en: 'Leave days cannot exceed the days between the start and end dates' },
   'oa.handoverSelf': { zh: '工作交接人不能是本人', en: 'The handover person cannot be yourself' },
   'oa.poaTerm': { zh: '授权期限不能超过一年,到期请重新授权', en: 'An authorisation cannot exceed one year; renew it when it expires' },
+  'finance.travelSubject': { zh: '差旅报销须选择可报销的费用科目(会计科目)', en: 'Select a reimbursable expense account for the travel claim' },
   'finance.payreqSubject': { zh: '费用类支付须选择可报销的费用科目(会计科目)', en: 'Select a reimbursable expense account for an expense payment' },
   'trade.fundSourceKind': { zh: '该来源单据不能做此类收付款(保证金退回只能做收款)', en: 'This source cannot be used for this kind of fund bill (deposit refunds are receipts only)' },
   'eng.miOverPlan': { zh: '物料「{item}」超出材料需用计划,剩余可领 {left}', en: 'Item "{item}" exceeds the material plan; {left} left' },

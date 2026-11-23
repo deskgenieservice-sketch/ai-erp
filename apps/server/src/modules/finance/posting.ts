@@ -220,13 +220,13 @@ export const POSTING_RULES: Record<string, PostingRule> = {
     return { date: c.docDate, summary: `通用报销 ${c.reason}`, sourceNo: c.docNo, attachments: c.attachmentCount, groups };
   },
 
-  /** 差旅报销:借 差旅费(工程项目进合同履约成本)  贷 员工借款(核销部分)+ 应付报销款(实付部分) */
+  /** 差旅报销:借 单据上的费用科目(未填按科目设置的差旅费;工程项目进合同履约成本)  贷 员工借款(核销部分)+ 应付报销款(实付部分) */
   travel_claim: async (ctx, id) => {
     const t = await ctx.db.travelClaim.findUnique({ where: { id } });
     if (!t) return null;
     const cur = { currency: t.currency, rate: t.rate };
     const aux = { projectId: t.projectId, employeeId: t.ownerId, deptId: t.deptId };
-    const expense = (await ctx.isEngProject(t.projectId)) ? ctx.account('contractCostOther') : ctx.account('travel');
+    const expense = (await ctx.isEngProject(t.projectId)) ? ctx.account('contractCostOther') : (t.accountCode ?? ctx.account('travel'));
     const lines = [ctx.dr(`差旅 ${t.tripReason}`, expense, t.totalAmount, cur, aux)];
     if (t.loanOffset.gt(0)) lines.push(ctx.cr(`差旅 ${t.tripReason} - 核销借款`, ctx.account('employeeLoan'), t.loanOffset, cur, aux));
     if (t.payAmount.gt(0)) lines.push(ctx.cr(`差旅 ${t.tripReason} - 应付报销款`, ctx.account('employeePayable'), t.payAmount, cur, aux));

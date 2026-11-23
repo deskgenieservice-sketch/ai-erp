@@ -12,6 +12,7 @@ import { lockRow } from '../../core/row-lock';
 import { DocDef, DocRecord, SectionMeta } from '../docengine/doc-def';
 import { ATT, BID_RESULT_STAGE, contractAttachments, INSPECT_STAGE, ISSUE_STAGE, LEAVE_BACK_STAGE, OWNER_CONFIRM_STAGE, OWNER_REPLY_STAGE, PAY_ATTACHMENTS, PAY_STAGE, POA_ISSUE_STAGE, POD_STAGE, RECEIVE_FUND_STAGE, SIGN_STAGE, SUB_CONFIRM_STAGE, TRIP_BACK_STAGE, TRIP_READY_STAGE } from '../docengine/stage-kits';
 import { assetChangePush } from './asset-change.defs';
+import { DEFAULT_ACCOUNT_KEYS } from './posting';
 
 const D = (v: unknown) => new Prisma.Decimal(String(v ?? 0));
 const num = (v: unknown) => Number(v ?? 0);
@@ -32,6 +33,19 @@ async function checkPayBank(db: Prisma.TransactionClient, d: DocRecord) {
   const bank = await db.bankAccount.findUnique({ where: { id: String(d.bankAccountId) } });
   if (!bank || !bank.isActive) throw new BizException('common.notFound', 404);
   if (bank.currency !== d.currency) throw new BizException('finance.bankCurrency', 400, { bank: bank.currency, doc: String(d.currency) });
+}
+
+/** 费用科目校验:末级、允许报销、启用(与通用报销单的科目范围一致) */
+async function checkExpenseAccount(db: Prisma.TransactionClient, code: unknown, errKey: string) {
+  const a = code ? await db.account.findUnique({ where: { code: String(code) } }) : null;
+  if (!a || !a.reimbursable || !a.isLeaf || !a.isActive) throw new BizException(errKey);
+}
+
+/** 财务设置「科目设置」里的差旅费科目(差旅报销单的默认费用科目) */
+async function travelAccountOf(db: Prisma.TransactionClient): Promise<string> {
+  const row = await db.setting.findUnique({ where: { key: 'finance' } });
+  const accounts = ((row?.value ?? {}) as { accounts?: Record<string, string> }).accounts ?? {};
+  return accounts.travel ?? DEFAULT_ACCOUNT_KEYS.travel.code;
 }
 
 // ---------------- 借款单 ----------------
@@ -71,6 +85,7 @@ export const travelClaim: DocDef = {
   fields: [
     { key: 'tripReason', labelZh: '出差事由', labelEn: 'Trip Purpose', type: 'text', required: true, section: 'basic', span: 12, list: true },
     { key: 'projectId', labelZh: '项目(PJ)', labelEn: 'Project (PJ)', type: 'ref', ref: 'project', section: 'basic', list: true },
+    { key: 'accountCode', labelZh: '费用科目', labelEn: 'Expense Account', type: 'ref', ref: 'expenseAccount', required: true, section: 'basic' },
     {
       key: 'tripType', labelZh: '出差类型', labelEn: 'Trip Type', type: 'select', section: 'basic',
       options: [{ value: 'domestic', labelZh: '境内', labelEn: 'Domestic' }, { value: 'overseas', labelZh: '境外', labelEn: 'Overseas' }],
@@ -97,7 +112,7 @@ export const travelClaim: DocDef = {
     { key: 'remark', labelZh: '说明', labelEn: 'Remark', type: 'text', width: 160 },
   ],
   headerSchema: z.object({
-    tripReason: z.string().trim().min(1).max(200), projectId: optId, tripType: optStr(20),
+    tripReason: z.string().trim().min(1).max(200), projectId: optId, accountCode: z.string().trim().min(1).max(40), tripType: optStr(20),
     attachments: z.coerce.number().int().min(0).max(999).default(0),
     loanId: optId, loanOffset: money,
   }),
@@ -119,8 +134,10 @@ export const travelClaim: DocDef = {
   },
   // 实付 = 报销合计 − 核销借款
   computeHeader: async (_db, h, total) => ({ payAmount: total.sub(D(h.loanOffset)) }),
+  loadDefaults: async (db) => ({ accountCode: await travelAccountOf(db) }),
   title: (d) => String(d.tripReason),
   validate: async (db, d) => {
+    await checkExpenseAccount(db, d.accountCode, 'finance.travelSubject');
     for (const l of d.lines ?? []) {
       if ((l.arriveDate as Date) < (l.departDate as Date)) throw new BizException('finance.dateOrder', 400, { row: l.seq });
     }
@@ -171,10 +188,7 @@ export const paymentRequest: DocDef = {
   title: (d) => `支付 ${PAY_TYPES.find((t) => t.value === d.payType)?.labelZh ?? ''} ${String(d.purpose).slice(0, 30)}`,
   validate: async (db, d) => {
     await checkPayBank(db, d);
-    if (d.payType === 'expense') {
-      const a = d.accountCode ? await db.account.findUnique({ where: { code: String(d.accountCode) } }) : null;
-      if (!a || !a.reimbursable || !a.isLeaf || !a.isActive) throw new BizException('finance.payreqSubject');
-    }
+    if (d.payType === 'expense') await checkExpenseAccount(db, d.accountCode, 'finance.payreqSubject');
   },
   conditionFields: [{ key: 'baseAmount', nameZh: '本位币金额', nameEn: 'Base amount' }, { key: 'payType', nameZh: '支付类型', nameEn: 'Payment type' }],
   stages: [PAY_STAGE], attachmentTypes: [...PAY_ATTACHMENTS, ATT.quotation], postOn: 'paid',

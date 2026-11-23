@@ -213,6 +213,19 @@ try:
     check("差旅凭证:借 差旅费 5,150 / 贷 员工借款 3,000 + 应付报销 2,150",
           acc.get("6602.01", [0])[0] == 5150 and acc.get("1221.01", [0, 0])[1] == 3000 and acc.get("2241.01", [0, 0])[1] == 2150, acc)
 
+    print("①b 差旅报销的费用科目 = 会计科目")
+    check("新建差旅单默认费用科目 = 科目设置的差旅费(6602.01)", ok(call("GET", "/biz/travel_claim/defaults", T["zhangsan"])).get("accountCode") == "6602.01")
+    one = {"currency": "CNY", "tripReason": "费用科目测试", "lines": [line("阿布贾", "卡诺", "2026-11-15", "2026-11-16", 800, 0, 0, 0)]}
+    bad = create("travel_claim", "zhangsan", {**one, "accountCode": "1002"})  # 草稿可暂存,提交时校验
+    s, r = call("POST", f"/biz/travel_claim/{bad}/submit", T["zhangsan"], {})
+    check("选非报销科目(银行存款)提交被拦截", s == 400 and "费用科目" in str(r.get("message")), r.get("message"))
+    call("DELETE", f"/biz/travel_claim/{bad}", T["zhangsan"])
+    tc2 = create("travel_claim", "zhangsan", {**one, "accountCode": "6602.02"})
+    ok(call("POST", f"/biz/travel_claim/{tc2}/submit", T["zhangsan"], {}))
+    approve_all("travel_claim", tc2)
+    acc = lines_by_account(voucher(vouchers_of(ok(call("GET", f"/biz/travel_claim/{tc2}", T["zhangsan"]))["docNo"])[0]["id"]))
+    check("凭证借方取单据上选的科目(6602.02 交通费 800)", acc.get("6602.02", [0])[0] == 800 and "6602.01" not in acc, acc)
+
     print("② 独立核算项目:单独帐套,一张报销按帐套拆凭证")
     ps_id = create("project_setup", "zhangsan", {"currency": "USD", "totalAmount": 3_000_000, "projectKind": "engineering", "projectNameZh": "卡诺供水项目",
                                                  "projectNameEn": "Kano Water Supply Project", "clientId": ok(call("GET", "/masterdata/partners?kind=customer", T["zhangsan"]))[0]["id"],
