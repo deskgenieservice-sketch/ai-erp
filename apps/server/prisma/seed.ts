@@ -448,7 +448,28 @@ async function seedFinance() {
     ['6051', '其他业务收入', 'Other operating income', 'income', 'credit', true, 'p'],
     ['6301', '营业外收入', 'Non-operating income', 'income', 'credit', true, ''],
     ['6403', '税金及附加', 'Taxes and surcharges', 'expense', 'debit', true, ''],
-    ['6601', '销售费用', 'Selling expenses', 'expense', 'debit', true, 'd'],
+    ['6601', '销售费用', 'Selling expenses', 'expense', 'debit', false, ''],
+    ['6601.01', '销售费用-差旅费', 'Selling - travel', 'expense', 'debit', true, 'd'],
+    ['6601.02', '销售费用-业务招待费', 'Selling - entertainment', 'expense', 'debit', true, 'd'],
+    ['6601.03', '销售费用-广告宣传费', 'Selling - advertising & promotion', 'expense', 'debit', true, 'd'],
+    ['6601.04', '销售费用-展览费', 'Selling - exhibitions', 'expense', 'debit', true, 'd'],
+    ['6601.05', '销售费用-运输及物流费', 'Selling - freight & logistics', 'expense', 'debit', true, 'd'],
+    ['6601.06', '销售费用-样品及包装费', 'Selling - samples & packaging', 'expense', 'debit', true, 'd'],
+    ['6601.07', '销售费用-佣金及代理费', 'Selling - commissions & agency fees', 'expense', 'debit', true, 'd'],
+    ['6601.08', '销售费用-职工薪酬', 'Selling - staff costs', 'expense', 'debit', true, 'd'],
+    ['6601.99', '销售费用-其他', 'Selling - other', 'expense', 'debit', true, 'd'],
+    ['6602.12', '管理费用-租赁费', 'Admin - rent', 'expense', 'debit', true, 'd'],
+    ['6602.13', '管理费用-水电及燃料费', 'Admin - utilities & fuel', 'expense', 'debit', true, 'd'],
+    ['6602.14', '管理费用-修理费', 'Admin - repairs & maintenance', 'expense', 'debit', true, 'd'],
+    ['6602.15', '管理费用-车辆费用', 'Admin - vehicle expenses', 'expense', 'debit', true, 'd'],
+    ['6602.16', '管理费用-咨询及中介费', 'Admin - consulting & professional fees', 'expense', 'debit', true, 'd'],
+    ['6602.17', '管理费用-保险费', 'Admin - insurance', 'expense', 'debit', true, 'd'],
+    ['6602.18', '管理费用-物业及安保费', 'Admin - property management & security', 'expense', 'debit', true, 'd'],
+    ['6602.19', '管理费用-劳动保护费', 'Admin - protective equipment', 'expense', 'debit', true, 'd'],
+    ['6602.20', '管理费用-福利费', 'Admin - staff welfare', 'expense', 'debit', true, 'd'],
+    ['6602.21', '管理费用-招聘费', 'Admin - recruitment', 'expense', 'debit', true, 'd'],
+    ['6602.22', '管理费用-网络及软件服务费', 'Admin - internet & software services', 'expense', 'debit', true, 'd'],
+    ['6602.99', '管理费用-其他', 'Admin - other', 'expense', 'debit', true, 'd'],
     ['6711', '营业外支出', 'Non-operating expenses', 'expense', 'debit', true, ''],
     ['6801', '所得税费用', 'Income tax expense', 'expense', 'debit', true, ''],
     ['6603', '财务费用', 'Finance costs', 'expense', 'debit', false, ''],
@@ -465,6 +486,8 @@ async function seedFinance() {
   }
   // 应交税费拆明细科目(早期版本 2221 是末级):改为上级科目,「科目设置」里的税费科目改到 2221.99
   await prisma.account.update({ where: { code: '2221' }, data: { isLeaf: false } });
+  // 销售费用拆明细科目(早期版本 6601 是末级,未被使用过)
+  await prisma.account.update({ where: { code: '6601' }, data: { isLeaf: false, reimbursable: false } });
   const fin = await prisma.setting.findUnique({ where: { key: 'finance' } });
   const finVal = fin?.value as { accounts?: Record<string, string> } | undefined;
   if (finVal?.accounts?.taxPayable === '2221') {
@@ -501,7 +524,14 @@ async function seedFinance() {
   // 期末调汇的货币性科目(外币原币余额按期末汇率重估)
   await prisma.account.updateMany({ where: { code: { in: ['1002', '1122', '1123', '1221.02', '2202.01', '2202.02', '2203'] } }, data: { fxRevalue: true } });
   // 可报销科目:报销单 / 业务支付的费用科目下拉直接列这些会计科目(项目现场费用记合同履约成本)
-  await prisma.account.updateMany({ where: { code: { in: [...Object.values(DEMO_ACCOUNT), '6601'] }, reimbursable: false }, data: { reimbursable: true } });
+  // 职工薪酬、折旧、汇兑损益、利息等由系统自动记账的科目不列为可报销;只补勾不取消,财务在「会计科目」里改过的保留
+  const REIMBURSABLE = [
+    ...Object.values(DEMO_ACCOUNT),
+    '6601.01', '6601.02', '6601.03', '6601.04', '6601.05', '6601.06', '6601.07', '6601.99',
+    '6602.12', '6602.13', '6602.14', '6602.15', '6602.16', '6602.17', '6602.18', '6602.19', '6602.20', '6602.21', '6602.22', '6602.99',
+    '6603.02', '6711',
+  ];
+  await prisma.account.updateMany({ where: { code: { in: REIMBURSABLE }, reimbursable: false }, data: { reimbursable: true } });
 
   if (PROD) {
     // 正式模式:为唯一的公司建默认帐套,银行账户上线后在「资金账户」里按实际维护

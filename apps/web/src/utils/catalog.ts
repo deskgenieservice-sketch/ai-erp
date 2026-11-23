@@ -15,7 +15,8 @@ export function accountItems<T extends AccountLike>(list: T[], pick: (a: T) => b
     let cur: AccountLike | undefined = a;
     while (cur && !keep.has(cur.code)) { keep.add(cur.code); const p = parentOf(cur); cur = p ? byCode.get(p) : undefined; }
   }
-  return list.filter((a) => keep.has(a.code)).map((a) => ({ value: a.code, code: a.code, name: pickName(a), parent: parentOf(a), selectable: pick(a) }));
+  // 科目表按编码排序(接口可能先给末级、后给上级,或按录入次序)
+  return list.filter((a) => keep.has(a.code)).sort((x, y) => x.code.localeCompare(y.code, undefined, { numeric: true })).map((a) => ({ value: a.code, code: a.code, name: pickName(a), parent: parentOf(a), selectable: pick(a) }));
 }
 
 /** 报销 / 业务支付的费用科目(可报销的末级会计科目,上级科目作目录) */
