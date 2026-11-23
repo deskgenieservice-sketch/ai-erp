@@ -137,7 +137,9 @@ class KbController {
   @Post('ask')
   @RequirePerm('kb:view')
   ask(@CurrentUser() u: AuthUser, @Headers('accept-language') al: string, @Body(new ZodPipe(askSchema)) dto: z.infer<typeof askSchema>) {
-    return this.kb.ask(u, dto.question, langFromHeader(al));
+    // 只从当前界面语言的文档里找答案,避免中英两份手册重复命中
+    const lang = langFromHeader(al);
+    return this.kb.ask(u, dto.question, lang, { lang });
   }
 
   @Post('import-manual')

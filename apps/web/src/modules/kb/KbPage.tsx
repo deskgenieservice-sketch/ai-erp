@@ -68,7 +68,8 @@ export default function KbPage() {
   const docId = params.get('doc');
 
   const status = useApi(() => api<{ docs: number; chunks: number; embedded: number; embeddingEnabled: boolean }>('/kb/status'), []);
-  const list = useApi(() => api<Paged<KbDocRow>>('/kb/docs', { query: { ...query, pageSize: 200 } }), [query.category, query.keyword]);
+  // 只列当前界面语言的文档(中文界面只看中文,英文界面只看英文)
+  const list = useApi(() => api<Paged<KbDocRow>>('/kb/docs', { query: { ...query, lang: i18n.language, pageSize: 200 } }), [query.category, query.keyword, i18n.language]);
   const doc = useApi(() => (docId ? api<KbDocRow>(`/kb/docs/${docId}`) : Promise.resolve(null)), [docId]);
   const visibility = Form.useWatch('visibility', form);
   const orgTree = useMemo(() => buildOrgTree(md?.orgs ?? []), [md]);
@@ -178,7 +179,7 @@ export default function KbPage() {
                     onClick={() => setParams({ doc: d.id })}
                   >
                     <span className="truncate">{d.title}</span>
-                    <span className="text-xs text-gray-400 whitespace-nowrap">{d.lang === 'en-US' ? 'EN' : '中'}{d.visibility !== 'all' && ' 🔒'}</span>
+                    {d.visibility !== 'all' && <span className="text-xs text-gray-400 whitespace-nowrap">🔒</span>}
                   </div>
                 ))}
               </div>

@@ -54,11 +54,11 @@ def skip(name):
 
 
 T = {u: ok(call("POST", "/auth/login", body={"username": u, "password": "Demo@123"}))["token"]
-     for u in ["zhoushi", "sunjiu", "wangwu", "zhangsan", "zhengshiyi"]}
+     for u in ["admin", "zhoushi", "sunjiu", "wangwu", "zhangsan", "zhengshiyi"]}
 md = lambda p: ok(call("GET", f"/masterdata/{p}", T["sunjiu"]))
 
 print("① 汇率风险敞口")
-fx = ok(call("GET", "/analytics/fx-exposure", T["zhoushi"]))
+fx = ok(call("GET", "/analytics/fx-exposure", T["admin"]))
 check("返回结构完整", all(k in fx for k in ["baseCurrency", "asOf", "byCurrency", "totalUnrealized", "detailCount", "details"]), list(fx))
 check("按币种汇总字段齐全且不含本位币", all({"currency", "receivable", "payable", "net", "latestRate", "unrealized"} <= set(r) and r["currency"] != fx["baseCurrency"] for r in fx["byCurrency"]), fx["byCurrency"][:2])
 check("净敞口 = 应收 − 应付", all(abs(r["net"] - (r["receivable"] - r["payable"])) < 0.02 for r in fx["byCurrency"]))
@@ -83,7 +83,8 @@ else:
         expect = exposure * (row["latestRate"] - row["docRate"])
         check("本位币差额 = 敞口 ×(最新汇率 − 单据汇率)", abs(row["baseDiff"] - expect) < 0.02, (row["baseDiff"], expect))
         check("应收的未实现损益与差额同号同值", abs(row["unrealized"] - row["baseDiff"]) < 0.02)
-check("无看板权限的用户 403", call("GET", "/analytics/fx-exposure", T["zhengshiyi"])[0] == 403)
+check("非超级管理员(库管员)看板 403", call("GET", "/analytics/fx-exposure", T["zhengshiyi"])[0] == 403)
+check("公司领导看板 403(仅超级管理员)", call("GET", "/analytics/fx-exposure", T["zhoushi"])[0] == 403)
 
 print("② 报关单草稿")
 wh = {w["code"]: w["id"] for w in md("warehouses")}

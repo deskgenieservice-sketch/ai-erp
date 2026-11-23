@@ -7,6 +7,7 @@ import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, ApiError } from '../../api/client';
 import { pickName } from '../../utils/format';
+import { userLabel } from '../../utils/masterdata';
 import { useApi } from '../../utils/useApi';
 
 interface Org {
@@ -203,7 +204,7 @@ export default function OrgPage() {
               allowClear
               showSearch
               optionFilterProp="label"
-              options={users.map((u) => ({ value: u.id, label: `${pickName(u)} (${u.username})` }))}
+              options={users.map((u) => ({ value: u.id, label: userLabel(u) }))}
             />
           </Form.Item>
           <Form.Item name="sort" label={t('org.sort')}><InputNumber style={{ width: '100%' }} /></Form.Item>

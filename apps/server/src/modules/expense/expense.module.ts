@@ -6,6 +6,7 @@ import { DomainEvents } from '../../core/events';
 import { Registry } from '../../core/registry';
 import { SearchService } from '../search/search.module';
 import { WorkflowModule } from '../workflow/workflow.module';
+import { PersonalModule } from '../account/personal';
 import { claimSchema, DOC_TYPE, ExpenseService, listQuery, submitSchema } from './expense.service';
 
 @Controller('expense/claims')
@@ -64,7 +65,7 @@ class ExpenseController {
   }
 }
 
-@Module({ imports: [WorkflowModule], controllers: [ExpenseController], providers: [ExpenseService], exports: [ExpenseService] })
+@Module({ imports: [WorkflowModule, PersonalModule], controllers: [ExpenseController], providers: [ExpenseService], exports: [ExpenseService] })
 export class ExpenseModule implements OnModuleInit {
   constructor(
     private readonly registry: Registry,

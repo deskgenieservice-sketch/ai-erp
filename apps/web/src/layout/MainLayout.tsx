@@ -1,9 +1,9 @@
 // 主框架:顶栏(Logo/应用中心/搜索/语言/待办/用户)+ 左侧导航(图标栏 + 二级菜单)+ 多页签 + 内容区 + 水印 + AI 助手
 // 样式全部来自主题变量,管理员改主题后整体联动
 import {
-  AppstoreOutlined, BankOutlined, DownOutlined, EditOutlined, GlobalOutlined, KeyOutlined, LogoutOutlined, QuestionCircleOutlined,
+  AppstoreOutlined, BankOutlined, DownOutlined, EditOutlined, GlobalOutlined, KeyOutlined, LogoutOutlined, QuestionCircleOutlined, UserOutlined,
 } from '@ant-design/icons';
-import { Avatar, Dropdown, Layout, Spin, Tooltip, Watermark } from 'antd';
+import { App, Avatar, Dropdown, Layout, Spin, Tooltip, Watermark } from 'antd';
 import { Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Outlet, useNavigate } from 'react-router';
@@ -18,13 +18,15 @@ import { GlobalSearch } from './GlobalSearch';
 import { IncomingCall } from './IncomingCall';
 import { NotificationBell } from './NotificationBell';
 import { SideNav } from './SideNav';
+import { STATUS_COLOR, StatusAvatar, WORK_STATUSES } from '../components/WorkStatus';
 import { TabsBar, TabsProvider } from './tabs';
 
 const { Header, Content } = Layout;
 
 export default function MainLayout() {
   const { t, i18n } = useTranslation();
-  const { me, logout } = useAuth();
+  const { me, logout, reloadMe } = useAuth();
+  const { message } = App.useApp();
   const { theme, systemName } = useTheme();
   const navigate = useNavigate();
   const fg = 'var(--erp-header-fg)';
@@ -91,16 +93,40 @@ export default function MainLayout() {
           <Dropdown
             menu={{
               items: [
+                { key: 'settings', icon: <UserOutlined />, label: t('me.title') },
+                // 工作状态快捷切换(通讯录里别人看到的就是这个)
+                {
+                  key: 'status', label: t('me.workStatus'),
+                  // 固定宽高 + 不参与伸缩,否则菜单图标位会把圆点拉成椭圆
+                  icon: <span style={{ display: 'inline-flex', width: 14, justifyContent: 'center', flex: 'none' }}><span style={{ width: 8, height: 8, minWidth: 8, borderRadius: '50%', background: STATUS_COLOR[(me?.workStatus ?? 'online') as keyof typeof STATUS_COLOR] ?? STATUS_COLOR.online }} /></span>,
+                  children: WORK_STATUSES.map((s) => ({
+                    key: `status:${s}`,
+                    label: <span className="flex items-center gap-2"><span style={{ width: 8, height: 8, borderRadius: '50%', background: STATUS_COLOR[s] }} />{t(`wstatus.${s}`)}{me?.workStatus === s ? ' ✓' : ''}</span>,
+                  })),
+                },
                 { key: 'profile', icon: <EditOutlined />, label: t('p2.mySignature') },
                 { key: 'password', icon: <KeyOutlined />, label: t('menu.changePassword') },
                 { type: 'divider' },
                 { key: 'logout', icon: <LogoutOutlined />, label: t('common.logout'), danger: true },
               ],
-              onClick: ({ key }) => (key === 'logout' ? logout() : navigate(key === 'profile' ? '/profile' : '/account/password')),
+              onClick: ({ key }) => {
+                if (key === 'logout') return logout();
+                if (key.startsWith('status:')) {
+                  // 换状态时清掉旧备注(备注通常只对某个状态有意义,如「下午 3 点回来」)
+                  void api('/me/status', { method: 'PUT', body: { workStatus: key.slice(7), workStatusNote: null } })
+                    .then(reloadMe)
+                    .then(() => message.success(t('me.statusChanged', { s: t(`wstatus.${key.slice(7)}`) })))
+                    .catch((e: Error) => message.error(e.message));
+                  return;
+                }
+                navigate(key === 'settings' ? '/me/settings' : key === 'profile' ? '/me/settings?tab=signature' : '/me/settings?tab=security');
+              },
             }}
           >
             <span className="flex items-center gap-2 cursor-pointer">
-              <Avatar size={30} style={{ background: 'rgba(255,255,255,.25)', color: fg }}>{pickName(me).slice(0, 1)}</Avatar>
+              <StatusAvatar status={me?.workStatus} note={me?.workStatusNote} size={30}>
+                <Avatar size={30} style={{ background: 'rgba(255,255,255,.25)', color: fg }}>{pickName(me).slice(0, 1)}</Avatar>
+              </StatusAvatar>
               <span className="hidden sm:inline">{pickName(me)}</span>
               <DownOutlined style={{ fontSize: 10 }} />
             </span>

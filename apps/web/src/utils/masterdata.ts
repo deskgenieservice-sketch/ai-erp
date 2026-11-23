@@ -104,3 +104,13 @@ export function useMasterdata() {
   useEffect(() => { load().then(setMd).catch(() => {}); }, []);
   return md;
 }
+
+/**
+ * 选人下拉的标签:「张三 (zhangsan) · 海外工程部」。人多了会重名,靠账号区分;部门帮助辨认。
+ * 只用于选择器和需要区分人的地方;普通显示姓名仍用 pickName。
+ */
+export function userLabel(u: { nameZh: string; nameEn: string; username?: string; deptId?: string | null } | null | undefined, md?: Masterdata): string {
+  if (!u) return '';
+  const dept = u.deptId && md ? md.orgs.find((o) => o.id === u.deptId) : undefined;
+  return `${pickName(u)}${u.username ? ` (${u.username})` : ''}${dept ? ` · ${pickName(dept)}` : ''}`;
+}

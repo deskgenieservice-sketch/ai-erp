@@ -18,6 +18,7 @@ const SearchPage = lazy(() => import('../pages/SearchPage'));
 const MessagesPage = lazy(() => import('../pages/MessagesPage'));
 const ChangePasswordPage = lazy(() => import('../pages/ChangePasswordPage'));
 const ProfilePage = lazy(() => import('../pages/ProfilePage'));
+const PersonalSettingsPage = lazy(() => import('../pages/PersonalSettingsPage'));
 const DraftRedirectPage = lazy(() => import('../pages/DraftRedirectPage'));
 const OrgPage = lazy(() => import('./admin/OrgPage'));
 const UserPage = lazy(() => import('./admin/UserPage'));
@@ -27,6 +28,7 @@ const MaintenancePage = lazy(() => import('./admin/MaintenancePage'));
 const MasterDataPage = lazy(() => import('./masterdata/MasterDataPage'));
 const KbPage = lazy(() => import('./kb/KbPage'));
 const AskDataPage = lazy(() => import('./ask/AskDataPage'));
+const DataQueryPage = lazy(() => import('./ask/DataQueryPage'));
 const HelpPage = lazy(() => import('./kb/HelpPage'));
 const ExpenseDashboard = lazy(() => import('./analytics/ExpenseDashboard'));
 const BizListPage = lazy(() => import('./biz/BizListPage'));
@@ -103,6 +105,7 @@ const common: FrontModule = {
     { path: '/search', element: <SearchPage />, titleKey: 'menu.search' },
     { path: '/account/password', element: <ChangePasswordPage />, titleKey: 'menu.changePassword' },
     { path: '/profile', element: <ProfilePage />, titleKey: 'p2.mySignature' },
+    { path: '/me/settings', element: <PersonalSettingsPage />, titleKey: 'me.title' },
     { path: '/drafts/:id', element: <DraftRedirectPage />, titleKey: 'p2.tabDrafts' },
   ],
 };
@@ -237,6 +240,7 @@ const knowledge: FrontModule = {
   routes: [
     { path: '/analytics/expense', element: <ExpenseDashboard />, titleKey: 'menu.analytics', perm: 'analytics:view' },
     { path: '/kb', element: <KbPage />, titleKey: 'menu.kb', perm: 'kb:view' },
+    { path: '/data/query', element: <DataQueryPage />, titleKey: 'dq.title', perm: 'ask:use' },
     { path: '/ask', element: <AskDataPage />, titleKey: 'menu.ask', perm: 'ask:use' },
     { path: '/help', element: <HelpPage />, titleKey: 'menu.help' },
   ],

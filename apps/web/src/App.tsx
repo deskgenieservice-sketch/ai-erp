@@ -1,7 +1,7 @@
 import { Button, Result, Spin } from 'antd';
 import { Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
-import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
+import { createBrowserRouter, createRoutesFromElements, Navigate, Outlet, Route, RouterProvider, useLocation, useNavigate } from 'react-router';
 import { AuthProvider, useAuth } from './auth/AuthProvider';
 import MainLayout from './layout/MainLayout';
 import { ALL_ROUTES } from './modules';
@@ -38,27 +38,30 @@ function Guarded({ perm, children }: { perm?: string; children: React.ReactNode 
   return perm && !can(perm) ? <Forbidden /> : <>{children}</>;
 }
 
+// 用数据路由(createBrowserRouter):填写页离开拦截要用 useBlocker,只有数据路由支持
+const router = createBrowserRouter(createRoutesFromElements(
+  <Route element={<Suspense fallback={<Spin />}><Outlet /></Suspense>}>
+    <Route path="/login" element={<LoginPage />} />
+    {/* 打印页不套主框架 */}
+    <Route path="/print/gantt/:id" element={<RequireAuth><GanttPrintPage /></RequireAuth>} />
+    <Route path="/print/:docType/:id" element={<RequireAuth><PrintPage /></RequireAuth>} />
+    <Route element={<RequireAuth><MainLayout /></RequireAuth>}>
+      <Route index element={<Navigate to="/workbench" replace />} />
+      {ALL_ROUTES.map((r) => (
+        <Route key={r.path} path={r.path} element={<Guarded perm={r.perm}>{r.element}</Guarded>} />
+      ))}
+      {/* 点左侧图标栏(有二级菜单的空间)时的留白页:不生成页签,等点了菜单项再打开页面 */}
+      <Route path="/space/:key" element={<div style={{ minHeight: '100%' }} />} />
+      <Route path="*" element={<NotFound />} />
+    </Route>
+  </Route>,
+));
+
 export default function App() {
   return (
     <ThemeProvider>
       <AuthProvider>
-        <BrowserRouter>
-          <Suspense fallback={<Spin />}>
-            <Routes>
-              <Route path="/login" element={<LoginPage />} />
-              {/* 打印页不套主框架 */}
-              <Route path="/print/gantt/:id" element={<RequireAuth><GanttPrintPage /></RequireAuth>} />
-              <Route path="/print/:docType/:id" element={<RequireAuth><PrintPage /></RequireAuth>} />
-              <Route element={<RequireAuth><MainLayout /></RequireAuth>}>
-                <Route index element={<Navigate to="/workbench" replace />} />
-                {ALL_ROUTES.map((r) => (
-                  <Route key={r.path} path={r.path} element={<Guarded perm={r.perm}>{r.element}</Guarded>} />
-                ))}
-                <Route path="*" element={<NotFound />} />
-              </Route>
-            </Routes>
-          </Suspense>
-        </BrowserRouter>
+        <RouterProvider router={router} />
       </AuthProvider>
     </ThemeProvider>
   );

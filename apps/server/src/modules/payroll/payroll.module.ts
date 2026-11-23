@@ -198,7 +198,10 @@ export class PayrollController {
     const doc = await this.prisma.payroll.findUnique({ where: { id }, include: { lines: { orderBy: { seq: 'asc' } } } });
     if (!doc) throw new BizException('common.notFound', 404);
     if (doc.status !== 'approved') throw new BizException('payroll.notApproved');
-    const users = await this.prisma.user.findMany({ where: { id: { in: doc.lines.map((l) => l.userId) } }, select: { id: true, nameZh: true, bankName: true, bankAccount: true } });
+    const users = await this.prisma.user.findMany({ where: { id: { in: doc.lines.map((l) => l.userId) } }, select: { id: true, nameZh: true } });
+    // 收款卡:员工在个人设置里的默认卡,优先取与工资表同币种的那张;都没有就留空由财务补
+    const cards = await this.prisma.userBankCard.findMany({ where: { userId: { in: users.map((x) => x.id) }, isActive: true, isDefault: true }, orderBy: { createdAt: 'asc' } });
+    const cardOf = (userId: string) => cards.find((c) => c.userId === userId && c.currency === doc.currency) ?? cards.find((c) => c.userId === userId);
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet('银行代发');
     ws.columns = [
@@ -208,7 +211,8 @@ export class PayrollController {
     ws.getRow(1).font = { bold: true };
     for (const l of doc.lines) {
       const user = users.find((x) => x.id === l.userId);
-      ws.addRow({ empNo: l.empNo, name: user?.nameZh ?? '', bankName: user?.bankName ?? '', bankAccount: user?.bankAccount ?? '', netPay: num(l.netPay), currency: doc.currency });
+      const card = cardOf(l.userId);
+      ws.addRow({ empNo: l.empNo, name: card?.accountName ?? user?.nameZh ?? '', bankName: card ? [card.bankName, card.bankCode].filter(Boolean).join(' / ') : '', bankAccount: card?.accountNo ?? '', netPay: num(l.netPay), currency: doc.currency });
     }
     ws.getColumn('netPay').numFmt = '#,##0.00';
     await this.audit.log(u.id, 'payroll.bank_file', `payroll:${id}`, { docNo: doc.docNo });

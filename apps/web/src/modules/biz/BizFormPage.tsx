@@ -28,9 +28,9 @@ import { DocStatusTag } from '../../components/StatusTag';
 import { FlowChart } from '../../components/FlowChart';
 import { OpinionBar } from '../../components/OpinionBar';
 import type { WfHistory } from '../../components/wf';
-import { useTabs, useTabTitle } from '../../layout/tabs';
+import { useLeaveGuard, useTabs, useTabTitle } from '../../layout/tabs';
 import { money, pickName } from '../../utils/format';
-import { Masterdata, refLabel, useFxRates, useMasterdata } from '../../utils/masterdata';
+import { Masterdata, refLabel, useFxRates, useMasterdata, userLabel } from '../../utils/masterdata';
 import { useApi } from '../../utils/useApi';
 import { useAuth } from '../../auth/AuthProvider';
 import { PartnerRiskNote } from '../../components/PartnerRisk';
@@ -95,7 +95,7 @@ export default function BizFormPage() {
   const isNew = !id;
   const navigate = useNavigate();
   const location = useLocation();
-  const { closeTab } = useTabs();
+  const { closeTab, releaseTab } = useTabs();
   const { message, modal } = App.useApp();
   const md = useMasterdata();
   const [form] = Form.useForm();
@@ -129,6 +129,9 @@ export default function BizFormPage() {
   const history = useApi(() => (id ? api<WfHistory | null>(`/workflow/history/${docType}/${id}`).catch(() => null) : Promise.resolve(null)), [docType, id, version]);
 
   const draft = (location.state as { draft?: DocDetail } | null)?.draft;
+  // 有没有未保存的填写(离开页面时提示):表单由用户改动、明细增删改、AI 填入都算;加载 / 保存 / 暂存后清零
+  const dirtyRef = useRef(false);
+  const baseLines = useRef<DocLine[] | null>(null);
   useTabTitle(meta ? `${pickName(meta)}${doc?.docNo ? ` ${doc.docNo}` : ''}` : undefined);
 
   const load = useCallback(async () => {
@@ -160,6 +163,8 @@ export default function BizFormPage() {
       setMeta(m);
       setDoc(d);
       setLines(ls);
+      baseLines.current = ls;
+      dirtyRef.current = false;
       setAiMarks(fromAiPayload(aiRaw, ls.map((l) => l.key)));
       setEditing(!id);
       setVersion((v) => v + 1);
@@ -240,6 +245,10 @@ export default function BizFormPage() {
 
   const total = meta?.amountFromHeader || !linesOn ? Number(headerAmount ?? 0) : meta?.tax ? taxTotals.gross : round2(countedLines.reduce((s, l) => s + lineAmount(l), 0));
 
+  useEffect(() => {
+    if (baseLines.current && lines !== baseLines.current) dirtyRef.current = true;
+  }, [lines]);
+
   // —— 明细操作 ——
   const patchLine = (key: string, patch: Record<string, unknown>) => {
     setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
@@ -306,6 +315,7 @@ export default function BizFormPage() {
     const skipped: string[] = [];
     for (const h of p.header) { if (okHeader.has(h.key)) hv[h.key] = h.value; else skipped.push(labelOf(h.key)); }
     form.setFieldsValue(hv);
+    dirtyRef.current = true;
     // 空白行(只有默认数量 / 单价)被替换,有内容的行保留,识别出的行追加在后
     const isBlank = (l: DocLine) => Object.entries(l).every(([k, v]) => k === 'key' || (k === 'qty' && v === 1) || (k === 'price' && v === 0) || v === undefined || v === null || v === '');
     const added: DocLine[] = [];
@@ -357,8 +367,8 @@ export default function BizFormPage() {
     return !!fields?.length && fields.every((f) => f.errors.every((m) => m === t('common.required')));
   };
 
-  /** 暂存:不做必填校验;已有暂存稿则更新,否则新建并把 URL 换成 ?draft=id */
-  const saveDraft = async () => {
+  /** 暂存(不做必填校验):已有暂存稿则更新,否则新建;只保存不跳转,成功返回暂存稿 id */
+  const persistDraft = async (): Promise<string | undefined> => {
     setBusy('draft');
     try {
       const v = nullHidden(allFields, { ...form.getFieldsValue(true) });
@@ -370,15 +380,22 @@ export default function BizFormPage() {
         : await api<{ id: string; missing: string[] }>('/drafts', { body: { docType, data } });
       message.success(r.missing.length ? t('p2.draftMissing', { n: r.missing.length, fields: r.missing.join('、') }) : t('p2.draftSaved'));
       setDraftId(r.id);
-      if (r.id !== urlDraft) {
-        loadedDraft.current = r.id;
-        navigate(`/biz/${docType}/new?draft=${r.id}`, { replace: true, state: location.state });
-      }
+      loadedDraft.current = r.id;
+      baseLines.current = lines;
+      dirtyRef.current = false;
+      return r.id;
     } catch (e) {
       message.error((e as ApiError).message);
+      return undefined;
     } finally {
       setBusy(null);
     }
+  };
+
+  /** 暂存按钮:保存后把 URL 换成 ?draft=id(刷新 / 页签回来都能接着填) */
+  const saveDraft = async () => {
+    const draftKey = await persistDraft();
+    if (draftKey && draftKey !== urlDraft) navigate(`/biz/${docType}/new?draft=${draftKey}`, { replace: true, state: location.state });
   };
 
   // 新建页首次上传附件:后台自动暂存一份草稿挂附件(不提示),正式保存时附件随草稿转到单据;并发上传只建一份
@@ -462,6 +479,7 @@ export default function BizFormPage() {
       if (isNew) docId = (await api<{ id: string }>(`/biz/${docType}`, { body })).id;
       else await api(`/biz/${docType}/${id}`, { method: 'PUT', body });
       if (!silent) message.success(t('common.saved'));
+      dirtyRef.current = false;
       if (isNew) {
         closeTab(location.pathname, true);
         navigate(`/biz/${docType}/${docId}`, { replace: true, state: null });
@@ -487,6 +505,7 @@ export default function BizFormPage() {
     try {
       await api(`/biz/${docType}/${docId}/submit`, { body: { ccUserIds } });
       message.success(t('doc.submitted'));
+      releaseTab(location.pathname);
       setCcOpen(false);
       setCcUserIds([]);
       if (docId === id) await load();
@@ -496,6 +515,26 @@ export default function BizFormPage() {
       setBusy(null);
     }
   };
+
+  useLeaveGuard(editing ? {
+    isDirty: () => dirtyRef.current,
+    saveDraft: async () => {
+      if (isNew) {
+        const draftKey = await persistDraft();
+        return draftKey ? `/biz/${docType}/new?draft=${draftKey}` : undefined;
+      }
+      if (!guardAi()) return undefined;
+      try {
+        await api(`/biz/${docType}/${id}`, { method: 'PUT', body: await payload() });
+        dirtyRef.current = false;
+        message.success(t('common.saved'));
+        return `/biz/${docType}/${id}`;
+      } catch (e) {
+        if (e instanceof ApiError) message.error(e.message);
+        return undefined;
+      }
+    },
+  } : null);
 
   const confirmThen = (title: string, content: string, fn: () => Promise<unknown>, danger = false) => modal.confirm({
     title, content, okButtonProps: { danger },
@@ -658,7 +697,7 @@ export default function BizFormPage() {
           {editing && aiConfigured && <Button icon={<RobotOutlined />} onClick={() => setAiOpen(true)}>{t('p5.ai.btn')}</Button>}
           <Button icon={<SaveOutlined />} disabled={!editing} loading={busy === 'save'} onClick={() => save()}>{t('common.save')}</Button>
           <Button icon={<DeleteOutlined />} danger disabled={!a?.delete}
-            onClick={() => confirmThen(t('common.delete'), t('common.confirmDelete'), async () => { await api(`/biz/${docType}/${id}`, { method: 'DELETE' }); closeTab(location.pathname); navigate(`/biz/${docType}`); }, true)}>
+            onClick={() => confirmThen(t('common.delete'), t('common.confirmDelete'), async () => { await api(`/biz/${docType}/${id}`, { method: 'DELETE' }); dirtyRef.current = false; closeTab(location.pathname); navigate(`/biz/${docType}`); }, true)}>
             {t('common.delete')}
           </Button>
           <Button type="primary" icon={<SendOutlined />} disabled={!(isNew ? meta.canCreate : a?.submit)} onClick={() => setCcOpen(true)}>{t('common.submit')}</Button>
@@ -703,7 +742,7 @@ export default function BizFormPage() {
 
       {/* 一张单据一整页:表单(含明细与明细附件)→ 附件 → 审批记录;修改记录 / 沟通 / 关联单据放在最底部 */}
       <div className="mt-2">
-      <Form form={form} disabled={!editing} onValuesChange={(changed) => { setAiMarks((m) => confirmHeaderKeys(m, Object.keys(changed))); setComputeTick((n) => n + 1); }} labelCol={{ flex: '118px' }} labelAlign="left" labelWrap colon={false} className="erp-doc-form">
+      <Form form={form} disabled={!editing} onValuesChange={(changed) => { dirtyRef.current = true; setAiMarks((m) => confirmHeaderKeys(m, Object.keys(changed))); setComputeTick((n) => n + 1); }} labelCol={{ flex: '118px' }} labelAlign="left" labelWrap colon={false} className="erp-doc-form">
         {meta.sections.map((s) => (
           <DocSection key={s.key} title={pickName({ nameZh: s.titleZh, nameEn: s.titleEn })}>
             <Row gutter={16}>
@@ -834,7 +873,7 @@ export default function BizFormPage() {
         <Typography.Paragraph>{t('doc.submitConfirm')}</Typography.Paragraph>
         <div className="mb-1">{t('collab.ccLabel')}</div>
         <Select mode="multiple" allowClear className="w-full" value={ccUserIds} onChange={setCcUserIds} showSearch optionFilterProp="label"
-          options={md.users.map((u) => ({ value: u.id, label: pickName(u) }))} />
+          options={md.users.map((u) => ({ value: u.id, label: userLabel(u, md) }))} />
         <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t('collab.ccHint')}</Typography.Text>
       </Modal>
     </Card>

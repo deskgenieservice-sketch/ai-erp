@@ -7,7 +7,7 @@ import { useNavigate } from 'react-router';
 import { api, ApiError, download, upload } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { dateTime, money, Named, pickName } from '../utils/format';
-import { useMasterdata } from '../utils/masterdata';
+import { useMasterdata, userLabel } from '../utils/masterdata';
 import { useApi } from '../utils/useApi';
 
 interface DocRef { docType: string; docId: string }
@@ -132,7 +132,7 @@ export function DocComments({ docType, docId }: DocRef) {
       <div className="mt-3 erp-no-print">
         <Select
           mode="multiple" allowClear className="w-full mb-2" placeholder={t('collab.mention')} value={mentionIds} onChange={setMentionIds}
-          showSearch optionFilterProp="label" options={md?.users.map((u) => ({ value: u.id, label: pickName(u) }))}
+          showSearch optionFilterProp="label" options={md?.users.map((u) => ({ value: u.id, label: userLabel(u, md) }))}
         />
         <Space.Compact className="w-full">
           <Input.TextArea value={content} onChange={(e) => setContent(e.target.value)} placeholder={t('collab.commentPh')} maxLength={2000} autoSize={{ minRows: 2, maxRows: 5 }} />

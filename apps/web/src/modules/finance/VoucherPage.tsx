@@ -13,7 +13,7 @@ import { accountItems, partnerItems, projectItems } from '../../utils/catalog';
 import { api, ApiError, download } from '../../api/client';
 import { useAuth } from '../../auth/AuthProvider';
 import { money, Named, pickName } from '../../utils/format';
-import { refLabel, useMasterdata } from '../../utils/masterdata';
+import { refLabel, useMasterdata, userLabel } from '../../utils/masterdata';
 import { useApi } from '../../utils/useApi';
 import { BookRow as GlBook } from './glShared';
 import { ManualVoucherDrawer } from './ManualVoucherDrawer';
@@ -306,7 +306,7 @@ export default function VoucherPage() {
         },
         {
           title: t('vch.employee'), width: 140,
-          render: (_, l) => auxCell(l, 'employeeId', 'auxEmployee', 'user', (md?.users ?? []).map((u) => ({ value: u.id, label: pickName(u) }))),
+          render: (_, l) => auxCell(l, 'employeeId', 'auxEmployee', 'user', (md?.users ?? []).map((u) => ({ value: u.id, label: userLabel(u, md) }))),
         },
         {
           title: t('vch.contract'), width: 140,

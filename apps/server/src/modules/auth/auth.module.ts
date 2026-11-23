@@ -85,6 +85,8 @@ class AuthController {
       locale: user.locale,
       lastLoginAt: user.lastLoginAt,
       mustChangePwd: user.mustChangePwd,
+      workStatus: user.workStatus,
+      workStatusNote: user.workStatusNote,
       dept: dept ? { id: dept.id, nameZh: dept.nameZh, nameEn: dept.nameEn } : null,
       company,
       companies,

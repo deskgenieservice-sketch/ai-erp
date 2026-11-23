@@ -12,7 +12,7 @@ import { DomainEvents } from '../../core/events';
 
 interface Outbound {
   kind: string; title: string; content: string | null; link: string | null;
-  recipients: { userId: string; name: string; email: string | null; locale: string | null }[];
+  recipients: { userId: string; name: string; email: string | null; locale: string | null; mailOff?: boolean }[];
 }
 
 const KIND_ZH: Record<string, string> = { todo: '待办', remind: '提醒', result: '审批结果', mention: '提及' };
@@ -33,7 +33,7 @@ export class NotifyMailService implements OnModuleInit {
 
   private async send(p: Outbound) {
     if (!this.enabled() || !['todo', 'remind', 'result'].includes(p.kind)) return;
-    const to = p.recipients.filter((r) => r.email);
+    const to = p.recipients.filter((r) => r.email && !r.mailOff);
     if (!to.length) return;
     const base = (process.env.APP_URL || '').replace(/\/+$/, '');
     const url = p.link && base ? `${base}${p.link}` : null;

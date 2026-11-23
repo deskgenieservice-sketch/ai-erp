@@ -8,7 +8,7 @@ import { useNavigate } from 'react-router';
 import { api, Paged } from '../../api/client';
 import { useAuth } from '../../auth/AuthProvider';
 import { pickName } from '../../utils/format';
-import { useMasterdata } from '../../utils/masterdata';
+import { useMasterdata, userLabel } from '../../utils/masterdata';
 import { DOC_ROUTES } from '..';
 import { fileIconOf, getFileLink, peekFileLink } from './fileLink';
 import { Conv, firstChar, fmtSize, Member, Msg, QuoteInfo, RECALL_MS } from './types';
@@ -278,7 +278,7 @@ export function NewChatModal({ open, onClose, onCreated }: { open: boolean; onCl
     <Modal title={t('im.newChat')} open={open} onCancel={onClose} onOk={submit} confirmLoading={busy} destroyOnHidden>
       <Select
         mode="multiple" showSearch optionFilterProp="label" style={{ width: '100%' }} placeholder={t('im.pickPeople')} value={ids} onChange={setIds}
-        options={(md?.users ?? []).filter((u) => u.id !== me?.id).map((u) => ({ value: u.id, label: `${pickName(u)} (${u.username})` }))}
+        options={(md?.users ?? []).filter((u) => u.id !== me?.id).map((u) => ({ value: u.id, label: userLabel(u, md) }))}
       />
       <div className="text-xs text-gray-500 mt-1">{t('im.newChatTip')}</div>
       {ids.length > 1 && <Input className="mt-3" maxLength={50} placeholder={t('im.groupName')} value={name} onChange={(e) => setName(e.target.value)} />}
@@ -316,7 +316,7 @@ export function MembersModal({ conv, members, open, onClose, onChanged }: { conv
         <div className="flex gap-2 mb-3">
           <Select
             mode="multiple" showSearch optionFilterProp="label" style={{ flex: 1, minWidth: 0 }} placeholder={t('im.addMembers')} value={add} onChange={setAdd}
-            options={(md?.users ?? []).filter((u) => !members.some((m) => m.id === u.id)).map((u) => ({ value: u.id, label: `${pickName(u)} (${u.username})` }))}
+            options={(md?.users ?? []).filter((u) => !members.some((m) => m.id === u.id)).map((u) => ({ value: u.id, label: userLabel(u, md) }))}
           />
           <Button type="primary" disabled={!add.length} loading={busy} onClick={() => change({ add, remove: [] })}>{t('im.add')}</Button>
         </div>

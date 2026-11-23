@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, ApiError } from '../../api/client';
 import { pickName } from '../../utils/format';
-import { useMasterdata } from '../../utils/masterdata';
+import { useMasterdata, userLabel } from '../../utils/masterdata';
 import { useApi } from '../../utils/useApi';
 
 interface Reminder { enabled: boolean; hours: number; repeatHours: number; maxTimes: number }
@@ -84,7 +84,7 @@ export function ReassignTab() {
 
   useEffect(() => setSelected([]), [fromId]);
 
-  const userOptions = (md?.users ?? []).map((u) => ({ value: u.id, label: `${pickName(u)} (${u.username})` }));
+  const userOptions = (md?.users ?? []).map((u) => ({ value: u.id, label: userLabel(u, md) }));
   const toName = userOptions.find((o) => o.value === toId)?.label ?? '';
 
   const run = async (taskIds?: string[]) => {

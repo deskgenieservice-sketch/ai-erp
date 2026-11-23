@@ -140,8 +140,7 @@ const userSchema = z.object({
   nameEn,
   email: z.union([z.email(), z.literal('')]).nullish(),
   phone: z.string().trim().max(30).nullish(),
-  bankName: z.string().trim().max(100).nullish().transform((v) => v || null),
-  bankAccount: z.string().trim().regex(/^[0-9A-Za-z -]{0,40}$/).nullish().transform((v) => v || null),
+  // 收款银行卡改为多卡(UserBankCard),在用户管理的「银行卡」里维护:/iam/users/:userId/bank-cards
   position: z.string().trim().max(60).nullish(),
   deptId: z.string().min(1),
   // 兼职部门:不传表示不变,传空数组表示清空
@@ -504,7 +503,6 @@ export class IamModule implements OnModuleInit {
         { code: 'org', category: 'system', nameZh: '组织架构', nameEn: 'Organization', icon: 'ApartmentOutlined', color: '#fa8c16', route: '/admin/orgs', status: 'ready', perm: 'system:org:manage', sort: 3 },
         { code: 'users', category: 'system', nameZh: '用户管理', nameEn: 'Users', icon: 'TeamOutlined', color: '#2f54eb', route: '/admin/users', status: 'ready', perm: 'system:user:manage', sort: 4 },
         { code: 'roles', category: 'system', nameZh: '角色权限', nameEn: 'Roles & Permissions', icon: 'SafetyCertificateOutlined', color: '#eb2f96', route: '/admin/roles', status: 'ready', perm: 'system:role:manage', sort: 5 },
-        { code: 'directory', category: 'office', nameZh: '通讯录', nameEn: 'Directory', icon: 'ContactsOutlined', color: '#13c2c2', route: '/directory', status: 'ready', sort: 1 },
         { code: 'positions', category: 'system', nameZh: '岗位管理', nameEn: 'Positions', icon: 'ClusterOutlined', color: '#fa541c', route: '/admin/positions', status: 'ready', perm: 'system:org:manage', sort: 3 },
         { code: 'seals', category: 'office', nameZh: '印章台账', nameEn: 'Seal Register', icon: 'SafetyOutlined', color: '#cf1322', route: '/office/seals', status: 'ready', sort: 20 },
         { code: 'employee-documents', category: 'office', nameZh: '员工证件', nameEn: 'Employee Documents', icon: 'IdcardOutlined', color: '#eb2f96', route: '/hr/employee-documents', status: 'ready', sort: 21 },

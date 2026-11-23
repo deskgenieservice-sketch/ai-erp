@@ -14,6 +14,7 @@ import { useAuth } from '../../auth/AuthProvider';
 import { dateTime, Named, pickName } from '../../utils/format';
 import { buildOrgTree, OrgRow } from '../../utils/org';
 import { useApi } from '../../utils/useApi';
+import { BankCardsPanel } from '../../components/BankCards';
 
 interface UserRow extends Named {
   id: string; username: string; email: string | null; phone: string | null; bankName?: string | null; bankAccount?: string | null; position: string | null; deptId: string | null;
@@ -34,6 +35,8 @@ export default function UserPage() {
   const { can } = useAuth();
   const [form] = Form.useForm();
   const [query, setQuery] = useState({ page: 1, pageSize: 20, keyword: '', deptId: '', status: '' });
+  // 后台代录收款银行卡(不需要本人密码;本人和出纳会收到通知)
+  const [cardsFor, setCardsFor] = useState<UserRow | null>(null);
   const [keyword, setKeyword] = useState('');
   const [editing, setEditing] = useState<UserRow | 'new' | null>(null);
   const [bulkOpen, setBulkOpen] = useState(false);
@@ -77,7 +80,7 @@ export default function UserPage() {
   const openEdit = (u: UserRow | 'new') => {
     setEditing(u);
     form.resetFields();
-    if (u !== 'new') form.setFieldsValue({ ...u, partTimeDeptIds: u.partTimeDepts.map((d) => d.id), email: u.email ?? '', phone: u.phone ?? '', position: u.position ?? '', bankName: u.bankName ?? '', bankAccount: u.bankAccount ?? '' });
+    if (u !== 'new') form.setFieldsValue({ ...u, partTimeDeptIds: u.partTimeDepts.map((d) => d.id), email: u.email ?? '', phone: u.phone ?? '', position: u.position ?? '' });
     else form.setFieldsValue({ locale: 'zh-CN', deptId: query.deptId || undefined });
   };
 
@@ -135,6 +138,7 @@ export default function UserPage() {
       title: t('common.actions'), width: 360, fixed: 'right', render: (_, u) => (
         <Space size={0} wrap>
           <Button type="link" size="small" onClick={() => openEdit(u)}>{t('common.edit')}</Button>
+          <Button type="link" size="small" onClick={() => setCardsFor(u)}>{t('bankcard.menu')}</Button>
           <Button type="link" size="small" onClick={() => {
             setPosFor(u);
             setPrimaryPosId(u.positions?.find((p) => p.isPrimary)?.id);
@@ -218,11 +222,7 @@ export default function UserPage() {
             <Col span={12}><Form.Item name="email" label={t('iam.email')} rules={[{ type: 'email' }]}><Input /></Form.Item></Col>
             <Col span={12}><Form.Item name="phone" label={t('iam.phone')}><Input maxLength={30} /></Form.Item></Col>
           </Row>
-          {/* 报销付款的收款账户:选收款人时自动带出(只有本人、财务、人员管理员可见) */}
-          <Row gutter={12}>
-            <Col span={12}><Form.Item name="bankName" label={t('iam.bankName')}><Input maxLength={100} /></Form.Item></Col>
-            <Col span={12}><Form.Item name="bankAccount" label={t('iam.bankAccount')} rules={[{ pattern: /^[0-9A-Za-z -]{0,40}$/, message: t('iam.bankAccountInvalid') }]}><Input maxLength={40} /></Form.Item></Col>
-          </Row>
+          {/* 收款银行卡改为多卡,在列表「银行卡」里维护(本人也可在个人设置里自己维护) */}
           <Form.Item name="locale" label={t('common.language')}>
             <Select options={[{ value: 'zh-CN', label: '简体中文' }, { value: 'en-US', label: 'English' }]} />
           </Form.Item>
@@ -289,6 +289,9 @@ export default function UserPage() {
             ))}
           </div>
         </Checkbox.Group>
+      </Modal>
+      <Modal open={!!cardsFor} title={cardsFor ? `${t('bankcard.menu')} · ${pickName(cardsFor)} (${cardsFor.username})` : ''} footer={null} width={860} onCancel={() => setCardsFor(null)} destroyOnHidden>
+        {cardsFor && <BankCardsPanel userId={cardsFor.id} defaultAccountName={cardsFor.nameEn || cardsFor.nameZh} />}
       </Modal>
       <BulkImportModal open={bulkOpen} onClose={() => setBulkOpen(false)} onDone={() => { list.reload(); orgs.reload(); }} />
     </Row>

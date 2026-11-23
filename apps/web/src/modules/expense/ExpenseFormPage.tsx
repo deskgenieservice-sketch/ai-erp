@@ -14,7 +14,7 @@ import {
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs, { Dayjs } from 'dayjs';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate, useParams } from 'react-router';
 import { api, ApiError, upload } from '../../api/client';
@@ -25,12 +25,13 @@ import { ApprovePanel } from '../../components/ApprovePanel';
 import { DocAttachments, DocComments, DocLinks } from '../../components/DocCollab';
 import { DocSection } from '../../components/DocSection';
 import { CatalogPicker, CatalogItem } from '../../components/CatalogPicker';
+import { BankCard, BankCardSelect } from '../../components/BankCards';
 import { DocStatusTag } from '../../components/StatusTag';
-import { useTabs, useTabTitle } from '../../layout/tabs';
+import { useLeaveGuard, useTabs, useTabTitle } from '../../layout/tabs';
 import { useTheme } from '../../theme/ThemeProvider';
 import { money, pickName } from '../../utils/format';
 import { expenseAccountItems, projectItems } from '../../utils/catalog';
-import { useFxRates, useMasterdata } from '../../utils/masterdata';
+import { useFxRates, useMasterdata, userLabel } from '../../utils/masterdata';
 
 const DOC_TYPE = 'expense_claim';
 
@@ -65,6 +66,7 @@ interface Detail {
   payeeName?: string | null;
   payeeBank?: string | null;
   payeeAccount?: string | null;
+  payeeCardId?: string | null;
   loanOffset?: string;
   lines: (Omit<LineRow, 'key' | 'amount'> & { id?: string; amount: string | number })[];
   actions?: { edit: boolean; submit: boolean; delete: boolean; withdraw: boolean; approveTaskId: string | null };
@@ -81,7 +83,7 @@ export default function ExpenseFormPage() {
   const isNew = !id;
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const { closeTab } = useTabs();
+  const { closeTab, releaseTab } = useTabs();
   const { companyName } = useTheme();
   const { message, modal } = App.useApp();
   const md = useMasterdata();
@@ -91,6 +93,9 @@ export default function ExpenseFormPage() {
   const [lines, setLines] = useState<LineRow[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
   const [editing, setEditing] = useState(isNew);
+  // 有没有未保存的填写(离开页面时提示):表单由用户改动、明细增删改都算;加载 / 保存后清零
+  const dirtyRef = useRef(false);
+  const baseLines = useRef<LineRow[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [flowOpen, setFlowOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
@@ -103,7 +108,10 @@ export default function ExpenseFormPage() {
     try {
       const d = id ? await api<Detail>(`/expense/claims/${id}`) : await api<Detail>('/expense/claims/defaults');
       setDoc(d);
-      setLines(d.lines.map((l) => ({ ...l, key: l.id ?? newKey(), amount: Number(l.amount) })));
+      const ls = d.lines.map((l) => ({ ...l, key: l.id ?? newKey(), amount: Number(l.amount) }));
+      setLines(ls);
+      baseLines.current = ls;
+      dirtyRef.current = false;
       setEditing(!id);
       setVersion((v) => v + 1);
     } catch (e) {
@@ -118,7 +126,12 @@ export default function ExpenseFormPage() {
   useEffect(() => {
     if (!ready || !doc) return;
     form.resetFields();
-    form.setFieldsValue({ ...doc, docDate: dayjs(doc.docDate) });
+    form.setFieldsValue({ ...doc, docDate: dayjs(doc.docDate), payeeUserId: null });
+    // 收款卡属于谁:新建默认是报销人本人;已有单据按所选卡反查(卡的主人才有下拉选项)
+    if (doc.payeeCardId) {
+      if (!id) form.setFieldsValue({ payeeUserId: doc.claimantId });
+      else void api<BankCard>(`/bank-card-options/${doc.payeeCardId}`).then((c) => form.setFieldsValue({ payeeUserId: c.userId ?? null })).catch(() => {});
+    }
   }, [ready, doc, form]);
 
   // —— 计算 ——
@@ -131,6 +144,10 @@ export default function ExpenseFormPage() {
   const loanOffset = Number(doc?.loanOffset ?? 0);
 
   // —— 明细操作 ——
+  useEffect(() => {
+    if (baseLines.current && lines !== baseLines.current) dirtyRef.current = true;
+  }, [lines]);
+
   const patchLine = (key: string, patch: Partial<LineRow>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const addLine = () => setLines((ls) => [...ls, { key: newKey(), currency: 'CNY', costDeptId: form.getFieldValue('deptId') }]);
   const copyLines = () => setLines((ls) => [...ls, ...ls.filter((l) => selected.includes(l.key)).map((l) => ({ ...l, key: newKey() }))]);
@@ -166,6 +183,7 @@ export default function ExpenseFormPage() {
       payeeName: v.payeeName || null,
       payeeBank: v.payeeBank || null,
       payeeAccount: v.payeeAccount || null,
+      payeeCardId: v.payeeCardId || null,
       lines: lines.map((l) => ({
         accountCode: l.accountCode, projectId: l.projectId || null, costDeptId: l.costDeptId || null,
         occurDate: l.occurDate || null, currency: l.currency, amount: Number(l.amount), description: l.description || null, invoiceNo: l.invoiceNo || null,
@@ -173,19 +191,27 @@ export default function ExpenseFormPage() {
     };
   };
 
+  /** 只保存不跳转,返回单据 id(离开拦截里也用它) */
+  const persist = async (silent: boolean): Promise<string | undefined> => {
+    const body = await buildPayload();
+    let docId = id;
+    if (isNew) {
+      const r = await api<{ id: string }>('/expense/claims', { body });
+      docId = r.id;
+    } else {
+      await api(`/expense/claims/${id}`, { method: 'PUT', body });
+    }
+    if (!silent) message.success(t('common.saved'));
+    baseLines.current = lines;
+    dirtyRef.current = false;
+    return docId;
+  };
+
   /** 保存,返回单据 id */
   const save = async (silent = false): Promise<string | undefined> => {
     setBusy('save');
     try {
-      const body = await buildPayload();
-      let docId = id;
-      if (isNew) {
-        const r = await api<{ id: string }>('/expense/claims', { body });
-        docId = r.id;
-      } else {
-        await api(`/expense/claims/${id}`, { method: 'PUT', body });
-      }
-      if (!silent) message.success(t('common.saved'));
+      const docId = await persist(silent);
       if (isNew) {
         closeTab(pathname, true);
         navigate(`/expense/claims/${docId}`, { replace: true });
@@ -212,6 +238,7 @@ export default function ExpenseFormPage() {
     try {
       await api(`/expense/claims/${docId}/submit`, { body: { ccUserIds } });
       message.success(t('doc.submitted'));
+      releaseTab(pathname);
       setCcOpen(false);
       setCcUserIds([]);
       if (docId === id) await load();
@@ -221,6 +248,20 @@ export default function ExpenseFormPage() {
       setBusy(null);
     }
   };
+
+  // 离开拦截:报销单没有暂存稿,「保存为未完成」= 按草稿状态保存单据(必填项要填齐,否则留在本页)
+  useLeaveGuard(editing ? {
+    isDirty: () => dirtyRef.current,
+    saveDraft: async () => {
+      try {
+        const docId = await persist(false);
+        return docId ? `/expense/claims/${docId}` : undefined;
+      } catch (e) {
+        if (e instanceof ApiError) message.error(e.message);
+        return undefined;
+      }
+    },
+  } : null);
 
   const withdraw = () => modal.confirm({
     title: t('common.withdraw'),
@@ -244,6 +285,7 @@ export default function ExpenseFormPage() {
       try {
         await api(`/expense/claims/${id}`, { method: 'DELETE' });
         message.success(t('common.deleted'));
+        dirtyRef.current = false;
         closeTab(pathname);
         navigate('/expense/claims');
       } catch (e) {
@@ -256,7 +298,7 @@ export default function ExpenseFormPage() {
 
   const a = doc.actions;
   const deptOptions = md.orgs.filter((o) => o.type === 'dept').map((o) => ({ value: o.id, label: pickName(o) }));
-  const userOptions = md.users.map((u) => ({ value: u.id, label: pickName(u) }));
+  const userOptions = md.users.map((u) => ({ value: u.id, label: userLabel(u, md) }));
   const handler = md.users.find((u) => u.id === doc.handlerId);
   const company = md.orgs.find((o) => o.id === doc.companyId);
   const baseCur = md.currencies.find((c) => c.isBase);
@@ -339,7 +381,7 @@ export default function ExpenseFormPage() {
       {a?.approveTaskId && <ApprovePanel taskId={a.approveTaskId} docType={DOC_TYPE} docId={doc.id!} onDone={load} />}
 
       {/* ③ 表头 */}
-      <Form form={form} disabled={!editing} labelCol={{ flex: '118px' }} labelWrap colon={false} className="erp-doc-form" onValuesChange={() => {}}>
+      <Form form={form} disabled={!editing} labelCol={{ flex: '118px' }} labelWrap colon={false} className="erp-doc-form" onValuesChange={() => { dirtyRef.current = true; }}>
         <DocSection title={t('doc.basicInfo')}>
           <Row gutter={16}>
             <Col {...colSpan}><Form.Item label={t('expense.docNo')}><Input disabled value={doc.docNo ?? ''} placeholder={t('doc.autoNo')} /></Form.Item></Col>
@@ -409,8 +451,10 @@ export default function ExpenseFormPage() {
               children: (
                 <Row gutter={16}>
                   <Col xs={24} md={8}><Form.Item name="payeeName" label={t('expense.payeeName')}><PayeePicker /></Form.Item></Col>
-                  <Col xs={24} md={8}><Form.Item name="payeeBank" label={t('expense.payeeBank')}><Input maxLength={100} /></Form.Item></Col>
-                  <Col xs={24} md={8}><Form.Item name="payeeAccount" label={t('expense.payeeAccount')}><Input maxLength={64} /></Form.Item></Col>
+                  <Col xs={24} md={8}><Form.Item name="payeeBank" label={t('expense.payeeBank')}><PayeeTextInput maxLength={100} /></Form.Item></Col>
+                  <Col xs={24} md={8}><Form.Item name="payeeAccount" label={t('expense.payeeAccount')}><PayeeTextInput maxLength={64} /></Form.Item></Col>
+                  <Form.Item name="payeeUserId" hidden><Input /></Form.Item>
+                  <PayeeCardRow />
                 </Row>
               ),
             },
@@ -434,7 +478,7 @@ export default function ExpenseFormPage() {
         <div className="mb-1">{t('collab.ccLabel')}</div>
         <Select
           mode="multiple" allowClear className="w-full" value={ccUserIds} onChange={setCcUserIds} showSearch optionFilterProp="label"
-          options={md.users.map((u) => ({ value: u.id, label: pickName(u) }))}
+          options={md.users.map((u) => ({ value: u.id, label: userLabel(u, md) }))}
         />
         <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t('collab.ccHint')}</Typography.Text>
       </Modal>
@@ -599,23 +643,53 @@ function PayeePicker({ value, onChange }: { value?: string | null; onChange?: (v
   const form = Form.useFormInstance();
   const items = useMemo<CatalogItem[]>(() => [
     { value: 'g:emp', name: t('catalog.employees'), selectable: false },
-    ...(md?.users ?? []).map((u) => ({ value: `u:${u.id}`, code: u.username, name: pickName(u), parent: 'g:emp' })),
+    ...(md?.users ?? []).map((u) => ({ value: `u:${u.id}`, code: u.username, name: userLabel(u, md), parent: 'g:emp' })),
     { value: 'g:ptn', name: t('catalog.partners'), selectable: false },
     ...(md?.partners ?? []).map((p) => ({ value: `p:${p.id}`, code: p.code, name: pickName(p), parent: 'g:ptn' })),
   ], [md, t]);
   const pick = async (v: string | null) => {
-    if (!v) { form.setFieldsValue({ payeeName: null, payeeBank: null, payeeAccount: null }); onChange?.(null); return; }
+    if (!v) { form.setFieldsValue({ payeeName: null, payeeBank: null, payeeAccount: null, payeeUserId: null, payeeCardId: null }); onChange?.(null); return; }
     const [kind, id] = v.split(':');
     if (kind === 'p') {
       const p = md?.partners.find((x) => x.id === id);
-      form.setFieldsValue({ payeeName: p?.nameZh ?? null, payeeBank: p?.bankName ?? null, payeeAccount: p?.bankAccount ?? null });
+      form.setFieldsValue({ payeeName: p?.nameZh ?? null, payeeBank: p?.bankName ?? null, payeeAccount: p?.bankAccount ?? null, payeeUserId: null, payeeCardId: null });
       return;
     }
+    // 员工:下方出现「收款银行卡」下拉,自动选该员工本币种的默认卡并带出户名、开户行、账号
     try {
-      const r = await api<{ nameZh: string; bankName: string | null; bankAccount: string | null; visible: boolean }>(`/expense/claims/payee-bank/${id}`);
-      form.setFieldsValue({ payeeName: r.nameZh, payeeBank: r.bankName, payeeAccount: r.bankAccount });
-      if (!r.visible) message.info(t('catalog.bankHidden'));
+      const r = await api<{ nameZh: string; cards: BankCard[]; visible: boolean }>(`/expense/claims/payee-bank/${id}`);
+      form.setFieldsValue({ payeeName: r.nameZh, payeeBank: null, payeeAccount: null, payeeUserId: id, payeeCardId: null });
+      if (!r.cards.length) message.info(t('bankcard.noneForPerson'));
     } catch (e) { message.error(e instanceof ApiError ? e.message : String(e)); }
   };
   return <CatalogPicker items={items} title={t('catalog.payee')} value={value ?? null} onChange={(v) => void pick(v)} />;
+}
+
+/** 选了员工银行卡时,开户行 / 账号由卡带出,不能手改(服务端也按卡覆盖) */
+function PayeeTextInput(props: { value?: string | null; onChange?: (v: string) => void; maxLength: number }) {
+  const form = Form.useFormInstance();
+  const cardId = Form.useWatch('payeeCardId', form) as string | null | undefined;
+  return <Input value={props.value ?? ''} onChange={(e) => props.onChange?.(e.target.value)} maxLength={props.maxLength} readOnly={!!cardId} />;
+}
+
+/** 收款人是员工时:选该员工的哪张银行卡(按币种默认,可换卡) */
+function PayeeCardRow() {
+  const { t } = useTranslation();
+  const form = Form.useFormInstance();
+  const userId = Form.useWatch('payeeUserId', form) as string | null | undefined;
+  const currency = Form.useWatch('currency', form) as string | undefined;
+  if (!userId) return <Form.Item name="payeeCardId" hidden><Input /></Form.Item>;
+  return (
+    <Col xs={24} md={16}>
+      <Form.Item name="payeeCardId" label={t('bankcard.payeeCard')} extra={t('bankcard.payeeCardTip')}>
+        <BankCardSelect
+          userId={userId} currency={currency}
+          onChange={(v, card) => form.setFieldsValue({
+            payeeCardId: v,
+            ...(card ? { payeeName: card.accountName, payeeBank: [card.bankName, card.bankCode].filter(Boolean).join(' / '), payeeAccount: card.accountNo } : {}),
+          })}
+        />
+      </Form.Item>
+    </Col>
+  );
 }

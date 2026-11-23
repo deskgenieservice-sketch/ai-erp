@@ -97,8 +97,11 @@ def cn_cum_tax(taxable):
 def new_user(tag):
     username = f"pt{RUN}{tag}"
     r = ok(call("POST", "/iam/users", T["sysadmin"], {"username": username, "nameZh": f"测{tag}{RUN}", "nameEn": f"Test {tag}{RUN}", "deptId": orgs["OFF"],
-                                                     "bankName": "测试银行", "bankAccount": f"6222{RUN}{ord(tag[0])}", "password": "Tmp@2026Test1"}))
+                                                     "password": "Tmp@2026Test1"}))
     test_users.append(r["id"])
+    # 收款卡由管理员后台代录(银行代发文件读 NGN 默认卡)
+    ok(call("POST", f"/iam/users/{r['id']}/bank-cards", T["sysadmin"], {"currency": "NGN", "bankName": "测试银行", "accountName": f"Test {tag}{RUN}",
+                                                                        "accountNo": f"6222{RUN}{ord(tag[0])}", "isDefault": True}))
     tok = ok(call("POST", "/auth/login", body={"username": username, "password": "Tmp@2026Test1"}))["token"]
     tok = ok(call("POST", "/auth/change-password", tok, {"oldPassword": "Tmp@2026Test1", "newPassword": "Test@2026Pay9"}))["token"]
     return r["id"], tok

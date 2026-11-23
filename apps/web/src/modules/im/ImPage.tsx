@@ -14,6 +14,7 @@ import { refreshUnread, useUnread } from '../../layout/unreadStore';
 import { pickName } from '../../utils/format';
 import { useApi } from '../../utils/useApi';
 import { ContactList, DirUser } from './ContactList';
+import { StatusAvatar, StatusText } from '../../components/WorkStatus';
 import { EmojiPanel } from './EmojiPanel';
 import { ForwardModal } from './ForwardModal';
 import { MailComposeModal } from './MailComposeModal';
@@ -199,6 +200,13 @@ export function ChatPane({ conv, caps, signal, mobile, onBack, onRead, onRefresh
   const { token } = theme.useToken();
   const { message, modal } = App.useApp();
   const { me } = useAuth();
+  // 单聊对方的工作状态(通讯录同一份数据;切换会话时重新取,能看到对方刚改的状态)
+  const peer = useApi(
+    () => (conv.kind === 'direct' && conv.peerId
+      ? api<{ users: DirUser[] }>('/iam/directory').then((d) => d.users.find((u) => u.id === conv.peerId) ?? null)
+      : Promise.resolve(null)),
+    [conv.id, conv.peerId],
+  );
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [hasMore, setHasMore] = useState(false);
@@ -571,8 +579,14 @@ export function ChatPane({ conv, caps, signal, mobile, onBack, onRead, onRefresh
       )}
       <div className="px-3 py-2 flex items-center gap-2" style={{ borderBottom: `1px solid ${token.colorBorderSecondary}` }}>
         {mobile && <Button type="text" icon={<ArrowLeftOutlined />} onClick={onBack} aria-label={t('im.back')} />}
-        <Avatar style={{ background: token.colorPrimary }}>{firstChar(title)}</Avatar>
-        <b className="truncate flex-1">{title}</b>
+        {conv.kind === 'direct' && peer.data
+          ? <StatusAvatar status={peer.data.workStatus} note={peer.data.workStatusNote}><Avatar style={{ background: token.colorPrimary }}>{firstChar(title)}</Avatar></StatusAvatar>
+          : <Avatar style={{ background: token.colorPrimary }}>{firstChar(title)}</Avatar>}
+        <div className="min-w-0 flex-1 flex items-center gap-2">
+          <b className="truncate">{title}</b>
+          {/* 单聊显示对方工作状态,发消息前就知道对方在不在 */}
+          {conv.kind === 'direct' && peer.data && <StatusText status={peer.data.workStatus} note={peer.data.workStatusNote} />}
+        </div>
         <Tooltip title={callTip('audioCall')}>
           <Button size="small" type="text" icon={<PhoneOutlined />} aria-label={t('imx.audioCall')} disabled={callOff} onClick={() => startCall('audio')} />
         </Tooltip>

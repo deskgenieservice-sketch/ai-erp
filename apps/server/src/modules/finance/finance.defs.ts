@@ -11,6 +11,7 @@ import { BizException } from '../../common/http';
 import { lockRow } from '../../core/row-lock';
 import { DocDef, DocRecord, SectionMeta } from '../docengine/doc-def';
 import { ATT, BID_RESULT_STAGE, contractAttachments, INSPECT_STAGE, ISSUE_STAGE, LEAVE_BACK_STAGE, OWNER_CONFIRM_STAGE, OWNER_REPLY_STAGE, PAY_ATTACHMENTS, PAY_STAGE, POA_ISSUE_STAGE, POD_STAGE, RECEIVE_FUND_STAGE, SIGN_STAGE, SUB_CONFIRM_STAGE, TRIP_BACK_STAGE, TRIP_READY_STAGE } from '../docengine/stage-kits';
+import { payeeCardFields, payeeCardHeader } from '../docengine/payee-card';
 import { assetChangePush } from './asset-change.defs';
 import { DEFAULT_ACCOUNT_KEYS } from './posting';
 
@@ -59,8 +60,10 @@ export const loanBill: DocDef = {
     { key: 'repayDate', labelZh: '预计还款/报销日', labelEn: 'Expected Settlement', type: 'date', section: 'biz', list: true },
     { key: 'offsetAmount', labelZh: '已核销', labelEn: 'Settled', type: 'money', readonly: true, section: 'biz', list: true },
     { key: 'bankAccountId', labelZh: '付款账户(财务填写)', labelEn: 'Paying Account', type: 'ref', ref: 'bankAccount', section: 'biz', span: 12 },
+    ...payeeCardFields(),
   ],
-  headerSchema: z.object({ purpose: z.string().trim().min(1).max(200), projectId: optId, repayDate: optDate, bankAccountId: optId }),
+  headerSchema: z.object({ purpose: z.string().trim().min(1).max(200), projectId: optId, repayDate: optDate, bankAccountId: optId, payeeCardId: optId }),
+  computeHeader: async (db, h) => payeeCardHeader(db, h),
   title: (d) => String(d.purpose),
   validate: async (db, d) => checkPayBank(db, d),
   progress: (d) => [{ labelZh: '核销进度', labelEn: 'Settled', done: num(d.offsetAmount), total: num(d.totalAmount) }],
@@ -94,6 +97,7 @@ export const travelClaim: DocDef = {
     { key: 'loanId', labelZh: '核销借款单', labelEn: 'Offset Loan', type: 'ref', ref: 'doc:loan_bill', section: 'biz' },
     { key: 'loanOffset', labelZh: '核销借款金额', labelEn: 'Loan Offset', type: 'money', section: 'biz' },
     { key: 'payAmount', labelZh: '实付金额', labelEn: 'Payable', type: 'money', readonly: true, section: 'biz', list: true },
+    ...payeeCardFields(),
   ],
   lineColumns: [
     { key: 'travelerId', labelZh: '出差人', labelEn: 'Traveler', type: 'ref', ref: 'user', required: true, width: 110 },
@@ -114,7 +118,7 @@ export const travelClaim: DocDef = {
   headerSchema: z.object({
     tripReason: z.string().trim().min(1).max(200), projectId: optId, accountCode: z.string().trim().min(1).max(40), tripType: optStr(20),
     attachments: z.coerce.number().int().min(0).max(999).default(0),
-    loanId: optId, loanOffset: money,
+    loanId: optId, loanOffset: money, payeeCardId: optId,
   }),
   lineSchema: z.object({
     travelerId: z.string().min(1).max(40),
@@ -133,7 +137,7 @@ export const travelClaim: DocDef = {
     };
   },
   // 实付 = 报销合计 − 核销借款
-  computeHeader: async (_db, h, total) => ({ payAmount: total.sub(D(h.loanOffset)) }),
+  computeHeader: async (db, h, total) => ({ payAmount: total.sub(D(h.loanOffset)), ...(await payeeCardHeader(db, h)) }),
   loadDefaults: async (db) => ({ accountCode: await travelAccountOf(db) }),
   title: (d) => String(d.tripReason),
   validate: async (db, d) => {

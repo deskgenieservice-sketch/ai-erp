@@ -34,6 +34,10 @@ interface Dataset {
   from: string; columns: Column[];
   /** 数据范围用到的列 */
   scope: { owner: string[]; dept: string; project?: string; status?: string };
+  /** 按公司 / 部门筛选用的 SQL:dept = 部门 id 列;user = 人员 id 列(按此人所在部门筛) */
+  org?: { dept?: string; user?: string };
+  /** 明细台账每行可点开的单据:单据类型、单据 id 的 SQL 表达式 */
+  link?: { type: string; id: string };
 }
 
 // label:分组时显示的名称;search:按名称筛选时匹配的文本(编码 + 中英文名)
@@ -60,7 +64,13 @@ const STATUS_OPTIONS = ['draft', 'approving', 'approved', 'rejected', 'withdrawn
 const fieldRef = z.string().min(1).max(60);
 export const specSchema = z.object({
   dataset: z.string().min(1).max(60),
-  metrics: z.array(z.object({ field: fieldRef, agg: z.enum(['sum', 'count', 'avg', 'max', 'min']) })).min(1).max(4),
+  /** summary = 汇总(按维度分组统计);list = 明细台账(逐张单据列出,可点开) */
+  mode: z.enum(['summary', 'list']).default('summary'),
+  metrics: z.array(z.object({ field: fieldRef, agg: z.enum(['sum', 'count', 'avg', 'max', 'min']) })).max(4).default([]),
+  /** 明细台账要显示的列 */
+  columns: z.array(fieldRef).max(12).default([]),
+  /** 只看某公司 / 某部门(含下级部门) */
+  orgId: z.string().max(40).nullish(),
   groupBy: z.array(z.object({ field: fieldRef, granularity: z.enum(['day', 'month', 'quarter', 'year']).nullish() })).max(2).default([]),
   filters: z.array(z.object({
     field: fieldRef,
@@ -69,7 +79,7 @@ export const specSchema = z.object({
   })).max(8).default([]),
   includeAllStatus: z.boolean().default(false),
   orderBy: z.object({ target: z.enum(['metric', 'group']), index: z.number().int().min(0).max(3), dir: z.enum(['asc', 'desc']) }).nullish(),
-  limit: z.number().int().min(1).max(200).default(50),
+  limit: z.number().int().min(1).max(500).default(50),
   chart: z.enum(['table', 'bar', 'line', 'pie']).default('table'),
   title: z.string().max(100).nullish(),
 });
@@ -123,6 +133,7 @@ export class AskService {
         code: def.code, nameZh: def.nameZh, nameEn: def.nameEn, perm: `${def.perm}:view`, resource: def.code,
         from: `${q(table)} t`, columns,
         scope: { owner: ['createdById', 'ownerId'], dept: 'deptId', project: def.fields.some((f) => f.key === 'projectId') ? 'projectId' : undefined, status: 'status' },
+        org: { dept: 't."deptId"' }, link: { type: `'${def.code}'`, id: 't."id"' },
       });
     }
     // 报销明细:按费用科目 / 项目 / 承担部门统计报销
@@ -155,6 +166,7 @@ export class AskService {
         L('baseAmount', '本位币金额', 'Base Amount', 'number'),
       ].map((c) => (c.key === 'status' ? { ...c, options: STATUS_OPTIONS } : c)),
       scope: { owner: ['createdById', 'claimantId'], dept: 'deptId', project: undefined, status: 'status' },
+      org: { dept: 't."deptId"' }, link: { type: `'expense_claim'`, id: 't."id"' },
     });
     // 单据里程碑:某段时间提交 / 批复 / 签订 / 付款……了多少(数据中心权限,全公司口径)
     const E = (key: string, labelZh: string, labelEn: string, type: ColType, ref?: string, expr?: string, options?: Column['options']): Column => {
@@ -187,6 +199,7 @@ export class AskService {
         E('baseAmount', '本位币金额', 'Base Amount', 'number'),
       ],
       scope: { owner: ['userId'], dept: 'deptId' },
+      org: { dept: 't."deptId"' }, link: { type: 't."docType"', id: 't."docId"' },
     });
     // 审批记录:各节点 / 处理人的处理时长(数据中心权限)
     out.push({
@@ -204,6 +217,7 @@ export class AskService {
         E('remindCount', '被催办次数', 'Reminders', 'number'),
       ],
       scope: { owner: ['assigneeId'], dept: 'assigneeId' },
+      org: { user: 't."assigneeId"' }, link: { type: 'i."docType"', id: 'i."docId"' },
     });
     return out;
   }
@@ -231,6 +245,9 @@ export class AskService {
     const params: unknown[] = [];
     const p = (v: unknown) => { params.push(v); return `$${params.length}`; };
     const joins = new Set<string>();
+    const list = spec.mode === 'list';
+    if (!list && !spec.metrics.length) throw new BizException('validation.failed', 400, undefined, [{ path: 'metrics', message: 'at least one metric' }]);
+    if (list && !spec.columns.length) throw new BizException('validation.failed', 400, undefined, [{ path: 'columns', message: 'at least one column' }]);
 
     // 指标
     const metrics = spec.metrics.map((m, i) => {
@@ -292,6 +309,35 @@ export class AskService {
       where.push(`(${or.join(' OR ')})`);
     }
 
+    // 公司 / 部门(含全部下级部门)
+    if (spec.orgId && ds.org) {
+      const orgs = await this.prisma.org.findMany({ select: { id: true, parentId: true } });
+      const ids = new Set([spec.orgId]);
+      for (let grew = true; grew;) {
+        grew = false;
+        for (const o of orgs) if (o.parentId && ids.has(o.parentId) && !ids.has(o.id)) { ids.add(o.id); grew = true; }
+      }
+      const arr = p([...ids]);
+      where.push(ds.org.dept ? `${ds.org.dept} = ANY(${arr})` : `${ds.org.user} IN (SELECT u."id" FROM "User" u WHERE u."deptId" = ANY(${arr}))`);
+    }
+
+    // 明细台账:逐行列出所选列,附带可点开的单据类型 / id
+    if (list) {
+      const cols = spec.columns.map((key, i) => {
+        const c = colOf(key);
+        let sql = c.expr;
+        if (c.type === 'date') sql = `to_char(${c.expr}, 'YYYY-MM-DD')`;
+        else if (c.label) { joins.add(c.label.join); sql = c.label.expr; }
+        return { sql, alias: `c${i}`, col: c };
+      });
+      const dateCol = cols.find((c) => c.col.type === 'date');
+      const sql = `SELECT ${cols.map((c) => `${c.sql} AS ${c.alias}`).join(', ')}${ds.link ? `, ${ds.link.type} AS _dt, ${ds.link.id} AS _did` : ''} FROM ${ds.from} ${[...joins].join(' ')}`
+        + (where.length ? ` WHERE ${where.join(' AND ')}` : '')
+        + (dateCol ? ` ORDER BY ${dateCol.sql} DESC NULLS LAST` : '')
+        + ` LIMIT ${spec.limit}`;
+      return { ds, sql, params, groups: [] as typeof groups, metrics: [] as typeof metrics, cols };
+    }
+
     const select = [...groups.map((g) => `${g.sql} AS ${g.alias}`), ...metrics.map((m) => `${m.sql} AS ${m.alias}`)].join(', ');
     let order = '';
     if (spec.orderBy) {
@@ -304,7 +350,7 @@ export class AskService {
       + (where.length ? ` WHERE ${where.join(' AND ')}` : '')
       + (groups.length ? ` GROUP BY ${groups.map((g) => g.alias).join(', ')}` : '')
       + `${order} LIMIT ${spec.limit}`;
-    return { ds, sql, params, groups, metrics };
+    return { ds, sql, params, groups, metrics, cols: null };
   }
 
   // ---------------- 执行 ----------------
@@ -315,7 +361,7 @@ export class AskService {
       throw new BizException('validation.failed', 400, undefined, parsed.error.issues.slice(0, 5).map((i) => ({ path: i.path.join('.'), message: i.message })));
     }
     const spec = parsed.data;
-    const { ds, sql, params, groups, metrics } = await this.compile(user, spec);
+    const { ds, sql, params, groups, metrics, cols } = await this.compile(user, spec);
     const rows = await this.prisma.$transaction(async (tx) => {
       await tx.$executeRawUnsafe('SET TRANSACTION READ ONLY');
       await tx.$executeRawUnsafe(`SET LOCAL statement_timeout = '5s'`);
@@ -323,6 +369,19 @@ export class AskService {
     }).catch((e: unknown) => {
       throw new BizException('ask.execFailed', 400, { reason: e instanceof Error ? e.message.split('\n').slice(-1)[0].slice(0, 200) : String(e) });
     });
+    if (cols) {
+      const columns = cols.map((c) => ({ key: c.alias, labelZh: c.col.labelZh, labelEn: c.col.labelEn, kind: (c.col.type === 'number' ? 'metric' : 'dimension') as 'metric' | 'dimension' }));
+      const out = rows.map((r) => {
+        const o: Record<string, unknown> = { _docType: r._dt ?? null, _docId: r._did ?? null };
+        for (const c of cols) {
+          const v = r[c.alias];
+          o[c.alias] = c.col.type === 'number' ? (v === null || v === undefined ? null : Number(v)) : (c.col.options?.find((x) => x.value === v)?.labelZh ?? v);
+        }
+        return o;
+      });
+      await this.audit.log(user.id, 'ask.query', `dataset:${ds.code}`, { question: question?.slice(0, 200), spec });
+      return { question: question ?? null, spec, dataset: { code: ds.code, nameZh: ds.nameZh, nameEn: ds.nameEn }, interpretation: this.describe(ds, spec), columns, rows: out };
+    }
     const aggZh = { sum: '合计', count: '数量', avg: '平均', max: '最大', min: '最小' };
     const aggEn = { sum: 'Sum', count: 'Count', avg: 'Avg', max: 'Max', min: 'Min' };
     const columns = [

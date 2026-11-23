@@ -15,6 +15,7 @@ import { SearchService } from '../search/search.module';
 import { WorkflowService } from '../workflow/workflow.service';
 import { findDuplicate } from '../ai/invoice';
 import { bizToday } from '../../core/biz-date';
+import { BankCardService } from '../account/personal';
 
 export const DOC_TYPE = 'expense_claim';
 const EDITABLE = ['draft', 'rejected', 'withdrawn'];
@@ -43,6 +44,8 @@ export const claimSchema = z.object({
   payeeName: z.string().trim().max(100).nullish(),
   payeeBank: z.string().trim().max(100).nullish(),
   payeeAccount: z.string().trim().max(64).nullish(),
+  /** 选了员工银行卡时,服务端按卡覆盖上面三个快照字段 */
+  payeeCardId: z.string().max(40).nullish().transform((v) => v || null),
   lines: z.array(lineSchema).max(500),
 });
 export type ClaimInput = z.infer<typeof claimSchema>;
@@ -70,24 +73,39 @@ export class ExpenseService {
     private readonly dataScope: DataScopeService,
     private readonly access: DocAccessService,
     private readonly search: SearchService,
+    private readonly cards: BankCardService,
   ) {}
 
   /**
    * 员工收款账户(选收款人时带出):本人、财务人员、人员管理员可见;其他人只返回姓名,银行信息手填。
    */
   async payeeBank(user: AuthUser, userId: string) {
-    const u = await this.prisma.user.findUnique({ where: { id: userId }, select: { id: true, nameZh: true, nameEn: true, bankName: true, bankAccount: true } });
+    const u = await this.prisma.user.findUnique({ where: { id: userId }, select: { id: true, nameZh: true, nameEn: true } });
     if (!u) throw new BizException('common.notFound', 404);
-    const visible = u.id === user.id || hasPerm(user, 'finance:voucher:view') || hasPerm(user, 'system:user:manage');
-    return { nameZh: u.nameZh, nameEn: u.nameEn, bankName: visible ? u.bankName : null, bankAccount: visible ? u.bankAccount : null, visible };
+    // 员工收款卡(可多张,按币种默认):卡号只有本人 / 财务 / 人事看得到完整的,其他人看尾号
+    const cards = await this.cards.list(user, userId);
+    return { nameZh: u.nameZh, nameEn: u.nameEn, cards, visible: this.cards.canSeeFull(user, userId) };
+  }
+
+  /** 选了员工银行卡:按卡覆盖收款快照;卡已删除(停用)则保留原快照,不让已提交单据报错 */
+  private async applyPayeeCard<T extends { payeeCardId?: string | null; payeeName?: string | null; payeeBank?: string | null; payeeAccount?: string | null }>(db: Db, h: T): Promise<T> {
+    if (!h.payeeCardId) return h;
+    const c = await db.userBankCard.findUnique({ where: { id: h.payeeCardId } });
+    if (!c) return { ...h, payeeCardId: null };
+    if (!c.isActive) return h;
+    return { ...h, payeeName: c.accountName, payeeBank: [c.bankName, c.bankCode].filter(Boolean).join(' / '), payeeAccount: c.accountNo };
   }
 
   /** 新建页默认值 */
   async defaults(user: AuthUser) {
     const u = await this.prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+    // 收款人默认是报销人本人,带出本人 CNY 默认卡(没有就取任一默认卡)
+    const card = await this.cards.defaultCard(this.prisma, u.id, 'CNY');
     return {
-      // 收款人默认是报销人本人(带出本人的收款账户)
-      payeeName: u.nameZh, payeeBank: u.bankName, payeeAccount: u.bankAccount,
+      payeeName: card?.accountName ?? u.nameZh,
+      payeeBank: card ? [card.bankName, card.bankCode].filter(Boolean).join(' / ') : null,
+      payeeAccount: card?.accountNo ?? null,
+      payeeCardId: card?.id ?? null,
       docDate: bizToday(),
       companyId: await this.dataScope.companyOf(u.deptId),
       deptId: u.deptId,
@@ -153,7 +171,8 @@ export class ExpenseService {
     const claim = await this.prisma.$transaction(async (tx) => {
       const { rows, total } = await this.buildLines(tx, dto.lines, dto.docDate);
       const docNo = await this.numbering.next(tx, 'BX', new Date(dto.docDate));
-      const { lines: _l, ...header } = dto;
+      const { lines: _l, ...raw } = dto;
+      const header = await this.applyPayeeCard(tx, raw);
       return tx.expenseClaim.create({
         data: {
           ...header,
@@ -182,7 +201,8 @@ export class ExpenseService {
     if (dto.deptId !== old.deptId) await this.dataScope.assertDeptAllowed(user, dto.deptId, DOC_TYPE);
     await this.prisma.$transaction(async (tx) => {
       const { rows, total } = await this.buildLines(tx, dto.lines, dto.docDate);
-      const { lines: _l, ...header } = dto;
+      const { lines: _l, ...raw } = dto;
+      const header = await this.applyPayeeCard(tx, raw);
       await tx.expenseClaimLine.deleteMany({ where: { claimId: id } });
       await tx.expenseClaim.update({
         where: { id },

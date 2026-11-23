@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, Paged } from '../../api/client';
 import { dateTime, pickName } from '../../utils/format';
+import { userLabel } from '../../utils/masterdata';
 import { useApi } from '../../utils/useApi';
 
 interface AuditRow {
@@ -68,7 +69,7 @@ export default function AuditPage() {
           placeholder={t('audit.operator')}
           value={draft.userId}
           onChange={(v) => setDraft({ ...draft, userId: v })}
-          options={users.map((u) => ({ value: u.id, label: `${pickName(u)} (${u.username})` }))}
+          options={users.map((u) => ({ value: u.id, label: userLabel(u) }))}
         />
         <Input
           allowClear

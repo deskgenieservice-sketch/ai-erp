@@ -60,29 +60,37 @@ model Org {
 }
 
 model User {
-  id            String     @id @default(cuid())
-  username      String     @unique
-  passwordHash  String
-  nameZh        String
-  nameEn        String
-  email         String?
-  position      String?
-  deptId        String?
-  dept          Org?       @relation("UserDept", fields: [deptId], references: [id])
-  phone         String?
-  bankName      String? // 收款开户银行(报销付款用,敏感:只有本人、财务、人员管理员可见)
-  bankAccount   String?
-  locale        String     @default("zh-CN")
-  isActive      Boolean    @default(true)
+  id                String     @id @default(cuid())
+  username          String     @unique
+  passwordHash      String
+  nameZh            String
+  nameEn            String
+  email             String?
+  position          String?
+  deptId            String?
+  dept              Org?       @relation("UserDept", fields: [deptId], references: [id])
+  phone             String?
+  bankName          String? // 已停用:改用 UserBankCard(多卡、按币种默认);保留列只为兼容旧数据,新代码别再读写
+  bankAccount       String?
+  // 个人设置(本人可改)
+  emergencyName     String? // 紧急联系人
+  emergencyRelation String?
+  emergencyPhone    String?
+  workStatus        String     @default("online") // 工作状态:online/busy/meeting/trip/break/off/leave(personal.ts WORK_STATUSES)
+  workStatusNote    String? // 状态备注,如「下午 3 点回来」
+  workStatusAt      DateTime?
+  notifyPrefs       Json? // 通知偏好 { todoMail?: boolean },空 = 全部默认开
+  locale            String     @default("zh-CN")
+  isActive          Boolean    @default(true)
   // 账号安全
-  tokenVersion  Int        @default(0) // 改密/停用/重置时 +1,旧令牌立即失效
-  failedLogins  Int        @default(0)
-  lockedUntil   DateTime?
-  lastLoginAt   DateTime?
-  mustChangePwd Boolean    @default(false)
-  roles         UserRole[]
-  createdAt     DateTime   @default(now())
-  updatedAt     DateTime   @updatedAt
+  tokenVersion      Int        @default(0) // 改密/停用/重置时 +1,旧令牌立即失效
+  failedLogins      Int        @default(0)
+  lockedUntil       DateTime?
+  lastLoginAt       DateTime?
+  mustChangePwd     Boolean    @default(false)
+  roles             UserRole[]
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
 
   claimsAsClaimant ExpenseClaim[]     @relation("ClaimClaimant")
   claimsAsCreator  ExpenseClaim[]     @relation("ClaimCreator")
@@ -91,6 +99,30 @@ model User {
   partTimeDepts    UserPartTimeDept[] @relation("PartTimeDeptUser")
   positions        UserPosition[]     @relation("UserPositionUser")
   documents        EmployeeDocument[] @relation("EmployeeDocUser")
+  bankCards        UserBankCard[]     @relation("UserBankCardUser")
+}
+
+/// 员工个人收款银行卡:报销 / 借款 / 差旅 / 工资付到哪张卡。
+/// 每个币种最多一张默认卡,由服务层(modules/account/personal.ts)在事务里保证,没用部分唯一索引
+/// (migrate diff 会把 schema 外的部分索引生成删除语句,见 WfInstance_one_running_per_doc 的坑)。
+/// 删除 = 停用(isActive=false):单据里存的是卡号快照,停用不影响历史单据。
+model UserBankCard {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation("UserBankCardUser", fields: [userId], references: [id], onDelete: Cascade)
+  currency    String // NGN / CNY / USD …
+  bankName    String // 开户银行
+  accountName String // 户名
+  accountNo   String
+  bankCode    String? // SWIFT / 支行 / sort code
+  isDefault   Boolean  @default(false)
+  isActive    Boolean  @default(true)
+  remark      String?
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([userId, isActive])
 }
 
 // 员工兼职部门(主部门仍在 User.deptId)
@@ -313,6 +345,7 @@ model ExpenseClaim {
   payeeName       String?
   payeeBank       String?
   payeeAccount    String?
+  payeeCardId     String? // 选的员工银行卡;上面三列是提交时的快照,改卡不影响历史单据
   status          String             @default("draft") // draft | approving | approved | rejected | withdrawn
   wfInstanceId    String?
   createdById     String
@@ -950,8 +983,8 @@ model ProjectSetup {
   startDate       DateTime? @db.Date
   endDate         DateTime? @db.Date
   targetCost      Decimal?  @db.Decimal(18, 2) // 目标成本(本位币)
-  expectedProfit Decimal? @db.Decimal(18, 2) // 预计毛利(本位币)= 合同额 × 汇率 − 目标成本
-  expectedMargin Decimal? @db.Decimal(7, 2) // 预计毛利率 %
+  expectedProfit  Decimal?  @db.Decimal(18, 2) // 预计毛利(本位币)= 合同额 × 汇率 − 目标成本
+  expectedMargin  Decimal?  @db.Decimal(7, 2) // 预计毛利率 %
   independentBook Boolean   @default(false) // 独立核算:审批通过后自动开设项目帐套
   projectId       String? // 审批通过后生成的项目档案
   currency        String
@@ -998,41 +1031,41 @@ model Bid {
 
 /// 主合同(与业主签订),明细为工程量清单(BOQ)
 model MainContract {
-  id             String             @id @default(cuid())
-  docNo          String             @unique
-  contractCode   String?            @unique // 合同编码 CT + 年份 + 4 位流水,审批通过时生成;必须归属某个 PJ 项目
-  docDate        DateTime           @db.Date
-  status         String             @default("draft")
-  deptId         String
-  ownerId        String
-  createdById    String
-  wfInstanceId   String?
-  projectId      String
-  clientId       String
-  contractNo     String?
-  startDate      DateTime?          @db.Date
-  endDate        DateTime?          @db.Date
-  retentionRate  Decimal            @default(5) @db.Decimal(5, 2) // 质保金比例 %
-  advanceRate    Decimal            @default(0) @db.Decimal(5, 2) // 预付款比例 %
-  advanceBond           Boolean  @default(false) // 预付款保函
-  advanceBondAmount     Decimal? @db.Decimal(18, 2)
-  performanceBond       Boolean  @default(false) // 履约保函
-  performanceBondAmount Decimal? @db.Decimal(18, 2)
-  retentionBond         Boolean  @default(false) // 质保金保函
-  retentionBondAmount   Decimal? @db.Decimal(18, 2)
-  currency       String
-  rate           Decimal            @db.Decimal(18, 6)
-  totalAmount    Decimal            @default(0) @db.Decimal(18, 2)
-  baseAmount     Decimal            @default(0) @db.Decimal(18, 2)
-  contractNature String             @default("business") // business 经营合同 / framework 框架协议 / intent 意向书 / general 普通协议
-  pricingMode    String             @default("unit") // unit 单价 / lump 总价 / cost 费率(只对经营合同有意义)
-  extraColumns   Json? // 自定义明细列 [{ key, label }]
-  remark         String?
+  id                    String             @id @default(cuid())
+  docNo                 String             @unique
+  contractCode          String?            @unique // 合同编码 CT + 年份 + 4 位流水,审批通过时生成;必须归属某个 PJ 项目
+  docDate               DateTime           @db.Date
+  status                String             @default("draft")
+  deptId                String
+  ownerId               String
+  createdById           String
+  wfInstanceId          String?
+  projectId             String
+  clientId              String
+  contractNo            String?
+  startDate             DateTime?          @db.Date
+  endDate               DateTime?          @db.Date
+  retentionRate         Decimal            @default(5) @db.Decimal(5, 2) // 质保金比例 %
+  advanceRate           Decimal            @default(0) @db.Decimal(5, 2) // 预付款比例 %
+  advanceBond           Boolean            @default(false) // 预付款保函
+  advanceBondAmount     Decimal?           @db.Decimal(18, 2)
+  performanceBond       Boolean            @default(false) // 履约保函
+  performanceBondAmount Decimal?           @db.Decimal(18, 2)
+  retentionBond         Boolean            @default(false) // 质保金保函
+  retentionBondAmount   Decimal?           @db.Decimal(18, 2)
+  currency              String
+  rate                  Decimal            @db.Decimal(18, 6)
+  totalAmount           Decimal            @default(0) @db.Decimal(18, 2)
+  baseAmount            Decimal            @default(0) @db.Decimal(18, 2)
+  contractNature        String             @default("business") // business 经营合同 / framework 框架协议 / intent 意向书 / general 普通协议
+  pricingMode           String             @default("unit") // unit 单价 / lump 总价 / cost 费率(只对经营合同有意义)
+  extraColumns          Json? // 自定义明细列 [{ key, label }]
+  remark                String?
   /// 签订日期(签订经办节点填写;签署版附件分类 signed)
-  signedDate     DateTime?          @db.Date
-  createdAt      DateTime           @default(now())
-  updatedAt      DateTime           @updatedAt
-  lines          MainContractLine[]
+  signedDate            DateTime?          @db.Date
+  createdAt             DateTime           @default(now())
+  updatedAt             DateTime           @updatedAt
+  lines                 MainContractLine[]
 
   project Project @relation("McProject", fields: [projectId], references: [id])
   client  Partner @relation("McClient", fields: [clientId], references: [id])
@@ -1158,41 +1191,41 @@ model VariationOrderLine {
 
 /// 分包合同
 model SubContract {
-  id              String            @id @default(cuid())
-  docNo           String            @unique
-  contractCode    String?           @unique // 合同编码 CT + 年份 + 4 位流水,审批通过时生成;必须归属某个 PJ 项目
-  docDate         DateTime          @db.Date
-  status          String            @default("draft")
-  deptId          String
-  ownerId         String
-  createdById     String
-  wfInstanceId    String?
-  projectId       String
-  subcontractorId String
-  contractNo      String?
-  scope           String? // 分包范围
-  retentionRate   Decimal           @default(5) @db.Decimal(5, 2)
-  advanceBond           Boolean  @default(false) // 预付款保函(分包商开具)
-  advanceBondAmount     Decimal? @db.Decimal(18, 2)
-  performanceBond       Boolean  @default(false) // 履约保函
-  performanceBondAmount Decimal? @db.Decimal(18, 2)
-  retentionBond         Boolean  @default(false) // 质保金保函
-  retentionBondAmount   Decimal? @db.Decimal(18, 2)
-  currency        String
-  rate            Decimal           @db.Decimal(18, 6)
-  totalAmount     Decimal           @default(0) @db.Decimal(18, 2)
-  baseAmount      Decimal           @default(0) @db.Decimal(18, 2)
-  contractNature  String            @default("business") // business 经营合同 / framework 框架协议 / intent 意向书 / general 普通协议
-  pricingMode     String            @default("unit") // unit 单价 / lump 总价 / cost 费率(只对经营合同有意义)
-  extraColumns    Json? // 自定义明细列 [{ key, label }]
-  remark          String?
+  id                    String            @id @default(cuid())
+  docNo                 String            @unique
+  contractCode          String?           @unique // 合同编码 CT + 年份 + 4 位流水,审批通过时生成;必须归属某个 PJ 项目
+  docDate               DateTime          @db.Date
+  status                String            @default("draft")
+  deptId                String
+  ownerId               String
+  createdById           String
+  wfInstanceId          String?
+  projectId             String
+  subcontractorId       String
+  contractNo            String?
+  scope                 String? // 分包范围
+  retentionRate         Decimal           @default(5) @db.Decimal(5, 2)
+  advanceBond           Boolean           @default(false) // 预付款保函(分包商开具)
+  advanceBondAmount     Decimal?          @db.Decimal(18, 2)
+  performanceBond       Boolean           @default(false) // 履约保函
+  performanceBondAmount Decimal?          @db.Decimal(18, 2)
+  retentionBond         Boolean           @default(false) // 质保金保函
+  retentionBondAmount   Decimal?          @db.Decimal(18, 2)
+  currency              String
+  rate                  Decimal           @db.Decimal(18, 6)
+  totalAmount           Decimal           @default(0) @db.Decimal(18, 2)
+  baseAmount            Decimal           @default(0) @db.Decimal(18, 2)
+  contractNature        String            @default("business") // business 经营合同 / framework 框架协议 / intent 意向书 / general 普通协议
+  pricingMode           String            @default("unit") // unit 单价 / lump 总价 / cost 费率(只对经营合同有意义)
+  extraColumns          Json? // 自定义明细列 [{ key, label }]
+  remark                String?
   /// 签订日期(签订经办节点填写;签署版附件分类 signed)
-  signedDate      DateTime?         @db.Date
+  signedDate            DateTime?         @db.Date
   /// 合同到期日(到期提醒)
-  endDate         DateTime?         @db.Date
-  createdAt       DateTime          @default(now())
-  updatedAt       DateTime          @updatedAt
-  lines           SubContractLine[]
+  endDate               DateTime?         @db.Date
+  createdAt             DateTime          @default(now())
+  updatedAt             DateTime          @updatedAt
+  lines                 SubContractLine[]
 
   project       Project @relation("SbProject", fields: [projectId], references: [id])
   subcontractor Partner @relation("SbSubcontractor", fields: [subcontractorId], references: [id])
@@ -1403,6 +1436,10 @@ model LoanBill {
   totalAmount   Decimal   @default(0) @db.Decimal(18, 2)
   baseAmount    Decimal   @default(0) @db.Decimal(18, 2)
   remark        String?
+  payeeCardId   String? // 收款银行卡(借款人 / 报销人本人的卡);下面三列是快照
+  payeeName     String?
+  payeeBank     String?
+  payeeAccount  String?
   bankAccountId String? // 付款账户(财务填写,空 = 按币种默认账户)
   /// 实付日期、银行流水号(出纳付款经办节点填写;流程含付款节点时凭证在付款后按实付日期生成)
   paidDate      DateTime? @db.Date
@@ -1436,6 +1473,10 @@ model TravelClaim {
   totalAmount  Decimal           @default(0) @db.Decimal(18, 2)
   baseAmount   Decimal           @default(0) @db.Decimal(18, 2)
   remark       String?
+  payeeCardId  String? // 收款银行卡(借款人 / 报销人本人的卡);下面三列是快照
+  payeeName    String?
+  payeeBank    String?
+  payeeAccount String?
   createdAt    DateTime          @default(now())
   updatedAt    DateTime          @updatedAt
   lines        TravelClaimLine[]
@@ -1683,21 +1724,21 @@ model SchedulePlan {
 }
 
 model SchedulePlanLine {
-  id          String       @id @default(cuid())
-  docId       String
-  doc         SchedulePlan @relation(fields: [docId], references: [id], onDelete: Cascade)
-  seq         Int
-  wbsCode     String?
-  name        String
-  planStart   DateTime     @db.Date
-  planEnd     DateTime     @db.Date
-  weight      Decimal      @db.Decimal(5, 2) // 权重 %,合计 100
-  actualPct   Decimal      @default(0) @db.Decimal(5, 2) // 累计完成 %(进度填报审批后回写)
-  actualStart DateTime?    @db.Date
-  actualEnd   DateTime?    @db.Date
+  id           String       @id @default(cuid())
+  docId        String
+  doc          SchedulePlan @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq          Int
+  wbsCode      String?
+  name         String
+  planStart    DateTime     @db.Date
+  planEnd      DateTime     @db.Date
+  weight       Decimal      @db.Decimal(5, 2) // 权重 %,合计 100
+  actualPct    Decimal      @default(0) @db.Decimal(5, 2) // 累计完成 %(进度填报审批后回写)
+  actualStart  DateTime?    @db.Date
+  actualEnd    DateTime?    @db.Date
   predecessors String? // 前置任务,如 1.2FS+2(按 WBS 编码引用)
-  milestone    Boolean   @default(false)
-  remark      String?
+  milestone    Boolean      @default(false)
+  remark       String?
 
   @@index([docId])
 }

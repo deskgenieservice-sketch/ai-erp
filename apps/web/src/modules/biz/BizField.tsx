@@ -4,10 +4,11 @@ import i18n from '../../i18n';
 import { useTranslation } from 'react-i18next';
 import dayjs from 'dayjs';
 import { money, pickName } from '../../utils/format';
-import { Masterdata, refLabel } from '../../utils/masterdata';
+import { Masterdata, refLabel, userLabel } from '../../utils/masterdata';
 import { CatalogPicker, CatalogItem } from '../../components/CatalogPicker';
 import { expenseAccountItems, itemItems, partnerItems, projectItems } from '../../utils/catalog';
 import type { FieldMeta } from './types';
+import { BankCardSelect, BankCardText } from '../../components/BankCards';
 
 /** 选项多的引用改用目录弹窗(会计科目、往来单位、物料、项目) */
 const CATALOG_REFS: Record<string, { title: string; items: (md: Masterdata | undefined, f: FieldMeta) => CatalogItem[] }> = {
@@ -31,7 +32,7 @@ export function refOptions(md: Masterdata | undefined, f: FieldMeta) {
     case 'position': return md.positions.map((p) => ({ value: p.id, label: `${pickName(p)} · ${pickName(md.orgs.find((o) => o.id === p.deptId))}` }));
     case 'dept': return md.orgs.filter((o) => o.type === 'dept').map((o) => ({ value: o.id, label: pickName(o) }));
     case 'company': return md.orgs.filter((o) => o.type === 'company').map((o) => ({ value: o.id, label: pickName(o) }));
-    case 'user': return md.users.map((u) => ({ value: u.id, label: pickName(u) }));
+    case 'user': return md.users.map((u) => ({ value: u.id, label: userLabel(u, md) }));
     case 'currency': return md.currencies.map((c) => ({ value: c.code, label: `${c.code}-${pickName(c)}` }));
     case 'expenseAccount': return md.expenseAccounts.filter((a) => a.isLeaf).map((a) => ({ value: a.code, label: `${a.code} ${pickName(a)}` }));
     default: return [];
@@ -56,6 +57,7 @@ export function deptSelectOptions(md: Masterdata | undefined, ownDeptIds: string
 export function FieldText({ f, value, md, refDoc }: { f: FieldMeta; value: unknown; md?: Masterdata; refDoc?: { docNo: string } }) {
   if (value === null || value === undefined || value === '') return null;
   if (f.ref?.startsWith('doc:')) return <span>{refDoc?.docNo ?? String(value)}</span>;
+  if (f.ref === 'userBankCard') return <BankCardText id={String(value)} />;
   if (f.ref) return <span>{refLabel(md, f.ref, value)}</span>;
   if (f.type === 'boolean') return <span>{value ? i18n.t('common.yes') : i18n.t('common.no')}</span>;
   if (f.type === 'money') return <span>{money(value)}</span>;
@@ -75,6 +77,10 @@ export function FieldInput({ f, md, value, onChange, disabled, size, status, pla
   const form = Form.useFormInstance();
   const deptField = f.ref === 'position' ? f.refFilter?.deptField : undefined;
   const deptValue = Form.useWatch(deptField ? [deptField] : ['__noDeptFilter__'], form) as string | undefined;
+  // 收款银行卡按同表单里的人(refFilter.userField,如借款人 ownerId)列卡,并按单据币种预选默认卡
+  const userField = f.ref === 'userBankCard' ? f.refFilter?.userField : undefined;
+  const userValue = Form.useWatch(userField ? [userField] : ['__noUserFilter__'], form) as string | undefined;
+  const currencyValue = Form.useWatch(userField ? ['currency'] : ['__noCurrency__'], form) as string | undefined;
   // 只在需要禁用时传 true;传 false 会覆盖表单整体的只读状态
   const { t } = useTranslation();
   const common = { disabled: disabled || f.readonly ? true : undefined, size, status, className: 'w-full' };
@@ -82,6 +88,18 @@ export function FieldInput({ f, md, value, onChange, disabled, size, status, pla
   const hint = placeholder ?? (f.readonly ? undefined : pickName({ nameZh: f.hintZh ?? '', nameEn: f.hintEn ?? f.hintZh ?? '' }) || undefined);
   switch (f.type) {
     case 'ref':
+      if (f.ref === 'userBankCard') {
+        // 选卡后把户名 / 开户行 / 账号快照字段同步显示(保存时服务端按卡重新抄一遍,以服务端为准)
+        const pick = (v: string | null, card?: { accountName: string; bankName: string; bankCode: string | null; accountNo: string }) => {
+          onChange?.(v);
+          form.setFieldsValue({
+            payeeName: card?.accountName ?? null,
+            payeeBank: card ? [card.bankName, card.bankCode].filter(Boolean).join(' / ') : null,
+            payeeAccount: card?.accountNo ?? null,
+          });
+        };
+        return <BankCardSelect userId={userValue} currency={currencyValue} value={(value as string) ?? null} onChange={pick} disabled={common.disabled} size={size} status={status} />;
+      }
       if (f.ref && CATALOG_REFS[f.ref]) {
         const c = CATALOG_REFS[f.ref];
         return (

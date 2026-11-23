@@ -7,7 +7,8 @@ import { useNavigate } from 'react-router';
 import { api, ApiError } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 
-export default function ChangePasswordPage() {
+/** embedded:嵌在「个人设置」里时改完留在原页,不跳回工作台 */
+export default function ChangePasswordPage({ embedded = false }: { embedded?: boolean } = {}) {
   const { t } = useTranslation();
   const { me, replaceToken } = useAuth();
   const { message } = App.useApp();
@@ -20,7 +21,7 @@ export default function ChangePasswordPage() {
       const { token } = await api<{ token: string }>('/auth/change-password', { body: { oldPassword: v.oldPassword, newPassword: v.newPassword } });
       await replaceToken(token);
       message.success(t('account.changed'));
-      navigate('/workbench', { replace: true });
+      if (!embedded) navigate('/workbench', { replace: true });
     } catch (e) {
       message.error((e as ApiError).message);
     } finally {

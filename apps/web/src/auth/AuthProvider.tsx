@@ -21,6 +21,9 @@ export interface Me extends Named {
   mustChangePwd: boolean;
   lastLoginAt: string | null;
   phone: string | null;
+  /** 工作状态(个人设置 / 头像菜单里切换,通讯录里显示) */
+  workStatus: string;
+  workStatusNote: string | null;
 }
 
 interface Ctx {
@@ -31,6 +34,8 @@ interface Ctx {
   can: (perm: string) => boolean;
   /** 改密后换上新令牌并刷新当前用户 */
   replaceToken: (token: string) => Promise<void>;
+  /** 重新拉取当前用户(改了工作状态、邮箱等之后) */
+  reloadMe: () => Promise<void>;
 }
 
 const AuthCtx = createContext<Ctx>(null as never);
@@ -74,5 +79,5 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await loadMe();
   };
 
-  return <AuthCtx.Provider value={{ me, loading, login, logout, can, replaceToken }}>{children}</AuthCtx.Provider>;
+  return <AuthCtx.Provider value={{ me, loading, login, logout, can, replaceToken, reloadMe: loadMe }}>{children}</AuthCtx.Provider>;
 }

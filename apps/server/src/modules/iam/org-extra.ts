@@ -203,6 +203,7 @@ export class DirectoryController {
         orderBy: { username: 'asc' },
         select: {
           id: true, username: true, nameZh: true, nameEn: true, deptId: true, phone: true, email: true, position: true,
+          workStatus: true, workStatusNote: true,
           partTimeDepts: { select: { deptId: true } },
           positions: { select: { isPrimary: true, position: { select: { id: true, nameZh: true, nameEn: true, deptId: true } } } },
           roles: { select: { role: { select: { code: true } } } },

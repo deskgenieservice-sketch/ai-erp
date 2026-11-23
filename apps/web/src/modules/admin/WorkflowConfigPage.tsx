@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, ApiError } from '../../api/client';
 import { Named, pickName } from '../../utils/format';
-import { useMasterdata } from '../../utils/masterdata';
+import { useMasterdata, userLabel } from '../../utils/masterdata';
 import { useApi } from '../../utils/useApi';
 import { ReassignTab, ReminderTab, RulesTab } from './WorkflowAdminTabs';
 
@@ -125,7 +125,7 @@ function DefinitionsTab() {
   };
 
   const roleOptions = (roles.data ?? []).map((r) => ({ value: r.code, label: `${pickName(r)} (${r.code})` }));
-  const userOptions = (md?.users ?? []).map((u) => ({ value: u.id, label: `${pickName(u)} (${u.username})` }));
+  const userOptions = (md?.users ?? []).map((u) => ({ value: u.id, label: userLabel(u, md) }));
   const typeOptions = [
     { value: 'deptLeader', label: t('wfcfg.deptLeader') },
     { value: 'role', label: t('wfcfg.role') },

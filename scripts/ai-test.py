@@ -64,48 +64,48 @@ def skip(name):
     print(f"  - 跳过:{name}")
 
 
-T = {u: ok(call("POST", "/auth/login", body={"username": u, "password": "Demo@123"}))["token"] for u in ["zhoushi", "zhangsan", "zhengshiyi", "sunjiu"]}
+T = {u: ok(call("POST", "/auth/login", body={"username": u, "password": "Demo@123"}))["token"] for u in ["admin", "zhoushi", "zhangsan", "zhengshiyi", "sunjiu"]}
 run = lambda user, spec: call("POST", "/ask/run", T[user], {"spec": spec})
 total_of = lambda user, doc: ok(call("GET", f"/biz/{doc}?scope=all&status=approved&pageSize=1", T[user]))["total"]
 
 print("① 查询描述编译与执行")
-r = ok(run("zhoushi", {"dataset": "sales_contract", "metrics": [{"field": "*", "agg": "count"}, {"field": "baseAmount", "agg": "sum"}]}))
-check("已审批销售合同数量与列表一致", r["rows"][0]["m0"] == total_of("zhoushi", "sales_contract"), (r["rows"][0], total_of("zhoushi", "sales_contract")))
+r = ok(run("admin", {"dataset": "sales_contract", "metrics": [{"field": "*", "agg": "count"}, {"field": "baseAmount", "agg": "sum"}]}))
+check("已审批销售合同数量与列表一致", r["rows"][0]["m0"] == total_of("admin", "sales_contract"), (r["rows"][0], total_of("admin", "sales_contract")))
 check("默认只统计已审批单据,并说明给用户", "只统计已审批单据" in r["interpretation"]["filters"])
-r = ok(run("zhoushi", {"dataset": "sales_contract", "metrics": [{"field": "baseAmount", "agg": "sum"}], "groupBy": [{"field": "customerId"}], "limit": 5}))
+r = ok(run("admin", {"dataset": "sales_contract", "metrics": [{"field": "baseAmount", "agg": "sum"}], "groupBy": [{"field": "customerId"}], "limit": 5}))
 check("按客户分组:分组列显示编码 + 名称", r["rows"] and all(isinstance(x["g0"], str) for x in r["rows"]) and r["columns"][0]["labelZh"] == "客户", r["rows"][:2])
-r = ok(run("zhoushi", {"dataset": "owner_measurement", "metrics": [{"field": "baseAmount", "agg": "sum"}], "groupBy": [{"field": "docDate", "granularity": "month"}],
+r = ok(run("admin", {"dataset": "owner_measurement", "metrics": [{"field": "baseAmount", "agg": "sum"}], "groupBy": [{"field": "docDate", "granularity": "month"}],
                        "filters": [{"field": "docDate", "op": "between", "value": ["2026-01-01", "2026-12-31"]}]}))
 check("按月分组且按月份升序", r["rows"] and [x["g0"] for x in r["rows"]] == sorted(x["g0"] for x in r["rows"]) and len(r["rows"][0]["g0"]) == 7, r["rows"][:3])
-r = ok(run("zhoushi", {"dataset": "expense_claim_line", "metrics": [{"field": "baseAmount", "agg": "sum"}], "groupBy": [{"field": "accountCode"}], "includeAllStatus": True}))
+r = ok(run("admin", {"dataset": "expense_claim_line", "metrics": [{"field": "baseAmount", "agg": "sum"}], "groupBy": [{"field": "accountCode"}], "includeAllStatus": True}))
 check("报销明细按费用科目汇总", r["rows"] and r["dataset"]["code"] == "expense_claim_line")
-r = ok(run("zhoushi", {"dataset": "main_contract", "metrics": [{"field": "*", "agg": "count"}], "groupBy": [{"field": "status"}], "includeAllStatus": True}))
+r = ok(run("admin", {"dataset": "main_contract", "metrics": [{"field": "*", "agg": "count"}], "groupBy": [{"field": "status"}], "includeAllStatus": True}))
 check("状态分组显示中文名称", all(x["g0"] in ("草稿", "审批中", "已审批", "已驳回", "已撤回") for x in r["rows"]), r["rows"])
 
 print("② 权限")
-r = ok(run("zhangsan", {"dataset": "main_contract", "metrics": [{"field": "*", "agg": "count"}]}))
-check("工程人员只统计参与项目的主合同(与本人列表一致)", r["rows"][0]["m0"] == total_of("zhangsan", "main_contract"), (r["rows"][0]["m0"], total_of("zhangsan", "main_contract")))
-all_mc = ok(run("zhoushi", {"dataset": "main_contract", "metrics": [{"field": "*", "agg": "count"}]}))["rows"][0]["m0"]
-check("总经理统计全部主合同(≥ 工程人员)", all_mc >= r["rows"][0]["m0"])
+check("工程人员不能自然语言查数(仅超级管理员)", run("zhangsan", {"dataset": "main_contract", "metrics": [{"field": "*", "agg": "count"}]})[0] == 403)
+all_mc = ok(run("admin", {"dataset": "main_contract", "metrics": [{"field": "*", "agg": "count"}]}))["rows"][0]["m0"]
+check("超级管理员统计全部主合同(≥ 0)", all_mc >= 0)
 status, res = run("zhangsan", {"dataset": "sales_contract", "metrics": [{"field": "*", "agg": "count"}]})
-check("没有查看权限的数据集被拒绝", status == 400 and "sales_contract" in res.get("message", ""), res.get("message"))
-check("目录里也没有无权数据集", all(d["code"] != "sales_contract" for d in ok(call("GET", "/ask/catalog", T["zhangsan"]))))
+check("非超级管理员查销售合同数据集被拒绝 403", status == 403, res.get("message"))
+check("非超级管理员查数目录 403", call("GET", "/ask/catalog", T["zhangsan"])[0] == 403)
+check("超级管理员查数目录含销售合同", any(d["code"] == "sales_contract" for d in ok(call("GET", "/ask/catalog", T["admin"]))))
 status, res = run("zhengshiyi", {"dataset": "material_issue", "metrics": [{"field": "baseAmount", "agg": "sum"}]})
-check("库管员不能查被隐藏的金额字段", status == 403, res.get("message"))
-check("库管员可以按数量统计领料单", run("zhengshiyi", {"dataset": "material_issue", "metrics": [{"field": "*", "agg": "count"}]})[0] in (200, 201))
+check("库管员不能自然语言查数 403", status == 403, res.get("message"))
+check("超级管理员可以按数量统计领料单", run("admin", {"dataset": "material_issue", "metrics": [{"field": "*", "agg": "count"}]})[0] in (200, 201))
 
 print("③ 校验与防注入")
-status, _ = run("zhoushi", {"dataset": "sales_contract", "metrics": [{"field": 'baseAmount") FROM "User"; --', "agg": "sum"}]})
+status, _ = run("admin", {"dataset": "sales_contract", "metrics": [{"field": 'baseAmount") FROM "User"; --', "agg": "sum"}]})
 check("非白名单字段被拒绝", status == 400)
-status, _ = run("zhoushi", {"dataset": "SalesContract\" t; DROP TABLE \"User\"; --", "metrics": [{"field": "*", "agg": "count"}]})
+status, _ = run("admin", {"dataset": "SalesContract\" t; DROP TABLE \"User\"; --", "metrics": [{"field": "*", "agg": "count"}]})
 check("非白名单数据集被拒绝", status == 400)
-r = ok(run("zhoushi", {"dataset": "sales_contract", "metrics": [{"field": "*", "agg": "count"}], "filters": [{"field": "contractNo", "op": "eq", "value": "x'; DELETE FROM \"Partner\"; --"}]}))
+r = ok(run("admin", {"dataset": "sales_contract", "metrics": [{"field": "*", "agg": "count"}], "filters": [{"field": "contractNo", "op": "eq", "value": "x'; DELETE FROM \"Partner\"; --"}]}))
 check("条件值作为参数绑定,恶意字符串只是查不到", r["rows"][0]["m0"] == 0 and call("GET", "/masterdata/partners", T["zhoushi"])[1]["data"])
-check("文本字段不能求和", run("zhoushi", {"dataset": "sales_contract", "metrics": [{"field": "contractNo", "agg": "sum"}]})[0] == 400)
-check("引用字段不支持大小比较", run("zhoushi", {"dataset": "sales_contract", "metrics": [{"field": "*", "agg": "count"}], "filters": [{"field": "customerId", "op": "gt", "value": 1}]})[0] == 400)
-check("日期条件格式校验", run("zhoushi", {"dataset": "sales_contract", "metrics": [{"field": "*", "agg": "count"}], "filters": [{"field": "docDate", "op": "gte", "value": "yesterday"}]})[0] == 400)
-check("最多返回 200 行", run("zhoushi", {"dataset": "sales_contract", "metrics": [{"field": "*", "agg": "count"}], "limit": 500})[0] == 400)
-r = ok(run("zhoushi", {"dataset": "sales_contract", "metrics": [{"field": "*", "agg": "count"}], "filters": [{"field": "customerId", "op": "contains", "value": "FCT"}]}))
+check("文本字段不能求和", run("admin", {"dataset": "sales_contract", "metrics": [{"field": "contractNo", "agg": "sum"}]})[0] == 400)
+check("引用字段不支持大小比较", run("admin", {"dataset": "sales_contract", "metrics": [{"field": "*", "agg": "count"}], "filters": [{"field": "customerId", "op": "gt", "value": 1}]})[0] == 400)
+check("日期条件格式校验", run("admin", {"dataset": "sales_contract", "metrics": [{"field": "*", "agg": "count"}], "filters": [{"field": "docDate", "op": "gte", "value": "yesterday"}]})[0] == 400)
+check("最多返回 200 行", run("admin", {"dataset": "sales_contract", "metrics": [{"field": "*", "agg": "count"}], "limit": 500})[0] == 400)
+r = ok(run("admin", {"dataset": "sales_contract", "metrics": [{"field": "*", "agg": "count"}], "filters": [{"field": "customerId", "op": "contains", "value": "FCT"}]}))
 check("引用字段按名称筛选(客户名含 FCT)", r["rows"][0]["m0"] > 0, r["rows"])
 
 print("④ 重复报销拦截")
@@ -137,12 +137,11 @@ if not ai.get("configured"):
     for n in ["自然语言提问", "图片发票识别", "PDF 发票识别", "识别结果重复报销提示"]:
         skip(f"{n}(服务端未配置 AI)")
 else:
-    r = ok(call("POST", "/ask/query", T["zhoushi"], {"question": "各个客户的已审批销售合同金额(本位币)合计分别是多少?"}))
+    r = ok(call("POST", "/ask/query", T["admin"], {"question": "各个客户的已审批销售合同金额(本位币)合计分别是多少?"}))
     check("提问被翻译成:销售合同 / 本位币金额合计 / 按客户分组", r["spec"]["dataset"] == "sales_contract" and any(m["field"] == "baseAmount" and m["agg"] == "sum" for m in r["spec"]["metrics"])
           and any(g["field"] == "customerId" for g in r["spec"]["groupBy"]) and r["rows"], r["spec"])
     status, res = call("POST", "/ask/query", T["zhangsan"], {"question": "统计一下销售合同金额"})
-    # 目录里没有销售合同:要么拒绝,要么只能落到本人有权的数据集上
-    check("工程人员问无权数据时不会越权", status >= 400 or res["data"]["spec"]["dataset"] != "sales_contract", (status, res.get("message")))
+    check("工程人员自然语言提问 403(仅超级管理员)", status == 403, (status, res.get("message")))
     expect = {"invoiceNo": "26118899", "totalAmount": 848.0, "date": "2026-11-12"}
     for label, fname, mime in [("图片", "invoice-sample.png", "image/png"), ("PDF", "invoice-sample.pdf", "application/pdf")]:
         status, res = upload("/ai/invoice/recognize", T["zhangsan"], FIXTURES / fname, mime)

@@ -16,6 +16,7 @@ import { EngineeringModule } from './modules/engineering/eng.module';
 import { ExpenseModule } from './modules/expense/expense.module';
 import { FinanceModule } from './modules/finance/finance.module';
 import { IamModule } from './modules/iam/iam.module';
+import { PersonalModule } from './modules/account/personal';
 import { KbModule } from './modules/kb/kb.module';
 import { MaintenanceModule } from './modules/maintenance/maintenance.module';
 import { MasterdataModule } from './modules/masterdata/masterdata.module';
@@ -49,6 +50,7 @@ import { WorkflowModule } from './modules/workflow/workflow.module';
     // —— 系统与权限 ——
     AuthModule,
     IamModule,
+    PersonalModule,
     SystemModule,
     MaintenanceModule,
     // —— 业务模块(按需增减)——

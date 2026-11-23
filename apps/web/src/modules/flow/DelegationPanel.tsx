@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { api, ApiError } from '../../api/client';
 import { useAuth } from '../../auth/AuthProvider';
 import { dateTime, Named, pickName } from '../../utils/format';
-import { useMasterdata } from '../../utils/masterdata';
+import { useMasterdata, userLabel } from '../../utils/masterdata';
 import { useApi } from '../../utils/useApi';
 
 interface Delegation {
@@ -117,7 +117,7 @@ export default function DelegationPanel() {
           <Form.Item name="toUserId" label={t('org2.delTo')} rules={[{ required: true }]}>
             <Select
               showSearch optionFilterProp="label"
-              options={(md?.users ?? []).filter((u) => u.id !== me?.id).map((u) => ({ value: u.id, label: `${pickName(u)} (${u.username})` }))}
+              options={(md?.users ?? []).filter((u) => u.id !== me?.id).map((u) => ({ value: u.id, label: userLabel(u, md) }))}
             />
           </Form.Item>
           <Form.Item name="range" label={t('org2.delRange')} rules={[{ required: true }]}>

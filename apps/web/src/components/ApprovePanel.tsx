@@ -5,8 +5,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, ApiError } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
-import { pickName } from '../utils/format';
-import { useMasterdata } from '../utils/masterdata';
+import { useMasterdata, userLabel } from '../utils/masterdata';
 import { Markdown } from './Markdown';
 
 export function ApprovePanel({ taskId, docType, docId, onDone }: { taskId: string; docType: string; docId: string; onDone: () => Promise<void> | void }) {
@@ -99,7 +98,7 @@ export function ApprovePanel({ taskId, docType, docId, onDone }: { taskId: strin
         <div className="mb-1">{t('biz.transferTo')}</div>
         <Select
           className="w-full" showSearch optionFilterProp="label" value={toUserId} onChange={setToUserId}
-          options={md?.users.filter((u) => u.id !== me?.id).map((u) => ({ value: u.id, label: pickName(u) }))}
+          options={md?.users.filter((u) => u.id !== me?.id).map((u) => ({ value: u.id, label: userLabel(u, md) }))}
         />
       </Modal>
       <Modal
@@ -116,7 +115,7 @@ export function ApprovePanel({ taskId, docType, docId, onDone }: { taskId: strin
         <Select
           mode="multiple" allowClear showSearch optionFilterProp="label" className="w-full mb-3" value={signUserIds}
           onChange={(v) => setSignUserIds(v.slice(0, 10))} maxCount={10}
-          options={md?.users.filter((u) => u.id !== me?.id).map((u) => ({ value: u.id, label: pickName(u) }))}
+          options={md?.users.filter((u) => u.id !== me?.id).map((u) => ({ value: u.id, label: userLabel(u, md) }))}
         />
         <div className="mb-1">{t('wfx.comment')}</div>
         <Input.TextArea value={signComment} onChange={(e) => setSignComment(e.target.value)} placeholder={t('wfx.commentPh')} maxLength={500} autoSize={{ minRows: 2, maxRows: 4 }} />

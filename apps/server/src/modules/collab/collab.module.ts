@@ -78,10 +78,11 @@ export class NotifyService {
     // 外部通道接口:待办 / 催办 / 提醒 / @ 提及 / 结果 发出 notification.outbound 事件;
     // 只有在「系统集成 → Webhook」里明确订阅了该事件时才会投递(由对接 WhatsApp / 企业微信 / 邮件的中转服务接收),默认不外发
     if (['todo', 'remind', 'mention', 'result'].includes(input.kind)) {
-      const users = await this.prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, username: true, nameZh: true, phone: true, email: true, locale: true } });
+      const users = await this.prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, username: true, nameZh: true, phone: true, email: true, locale: true, notifyPrefs: true } });
       this.events.emit('notification.outbound', {
         kind: input.kind, title: input.title.slice(0, 200), content: input.content?.slice(0, 1000) ?? null, link: link ?? null,
-        recipients: users.map((u) => ({ userId: u.id, username: u.username, name: u.nameZh, phone: u.phone, email: u.email, locale: u.locale })),
+        // mailOff:本人在个人设置里关了「待办邮件」,邮件通道跳过(webhook 等其他通道仍照常)
+        recipients: users.map((u) => ({ userId: u.id, username: u.username, name: u.nameZh, phone: u.phone, email: u.email, locale: u.locale, mailOff: (u.notifyPrefs as { todoMail?: boolean } | null)?.todoMail === false })),
       });
     }
   }

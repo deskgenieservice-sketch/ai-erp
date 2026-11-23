@@ -1,6 +1,7 @@
 // 左侧导航:图标栏(空间)+ 二级菜单(板块 / 流程阶段 / 页面)
 // - 结构来自 modules/nav.tsx;按权限过滤,空间里没有可见页面就不显示该图标
-// - 点图标回到该空间上次打开的页面;再点当前空间的图标收起 / 展开二级菜单
+// - 点有二级菜单的图标只切换菜单、内容区留白(/space/<空间>,不生成页签),点菜单项才打开页面;消息直接打开会话页
+// - 再点当前空间的图标不会收起二级菜单(已收起时会展开);收起只用菜单标题右侧的折叠按钮
 // - 窄屏(< md)二级菜单改为抽屉
 import { MenuFoldOutlined } from '@ant-design/icons';
 import { Badge, ConfigProvider, Drawer, Grid, Menu, Tooltip } from 'antd';
@@ -44,9 +45,11 @@ export function SideNav() {
   );
 
   const hit = useMemo(() => locate(pathname, spaces), [pathname, spaces]);
-  const [spaceKey, setSpaceKey] = useState(() => hit?.space ?? 'work');
+  // 留白页 /space/<空间>:点图标后内容区留白,图标栏选中该空间
+  const blankSpace = /^\/space\/([^/]+)/.exec(pathname)?.[1];
+  const [spaceKey, setSpaceKey] = useState(() => hit?.space ?? blankSpace ?? 'work');
   // /search、/profile 等不在菜单里的页面:保持当前空间
-  useEffect(() => { if (hit) setSpaceKey(hit.space); }, [hit]);
+  useEffect(() => { if (hit) setSpaceKey(hit.space); else if (blankSpace) setSpaceKey(blankSpace); }, [hit, blankSpace]);
   const space = spaces.find((s) => s.key === spaceKey) ?? spaces[0];
 
   // 记住每个空间上次打开的页面
@@ -74,18 +77,28 @@ export function SideNav() {
   const enterSpace = (s: SpaceDef) => {
     const hasMenu = !!s.menus?.length;
     if (s.key === space?.key && hasMenu) {
-      // 再点当前空间:收起 / 展开二级菜单
-      if (narrow) setDrawerOpen(!drawerOpen);
-      else setCollapsedSaved(!collapsed);
+      // 再点当前空间:只保证二级菜单是展开的,不会把它收起(收起容易误以为菜单没了);
+      // 收起只用菜单标题右侧的折叠按钮
+      if (narrow) setDrawerOpen(true);
+      else if (collapsed) setCollapsedSaved(false);
       return;
     }
     setSpaceKey(s.key);
-    const first = s.path ?? leafItems(s.menus ?? [])[0]?.path;
-    const target = last[s.key] ?? first;
-    // 上次的页面可能已无权限:只认仍在本空间内的路径
-    const ok = target && locate(target.split('?')[0], spaces)?.space === s.key;
-    if (ok || first) navigate(ok ? target : first!);
-    if (narrow && hasMenu) setDrawerOpen(true);
+    if (hasMenu) {
+      // 有二级菜单的空间:切换菜单,内容区留白(不能停在上一个空间的页面上,否则图标和内容对不上),
+      // 等用户点具体菜单项再打开页面
+      navigate(`/space/${s.key}`);
+      if (narrow) setDrawerOpen(true);
+      else if (collapsed) setCollapsedSaved(false);
+      return;
+    }
+    // 单页空间(消息 / 工作台):打开本空间主页面;上次停在主页面(含查询参数,如某个会话)才沿用
+    // 注意:消息空间还匹配 /messages(消息中心),不能因为上次去过那里就把图标带到消息中心
+    if (!s.path) return;
+    const target = last[s.key];
+    const lastPath = target?.split('?')[0];
+    const ok = lastPath && (lastPath === s.path || lastPath.startsWith(`${s.path}/`));
+    navigate(ok ? target! : s.path);
   };
 
   // 图标栏:纯白底、黑色图标与文字;选中项主色底白字(主色随主题)

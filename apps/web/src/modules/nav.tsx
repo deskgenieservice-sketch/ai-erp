@@ -10,9 +10,9 @@
 // ============================================================
 import {
   AccountBookOutlined, ApartmentOutlined, AppstoreOutlined, BarChartOutlined, BuildOutlined, CalculatorOutlined,
-  CheckSquareOutlined, ControlOutlined, DashboardOutlined, DatabaseOutlined, FileDoneOutlined, GlobalOutlined, HddOutlined,
-  HomeOutlined, InboxOutlined, KeyOutlined, LineChartOutlined, MessageOutlined, PayCircleOutlined, PieChartOutlined, ProfileOutlined,
-  QuestionCircleOutlined, ReadOutlined, RiseOutlined, RobotOutlined, SafetyCertificateOutlined, SendOutlined,
+  CheckSquareOutlined, ControlOutlined, DatabaseOutlined, FileDoneOutlined, GlobalOutlined, HddOutlined,
+  HomeOutlined, InboxOutlined, KeyOutlined, LineChartOutlined, MessageOutlined, PayCircleOutlined, ProfileOutlined,
+  ReadOutlined, RiseOutlined, SafetyCertificateOutlined, SendOutlined,
   SettingOutlined, ShoppingCartOutlined, TeamOutlined, UserOutlined, WalletOutlined,
 } from '@ant-design/icons';
 import { ReactNode } from 'react';
@@ -74,6 +74,8 @@ export const NAV: SpaceDef[] = [
       // 待办 / 已办 / 我的申请 / 待阅 / 未完成填报 / 审批代理 都是流程中心里的页签
       page('/flow/todo', 'menu.flow', undefined, { icon: <CheckSquareOutlined />, match: ['/flow/', '/drafts/'] }),
       page('/payroll/my', 'payroll.menuMy', undefined, { icon: <WalletOutlined /> }),
+      // 知识库(制度 / 手册):人人可看,只显示当前界面语言的文档
+      page('/kb', 'menu.kb', 'kb:view', { icon: <ReadOutlined /> }),
       // 申请开通未授权的功能(临时兼任岗位),也可在「全部应用」点上锁的功能直接申请
       page('/biz/perm_request', 'nav.permRequest', 'iam:permreq:view', { icon: <KeyOutlined /> }),
     ],
@@ -206,7 +208,7 @@ export const NAV: SpaceDef[] = [
         doc('leave_request', 'hr:leave'),
         doc('overseas_trip', 'hr:trip'),
         page('/hr/employee-documents', 'org2.menuDocs'),
-        page('/directory', 'org2.menuDirectory'),
+        // 通讯录不再单列:员工在「消息 → 通讯录」里查人;增删人员、授权在「设置 → 用户管理」(仅管理员)
       ]),
       board('pay', 'nav.pay', <PayCircleOutlined />, [
         doc('payroll', 'hr:payroll'),
@@ -227,16 +229,6 @@ export const NAV: SpaceDef[] = [
     ],
   },
   {
-    key: 'data', labelKey: 'nav.data', titleKey: 'nav.dataTitle', icon: <BarChartOutlined />,
-    menus: [
-      page('/data-center', 'p6.title', 'data:center', { icon: <DashboardOutlined /> }),
-      page('/analytics/expense', 'menu.analytics', 'analytics:view', { icon: <PieChartOutlined /> }),
-      page('/ask', 'menu.ask', 'ask:use', { icon: <RobotOutlined /> }),
-      page('/kb', 'menu.kb', 'kb:view', { icon: <ReadOutlined /> }),
-      page('/help', 'menu.help', undefined, { icon: <QuestionCircleOutlined /> }),
-    ],
-  },
-  {
     key: 'sys', labelKey: 'nav.sys', titleKey: 'nav.sysTitle', icon: <SettingOutlined />, bottom: true,
     menus: [
       board('iam', 'nav.iam', <ApartmentOutlined />, [
@@ -245,6 +237,13 @@ export const NAV: SpaceDef[] = [
         page('/admin/users', 'menu.users', 'system:user:manage'),
         page('/admin/roles', 'menu.roles', 'system:role:manage'),
         page('/admin/audit', 'menu.audit', 'system:audit'),
+      ]),
+      // 「数据」是超级管理员独有的功能:四项权限都不在任何角色里,其他人在设置里也看不到这一组
+      board('data', 'nav.data', <BarChartOutlined />, [
+        page('/data/query', 'dq.title', 'ask:use'),
+        page('/ask', 'menu.ask', 'ask:use'),
+        page('/data-center', 'p6.title', 'data:center'),
+        page('/analytics/expense', 'menu.analytics', 'analytics:view'),
       ]),
       board('system', 'menu.system', <ControlOutlined />, [
         page('/admin/workflows', 'menu.workflows', 'system:workflow'),

@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, ApiError, download } from '../../api/client';
 import { money, pickName } from '../../utils/format';
-import { useMasterdata } from '../../utils/masterdata';
+import { useMasterdata, userLabel } from '../../utils/masterdata';
 import { useApi } from '../../utils/useApi';
 
 type Dim = 'partnerId' | 'employeeId';
@@ -129,7 +129,7 @@ function SettlePanel({ account, accountSelect, dimValue, setDimValue }: {
 
   const options = useMemo(() => (account.dim === 'partnerId'
     ? (md?.partners ?? []).map((p) => ({ value: p.id, label: `${p.code} ${pickName(p)}` }))
-    : (md?.users ?? []).map((u) => ({ value: u.id, label: `${u.username} ${pickName(u)}` }))), [md, account.dim]);
+    : (md?.users ?? []).map((u) => ({ value: u.id, label: userLabel(u, md) }))), [md, account.dim]);
 
   const sumSide = (list?: Item[]) => r2((list ?? []).reduce((s, x) => s + (sel[x.id] ?? 0), 0));
   const incSum = sumSide(open.data?.increases);

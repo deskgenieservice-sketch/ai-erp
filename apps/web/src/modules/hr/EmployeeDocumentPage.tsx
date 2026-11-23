@@ -10,7 +10,7 @@ import { api, ApiError } from '../../api/client';
 import { useAuth } from '../../auth/AuthProvider';
 import { DocAttachments } from '../../components/DocCollab';
 import { Named, pickName } from '../../utils/format';
-import { useMasterdata } from '../../utils/masterdata';
+import { useMasterdata, userLabel } from '../../utils/masterdata';
 import { useApi } from '../../utils/useApi';
 
 const KINDS = ['passport', 'visa', 'work_permit', 'cerpac', 'residence', 'id_card', 'driver', 'other'] as const;
@@ -37,7 +37,7 @@ export default function EmployeeDocumentPage() {
     () => api<EmpDoc[]>('/hr/employee-documents', { query: { userId, expiringDays: expiring ? 90 : undefined } }),
     [userId, expiring],
   );
-  const userOptions = (md?.users ?? []).map((u) => ({ value: u.id, label: `${pickName(u)} (${u.username})` }));
+  const userOptions = (md?.users ?? []).map((u) => ({ value: u.id, label: userLabel(u, md) }));
 
   const openEdit = (d: EmpDoc | 'new') => {
     setEditing(d);

@@ -78,24 +78,25 @@ saved_flows, reports = {}, []
 q = lambda **kw: urllib.parse.urlencode({k: v for k, v in kw.items() if v is not None})
 
 try:
-    print("== a 权限:数据中心给管理层,不给系统管理员 / 普通员工")
-    check("公司领导可用", call("GET", "/data-center/overview", T["zhoushi"])[0] == 200)
+    print("== a 权限:数据中心只给超级管理员")
+    check("公司领导不可用(仅超级管理员)", call("GET", "/data-center/overview", T["zhoushi"])[0] == 403)
+    check("超级管理员可用", call("GET", "/data-center/overview", T["admin"])[0] == 200)
     check("系统管理员不可用(三员分立)", call("GET", "/data-center/overview", T["sysadmin"])[0] == 403)
     check("普通员工不可用", call("GET", "/data-center/overview", T["zhangsan"])[0] == 403)
 
     print("== b 里程碑统计")
-    ov = ok(call("GET", f"/data-center/overview?{q(**{'from': '2026-01-01', 'to': TODAY.isoformat()})}", T["zhoushi"]))
+    ov = ok(call("GET", f"/data-center/overview?{q(**{'from': '2026-01-01', 'to': TODAY.isoformat()})}", T["admin"]))
     ev = {x["key"]: x for x in ov["byEvent"]}
     check("总览含提交 / 批复数量与金额", ev.get("submitted", {}).get("count", 0) > 0 and ev.get("approved", {}).get("count", 0) > 0, ov["byEvent"])
     check("总览含待办积压", set(ov["backlog"]) >= {"approving", "handling", "pendingTasks", "overdueTasks48h", "drafts"})
     db_cnt = int(sql(f"SELECT count(DISTINCT (\"docType\", \"docId\")) FROM \"DocEvent\" WHERE event='approved' AND \"docType\"='expense_claim' AND at BETWEEN '2026-01-01' AND '{TODAY.isoformat()} 23:59:59'"))
-    rows = ok(call("GET", f"/data-center/events?{q(events='approved', docTypes='expense_claim', groupBy='docType', **{'from': '2026-01-01', 'to': TODAY.isoformat()})}", T["zhoushi"]))
+    rows = ok(call("GET", f"/data-center/events?{q(events='approved', docTypes='expense_claim', groupBy='docType', **{'from': '2026-01-01', 'to': TODAY.isoformat()})}", T["admin"]))
     check("按类型统计与数据库一致(报销单批复数)", rows and rows[0]["key"] == "expense_claim" and rows[0]["count"] == db_cnt, (rows, db_cnt))
-    months = ok(call("GET", f"/data-center/events?{q(events='approved', groupBy='month', **{'from': '2026-01-01', 'to': TODAY.isoformat()})}", T["zhoushi"]))
+    months = ok(call("GET", f"/data-center/events?{q(events='approved', groupBy='month', **{'from': '2026-01-01', 'to': TODAY.isoformat()})}", T["admin"]))
     check("按月分组且按月份排序", len(months) >= 1 and [m["key"] for m in months] == sorted(m["key"] for m in months))
-    depts = ok(call("GET", f"/data-center/events?{q(events='approved', groupBy='dept')}", T["zhoushi"]))
+    depts = ok(call("GET", f"/data-center/events?{q(events='approved', groupBy='dept')}", T["admin"]))
     check("按部门分组带部门名称", all(d["label"] for d in depts) and any(d["label"] != d["key"] for d in depts))
-    empty = ok(call("GET", f"/data-center/events?{q(events='approved', **{'from': '2000-01-01', 'to': '2000-12-31'})}", T["zhoushi"]))
+    empty = ok(call("GET", f"/data-center/events?{q(events='approved', **{'from': '2000-01-01', 'to': '2000-12-31'})}", T["admin"]))
     check("时间段外为空", empty == [])
 
     print("== c 截至某日:批了没签")
@@ -111,56 +112,56 @@ try:
     body.update({"docDate": TODAY.isoformat(), "contractNo": f"DC{TAG}", "remark": f"数据中心测试{TAG}"})
     sc = ok(call("POST", "/biz/sales_contract", T["sunjiu"], body))["id"]
     ok(call("POST", f"/biz/sales_contract/{sc}/submit", T["sunjiu"], {}))
-    a1 = ok(call("GET", f"/data-center/as-of?date={TODAY.isoformat()}&docTypes=sales_contract", T["zhoushi"]))
+    a1 = ok(call("GET", f"/data-center/as-of?date={TODAY.isoformat()}&docTypes=sales_contract", T["admin"]))
     check("提交后:截至今日在「审批中」", any(x["docId"] == sc for x in a1["approving"]["items"]))
     t = ok(call("GET", f"/biz/sales_contract/{sc}", T["zhaoliu"]))["wf"]["myTask"]
     ok(call("POST", f"/workflow/tasks/{t['id']}/approve", T["zhaoliu"], {"comment": "同意"}))
-    a2 = ok(call("GET", f"/data-center/as-of?date={TODAY.isoformat()}&docTypes=sales_contract", T["zhoushi"]))
+    a2 = ok(call("GET", f"/data-center/as-of?date={TODAY.isoformat()}&docTypes=sales_contract", T["admin"]))
     check("批复后:截至今日在「批了没签」", any(x["docId"] == sc for x in a2["unsigned"]["items"]) and all(x["docId"] != sc for x in a2["approving"]["items"]))
     t = ok(call("GET", f"/biz/sales_contract/{sc}", T["sunjiu"]))["wf"]["myTask"]
     upload(T["sunjiu"], "sales_contract", sc, "signed", t["id"])
     ok(call("POST", f"/workflow/tasks/{t['id']}/approve", T["sunjiu"], {"data": {"signedDate": TODAY.isoformat()}}))
-    a3 = ok(call("GET", f"/data-center/as-of?date={TODAY.isoformat()}&docTypes=sales_contract", T["zhoushi"]))
+    a3 = ok(call("GET", f"/data-center/as-of?date={TODAY.isoformat()}&docTypes=sales_contract", T["admin"]))
     check("签订后:今日快照不再是「批了没签」", all(x["docId"] != sc for x in a3["unsigned"]["items"]))
     # 把里程碑时间挪到「昨天批复、今天签订」,看昨天的快照
     y = (TODAY - timedelta(days=1)).isoformat()
     sql(f"UPDATE \"DocEvent\" SET at = at - interval '1 day' WHERE \"docType\"='sales_contract' AND \"docId\"='{sc}' AND event IN ('submitted','approved')")
-    a4 = ok(call("GET", f"/data-center/as-of?date={y}&docTypes=sales_contract", T["zhoushi"]))
+    a4 = ok(call("GET", f"/data-center/as-of?date={y}&docTypes=sales_contract", T["admin"]))
     check("回放:昨天的快照里它仍是「批了没签」(之后签订不影响历史)", any(x["docId"] == sc for x in a4["unsigned"]["items"]))
-    sig = ok(call("GET", f"/data-center/events?{q(events='signed', docTypes='sales_contract', **{'from': TODAY.isoformat(), 'to': TODAY.isoformat()})}", T["zhoushi"]))
+    sig = ok(call("GET", f"/data-center/events?{q(events='signed', docTypes='sales_contract', **{'from': TODAY.isoformat(), 'to': TODAY.isoformat()})}", T["admin"]))
     check("今日签订统计含该合同", sig and sig[0]["count"] >= 1)
 
     print("== d 审批效率 / 人事 / AI 使用")
-    ef = ok(call("GET", f"/data-center/efficiency?{q(**{'from': '2026-01-01'})}", T["zhoushi"]))
+    ef = ok(call("GET", f"/data-center/efficiency?{q(**{'from': '2026-01-01'})}", T["admin"]))
     ec = next((x for x in ef["docTypes"] if x["docType"] == "expense_claim"), None)
     check("按单据类型的平均审批时长", ec and ec["avgHours"] is not None and ec["approved"] > 0, ec)
     check("按节点与处理人的耗时", len(ef["steps"]) > 0 and len(ef["assignees"]) > 0 and "pending" in ef["assignees"][0])
-    hr = ok(call("GET", "/data-center/hr", T["zhoushi"]))
+    hr = ok(call("GET", "/data-center/hr", T["admin"]))
     check("人事:在岗人数与部门分布", hr["headcount"] > 0 and sum(x["count"] for x in hr["byDept"]) == hr["headcount"])
     check("人事:证件到期统计", [x["days"] for x in hr["documents"]["expiring"]] == [30, 60, 90])
-    ai = ok(call("GET", "/data-center/ai", T["zhoushi"]))
+    ai = ok(call("GET", "/data-center/ai", T["admin"]))
     check("AI 使用统计结构", {"fills", "savedWithAi", "byDocType"} <= set(ai))
 
     print("== e 保存报表与订阅推送")
-    r = ok(call("POST", "/data-center/reports", T["zhoushi"], {"name": f"每周批复{TAG}", "kind": "events", "config": {"events": ["approved", "signed"]}, "schedule": "weekly"}))
+    r = ok(call("POST", "/data-center/reports", T["admin"], {"name": f"每周批复{TAG}", "kind": "events", "config": {"events": ["approved", "signed"]}, "schedule": "weekly"}))
     reports.append(r["id"])
-    check("报表保存", any(x["id"] == r["id"] for x in ok(call("GET", "/data-center/reports", T["zhoushi"]))))
-    check("别人不能删我的报表", call("DELETE", f"/data-center/reports/{r['id']}", T["admin"])[0] == 404)
+    check("报表保存", any(x["id"] == r["id"] for x in ok(call("GET", "/data-center/reports", T["admin"]))))
+    check("别人不能删我的报表", call("DELETE", f"/data-center/reports/{r['id']}", T["zhoushi"])[0] in (403, 404))
     # 订阅推送只在周一 / 每月 1 日发;这里直接校验规则已注册且可执行
     rules = {x["code"] for x in ok(call("GET", "/reminders/rules", T["admin"]))}
     check("订阅推送规则已注册", "report_subscription" in rules)
     check("订阅推送可执行", "report_subscription" in ok(call("PUT", "/reminders/run", T["admin"], {"rule": "report_subscription"})))
 
     print("== f 自然语言查数的新数据集(结构化查询)")
-    cat = {d["code"] for d in ok(call("GET", "/ask/catalog", T["zhoushi"]))}
-    check("管理层可查「单据里程碑」「审批记录」", {"doc_event", "wf_task"} <= cat)
-    check("普通员工看不到这两个数据集", not ({"doc_event", "wf_task"} & {d["code"] for d in ok(call("GET", "/ask/catalog", T["zhangsan"]))}))
+    cat = {d["code"] for d in ok(call("GET", "/ask/catalog", T["admin"]))}
+    check("超级管理员可查「单据里程碑」「审批记录」", {"doc_event", "wf_task"} <= cat)
+    check("普通员工查数目录 403", call("GET", "/ask/catalog", T["zhangsan"])[0] == 403)
     spec = {"dataset": "doc_event", "metrics": [{"field": "*", "agg": "count"}, {"field": "baseAmount", "agg": "sum"}], "groupBy": [{"field": "event"}],
             "filters": [{"field": "at", "op": "between", "value": ["2026-01-01", TODAY.isoformat()]}], "limit": 20, "chart": "table"}
-    res = ok(call("POST", "/ask/run", T["zhoushi"], {"spec": spec}))
+    res = ok(call("POST", "/ask/run", T["admin"], {"spec": spec}))
     check("按里程碑分组查询可执行", len(res.get("rows", res.get("data", []))) > 0, list(res.keys()))
     spec2 = {"dataset": "wf_task", "metrics": [{"field": "hours", "agg": "avg"}], "groupBy": [{"field": "assigneeId"}], "filters": [{"field": "status", "op": "eq", "value": "approved"}], "limit": 10, "chart": "bar"}
-    res2 = ok(call("POST", "/ask/run", T["zhoushi"], {"spec": spec2}))
+    res2 = ok(call("POST", "/ask/run", T["admin"], {"spec": spec2}))
     check("按处理人平均处理时长可执行", len(res2.get("rows", res2.get("data", []))) > 0)
 
 finally:
@@ -168,7 +169,7 @@ finally:
         if d:
             call("PUT", f"/workflow/definitions/{doc_type}", T["admin"], {"nameZh": d["nameZh"], "nameEn": d["nameEn"], "enabled": d["enabled"], "steps": d["steps"]})
     for rid in reports:
-        call("DELETE", f"/data-center/reports/{rid}", T["zhoushi"])
+        call("DELETE", f"/data-center/reports/{rid}", T["admin"])
 
 print(f"\n通过 {passed},失败 {failed}")
 sys.exit(1 if failed else 0)

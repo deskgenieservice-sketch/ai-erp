@@ -104,9 +104,10 @@ print("⑤ 检索与分析的数据权限")
 _, s_zs = call("GET", "/search?q=%E5%B7%AE%E6%97%85&scope=docs&limit=100", T["zhangsan"])
 _, s_ww = call("GET", "/search?q=%E5%B7%AE%E6%97%85&scope=docs&limit=100", T["wangwu"])
 check("检索结果按数据权限过滤", len(s_zs["data"]["docs"]) < len(s_ww["data"]["docs"]), f'{len(s_zs["data"]["docs"])} vs {len(s_ww["data"]["docs"])}')
-_, a_ls = call("GET", "/analytics/expense", T["lisi"])
-_, a_ww = call("GET", "/analytics/expense", T["wangwu"])
-check("分析看板按数据权限汇总", 0 < a_ls["data"]["kpi"]["totalAmount"] < a_ww["data"]["kpi"]["totalAmount"])
+check("部门经理不能看分析看板(仅超级管理员)", call("GET", "/analytics/expense", T["lisi"])[0] == 403)
+check("财务不能看分析看板(仅超级管理员)", call("GET", "/analytics/expense", T["wangwu"])[0] == 403)
+_, a_ad = call("GET", "/analytics/expense", T["admin"])
+check("超级管理员可看分析看板", a_ad["data"]["kpi"]["totalAmount"] > 0)
 
 print("⑥ 知识库 / 帮助中心")
 _, h = call("POST", "/help/ask", T["zhangsan"], {"question": "怎么提交报销单"})
@@ -134,9 +135,11 @@ call("POST", "/auth/change-password", t2, {"oldPassword": temp, "newPassword": P
 
 print("⑨ 员工收款账户(敏感信息)")
 pb = lambda who, whom: call("GET", f"/expense/claims/payee-bank/{users[whom]['id']}", T[who])[1]["data"]
-check("员工能带出自己的收款账户", pb("zhangsan", "zhangsan")["bankAccount"] is not None)
-check("员工看不到别人的收款账户(只返回姓名)", pb("zhangsan", "lisi")["bankAccount"] is None and pb("zhangsan", "lisi")["nameZh"] == "李四")
-check("财务能带出员工的收款账户", pb("wangwu", "zhangsan")["bankAccount"] is not None)
+# 收款卡可多张:本人 / 财务看完整卡号,其他人只看尾号(****1234),选卡不受影响
+full_no = lambda r: bool(r["cards"]) and all(not c["accountNo"].startswith("****") for c in r["cards"])
+check("员工能带出自己的收款卡(完整卡号)", full_no(pb("zhangsan", "zhangsan")))
+check("员工看别人的收款卡只有尾号", all(c["accountNo"].startswith("****") for c in pb("zhangsan", "lisi")["cards"]) and pb("zhangsan", "lisi")["nameZh"] == "李四")
+check("财务能带出员工的完整收款卡号", full_no(pb("wangwu", "zhangsan")))
 check("公共人员下拉不含银行信息", all("bankAccount" not in u for u in users.values()))
 d = call("GET", "/expense/claims/defaults", T["zhangsan"])[1]["data"]
 check("新建报销单默认收款人是本人并带出账户", d["payeeName"] == "张三" and d["payeeAccount"])

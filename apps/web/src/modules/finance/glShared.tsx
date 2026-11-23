@@ -6,7 +6,7 @@ import { api } from '../../api/client';
 import { Named, pickName } from '../../utils/format';
 import { CatalogPicker } from '../../components/CatalogPicker';
 import { accountItems, partnerItems, projectItems } from '../../utils/catalog';
-import { Masterdata } from '../../utils/masterdata';
+import { Masterdata, userLabel } from '../../utils/masterdata';
 import { useApi } from '../../utils/useApi';
 
 export interface BookRow extends Named {
@@ -64,7 +64,7 @@ export function auxOptions(md: Masterdata | undefined, ref: 'dept' | 'project' |
     case 'dept': return md.orgs.map((o) => ({ value: o.id, label: pickName(o) }));
     case 'project': return md.projects.map((p) => ({ value: p.id, label: `${p.code} ${pickName(p)}` }));
     case 'partner': return md.partners.map((p) => ({ value: p.id, label: `${p.code} ${pickName(p)}` }));
-    case 'user': return md.users.map((u) => ({ value: u.id, label: pickName(u) }));
+    case 'user': return md.users.map((u) => ({ value: u.id, label: userLabel(u, md) }));
   }
 }
 

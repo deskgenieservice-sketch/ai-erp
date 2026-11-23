@@ -14,9 +14,12 @@ import { Named, pickName } from '../../utils/format';
 import { buildOrgTree, OrgRow } from '../../utils/org';
 import { useApi } from '../../utils/useApi';
 import { firstChar } from './types';
+import { StatusAvatar, StatusText } from '../../components/WorkStatus';
 
 export interface DirUser extends Named {
   id: string; username: string; deptId: string | null; phone: string | null; email: string | null; position: string | null;
+  /** 工作状态(本人在个人设置 / 头像菜单里设的) */
+  workStatus?: string; workStatusNote?: string | null;
   partTimeDeptIds: string[]; positions: (Named & { id: string; deptId: string; isPrimary: boolean })[];
 }
 interface Directory { orgs: OrgRow[]; users: DirUser[] }
@@ -82,8 +85,11 @@ export function ContactList({ activePeerId, opening, onPick }: { activePeerId?: 
     const self = u.id === me?.id;
     return (
       <span className="flex items-center gap-2 py-0.5 min-w-0">
-        <Avatar size="small" style={{ background: self ? token.colorTextQuaternary : token.colorPrimary, flexShrink: 0 }}>{firstChar(pickName(u))}</Avatar>
+        <StatusAvatar status={self ? me?.workStatus : u.workStatus} note={self ? me?.workStatusNote : u.workStatusNote} size={24}>
+          <Avatar size="small" style={{ background: self ? token.colorTextQuaternary : token.colorPrimary, flexShrink: 0 }}>{firstChar(pickName(u))}</Avatar>
+        </StatusAvatar>
         <span className="truncate"><b>{pickName(u)}</b></span>
+        <StatusText status={self ? me?.workStatus : u.workStatus} note={null} size={11} />
         {partTime && <Tag className="!m-0 !text-[10px] !leading-4 !px-1">{t('org2.dirPartTimeShort')}</Tag>}
         {self && <Tag className="!m-0 !text-[10px] !leading-4 !px-1">{t('org2.dirMe')}</Tag>}
         <span className="truncate text-xs" style={{ color: token.colorTextSecondary }}>{posText(u)}</span>
@@ -173,10 +179,13 @@ export function ContactList({ activePeerId, opening, onPick }: { activePeerId?: 
                     style={{ background: u.id === activePeerId ? token.colorPrimaryBg : undefined }}
                     onClick={() => !self && onPick(u)} onKeyDown={(e) => !self && e.key === 'Enter' && onPick(u)}
                   >
-                    <Avatar style={{ background: self ? token.colorTextQuaternary : token.colorPrimary, flexShrink: 0 }}>{firstChar(pickName(u))}</Avatar>
+                    <StatusAvatar status={self ? me?.workStatus : u.workStatus} note={self ? me?.workStatusNote : u.workStatusNote}>
+                      <Avatar style={{ background: self ? token.colorTextQuaternary : token.colorPrimary, flexShrink: 0 }}>{firstChar(pickName(u))}</Avatar>
+                    </StatusAvatar>
                     <div className="min-w-0 flex-1">
-                      <div className="truncate">
+                      <div className="truncate flex items-center gap-2">
                         <b>{pickName(u)}</b>
+                        <StatusText status={self ? me?.workStatus : u.workStatus} note={self ? me?.workStatusNote : u.workStatusNote} size={11} />
                         {self && <Tag className="!ml-2">{t('org2.dirMe')}</Tag>}
                         {opening === u.id && <Spin size="small" className="!ml-2" />}
                       </div>
