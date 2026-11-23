@@ -24,6 +24,7 @@ import { OrgService } from '../../core/org';
 import { buildPermRequestDef } from './perm-request.defs';
 import { DirectoryController, EmployeeDocController, PositionController, SealController } from './org-extra';
 import { ReminderService } from '../collab/reminders';
+import { BulkImportController } from './bulk-import';
 import { bizToday, bizTodayDate } from '../../core/biz-date';
 
 const DATA_SCOPES = ['self', 'dept', 'deptTree', 'company', 'all', 'custom', 'project'] as const;
@@ -435,7 +436,7 @@ class AuditController {
   }
 }
 
-@Module({ controllers: [OrgController, UserController, RoleController, AuditController, PositionController, DirectoryController, SealController, EmployeeDocController] })
+@Module({ controllers: [OrgController, UserController, RoleController, AuditController, PositionController, DirectoryController, SealController, EmployeeDocController, BulkImportController] })
 export class IamModule implements OnModuleInit {
   constructor(
     private readonly registry: Registry, private readonly prisma: PrismaService, private readonly reminders: ReminderService,

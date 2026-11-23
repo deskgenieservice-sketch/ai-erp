@@ -7,6 +7,7 @@
 // ============================================================
 import { Prisma } from '@prisma/client';
 import { BizException } from '../../common/http';
+import { lockStock } from './stock-cost';
 
 type Db = Prisma.TransactionClient;
 const D = (v: unknown) => new Prisma.Decimal(String(v ?? 0));
@@ -17,8 +18,8 @@ export interface BatchRow {
 }
 
 /** 某仓库某物料的批次(按入库日期、单号先进先出排序),含已用与剩余 */
-export async function batchesOf(db: Db, warehouseId: string, itemId: string): Promise<BatchRow[]> {
-  await seedHistory(db, warehouseId, itemId);
+export async function batchesOf(db: Db, warehouseId: string, itemId: string, excludeDocId?: string): Promise<BatchRow[]> {
+  await seedHistory(db, warehouseId, itemId, excludeDocId);
   const lines = await db.goodsReceiptLine.findMany({
     where: { itemId, doc: { warehouseId, status: 'approved' } },
     select: { id: true, qty: true, doc: { select: { id: true, docNo: true, docDate: true, supplierId: true, materialPlanId: true, projectId: true } } },
@@ -43,7 +44,9 @@ export async function batchesOf(db: Db, warehouseId: string, itemId: string): Pr
  * 启用批次追溯前已发生的出库(没有分配记录):按先进先出补一条「历史出库」分配,只补一次。
  * 历史出库量 = 入库单入库总量 − 账面结存(结存含期初等非入库单来源时按 0 处理,不会多扣)
  */
-async function seedHistory(db: Db, warehouseId: string, itemId: string) {
+async function seedHistory(db: Db, warehouseId: string, itemId: string, excludeDocId?: string) {
+  // 与出入库同一把锁:并发查询 / 审批不会重复补记
+  await lockStock(db, [{ itemId, warehouseId }]);
   const exists = await db.stockBatchAlloc.findFirst({ where: { warehouseId, itemId }, select: { id: true } });
   if (exists) return;
   const lines = await db.goodsReceiptLine.findMany({
@@ -53,7 +56,7 @@ async function seedHistory(db: Db, warehouseId: string, itemId: string) {
   });
   if (!lines.length) return;
   const received = lines.reduce((s, l) => s.add(l.qty), D(0));
-  const bal = await db.stockMove.aggregate({ where: { warehouseId, itemId }, _sum: { qty: true } });
+  const bal = await db.stockMove.aggregate({ where: { warehouseId, itemId, ...(excludeDocId ? { docId: { not: excludeDocId } } : {}) }, _sum: { qty: true } });
   let gone = Prisma.Decimal.max(D(0), received.sub(Prisma.Decimal.max(D(0), D(bal._sum.qty))));
   for (const l of lines) {
     if (gone.lte(0)) break;
@@ -75,7 +78,7 @@ export interface AllocInput { warehouseId: string; itemId: string; qty: Prisma.D
  * 批次不够(有期初等非入库单来源的库存)时,不足部分不记批次(账面库存已由 checkStock 校验)
  */
 export async function allocate(db: Db, a: AllocInput) {
-  const batches = await batchesOf(db, a.warehouseId, a.itemId);
+  const batches = await batchesOf(db, a.warehouseId, a.itemId, a.outDocId);
   const planned = await db.stockBatchAlloc.findMany({ where: { outLineId: a.outLineId, planned: true } });
   await db.stockBatchAlloc.deleteMany({ where: { outLineId: a.outLineId, planned: true } });
   let left = a.qty;
@@ -90,12 +93,11 @@ export async function allocate(db: Db, a: AllocInput) {
     left = left.sub(q);
   };
   const plannedSum = planned.reduce((s, p) => s.add(p.qty), D(0));
-  if (planned.length && plannedSum.equals(a.qty)) {
-    for (const p of planned) {
-      const b = batches.find((x) => x.receiptLineId === p.receiptLineId);
-      if (!b || b.remaining.lt(p.qty)) throw new BizException('eng.batchShort', 400, { batch: p.receiptNo });
-      await take(b, p.qty);
-    }
+  // 手工指定的批次仍够用才按指定;期间被其他单据领走而不足时,整行改按先进先出(不让审批失败)
+  const plannedOk = planned.length > 0 && plannedSum.equals(a.qty)
+    && planned.every((p) => { const b = batches.find((x) => x.receiptLineId === p.receiptLineId); return !!b && b.remaining.gte(p.qty); });
+  if (plannedOk) {
+    for (const p of planned) await take(batches.find((x) => x.receiptLineId === p.receiptLineId)!, p.qty);
     return;
   }
   for (const b of batches) {
@@ -127,6 +129,14 @@ export async function setPlanned(db: Db, a: Omit<AllocInput, 'qty'> & { qty: Pri
   const sum = picks.reduce((s, p) => s.add(D(p.qty)), D(0));
   if (!sum.equals(a.qty)) throw new BizException('eng.batchSum', 400, { sum: sum.toString(), qty: a.qty.toString() });
   const batches = await batchesOf(db, a.warehouseId, a.itemId);
+  // 同一张单据其他行已指定的同批次数量也要扣掉(两行同物料不能都指定满同一批次)
+  const sibling = await db.stockBatchAlloc.groupBy({
+    by: ['receiptLineId'], where: { outDocId: a.outDocId, outLineId: { not: a.outLineId }, planned: true, itemId: a.itemId, warehouseId: a.warehouseId }, _sum: { qty: true },
+  });
+  for (const x of sibling) {
+    const b = batches.find((y) => y.receiptLineId === x.receiptLineId);
+    if (b) b.remaining = b.remaining.sub(D(x._sum.qty));
+  }
   for (const p of picks) {
     const b = batches.find((x) => x.receiptLineId === p.receiptLineId);
     if (!b || b.remaining.lt(D(p.qty))) throw new BizException('eng.batchShort', 400, { batch: b?.receiptNo ?? p.receiptLineId });

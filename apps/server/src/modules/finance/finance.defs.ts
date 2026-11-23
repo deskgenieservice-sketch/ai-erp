@@ -8,6 +8,7 @@
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { BizException } from '../../common/http';
+import { lockRow } from '../../core/row-lock';
 import { DocDef, DocRecord, SectionMeta } from '../docengine/doc-def';
 import { ATT, BID_RESULT_STAGE, contractAttachments, INSPECT_STAGE, ISSUE_STAGE, LEAVE_BACK_STAGE, OWNER_CONFIRM_STAGE, OWNER_REPLY_STAGE, PAY_ATTACHMENTS, PAY_STAGE, POA_ISSUE_STAGE, POD_STAGE, RECEIVE_FUND_STAGE, SIGN_STAGE, SUB_CONFIRM_STAGE, TRIP_BACK_STAGE, TRIP_READY_STAGE } from '../docengine/stage-kits';
 import { assetChangePush } from './asset-change.defs';
@@ -126,6 +127,7 @@ export const travelClaim: DocDef = {
     if (D(d.loanOffset).gt(D(d.totalAmount))) throw new BizException('finance.offsetOverClaim');
     if (D(d.loanOffset).gt(0)) {
       if (!d.loanId) throw new BizException('finance.loanRequired');
+      await lockRow(db, 'loanBill', String(d.loanId));
       const loan = await db.loanBill.findUnique({ where: { id: String(d.loanId) } });
       if (!loan || loan.status !== 'approved' || loan.ownerId !== d.ownerId) throw new BizException('finance.loanInvalid');
       if (loan.currency !== d.currency) throw new BizException('trade.currencyMismatch', 400, { currency: loan.currency });

@@ -67,17 +67,21 @@ class AiController {
   ) {}
 
   @Get('status')
-  status() {
-    return this.llm.status();
+  async status(@CurrentUser() u: AuthUser) {
+    const st = await this.llm.status();
+    // 普通用户只需要知道 AI 能不能用;接口地址、模型、Key 前后缀只给 AI 配置管理员
+    return hasPerm(u, 'system:ai') ? st : { configured: st.configured };
   }
 
   @Put('settings')
   @RequirePerm('system:ai')
   async saveSettings(@CurrentUser() u: AuthUser, @Body(new ZodPipe(overrideSchema)) dto: z.infer<typeof overrideSchema>) {
-    const prev = await this.settings.get<{ apiKeySealed?: string }>('ai', {});
+    const prev = await this.settings.get<{ apiKeySealed?: string; baseUrl?: string }>('ai', {});
     const { apiKey, clearKey, ...rest } = dto;
-    // Key 只加密存库,审计日志与返回值里都不出现明文
-    const apiKeySealed = clearKey ? undefined : apiKey ? seal(apiKey) : prev.apiKeySealed;
+    // Key 只加密存库,审计日志与返回值里都不出现明文;换了接口地址(换厂商)而没填新 Key 时,不沿用旧 Key
+    const origin = (x?: string) => { try { return x ? new URL(x).origin : ''; } catch { return ''; } };
+    const sameHost = origin(prev.baseUrl) === origin(rest.baseUrl);
+    const apiKeySealed = clearKey ? undefined : apiKey ? seal(apiKey) : sameHost ? prev.apiKeySealed : undefined;
     await this.settings.set('ai', { ...rest, ...(apiKeySealed ? { apiKeySealed } : {}) }, u.id);
     return this.llm.status();
   }

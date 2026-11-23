@@ -31,6 +31,8 @@ export function AiAssistant() {
   const [files, setFiles] = useState<File[]>([]);
   const [note, setNote] = useState('');
   const lastFillAt = useRef(0);
+  // 换了页面(另一张单据)时清空已选的文件与说明,避免把上一张单据的材料填进这一张
+  useEffect(() => { setFiles([]); setNote(''); }, [ctx?.docType, ctx?.title]);
 
   // 单据页 AI 填写完成后,在对话里报告结果并提醒人工补充
   useEffect(() => {

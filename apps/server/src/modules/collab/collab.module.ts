@@ -2,6 +2,7 @@
 // 协同:消息中心 / 单据沟通(@提及)/ 附件 / 单据关联
 // 这些能力对所有单据通用,通过 docType + docId 挂接,权限统一走 DocAccessService
 // ============================================================
+import { NotifyMailService } from './notify-mail';
 import {
   Body, Controller, Delete, Get, Global, Injectable, Module, OnModuleDestroy, Param, Post, Put, Query, Req, Res, StreamableFile,
   UploadedFile, UseInterceptors,
@@ -413,6 +414,12 @@ class AttachmentController {
     const a = await this.prisma.attachment.findUnique({ where: { id } });
     if (!a) throw new BizException('common.notFound', 404);
     if (a.uploadedById !== u.id) throw new BizException('common.forbidden', 403);
+    // 单据提交审批后附件随单据锁定(签署版、付款水单等是凭据);只有当前待办里刚上传、还没确认的可以删除重传
+    const inst = await this.prisma.wfInstance.findFirst({ where: { docType: a.docType, docId: a.docId }, orderBy: { createdAt: 'desc' }, select: { status: true } });
+    if (inst && ['running', 'approved'].includes(inst.status)) {
+      const ownPending = a.taskId ? await this.prisma.wfTask.findFirst({ where: { id: a.taskId, assigneeId: u.id, status: 'pending' }, select: { id: true } }) : null;
+      if (!ownPending) throw new BizException('collab.attachmentLocked');
+    }
     await this.prisma.attachment.delete({ where: { id } });
     await unlink(join(UPLOAD_DIR, a.storagePath)).catch(() => undefined);
     await this.audit.log(u.id, 'attachment.delete', `${a.docType}:${a.docId}`, { fileName: a.fileName });
@@ -471,7 +478,7 @@ class LinkController {
 @Global()
 @Module({
   controllers: [NotificationController, CommentController, AttachmentController, LinkController, ReminderController, DocCompareController],
-  providers: [NotifyService, NotifyStreamService, DocLinkService, ReminderService, DocCompareService],
+  providers: [NotifyService, NotifyStreamService, DocLinkService, ReminderService, DocCompareService, NotifyMailService],
   exports: [NotifyService, DocLinkService, ReminderService, DocCompareService],
 })
 export class CollabModule {}

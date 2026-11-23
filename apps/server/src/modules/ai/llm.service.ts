@@ -69,14 +69,18 @@ export class LlmService {
 
   /** 列出某接口地址可用的模型(调用 OpenAI 兼容的 GET /models);Key 不传时用已保存的 */
   async listModels(baseUrl: string, apiKey?: string): Promise<string[]> {
-    const key = apiKey || (await this.config()).apiKey;
+    // 已保存的 Key 只发往保存时的同一地址(换了厂商必须重新填 Key,防止把 A 厂商的 Key 发给 B)
+    const c = await this.config();
+    const origin = (u: string) => { try { return new URL(u).origin; } catch { return ''; } };
+    const key = apiKey || (c.baseUrl && origin(c.baseUrl) === origin(baseUrl) ? c.apiKey : '');
     let res: Response;
     try {
       res = await fetch(`${baseUrl.replace(/\/+$/, '')}/models`, {
         headers: key ? { Authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(20_000),
       });
     } catch (e) {
-      throw new BizException('ai.callFailed', 502, { reason: e instanceof Error ? e.message : String(e) });
+      // 不回显底层错误细节(避免被用来探测内网)
+      throw new BizException('ai.callFailed', 502, { reason: e instanceof Error && e.name === 'TimeoutError' ? 'timeout' : 'connect failed' });
     }
     if (!res.ok) throw new BizException('ai.callFailed', 502, { reason: `HTTP ${res.status}` });
     const body = (await res.json().catch(() => ({}))) as { data?: { id?: string }[]; models?: { name?: string }[] };

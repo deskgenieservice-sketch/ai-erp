@@ -1,0 +1,29 @@
+# 生产部署:docker compose -f docker-compose.prod.yml --env-file .env.production up -d
+# 只把 3100 暴露在本机,由反向代理(Caddy / Nginx,负责 HTTPS 与域名)转发;详见 docs/DEPLOY.md
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-erp}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?请在 .env.production 设置 POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-ai_erp}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      retries: 10
+  app:
+    build: .
+    image: ai-erp:latest
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    env_file: .env.production
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-erp}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-ai_erp}
+    ports: ["127.0.0.1:3100:3100"]
+    volumes: [appdata:/data]
+volumes:
+  pgdata:
+  appdata:

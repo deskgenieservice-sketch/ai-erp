@@ -256,6 +256,7 @@ class EngController {
 
   /** 某仓库某物料的可用批次(先进先出顺序) */
   @Get('batches')
+  @RequirePerm('trade:stock:view')
   async batches(@Query('warehouseId') warehouseId: string, @Query('itemId') itemId: string) {
     if (!warehouseId || !itemId) throw new BizException('validation.failed');
     const rows = await this.prisma.$transaction((tx) => batchesOf(tx, warehouseId, itemId));
@@ -338,23 +339,31 @@ class EngController {
   /** 当前经营计划 vs 实际(按月):产值 = 业主计量,营业额 = 销项开票,收款 = 收款单,付款 = 付款单;均为本位币、已审批 */
   @Get('projects/:id/plan-execution')
   async planExecution(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    // 经营数据(产值、收付款):需要经营计划或项目看板查看权限;有当前计划时还须能看这份计划
+    if (!hasPerm(u, 'eng:bp:view') && !hasPerm(u, 'eng:dashboard:view')) throw new BizException('common.forbidden', 403);
     const plan = await this.prisma.businessPlan.findFirst({ where: { projectId: id, isActive: true }, include: { lines: { orderBy: { month: 'asc' } } } });
     if (plan && !(await this.access.canView(u, 'business_plan', plan.id))) throw new BizException('common.forbidden', 403);
     const approved = { status: 'approved', projectId: id };
-    const [om, mc, sc, ss, po] = await Promise.all([
-      this.prisma.ownerMeasurement.findMany({ where: approved, select: { id: true, docDate: true, baseAmount: true } }),
+    const [om, mc, sc, ss, po, salesC] = await Promise.all([
+      this.prisma.ownerMeasurement.findMany({ where: approved, select: { id: true, docDate: true, baseAmount: true, rate: true, confirmedAmount: true, confirmedDate: true } }),
       this.prisma.mainContract.findMany({ where: { projectId: id }, select: { id: true } }),
       this.prisma.subContract.findMany({ where: { projectId: id }, select: { id: true } }),
       this.prisma.subSettlement.findMany({ where: { projectId: id }, select: { id: true } }),
       this.prisma.purchaseOrder.findMany({ where: { projectId: id }, select: { id: true } }),
+      this.prisma.salesContract.findMany({ where: { projectId: id }, select: { id: true } }),
     ]);
-    const incomeSrc = [...om.map((x) => x.id), ...mc.map((x) => x.id)];
+    const dn = salesC.length ? await this.prisma.deliveryNote.findMany({ where: { contractId: { in: salesC.map((x) => x.id) } }, select: { id: true } }) : [];
+    const incomeSrc = [...om.map((x) => x.id), ...mc.map((x) => x.id), ...salesC.map((x) => x.id), ...dn.map((x) => x.id)];
     const costSrc = [...sc.map((x) => x.id), ...ss.map((x) => x.id), ...po.map((x) => x.id)];
     const [inv, rec, pay] = await Promise.all([
-      this.prisma.invoice.findMany({ where: { status: 'approved', direction: 'sales', sourceId: { in: incomeSrc } }, select: { docDate: true, invoiceDate: true, baseAmount: true } }),
-      this.prisma.fundBill.findMany({ where: { status: 'approved', docType: 'receipt', sourceId: { in: incomeSrc } }, select: { docDate: true, baseAmount: true } }),
-      this.prisma.fundBill.findMany({ where: { status: 'approved', docType: 'payment', sourceId: { in: costSrc } }, select: { docDate: true, baseAmount: true } }),
+      this.prisma.invoice.findMany({ where: { status: 'approved', direction: 'out', sourceId: { in: incomeSrc } }, select: { docDate: true, invoiceDate: true, baseAmount: true } }),
+      this.prisma.fundBill.findMany({ where: { status: 'approved', docType: 'receipt', sourceId: { in: incomeSrc } }, select: { id: true, docDate: true, baseAmount: true } }),
+      this.prisma.fundBill.findMany({ where: { status: 'approved', docType: 'payment', sourceId: { in: costSrc } }, select: { id: true, docDate: true, baseAmount: true } }),
     ]);
+    // 收付款以出纳实际到账 / 付款日期为准(流程里有出纳节点时的 paid 里程碑),没有则按单据日期
+    const paidAt = new Map((await this.prisma.docEvent.findMany({
+      where: { docType: { in: ['receipt', 'payment'] }, docId: { in: [...rec, ...pay].map((x) => x.id) }, event: 'paid' }, select: { docId: true, at: true },
+    })).map((e) => [e.docId, e.at]));
     const months = new Map<string, { plan: Record<string, number>; actual: Record<string, number>; remark?: string | null }>();
     const slot = (m: string) => {
       if (!months.has(m)) months.set(m, { plan: { output: 0, revenue: 0, receipt: 0, payment: 0 }, actual: { output: 0, revenue: 0, receipt: 0, payment: 0 } });
@@ -368,9 +377,13 @@ class EngController {
     }
     const add = (d: Date, k: string, v: unknown) => { slot(d.toISOString().slice(0, 7)).actual[k] += num(v); };
     om.forEach((x) => add(x.docDate, 'output', x.baseAmount));
+    // 营业额:贸易按销项开票;工程按收入确认口径 = 业主签认金额(签认日期),未签认的按计量金额
     inv.forEach((x) => add(x.invoiceDate ?? x.docDate, 'revenue', x.baseAmount));
-    rec.forEach((x) => add(x.docDate, 'receipt', x.baseAmount));
-    pay.forEach((x) => add(x.docDate, 'payment', x.baseAmount));
+    om.forEach((x) => (x.confirmedAmount !== null
+      ? add(x.confirmedDate ?? x.docDate, 'revenue', num(x.confirmedAmount) * num(x.rate))
+      : add(x.docDate, 'revenue', x.baseAmount)));
+    rec.forEach((x) => add(paidAt.get(x.id) ?? x.docDate, 'receipt', x.baseAmount));
+    pay.forEach((x) => add(paidAt.get(x.id) ?? x.docDate, 'payment', x.baseAmount));
     return {
       plan: plan ? { id: plan.id, docNo: plan.docNo, version: plan.version, currency: plan.currency } : null,
       months: [...months.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([month, v]) => ({ month, ...v })),

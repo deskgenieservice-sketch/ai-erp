@@ -65,7 +65,8 @@ export default function AiSettingsPage() {
     const p = PROVIDERS.find((x) => x.key === key);
     setFetched([]);
     if (!p) return;
-    form.setFieldsValue({ ...(p.baseUrl ? { baseUrl: p.baseUrl } : {}), model: p.models[0] ?? '', disableThinking: !!p.noThink });
+    // 换厂商:Key 要重新填(旧 Key 不会发给新厂商)
+    form.setFieldsValue({ ...(p.baseUrl ? { baseUrl: p.baseUrl } : {}), model: p.models[0] ?? '', disableThinking: !!p.noThink, apiKey: '' });
   };
   /** 从厂商拉取可用模型列表(用刚填的 Key,没填用已保存的) */
   const fetchModels = async () => {

@@ -85,9 +85,11 @@ WH = next(w["id"] for w in ok(call("GET", "/masterdata/warehouses", T["zhangsan"
 SUP = next(p["id"] for p in ok(call("GET", "/masterdata/partners", T["admin"])) if "supplier" in (p.get("kinds") or []))
 item = ok(call("POST", "/masterdata/admin/item", T["admin"], {"nameZh": f"测试钢筋{TAG}", "nameEn": f"Test Rebar {TAG}", "uom": "t", "category": "测试"}))
 ITEM = item["id"]
+item2 = ok(call("POST", "/masterdata/admin/item", T["admin"], {"nameZh": f"测试水泥{TAG}", "nameEn": f"Test Cement {TAG}", "uom": "t", "category": "测试"}))
+ITEM2 = item2["id"]
 
 print("① 需用计划 → 采购申请 → 采购订单 → 入库单(自动带出需用计划)")
-mp = create("material_plan", "zhangsan", {"projectId": project_id, "planName": f"追溯测试 {TAG}", "currency": "CNY", "lines": [{"itemId": ITEM, "qty": 100, "price": 4000}]})
+mp = create("material_plan", "zhangsan", {"projectId": project_id, "planName": f"追溯测试 {TAG}", "currency": "CNY", "lines": [{"itemId": ITEM, "qty": 100, "price": 4000}, {"itemId": ITEM2, "qty": 50, "price": 500}]})
 check("需用计划审批通过", approve_all("material_plan", mp, "zhangsan") == "approved")
 _, pq = push("material_plan", mp, "purchase_requisition", "zhangsan", {"reason": "追溯测试"})
 check("采购申请审批通过", approve_all("purchase_requisition", pq, "zhangsan") == "approved")
@@ -142,9 +144,29 @@ check("第二次领料审批通过", approve_all("material_issue", mi2, "zhangsa
 b = ok(call("GET", f"/eng/material-issues/{mi2}/batches", T["zhangsan"]))[0]
 check("未指定批次时先进先出:入库单 1 剩 20 全领、入库单 2 领 5", sorted((a["receiptNo"], a["qty"]) for a in b["allocs"]) == sorted([(gr1no, 20), (gr2no, 5)]), b["allocs"])
 
+print("③b 新物料第一次出库直接走先进先出(不能把本单数量补记成「启用前出库」再扣一次)")
+gr3 = create("goods_receipt", "zhangsan", {"warehouseId": WH, "supplierId": SUP, "currency": "CNY", "projectId": project_id, "materialPlanId": mp,
+                                          "lines": [{"itemId": ITEM2, "qty": 20, "price": 500}]})
+approve_all("goods_receipt", gr3, "zhangsan")
+mi3 = create("material_issue", "zhangsan", {"projectId": project_id, "warehouseId": WH, "usage": f"首次出库 {TAG}", "lines": [{"itemId": ITEM2, "qty": 12}]})
+check("首次出库领料审批通过", approve_all("material_issue", mi3, "zhangsan") == "approved")
+rb = ok(call("GET", f"/eng/goods-receipts/{gr3}/batches", T["admin"]))[0]
+check("批次:已领 12、剩 8,没有「启用前出库」误扣", rb["used"] == 12 and rb["remaining"] == 8 and all(c["type"] != "history" for c in rb["consumers"]), rb)
+
+print("③c 同一张领料单两行同物料不能都指定满同一批次")
+mi4 = create("material_issue", "zhangsan", {"projectId": project_id, "warehouseId": WH, "usage": f"同批次两行 {TAG}",
+                                            "lines": [{"itemId": ITEM2, "qty": 5}, {"itemId": ITEM2, "qty": 5}]})
+bl = ok(call("GET", f"/eng/material-issues/{mi4}/batches", T["zhangsan"]))
+b3 = next(x for x in ok(call("GET", f"/eng/batches?warehouseId={WH}&itemId={ITEM2}", T["zhangsan"])) if x["receiptNo"] == get("goods_receipt", gr3)["docNo"])
+s1, _ = call("PUT", f"/eng/material-issues/{mi4}/batches", T["zhangsan"], {"lines": [{"lineId": bl[0]["lineId"], "picks": [{"receiptLineId": b3["receiptLineId"], "qty": 5}]}]})
+s2, r2 = call("PUT", f"/eng/material-issues/{mi4}/batches", T["zhangsan"], {"lines": [{"lineId": bl[1]["lineId"], "picks": [{"receiptLineId": b3["receiptLineId"], "qty": 5}]}]})
+check("第一行指定 5 成功、第二行再指定同批次 5 被拦截(剩 8 − 5 = 3)", s1 in (200, 201) and s2 == 400 and "剩余" in str(r2.get("message")), (s1, s2, r2.get("message")))
+call("DELETE", f"/biz/material_issue/{mi4}", T["zhangsan"])
+call("PUT", f"/masterdata/admin/item/{ITEM2}/active", T["admin"], {"active": False})
+
 print("④ 需用计划物资全貌")
 ov = ok(call("GET", f"/eng/material-plans/{mp}/overview", T["zhangsan"]))
-l0 = ov["lines"][0]
+l0 = next(x for x in ov["lines"] if x["item"]["id"] == ITEM) if ov["lines"][0].get("item", {}).get("id") else ov["lines"][0]
 check("计划 100 / 已入库 75 / 已领 75 / 已退 15 / 结余 40", (l0["planned"], l0["received"], l0["issued"], l0["returned"], l0["left"]) == (100, 75, 75, 15, 40), l0)
 types = {d["type"] for d in ov["docs"]}
 check("全貌列出采购申请、订单、入库、领料、退料", {"purchase_requisition", "purchase_order", "goods_receipt", "material_issue", "material_return"} <= types, types)
@@ -163,6 +185,7 @@ bp = create("business_plan", "zhangsan", {"projectId": project_id, "version": f"
     {"month": "2026-12", "output": 1_500_000, "revenue": 1_400_000, "receipt": 1_200_000, "payment": 900_000}]})
 d = get("business_plan", bp, "zhangsan")
 check("表头合计 = 各月之和", float(d["planOutput"]) == 2_500_000 and float(d["planPayment"]) == 1_500_000, (d["planOutput"], d["planPayment"]))
+check("单据金额 = 计划产值合计(提交前即可用于金额条件)", float(d.get("totalAmount") or 0) == 2_500_000, d.get("totalAmount"))
 check("经营计划审批通过", approve_all("business_plan", bp, "zhangsan") == "approved")
 check("审批后成为当前经营计划", get("business_plan", bp, "zhangsan")["isActive"] is True)
 ex = ok(call("GET", f"/eng/projects/{project_id}/plan-execution", T["zhangsan"]))

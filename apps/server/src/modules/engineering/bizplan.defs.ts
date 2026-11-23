@@ -44,7 +44,10 @@ export const businessPlan: DocDef = {
     month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'YYYY-MM'), output: money, revenue: money, receipt: money, payment: money, remark: optStr(200),
   }),
   // 表头合计 = 各月之和;单据金额取计划产值合计(审批流金额条件按产值)
-  computeHeader: async (_db, _h, _t, lines) => Object.fromEntries(KEYS.map(([k, h]) => [h, lines.reduce((s, l) => s.add(D(l[k])), D(0))])),
+  computeHeader: async (_db, _h, _t, lines) => {
+    const sums = Object.fromEntries(KEYS.map(([k, h]) => [h, lines.reduce((s, l) => s.add(D(l[k])), D(0))]));
+    return { ...sums, totalAmount: sums.planOutput }; // 单据金额 = 计划产值合计(提交时即按此走金额条件)
+  },
   title: (d) => `经营计划 ${d.version ?? ''}`.trim(),
   validate: async (db, d) => {
     await assertProjectActive(db, d.projectId);

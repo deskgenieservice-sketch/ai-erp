@@ -1,3 +1,4 @@
+import { DocAccessService } from '../../core/doc-access';
 import { Body, Controller, Delete, Get, Logger, Module, OnModuleDestroy, OnModuleInit, Param, Post, Put, Query } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
@@ -74,6 +75,7 @@ class WorkflowController {
     private readonly prisma: PrismaService,
     private readonly registry: Registry,
     private readonly audit: AuditService,
+    private readonly access: DocAccessService,
   ) {}
 
   /** 流程配置:列出所有单据类型及其流程定义(没有定义的也列出,便于新建) */
@@ -94,6 +96,9 @@ class WorkflowController {
   @Put('definitions/:docType')
   @RequirePerm('system:workflow')
   async saveDefinition(@CurrentUser() u: AuthUser, @Param('docType') docType: string, @Body(new ZodPipe(definitionSchema)) dto: z.infer<typeof definitionSchema>) {
+    // 审批节点必须全部排在经办 / 备案节点之前:「批复」= 审批节点走完,之后才办理(付款、签订、备案),否则会先过账后审批
+    const firstHandle = dto.steps.findIndex((st) => st.kind && st.kind !== 'approve');
+    if (firstHandle >= 0 && dto.steps.slice(firstHandle).some((st) => !st.kind || st.kind === 'approve')) throw new BizException('wf.approveAfterHandle');
     const steps = dto.steps as unknown as Prisma.InputJsonValue;
     const row = await this.prisma.wfDefinition.upsert({
       where: { docType },
@@ -201,7 +206,9 @@ class WorkflowController {
   }
 
   @Get('history/:docType/:docId')
-  history(@Param('docType') docType: string, @Param('docId') docId: string) {
+  async history(@CurrentUser() u: AuthUser, @Param('docType') docType: string, @Param('docId') docId: string) {
+    // 审批意见与处理人属于单据内容:能看单据才能看流程
+    await this.access.assertCanView(u, docType, docId);
     return this.wf.history(docType, docId);
   }
 

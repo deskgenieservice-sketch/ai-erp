@@ -21,6 +21,8 @@ import { uploadDir } from '../collab/collab.module';
 import { KbModule } from '../kb/kb.module';
 import { KbService } from '../kb/kb.service';
 import { SearchService } from '../search/search.module';
+import { LlmService } from '../ai/llm.service';
+import { goLiveChecks } from './golive-check';
 
 const execFileAsync = promisify(execFile);
 const ROOT = resolve(__dirname, '../../../../..');
@@ -195,7 +197,16 @@ class MaintenanceController {
     private readonly registry: Registry,
     private readonly kb: KbService,
     private readonly orphans: OrphanAttachmentService,
+    private readonly llm: LlmService,
   ) {}
+
+  /** 上线体检:逐项检查是否具备正式启用条件(只读) */
+  @Get('golive-check')
+  @RequirePerm('system:maintenance')
+  async goLive() {
+    const docTypes = this.registry.listDocTypes().filter((d) => d.onWorkflowFinished).map((d) => d.code);
+    return goLiveChecks(this.prisma, this.llm, await this.backup.list(), docTypes);
+  }
 
   @Get('overview')
   @RequirePerm('system:maintenance')

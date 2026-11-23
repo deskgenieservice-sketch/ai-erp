@@ -321,6 +321,7 @@ export default function BizFormPage() {
     setAiMarks((m) => ({ header: { ...m.header, ...Object.fromEntries(Object.keys(hv).map((k) => [k, false])) }, lines: { ...m.lines, ...lineMarks } }));
     message.success(t('p5.ai.applied', { n: Object.keys(hv).length + added.length }));
     if (skipped.length) message.warning(t('p5.ai.skipped', { fields: skipped.join('、') }));
+    setComputeTick((n) => n + 1); // AI 填入后重新试算派生金额
     // 提醒人工补充:必填但仍空着的字段标红,并告诉 AI 助手
     setTimeout(() => {
       const miss = missingFields();

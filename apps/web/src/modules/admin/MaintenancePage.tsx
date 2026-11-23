@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { api, ApiError, download } from '../../api/client';
 import { dateTime } from '../../utils/format';
 import { useApi } from '../../utils/useApi';
+import { GoLiveCheck } from './GoLiveCheck';
 
 interface TableStat { name: string; rows: number; size: number }
 interface Backup { name: string; size: number; createdAt: string; kind: 'db' | 'files' }
@@ -94,6 +95,7 @@ export default function MaintenancePage() {
 
   return (
     <Space orientation="vertical" size={12} style={{ width: '100%' }}>
+      <GoLiveCheck />
       <Row gutter={12}>
         <Col xs={12} xl={6}><Card size="small" loading={loading}><Statistic title={t('maint.dbSize')} value={bytes(data?.dbSize ?? 0)} prefix={<DatabaseOutlined />} /></Card></Col>
         <Col xs={12} xl={6}><Card size="small" loading={loading}><Statistic title={t('maint.uploadsSize')} value={bytes(data?.uploadsSize ?? 0)} /></Card></Col>

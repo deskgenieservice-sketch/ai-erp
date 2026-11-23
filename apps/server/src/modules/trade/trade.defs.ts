@@ -9,6 +9,7 @@
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { BizException } from '../../common/http';
+import { lockRow } from '../../core/row-lock';
 import { DocDef, DocRecord, FieldMeta, SectionMeta } from '../docengine/doc-def';
 import { withContractNature } from '../docengine/contract-kit';
 import { allocate } from './stock-batches';
@@ -108,9 +109,12 @@ async function checkSourceRemaining(
 ) {
   const want = new Map<string, Prisma.Decimal>();
   for (const l of doc.lines ?? []) if (l.sourceLine) want.set(String(l.sourceLine), (want.get(String(l.sourceLine)) ?? D(0)).add(D(l.qty)));
+  const parentId = doc.orderId ?? doc.contractId;
   for (const [lineId, qty] of want) {
+    await lockRow(db, sourceModel, lineId);
     const src = await (db[sourceModel] as unknown as { findUnique(a: object): Promise<Record<string, unknown> | null> }).findUnique({ where: { id: lineId } });
-    if (!src) continue;
+    // 来源行必须属于本单的来源订单 / 合同
+    if (!src || (parentId && src.docId !== parentId)) throw new BizException('doc.badSource');
     const left = D(src.qty).sub(D(src[doneField]));
     if (qty.gt(left)) throw new BizException('trade.overQty', 400, { item: await itemName(db, src.itemId), left: left.toString() });
   }
@@ -602,6 +606,7 @@ function fundBill(kind: 'receipt' | 'payment'): DocDef {
       const cfg = d.sourceType ? FUND_SOURCES[String(d.sourceType)] : undefined;
       if (!cfg || !d.sourceId) return;
       if (cfg.kind && cfg.kind !== kind) throw new BizException('trade.fundSourceKind');
+      await lockRow(db, cfg.model, String(d.sourceId));
       const src = await (db[cfg.model] as unknown as Finder).findUnique({ where: { id: String(d.sourceId) } });
       if (!src) return;
       if (src.currency !== d.currency) throw new BizException('trade.currencyMismatch', 400, { currency: src.currency });

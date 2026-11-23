@@ -216,8 +216,14 @@ bad = ok(call("GET", "/biz/payment/defaults", T["wangwu"]))
 bad.update({"partnerId": partners["C-NG-001"], "sourceType": "deposit_payment", "sourceId": dp, "totalAmount": 1000, "currency": "CNY"})
 py = ok(call("POST", "/biz/payment", T["wangwu"], bad))["id"]
 status, res = submit("payment", py, "wangwu")
-check("保证金不能下付款单", status == 400, res.get("message"))
-ok(call("DELETE", f"/biz/payment/{py}", T["wangwu"]))
+pyd = get("payment", py, "wangwu")
+# 来源单据只能经下推带入:直接填写的来源被丢弃,付款单挂不到保证金上(或提交被拒)
+check("保证金不能下付款单", status == 400 or not pyd.get("sourceId"), (status, res.get("message"), pyd.get("sourceId")))
+if status == 400:
+    ok(call("DELETE", f"/biz/payment/{py}", T["wangwu"]))
+else:
+    call("POST", f"/biz/payment/{py}/withdraw", T["wangwu"])
+    call("DELETE", f"/biz/payment/{py}", T["wangwu"])
 
 print("⑥ 采购申请")
 pj = projects["PJ20260003"]["id"]

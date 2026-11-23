@@ -80,6 +80,8 @@ export interface DocTypeDef {
   nameEn: string;
   /** 单据编号前缀,如 BX → BX202611190001 */
   prefix: string;
+  /** 查看该类单据需要的权限点前缀(如 trade:sc,检索时用 :view 判断);不填 = 不额外限制 */
+  perm?: string;
   /** 业务部门分组(流程中心「业务发起」按此分组) */
   launchGroup?: { code: string; nameZh: string; nameEn: string; color: string };
   /** 新建页路由(业务发起入口) */

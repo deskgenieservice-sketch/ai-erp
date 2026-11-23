@@ -1,6 +1,8 @@
 // 库存查询:按物料 + 仓库显示结存数量、结存单价与金额(移动加权平均),可查看库存流水
 // 结存单价/金额受字段权限控制(如库管员不可见),接口返回 null 时整列不显示
-import { SearchOutlined } from '@ant-design/icons';
+import { SearchOutlined, UploadOutlined } from '@ant-design/icons';
+import { useAuth } from '../../auth/AuthProvider';
+import { OpeningModal } from './OpeningModal';
 import { Button, Card, Drawer, Input, Select, Space, Table, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useState } from 'react';
@@ -32,7 +34,10 @@ export default function StockPage() {
   // 当前查看流水的库存行,null=关闭抽屉
   const [moving, setMoving] = useState<StockRow | null>(null);
 
-  const { data, loading } = useApi(() => api<StockRow[]>('/trade/stock', { query }), [JSON.stringify(query)]);
+  const { data, loading, reload } = useApi(() => api<StockRow[]>('/trade/stock', { query }), [JSON.stringify(query)]);
+  const { me } = useAuth();
+  const canOpening = !!me?.permissions?.some((p) => p === '*' || p === 'masterdata:manage');
+  const [openingOpen, setOpeningOpen] = useState(false);
   const moves = useApi(
     () => (moving ? api<MoveRow[]>('/trade/stock/moves', { query: { itemId: moving.itemId, warehouseId: moving.warehouseId } }) : Promise.resolve([])),
     [moving?.itemId, moving?.warehouseId],
@@ -64,7 +69,7 @@ export default function StockPage() {
   const moveColumns: ColumnsType<MoveRow> = [
     { title: t('stock.moveDate'), width: 110, render: (_, r) => dayText(r.moveDate) },
     { title: t('stock.docType'), width: 120, render: (_, r) => t(`doctype.${r.docType}`) },
-    { title: t('flow.docNo'), render: (_, r) => <Typography.Link onClick={() => navigate(`/biz/${r.docType}/${r.docId}`)}>{r.docNo}</Typography.Link> },
+    { title: t('flow.docNo'), render: (_, r) => (r.docType === 'stock_opening' || r.docType === 'history' ? r.docNo : <Typography.Link onClick={() => navigate(`/biz/${r.docType}/${r.docId}`)}>{r.docNo}</Typography.Link>) },
     { title: t('stock.inQty'), width: 120, align: 'right', render: (_, r) => (Number(r.qty) > 0 ? <span style={{ color: '#52c41a' }}>{qtyText(r.qty)}</span> : '') },
     { title: t('stock.outQty'), width: 120, align: 'right', render: (_, r) => (Number(r.qty) < 0 ? <span style={{ color: '#ff4d4f' }}>{qtyText(Math.abs(Number(r.qty)))}</span> : '') },
     ...(showMoveMoney ? [
@@ -74,7 +79,8 @@ export default function StockPage() {
   ];
 
   return (
-    <Card size="small" title={t('stock.title')}>
+    <Card size="small" title={t('stock.title')} extra={canOpening ? <Button icon={<UploadOutlined />} onClick={() => setOpeningOpen(true)}>{t('opening.btn')}</Button> : undefined}>
+      <OpeningModal open={openingOpen} onClose={() => setOpeningOpen(false)} onDone={() => reload()} />
       <Space wrap className="mb-3">
         <Input
           allowClear prefix={<SearchOutlined />} placeholder={t('stock.keywordHint')} value={keyword} style={{ width: 260 }}

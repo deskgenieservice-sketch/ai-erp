@@ -1,6 +1,7 @@
 // 用户管理(系统管理员):新建 / 编辑 / 停用 / 重置密码 / 解锁
 // 分配角色属于安全管理员职责(system:role:assign),没有该权限时按钮不显示
-import { PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
+import { PlusOutlined, ReloadOutlined, SearchOutlined, UploadOutlined } from '@ant-design/icons';
+import { BulkImportModal } from './BulkImportModal';
 import {
   Alert, App, Badge, Button, Card, Checkbox, Col, DatePicker, Drawer, Form, Input, Modal, Row, Select, Space, Table, Tag, Tooltip, Tree, TreeSelect, Typography,
 } from 'antd';
@@ -35,6 +36,7 @@ export default function UserPage() {
   const [query, setQuery] = useState({ page: 1, pageSize: 20, keyword: '', deptId: '', status: '' });
   const [keyword, setKeyword] = useState('');
   const [editing, setEditing] = useState<UserRow | 'new' | null>(null);
+  const [bulkOpen, setBulkOpen] = useState(false);
   const [assigning, setAssigning] = useState<UserRow | null>(null);
   const [roleIds, setRoleIds] = useState<string[]>([]);
   const [posFor, setPosFor] = useState<UserRow | null>(null);
@@ -170,7 +172,12 @@ export default function UserPage() {
         </Card>
       </Col>
       <Col xs={24} lg={18} xl={19}>
-        <Card size="small" title={t('iam.userTitle')} extra={<Button type="primary" icon={<PlusOutlined />} onClick={() => openEdit('new')}>{t('iam.newUser')}</Button>}>
+        <Card size="small" title={t('iam.userTitle')} extra={(
+          <Space>
+            <Button icon={<UploadOutlined />} onClick={() => setBulkOpen(true)}>{t('bulk.btn')}</Button>
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => openEdit('new')}>{t('iam.newUser')}</Button>
+          </Space>
+        )}>
           {!canAssign && <Alert type="info" showIcon className="mb-3" title={t('iam.noAssignPerm')} />}
           <Space wrap className="mb-3">
             <Input allowClear prefix={<SearchOutlined />} placeholder={t('iam.keywordPh')} value={keyword} style={{ width: 220 }}
@@ -283,6 +290,7 @@ export default function UserPage() {
           </div>
         </Checkbox.Group>
       </Modal>
+      <BulkImportModal open={bulkOpen} onClose={() => setBulkOpen(false)} onDone={() => { list.reload(); orgs.reload(); }} />
     </Row>
   );
 }

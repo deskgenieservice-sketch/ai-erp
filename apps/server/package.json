@@ -10,7 +10,8 @@
     "prisma:migrate": "prisma migrate dev --create-only",
     "prisma:deploy": "prisma migrate deploy",
     "prisma:generate": "prisma generate",
-    "seed": "tsx prisma/seed.ts"
+    "seed": "tsx prisma/seed.ts",
+    "seed:prod": "tsx prisma/seed.ts --prod"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

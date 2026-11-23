@@ -103,8 +103,6 @@ export interface StartInput {
 
 @Injectable()
 export class WorkflowService {
-  /** 当前事务内产生的经办里程碑,提交后统一发事件 */
-  private readonly pendingMilestones: { docType: string; docId: string; event: string }[] = [];
   constructor(
     private readonly prisma: PrismaService,
     private readonly registry: Registry,
@@ -231,7 +229,12 @@ export class WorkflowService {
         break;
       }
       case 'sealKeeper': {
-        const seals = await db.seal.findMany({ where: { kind: step.assignee.value, isActive: true, keeperPositionId: { not: null } }, select: { keeperPositionId: true } });
+        // 只取单据所在公司(及上级集团)或未指定公司的印章,不把 A 公司的用印派给 B 公司的保管人
+        const sealChain = await companyChainOf(db, deptId);
+        const seals = await db.seal.findMany({
+          where: { kind: step.assignee.value, isActive: true, keeperPositionId: { not: null }, OR: [{ companyId: null }, { companyId: { in: sealChain } }] },
+          select: { keeperPositionId: true },
+        });
         const holders = await db.userPosition.findMany({ where: { positionId: { in: seals.map((x) => x.keeperPositionId!) }, user: { isActive: true } }, select: { userId: true } });
         ids = [...new Set(holders.map((h) => h.userId))];
         break;
@@ -331,6 +334,8 @@ export class WorkflowService {
    * 由单据回调校验字段与必传附件并记录里程碑(如 signed、paid、filed)
    */
   async approve(taskId: string, user: AuthUser, comment?: string, data: Record<string, unknown> = {}) {
+    // 本次审批产生的经办里程碑:只在事务提交成功后发出(回滚时丢弃,不能放在服务级共享数组里)
+    const milestones: { docType: string; docId: string; event: string }[] = [];
     const out = await this.prisma.$transaction(async (tx) => {
       const task = await this.lockPendingTask(tx, taskId, user);
       const inst = task.instance;
@@ -348,7 +353,7 @@ export class WorkflowService {
           amount: (r.amount ?? null) as Num, baseAmount: (r.baseAmount ?? (r.amount === undefined ? inst.amount : null)) as Num, currency: r.currency ?? null,
           deptId: snap.deptId, userId: user.id, data: { ...(r.data ?? {}), step: stepDef.key, ...(comment ? { comment } : {}) },
         });
-        this.pendingMilestones.push({ docType: inst.docType, docId: inst.docId, event: r.event });
+        milestones.push({ docType: inst.docType, docId: inst.docId, event: r.event });
       }
       await tx.wfTask.update({ where: { id: taskId }, data: { status: 'approved', comment, actedAt: new Date() } });
 
@@ -376,9 +381,9 @@ export class WorkflowService {
         }
       }
       return { ...(await this.tryAdvance(tx, inst, snap, task.stepIndex, comment)), resumed: null };
-    }).finally(() => undefined);
+    }, { timeout: 120_000 });
     // 经办里程碑事件在事务提交后发出(如付款里程碑触发生成凭证)
-    for (const m of this.pendingMilestones.splice(0)) this.events.emit('workflow.milestone', m);
+    for (const m of milestones) this.events.emit('workflow.milestone', m);
     if (out.resumed) {
       const def = this.registry.docType(out.inst.docType);
       await this.notify.send({
@@ -429,6 +434,7 @@ export class WorkflowService {
     if (users.length !== ids.length) throw new BizException('wf.noAssignee', 400, { step: '-' });
     const inst = await this.prisma.$transaction(async (tx) => {
       const task = await this.lockPendingTask(tx, taskId, user);
+      if (ids.includes(task.instance.initiatorId)) throw new BizException('wf.toInitiator');
       const busy = await tx.wfTask.findFirst({ where: { instanceId: task.instanceId, stepIndex: task.stepIndex, assigneeId: { in: ids }, status: { in: ACTIVE } } });
       if (busy) throw new BizException('wf.alreadyAssigned');
       const names = users.map((u) => u.nameZh).join('、');
@@ -561,6 +567,7 @@ export class WorkflowService {
     if (!target) throw new BizException('wf.noAssignee', 400, { step: '-' });
     const inst = await this.prisma.$transaction(async (tx) => {
       const task = await this.lockPendingTask(tx, taskId, user);
+      if (toUserId === task.instance.initiatorId) throw new BizException('wf.toInitiator');
       await tx.wfTask.update({
         where: { id: taskId },
         data: { status: 'transferred', comment: `→ ${target.nameZh}${comment ? `:${comment}` : ''}`, actedAt: new Date() },
@@ -583,8 +590,12 @@ export class WorkflowService {
 
   /** 发起人撤回(在调用方事务里执行) */
   async withdraw(db: Db, docType: string, docId: string, user: AuthUser) {
-    const inst = await db.wfInstance.findFirst({ where: { docType, docId, status: 'running' }, orderBy: { createdAt: 'desc' } });
-    if (!inst) throw new BizException('wf.notRunning');
+    const found = await db.wfInstance.findFirst({ where: { docType, docId, status: 'running' }, orderBy: { createdAt: 'desc' }, select: { id: true } });
+    if (!found) throw new BizException('wf.notRunning');
+    // 锁流程实例后重读:防止与最后一个审批同时发生(已批复却被撤回、单据被重新编辑后二次过账)
+    await db.$queryRaw`SELECT id FROM "WfInstance" WHERE id = ${found.id} FOR UPDATE`;
+    const inst = await db.wfInstance.findUniqueOrThrow({ where: { id: found.id } });
+    if (inst.status !== 'running') throw new BizException('wf.notRunning');
     if (inst.initiatorId !== user.id) throw new BizException('doc.notOwner', 403);
     if (inst.approvedAt) throw new BizException('wf.notRunning');
     await db.wfTask.updateMany({ where: { instanceId: inst.id, status: { in: ACTIVE } }, data: { status: 'cancelled', actedAt: new Date() } });
@@ -593,7 +604,10 @@ export class WorkflowService {
   }
 
   private async lockPendingTask(tx: Prisma.TransactionClient, taskId: string, user: AuthUser) {
-    // 行锁防止同一待办被并发处理两次
+    // 先锁流程实例再锁待办(统一顺序避免死锁):同一流程的审批、会签、撤回串行执行;行锁防止同一待办被处理两次
+    const head = await tx.wfTask.findUnique({ where: { id: taskId }, select: { instanceId: true } });
+    if (!head) throw new BizException('common.notFound', 404);
+    await tx.$queryRaw`SELECT id FROM "WfInstance" WHERE id = ${head.instanceId} FOR UPDATE`;
     await tx.$queryRaw`SELECT id FROM "WfTask" WHERE id = ${taskId} FOR UPDATE`;
     const task = await tx.wfTask.findUnique({ where: { id: taskId }, include: { instance: true } });
     if (!task) throw new BizException('common.notFound', 404);

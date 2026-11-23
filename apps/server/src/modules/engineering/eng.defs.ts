@@ -14,6 +14,7 @@
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { BizException } from '../../common/http';
+import { lockRow } from '../../core/row-lock';
 import { generateCode } from '../../core/code-rules';
 import { companyOfDept } from '../../core/org';
 import { DocDef, DocRecord, FieldMeta, PushTarget, SectionMeta } from '../docengine/doc-def';
@@ -103,12 +104,20 @@ function periodLines(lines: DocRecord['lines'], doneField: string) {
 async function checkCumulative(
   db: Prisma.TransactionClient, doc: DocRecord, model: 'mainContractLine' | 'subContractLine', doneField: 'measuredQty' | 'settledQty',
 ) {
+  // 同一合同行可能出现在多行:按来源行合计后再比剩余量;来源行必须属于本单引用的合同;加行锁防并发超量
+  const want = new Map<string, { qty: Prisma.Decimal; name: string }>();
   for (const l of doc.lines ?? []) {
     if (!l.sourceLine) continue;
-    const src = await (db[model] as unknown as { findUnique(a: object): Promise<Record<string, unknown> | null> }).findUnique({ where: { id: String(l.sourceLine) } });
-    if (!src) continue;
+    const k = String(l.sourceLine);
+    const cur = want.get(k);
+    want.set(k, { qty: (cur?.qty ?? D(0)).add(D(l.qty)), name: String(l.name) });
+  }
+  for (const [lineId, w] of want) {
+    await lockRow(db, model, lineId);
+    const src = await (db[model] as unknown as { findUnique(a: object): Promise<Record<string, unknown> | null> }).findUnique({ where: { id: lineId } });
+    if (!src || (doc.contractId && src.docId !== doc.contractId)) throw new BizException('doc.badSource');
     const left = D(src.qty).sub(D(src[doneField]));
-    if (D(l.qty).gt(left)) throw new BizException('trade.overQty', 400, { item: String(l.name), left: left.toString() });
+    if (w.qty.gt(left)) throw new BizException('trade.overQty', 400, { item: w.name, left: left.toString() });
   }
 }
 
@@ -869,8 +878,11 @@ export const schedulePlan: DocDef = {
   onApproved: async (db, d) => {
     const prev = await db.schedulePlan.findFirst({ where: { projectId: String(d.projectId), isActive: true, id: { not: d.id } }, include: { lines: true } });
     if (prev) {
+      // 按任务名称继承(WBS 编码会随插入 / 删除重排,不能单独作依据);同名任务有多个时再用 WBS 编码区分,区分不了就不继承
+      const cnt = (list: Record<string, unknown>[], name: unknown) => list.filter((x) => x.name === name).length;
       for (const l of d.lines ?? []) {
-        const old = prev.lines.find((o) => (l.wbsCode && o.wbsCode === l.wbsCode) || o.name === l.name);
+        const same = prev.lines.filter((o) => o.name === l.name);
+        const old = same.length === 1 && cnt(d.lines ?? [], l.name) === 1 ? same[0] : same.find((o) => !!l.wbsCode && o.wbsCode === l.wbsCode);
         if (old) await db.schedulePlanLine.update({ where: { id: l.id }, data: { actualPct: old.actualPct, actualStart: old.actualStart, actualEnd: old.actualEnd } });
       }
     }

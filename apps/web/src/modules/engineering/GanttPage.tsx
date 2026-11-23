@@ -58,6 +58,13 @@ export default function GanttPage() {
   const [mode, setMode] = useState<Mode>('view');
   const [zoom, setZoom] = useState<Zoom>('week');
   const [dirty, setDirty] = useState(false);
+  // 有未保存的修改时,关闭 / 刷新浏览器页签先提示
+  useEffect(() => {
+    if (!dirty) return;
+    const h = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
+    window.addEventListener('beforeunload', h);
+    return () => window.removeEventListener('beforeunload', h);
+  }, [dirty]);
   const [busy, setBusy] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [gapi, setGapi] = useState<IApi | null>(null);
@@ -75,9 +82,10 @@ export default function GanttPage() {
 
   // —— 载入计划版本:未指定时打开当前执行计划,其次最新一版 ——
   useEffect(() => {
-    if (!projectId || planId || !plans.data?.length) return;
+    // 正在编辑未保存的新版本时不要跳回已有版本
+    if (!projectId || planId || newVersion || !plans.data?.length) return;
     setParams({ project: projectId, plan: plans.data[0].id }, { replace: true });
-  }, [projectId, planId, plans.data, setParams]);
+  }, [projectId, planId, newVersion, plans.data, setParams]);
 
   const loadPlan = useCallback(async (id: string) => {
     const d = await api<DocDetail>(`/biz/schedule_plan/${id}`);
@@ -352,7 +360,10 @@ export default function GanttPage() {
         <Typography.Text strong>{t('menu.gantt')}</Typography.Text>
         <Select showSearch optionFilterProp="label" placeholder={t('gt.pickProject')} style={{ width: 260 }} value={projectId}
           options={engProjects.map((p) => ({ value: p.id, label: `${p.code} ${pickName(p)}` }))}
-          onChange={(v) => { setDoc(null); setData(null); setNewVersion(null); setParams({ project: v }); }} />
+          onChange={(v) => {
+            const go = () => { setDoc(null); setData(null); setNewVersion(null); setDirty(false); setParams({ project: v }); };
+            if (dirty) modal.confirm({ title: t('gt.discard'), onOk: go }); else go(); // 有未保存的修改先确认
+          }} />
         {projectId && (
           <Select style={{ width: 260 }} placeholder={t('gt.pickVersion')} value={isNew ? '__new' : planId}
             options={[

@@ -1,5 +1,9 @@
 // 演示数据:组织 / 角色(三员分立 + 业务角色)/ 人员 / 主数据 / 审批流 / 近 6 个月报销单
 // 用法:pnpm db:seed(可重复执行:组织、角色、人员、主数据按唯一键 upsert;演示单据只在没有时生成)
+// 正式上线(全新空库):pnpm db:seed:prod —— 只建系统必需的内容:一家公司、管理员、角色权限、审批流、会计科目、税码、币种与帐套,
+//   不建演示人员 / 项目 / 往来单位 / 物料 / 仓库 / 单据。可用环境变量:
+//   INIT_COMPANY_NAME(公司中文名,默认「本公司」)、INIT_COMPANY_NAME_EN、INIT_BASE_CURRENCY(本位币,默认 CNY)、
+//   INIT_ADMIN_PASSWORD(管理员初始密码,不填则随机生成并打印一次;首次登录强制修改)
 // 演示账号密码统一为 Demo@123,仅限开发环境
 // 说明:使用说明导入知识库、检索索引重建在服务启动时自动完成(见 KbModule / MaintenanceModule)
 import { config } from 'dotenv';
@@ -8,10 +12,13 @@ config({ path: resolve(__dirname, '../../../.env') });
 
 import { Prisma, PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
+import { randomBytes } from 'node:crypto';
 
 import { seedOrg } from './seed-org';
 
 const prisma = new PrismaClient();
+/** 正式上线模式:不建任何演示数据 */
+const PROD = process.env.SEED_MODE === 'prod' || process.argv.includes('--prod');
 const D = (n: number) => new Prisma.Decimal(n);
 
 // ---------------- 角色 ----------------
@@ -82,6 +89,7 @@ const USERS = [
 ];
 
 async function main() {
+  if (PROD) return mainProd();
   const pwd = await bcrypt.hash('Demo@123', 10);
 
   // —— 组织:集团 + 工程公司 + 贸易公司(各自独立记账);财务部、综合办公室为集团共享服务 ——
@@ -149,8 +157,14 @@ async function main() {
     { code: 'GHS', nameZh: '加纳塞地', nameEn: 'Ghanaian Cedi', symbol: '₵', rateToBase: 0.46, sort: 5 },
   ];
   for (const c of currencies) await prisma.currency.upsert({ where: { code: c.code }, update: {}, create: c });
+  await seedRest(org, uid);
+}
+
+/** 演示与正式两种模式共用:角色之后的审批流等 */
+async function seedRest(org: Record<string, string>, uid: Record<string, string>) {
 
 
+  if (!PROD) {
   // —— 项目 ——
   // 项目统一编码 PJ + 年份 + 流水;老版本的 PRJ-xxx 编码首次运行时改为 PJ 编码
   const projects = [
@@ -187,6 +201,7 @@ async function main() {
     { code: 'M-ELE-001', nameZh: '铜芯电力电缆 YJV', nameEn: 'Copper Power Cable YJV', spec: '3×95+1×50', uom: 'm', category: '电气', hsCode: '8544492100' },
   ];
   for (const it of items) await prisma.item.upsert({ where: { code: it.code }, update: {}, create: it });
+  }
 
   await seedFinance();
 
@@ -205,11 +220,13 @@ async function main() {
   }
 
   // —— 仓库 ——
+  if (!PROD) {
   const warehouses = [
     { code: 'WH-TJ', nameZh: '天津港保税仓', nameEn: 'Tianjin Port Bonded Warehouse', location: '天津市滨海新区' },
     { code: 'WH-LOS', nameZh: '拉各斯仓库', nameEn: 'Lagos Warehouse', location: 'Apapa, Lagos, Nigeria' },
   ];
   for (const w of warehouses) await prisma.warehouse.upsert({ where: { code: w.code }, update: {}, create: w });
+  }
 
   // —— 贸易审批流(条件节点示例:金额超过阈值才经总经理)——
   const leader = { key: 'leader', nameZh: '部门负责人审批', nameEn: 'Department Head', assignee: { type: 'deptLeader' } };
@@ -299,11 +316,47 @@ async function main() {
     },
   });
 
+  if (PROD) return;
   await seedPayrollProfiles(uid);
   await seedDemoClaims(uid, org);
   console.log('种子数据完成。演示账号密码均为 Demo@123:');
   console.log('  业务:zhangsan/chenba/sunjiu(员工) lisi/zhaoliu(部门经理) wangwu(财务) zhoushi(总经理)');
   console.log('  三员:sysadmin(系统) secadmin(安全) auditor(审计);admin 为超级管理员');
+}
+
+/** 正式上线初始化:一家公司 + 管理员(首次登录强制改密)+ 系统角色 + 币种,其余同演示模式的系统配置 */
+async function mainProd() {
+  if (await prisma.user.count({ where: { username: { not: 'admin' } } })) {
+    throw new Error('数据库里已有人员数据。正式初始化只能在全新空库上执行(防止与演示 / 历史数据混在一起)。');
+  }
+  const co = await prisma.org.upsert({
+    where: { code: 'CO' }, update: {},
+    create: { code: 'CO', type: 'company', industries: [], nameZh: process.env.INIT_COMPANY_NAME || '本公司', nameEn: process.env.INIT_COMPANY_NAME_EN || 'Our Company', sort: 0 },
+  });
+  for (const r of ROLES) {
+    const data = { ...r, dataScopes: (r as { dataScopes?: object }).dataScopes ?? {}, fieldPerms: (r as { fieldPerms?: object }).fieldPerms ?? {}, isSystem: true };
+    await prisma.role.upsert({ where: { code: r.code }, update: data, create: data });
+  }
+  const plain = process.env.INIT_ADMIN_PASSWORD || `Init-${randomBytes(6).toString('base64url')}`;
+  const admin = await prisma.user.upsert({
+    where: { username: 'admin' }, update: {},
+    create: { username: 'admin', passwordHash: await bcrypt.hash(plain, 10), mustChangePwd: true, nameZh: '系统管理员', nameEn: 'Administrator', deptId: co.id },
+  });
+  const sa = await prisma.role.findUniqueOrThrow({ where: { code: 'super_admin' } });
+  await prisma.userRole.upsert({ where: { userId_roleId: { userId: admin.id, roleId: sa.id } }, update: {}, create: { userId: admin.id, roleId: sa.id } });
+  // 币种:本位币按 INIT_BASE_CURRENCY;汇率为参考值,上线前在「币种 / 日期汇率」里按实际维护
+  const base = (process.env.INIT_BASE_CURRENCY || 'CNY').toUpperCase();
+  const list = [
+    ['CNY', '人民币', 'Chinese Yuan', '¥'], ['USD', '美元', 'US Dollar', '$'], ['EUR', '欧元', 'Euro', '€'], ['NGN', '尼日利亚奈拉', 'Nigerian Naira', '₦'], ['GHS', '加纳塞地', 'Ghanaian Cedi', '₵'],
+  ] as const;
+  for (const [i, [code, nameZh, nameEn, symbol]] of list.entries()) {
+    await prisma.currency.upsert({ where: { code }, update: {}, create: { code, nameZh, nameEn, symbol, rateToBase: code === base ? 1 : 0, isBase: code === base, sort: i + 1 } });
+  }
+  await seedRest({ CO: co.id }, { admin: admin.id });
+  console.log('正式初始化完成。');
+  console.log(`  公司:${co.nameZh}(编码 CO,可在「组织架构」里改名);本位币:${base}`);
+  if (!process.env.INIT_ADMIN_PASSWORD) console.log(`  管理员账号 admin,初始密码 ${plain}(只显示这一次,首次登录须修改)`);
+  console.log('  下一步:组织架构 → 导入部门与人员;币种里填写各外币汇率;资金账户、往来单位、物料、项目按实际录入或导入。');
 }
 
 /** 演示工资档案(只补没有的,不覆盖已维护的) */
@@ -450,6 +503,15 @@ async function seedFinance() {
   // 可报销科目:报销单 / 业务支付的费用科目下拉直接列这些会计科目(项目现场费用记合同履约成本)
   await prisma.account.updateMany({ where: { code: { in: [...Object.values(DEMO_ACCOUNT), '6601'] }, reimbursable: false }, data: { reimbursable: true } });
 
+  if (PROD) {
+    // 正式模式:为唯一的公司建默认帐套,银行账户上线后在「资金账户」里按实际维护
+    const co = await prisma.org.findFirst({ where: { type: 'company', parentId: null }, orderBy: { sort: 'asc' } });
+    await prisma.accountBook.upsert({
+      where: { code: 'MAIN' }, update: {},
+      create: { code: 'MAIN', nameZh: `${co?.nameZh ?? '本公司'}帐套`, nameEn: `${co?.nameEn ?? 'Company'} Ledger`, type: 'company', isDefault: true, companyId: co?.id, startPeriod: new Date().toISOString().slice(0, 7) },
+    });
+    return;
+  }
   await prisma.accountBook.upsert({
     where: { code: 'HQ' }, update: {},
     create: { code: 'HQ', nameZh: '工程公司帐套', nameEn: 'Engineering Co. Ledger', type: 'company', isDefault: true, companyId: (await prisma.org.findUnique({ where: { code: 'HQ' } }))?.id, startPeriod: '2026-01' },

@@ -248,7 +248,8 @@ export async function parseLines(def: DocDef, buf: Buffer, fileName: string, llm
       const amount = iAmount === undefined ? null : cellNum(row[iAmount]);
       const unit = get(iUnit);
       // 章节标题:有名称、没有单位和量价
-      if (name && !unit && (qty === null || qty === 0) && (price === null || price === 0)) {
+      // 章节标题:有名称、没有单位、量价和合价都为空(只有名称 + 合价的行是总价项 / 付款节点,不能当标题丢掉)
+      if (name && !unit && (qty === null || qty === 0) && (price === null || price === 0) && (amount === null || amount === 0)) {
         const level = code ? Math.max(1, code.split(/[.\-]/).filter(Boolean).length) : 1;
         stack.length = Math.min(stack.length, level - 1);
         stack[level - 1] = [code, name].filter(Boolean).join(' ');

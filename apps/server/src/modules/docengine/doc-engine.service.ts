@@ -20,6 +20,7 @@ import { Registry, SearchDoc, WfResult } from '../../core/registry';
 import { DocLinkService } from '../collab/collab.module';
 import { SearchService } from '../search/search.module';
 import { WorkflowService } from '../workflow/workflow.service';
+import { lockRow } from '../../core/row-lock';
 import { AttachmentType, DocDef, DocRecord, StageDef } from './doc-def';
 import { DEFAULT_SUMMARY_HINT, FIELD_HINTS, SUMMARY_HINTS } from './doc-hints';
 import { GENERIC_ATTACHMENT_TYPES, GENERIC_STAGES } from './doc-stages';
@@ -41,7 +42,8 @@ function friendlyDbError(e: unknown): never {
   throw e;
 }
 const D = (v: unknown) => new Prisma.Decimal(String(v ?? 0));
-const dateStr = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+// 日期须真实存在(2026-02-31、2026-13-01 这类直接报校验错误,不静默顺延)
+const dateStr = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((v) => { const d = new Date(`${v}T00:00:00Z`); return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v; }, 'invalid date');
 
 /** 引擎内置字段校验 */
 /** 单张单据明细行数上限(工程量清单可能上千行) */
@@ -114,6 +116,7 @@ export class DocEngineService {
       nameZh: def.nameZh,
       nameEn: def.nameEn,
       prefix: def.prefix,
+      perm: def.perm,
       createRoute: `/biz/${def.code}/new`,
       createPerm: `${def.perm}:create`,
       companyOf: async (db, id) => {
@@ -340,7 +343,11 @@ export class DocEngineService {
       lines: (doc.lines ?? []).map((l) => fp.mask(def.code, this.serialize(l))),
       progress: def.progress?.(doc) ?? [],
       wf: progress,
-      milestones: milestones.map((m) => ({ event: m.event, at: m.at, amount: m.amount?.toString() ?? null, baseAmount: m.baseAmount?.toString() ?? null, currency: m.currency, userId: m.userId, data: m.data })),
+      // 金额字段被字段权限隐藏时,里程碑上的金额也不显示
+      milestones: milestones.map((m) => {
+        const hideAmt = fp.forResource(def.code).totalAmount === 'hidden' || fp.forResource(def.code).baseAmount === 'hidden';
+        return { event: m.event, at: m.at, amount: hideAmt ? null : m.amount?.toString() ?? null, baseAmount: hideAmt ? null : m.baseAmount?.toString() ?? null, currency: m.currency, userId: m.userId, data: m.data };
+      }),
       actions: {
         edit: isOwner && canCreate && EDITABLE.includes(doc.status),
         submit: isOwner && canCreate && EDITABLE.includes(doc.status),
@@ -370,6 +377,8 @@ export class DocEngineService {
   }
 
   async canViewByScope(def: DocDef, user: AuthUser, id: string) {
+    // 按数据范围查看还需要该单据的查看权限(审批人 / 抄送人走流程参与人那条路,不受此限)
+    if (!hasPerm(user, `${def.perm}:view`)) return false;
     const pf = this.projectField(def);
     const row = await this.delegate(def).findUnique({ where: { id }, select: { createdById: true, ownerId: true, deptId: true, ...(pf ? { [pf]: true } : {}) } });
     if (!row) return false;
@@ -392,6 +401,15 @@ export class DocEngineService {
     const oldS = old ? this.serialize(old) : pushed?.header;
     const merged: Record<string, unknown> = { ...bodyObj };
     for (const f of Object.keys(restricted)) if (f !== 'lines') merged[f] = oldS ? oldS[f] : undefined;
+    // 只读的单据引用(如来源合同 / 订单 / 计划):新建下推时取服务端按来源算出的值,修改时保留原值,前端传的一律忽略
+    if (!lenient) {
+      for (const f of def.fields) {
+        if (!f.readonly || !f.ref?.startsWith('doc:')) continue;
+        merged[f.key] = old ? this.serialize(old)[f.key] ?? null : pushed ? pushed.header[f.key] ?? null : null;
+      }
+    }
+    // 明细的来源行只能是下推时带出的(新建)或原单已有的(修改),防止指向其他合同 / 订单的行
+    const allowedSource = new Set([...(pushed?.lines ?? []), ...(old?.lines ?? [])].map((l) => l.sourceLine).filter(Boolean).map(String));
 
     const base = builtinSchema.parse(merged);
     // lenient:实时试算时允许填到一半(缺的表头字段先不校验,不完整的明细行跳过)
@@ -403,6 +421,8 @@ export class DocEngineService {
 
     let total = new Prisma.Decimal(0);
     let lines: Record<string, unknown>[] = [];
+    /** 与 lines 同序的原明细行 id(修改时原位保留,手工指定批次等按行 id 关联的数据不丢) */
+    const rowIds: (string | undefined)[] = [];
     // 用校验后的表头判断(未传合同性质时取默认值「经营合同」)
     const withLines = linesOn(def, { ...merged, ...biz });
     // 自定义明细列:表头存列定义,明细 extra 只保留已定义的列
@@ -419,10 +439,16 @@ export class DocEngineService {
         ...(pushed?.lines ?? []).filter((l) => l.sourceLine).map((l) => [`src:${l.sourceLine}`, l] as [string, Record<string, unknown>]),
       ]);
       lines = rawLines.map((raw, i) => {
+        rowIds[i] = typeof (raw as Record<string, unknown>)?.id === 'string' ? String((raw as Record<string, unknown>).id) : undefined;
         const r = { ...(raw as Record<string, unknown>) };
         // 受限的明细列(如单价隐藏):按行 id 取原值
+        if (!lenient && r.sourceLine && !allowedSource.has(String(r.sourceLine))) r.sourceLine = null;
         const prev = r.id ? oldLines.get(String(r.id)) : r.sourceLine ? oldLines.get(`src:${r.sourceLine}`) : undefined;
-        for (const f of Object.keys(restricted)) if (f in r || prev) r[f] = prev ? prev[f] : r[f];
+        // 受字段权限限制的明细列:有原行取原值;新加的行不允许自己填(如库管员看不到的单价),数值列按 0、其余为空
+        for (const f of Object.keys(restricted)) {
+          if (prev) r[f] = prev[f];
+          else if (f in r && !lenient) r[f] = typeof r[f] === 'number' || /^-?\d+(\.\d+)?$/.test(String(r[f] ?? '')) ? 0 : null;
+        }
         const parsed = def.lineSchema!.parse(r) as Record<string, unknown>;
         if (def.customColumns) parsed.extra = pickExtra(r.extra, extraCols);
         const l = def.computeLine ? { ...parsed, ...def.computeLine(parsed) } : parsed;
@@ -461,8 +487,12 @@ export class DocEngineService {
       total = r.gross;
       taxHeader = { netAmount: r.net, taxAmount: r.tax };
     }
-    const derived = def.computeHeader ? await def.computeHeader(db as Prisma.TransactionClient, { ...biz, ...base, rate }, total, lines) : {};
+    const derived: Record<string, unknown> = def.computeHeader ? await def.computeHeader(db as Prisma.TransactionClient, { ...biz, ...base, rate }, total, lines) : {};
+    // 普通明细(无数量单价)的单据:单据金额可由 computeHeader 给出
+    if (def.plainLines && derived.totalAmount !== undefined) total = D(derived.totalAmount).toDecimalPlaces(2);
+    delete derived.totalAmount;
     return {
+      rowIds,
       derivedKeys: [...Object.keys(derived), ...Object.keys(taxHeader)],
       header: { ...biz, ...base, ...derived, ...taxHeader, docDate: new Date(base.docDate), rate, totalAmount: total, baseAmount: total.mul(rate).toDecimalPlaces(2), ...def.fixed },
       lines,
@@ -501,7 +531,7 @@ export class DocEngineService {
       return this.delegate(def, tx).create({
         data: { ...header, docNo, status: 'draft', createdById: user.id, ...(def.lineModel ? { lines: { create: lines } } : {}) },
       });
-    }).catch(friendlyDbError);
+    }, { timeout: 120_000 }).catch(friendlyDbError);
     const id = String(doc.id);
     if (source) await this.links.link(source, { type: def.code, id }, 'push');
     // 由暂存稿转正式:暂存期间上传的附件转挂到正式单据,删除暂存稿
@@ -521,40 +551,51 @@ export class DocEngineService {
 
   async update(def: DocDef, user: AuthUser, id: string, body: unknown) {
     this.assertPerm(user, def, 'create');
-    const old = await this.load(def, id);
-    if (!old) throw new BizException('common.notFound', 404);
-    if (old.createdById !== user.id) throw new BizException('doc.notOwner', 403);
-    if (!EDITABLE.includes(old.status)) throw new BizException('doc.notEditable');
     const ai = this.aiMark(def, body);
     const fp = await this.fieldPerms.forUser(user);
     let changes: { field: string; label: string; from: unknown; to: unknown }[] = [];
+    // 由下推生成的单据:修改时仍可选用来源单据的明细行(如变更签证重新加回某条合同清单),按来源重新取一遍
+    const link = await this.prisma.docLink.findFirst({ where: { toType: def.code, toId: id, relation: 'push' } });
+    const pushed = link && this.defs.has(link.fromType)
+      ? await this.pushDraft(this.def(link.fromType), user, link.fromId, def.code).catch(() => undefined)
+      : undefined;
     await this.prisma.$transaction(async (tx) => {
-      const { header, lines } = await this.build(def, tx, body, fp, old);
+      // 锁单据行后再判断状态:防止与提交同时发生时把审批中的单据改掉
+      await lockRow(tx, def.model, id);
+      const old = await this.load(def, id, tx);
+      if (!old) throw new BizException('common.notFound', 404);
+      if (old.createdById !== user.id) throw new BizException('doc.notOwner', 403);
+      if (!EDITABLE.includes(old.status)) throw new BizException('doc.notEditable');
+      const { header, lines, rowIds } = await this.build(def, tx, body, fp, old, pushed);
       changes = this.diff(def, old, header, lines);
+      const oldIds = new Set((old.lines ?? []).map((l) => String(l.id)));
       // 部门变更才校验,避免人员调岗后无法修改历史单据
       if (String(header.deptId) !== String(old.deptId)) await this.dataScope.assertDeptAllowed(user, String(header.deptId), def.code);
       if (def.lineModel) {
         await this.lineDelegate(def, tx)!.deleteMany({ where: { docId: id } });
-        await this.delegate(def, tx).update({ where: { id }, data: { ...header, lines: { create: lines.map(({ id: _i, ...l }) => l) } } });
+        // 原有的明细行沿用原 id 重建(其他数据按行 id 关联,如领料单手工指定的批次)
+        await this.delegate(def, tx).update({ where: { id }, data: { ...header, lines: { create: lines.map(({ id: _i, ...l }, i) => { const rid = rowIds[i]; if (rid && oldIds.has(rid)) { oldIds.delete(rid); return { id: rid, ...l }; } return l; }) } } });
       } else {
         await this.delegate(def, tx).update({ where: { id }, data: header });
       }
-    }).catch(friendlyDbError);
+    }, { timeout: 120_000 }).catch(friendlyDbError);
     await this.afterChange(def, user, id, `${def.code}.update`, changes.length ? { changes, source: ai ? 'ai' : 'user', ...(ai ?? {}) } : undefined);
     return { id };
   }
 
   async remove(def: DocDef, user: AuthUser, id: string) {
-    const old = await this.load(def, id);
-    if (!old) throw new BizException('common.notFound', 404);
-    if (old.createdById !== user.id) throw new BizException('doc.notOwner', 403);
-    if (old.status !== 'draft') throw new BizException('doc.notDeletable');
-    await this.prisma.$transaction([
-      this.delegate(def).delete({ where: { id } }) as never,
-      this.prisma.docLink.deleteMany({ where: { OR: [{ fromType: def.code, fromId: id }, { toType: def.code, toId: id }] } }),
-      this.prisma.docComment.deleteMany({ where: { docType: def.code, docId: id } }),
-      this.prisma.attachment.deleteMany({ where: { docType: def.code, docId: id } }),
-    ]);
+    const old = await this.prisma.$transaction(async (tx) => {
+      await lockRow(tx, def.model, id);
+      const o = await this.load(def, id, tx);
+      if (!o) throw new BizException('common.notFound', 404);
+      if (o.createdById !== user.id) throw new BizException('doc.notOwner', 403);
+      if (o.status !== 'draft') throw new BizException('doc.notDeletable');
+      await this.delegate(def, tx).delete({ where: { id } });
+      await tx.docLink.deleteMany({ where: { OR: [{ fromType: def.code, fromId: id }, { toType: def.code, toId: id }] } });
+      await tx.docComment.deleteMany({ where: { docType: def.code, docId: id } });
+      await tx.attachment.deleteMany({ where: { docType: def.code, docId: id } });
+      return o;
+    });
     await this.afterChange(def, user, id, `${def.code}.delete`, { docNo: old.docNo });
     return true;
   }
@@ -562,6 +603,8 @@ export class DocEngineService {
   async submit(def: DocDef, user: AuthUser, id: string, ccUserIds: string[]) {
     this.assertPerm(user, def, 'create');
     await this.prisma.$transaction(async (tx) => {
+      // 锁单据行:双击 / 网关重试同时提交两次时,第二次会看到「审批中」而被拒绝,不会生成两个流程
+      await lockRow(tx, def.model, id);
       const doc = await this.load(def, id, tx);
       if (!doc) throw new BizException('common.notFound', 404);
       if (doc.createdById !== user.id) throw new BizException('doc.notOwner', 403);
@@ -588,7 +631,7 @@ export class DocEngineService {
       // 流程没有审批节点(第一个就是经办)时发起即批复,单据状态已由批复回调置为已审批
       await this.delegate(def, tx).update({ where: { id }, data: inst.approvedAt ? { wfInstanceId: inst.id } : { status: 'approving', wfInstanceId: inst.id } });
       return inst;
-    }).then((inst) => {
+    }, { timeout: 120_000 }).then((inst) => {
       if (inst.approvedAt) this.events.emit('workflow.finished', { instanceId: inst.id, docType: def.code, docId: id, result: 'approved' });
     });
     await this.afterChange(def, user, id, `${def.code}.submit`, { ccUserIds });
@@ -797,7 +840,14 @@ export class DocEngineService {
     await this.access.assertCanView(user, def.code, id);
     const rows = await this.prisma.auditLog.findMany({ where: { target: `${def.code}:${id}` }, orderBy: { createdAt: 'desc' }, take: 200 });
     const users = await this.prisma.user.findMany({ where: { id: { in: rows.map((r) => r.userId).filter(Boolean) as string[] } }, select: { id: true, nameZh: true, nameEn: true } });
-    return rows.map((r) => ({ id: r.id, action: r.action.replace(`${def.code}.`, ''), at: r.createdAt, user: users.find((u) => u.id === r.userId) ?? null, detail: r.detail }));
+    // 修改留痕里被字段权限隐藏的字段(如库管员看不到的单价、金额)不显示前后值
+    const hidden = new Set(Object.entries((await this.fieldPerms.forUser(user)).forResource(def.code)).filter(([, a]) => a === 'hidden').map(([k]) => k));
+    const scrub = (detail: unknown) => {
+      const d = detail as { changes?: { field: string }[] } | null;
+      if (!hidden.size || !d?.changes) return detail;
+      return { ...d, changes: d.changes.map((c) => (hidden.has(c.field.split('#')[0].split('.').pop() ?? c.field) || hidden.has(c.field) ? { ...c, from: '***', to: '***' } : c)) };
+    };
+    return rows.map((r) => ({ id: r.id, action: r.action.replace(`${def.code}.`, ''), at: r.createdAt, user: users.find((u) => u.id === r.userId) ?? null, detail: scrub(r.detail) }));
   }
 
   // ---------------- 检索 / AI / 审批条件 ----------------

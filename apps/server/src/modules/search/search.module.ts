@@ -68,12 +68,22 @@ export class SearchService {
     const conds: Prisma.Sql[] = [];
     for (const dt of this.registry.listDocTypes()) {
       if (docType && dt.code !== docType) continue;
+      // 没有该单据的查看权限不检索(审批人 / 抄送人仍可经下面的参与人条件查到)
+      const canView = !dt.perm || hasPerm(user, `${dt.perm}:view`);
       const scope = await this.dataScope.resolve(user, dt.code);
-      if (scope.all) {
-        conds.push(Prisma.sql`("docType" = ${dt.code})`);
+      // 多公司:按数据范围可见的单据限定在当前公司之内(本人经手、审批、抄送的不限)
+      const inCompany = scope.companyDeptIds ? (scope.companyDeptIds.length ? Prisma.sql`"deptId" IN (${Prisma.join(scope.companyDeptIds)})` : Prisma.sql`FALSE`) : Prisma.sql`TRUE`;
+      const involved = Prisma.sql`${user.id} = ANY("ownerIds")
+          OR EXISTS (SELECT 1 FROM "WfTask" t JOIN "WfInstance" i ON i.id = t."instanceId"
+                     WHERE i."docType" = s."docType" AND i."docId" = s."docId" AND t."assigneeId" = ${user.id})
+          OR EXISTS (SELECT 1 FROM "DocAccess" a WHERE a."docType" = s."docType" AND a."docId" = s."docId" AND a."userId" = ${user.id})`;
+      if (!canView) {
+        conds.push(Prisma.sql`("docType" = ${dt.code} AND (${involved}))`);
+      } else if (scope.all) {
+        conds.push(Prisma.sql`("docType" = ${dt.code} AND ((${inCompany}) OR ${involved}))`);
       } else {
         conds.push(Prisma.sql`("docType" = ${dt.code} AND (${user.id} = ANY("ownerIds")
-          ${scope.deptIds.length ? Prisma.sql`OR "deptId" IN (${Prisma.join(scope.deptIds)})` : Prisma.empty}
+          ${scope.deptIds.length ? Prisma.sql`OR ("deptId" IN (${Prisma.join(scope.deptIds)}) AND ${inCompany})` : Prisma.empty}
           OR EXISTS (SELECT 1 FROM "WfTask" t JOIN "WfInstance" i ON i.id = t."instanceId"
                      WHERE i."docType" = s."docType" AND i."docId" = s."docId" AND t."assigneeId" = ${user.id})
           OR EXISTS (SELECT 1 FROM "DocAccess" a WHERE a."docType" = s."docType" AND a."docId" = s."docId" AND a."userId" = ${user.id})))`);

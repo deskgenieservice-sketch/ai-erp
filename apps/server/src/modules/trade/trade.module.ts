@@ -1,4 +1,5 @@
 // 贸易业务模块:注册单据定义、权限点、工作台应用;提供库存查询
+import { StockOpeningController } from './stock-opening';
 import { Controller, Get, Module, OnModuleInit, Param, Query, Res, StreamableFile } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import ExcelJS from 'exceljs';
@@ -155,7 +156,7 @@ class TradeController {
   }
 }
 
-@Module({ controllers: [TradeController] })
+@Module({ controllers: [TradeController, StockOpeningController] })
 export class TradeModule implements OnModuleInit {
   constructor(private readonly engine: DocEngineService, private readonly registry: Registry) {}
 
