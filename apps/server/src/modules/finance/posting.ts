@@ -46,6 +46,7 @@ export const DEFAULT_ACCOUNT_KEYS: Record<string, { code: string; nameZh: string
   assetDisposal: { code: '1606', nameZh: '固定资产清理', nameEn: 'Fixed assets in disposal' },
   depExpense: { code: '6602.10', nameZh: '管理费用-折旧费', nameEn: 'Admin expense - depreciation' },
   contractCostDep: { code: '5401.04', nameZh: '合同履约成本-折旧及机械使用费', nameEn: 'Contract cost - depreciation & plant' },
+  contractCostLabour: { code: '5401.05', nameZh: '合同履约成本-人工费', nameEn: 'Contract cost - labour' },
   otherPayable: { code: '2241.02', nameZh: '其他应付款-其他单位', nameEn: 'Other payables - third parties' },
   assetImpairment: { code: '1603', nameZh: '固定资产减值准备', nameEn: 'Impairment provision - PPE' },
   impairmentLoss: { code: '6701', nameZh: '资产减值损失', nameEn: 'Impairment losses' },
@@ -80,7 +81,7 @@ export interface FinanceSettings {
 export const DEFAULT_FINANCE_SETTINGS: FinanceSettings = {
   accounts: Object.fromEntries(Object.entries(DEFAULT_ACCOUNT_KEYS).map(([k, v]) => [k, v.code])),
   projectExpenseToContractCost: true,
-  enabledDocTypes: ['expense_claim', 'travel_claim', 'loan_bill', 'goods_receipt', 'delivery_note', 'receipt', 'payment', 'owner_measurement', 'sub_settlement', 'final_settlement', 'sub_final_settlement', 'retention_release', 'sub_retention_release', 'material_issue', 'material_return', 'sales_return', 'purchase_return', 'stock_count', 'landed_cost', 'payment_request', 'deposit_payment', 'fixed_asset', 'asset_change', 'payroll'],
+  enabledDocTypes: ['expense_claim', 'travel_claim', 'loan_bill', 'goods_receipt', 'delivery_note', 'receipt', 'payment', 'owner_measurement', 'sub_settlement', 'final_settlement', 'sub_final_settlement', 'retention_release', 'sub_retention_release', 'labor_timesheet', 'equipment_usage', 'material_issue', 'material_return', 'sales_return', 'purchase_return', 'stock_count', 'landed_cost', 'payment_request', 'deposit_payment', 'fixed_asset', 'asset_change', 'payroll'],
   autoApprove: false,
   autoPush: false,
   connector: 'manual',
@@ -571,6 +572,46 @@ export const POSTING_RULES: Record<string, PostingRule> = {
     const lines = [ctx.dr('质保金到期 - 转应付', ctx.account('retentionPayable'), r.totalAmount, cur, aux), ctx.cr('质保金到期 - 转应付', ctx.account('ap'), r.totalAmount, cur, aux)];
     return { date: r.docDate, summary: `退还分包质保金 ${r.docNo}`, sourceNo: r.docNo, attachments: 0, groups: [{ projectId: r.projectId, lines }] };
   },
+
+  /** 劳务用工结算:借 合同履约成本-人工费(项目)  贷 应付账款(劳务分包单位;合同核算码取结算单号,因 2202.01 要求合同核算);班组没有分包单位时贷 其他应付款-其他单位,摘要注明班组 */
+  labor_timesheet: async (ctx, id) => {
+    const t = await ctx.db.laborTimesheet.findUnique({ where: { id } });
+    if (!t || t.totalAmount.lte(0)) return null;
+    const team = await ctx.db.laborTeam.findUnique({ where: { id: t.teamId }, select: { nameZh: true } });
+    const cur = { currency: t.currency, rate: t.rate };
+    const aux = { projectId: t.projectId };
+    const s = `劳务用工 ${t.period}${team ? ` ${team.nameZh}` : ''}`;
+    const lines = [
+      ctx.dr(s, ctx.account('contractCostLabour'), t.totalAmount, cur, aux),
+      t.partnerId
+        ? ctx.cr(`${s} - 应付劳务款`, ctx.account('ap'), t.totalAmount, cur, { ...aux, partnerId: t.partnerId, contractCode: t.docNo })
+        // 没有劳务分包单位 = 公司直接雇用的当地劳务(计日工):记应付职工薪酬(按部门核算),不挂往来单位,凭证审核不会卡辅助核算
+        : ctx.cr(`${s} - 应付劳务工资(班组 ${team?.nameZh ?? ''})`, ctx.account('payrollPayable'), t.totalAmount, cur, { ...aux, deptId: t.deptId }),
+    ];
+    return { date: t.docDate, summary: s, sourceNo: t.docNo, attachments: 0, groups: [{ projectId: t.projectId, lines }] };
+  },
+
+  /** 设备使用(只有租赁设备行出凭证):借 合同履约成本-折旧及机械使用费(项目)  贷 应付账款(出租方,按出租方分行);自有设备只记使用量 */
+  equipment_usage: async (ctx, id) => {
+    const u = await ctx.db.equipmentUsage.findUnique({ where: { id }, include: { lines: true } });
+    if (!u) return null;
+    const byLessor = new Map<string, Prisma.Decimal>();
+    for (const l of u.lines) if (l.ownership === 'rented') byLessor.set(l.lessorId ?? '', (byLessor.get(l.lessorId ?? '') ?? ZERO).add(l.amount));
+    if (!byLessor.size) return null;
+    const cur = { currency: u.currency, rate: u.rate };
+    const aux = { projectId: u.projectId };
+    const s = `设备租赁 ${u.period}`;
+    const lines: DraftLine[] = [];
+    for (const [lessorId, amount] of byLessor) {
+      if (!amount.gt(0)) continue;
+      lines.push(ctx.dr(s, ctx.account('contractCostDep'), amount, cur, aux));
+      lines.push(lessorId
+        ? ctx.cr(`${s} - 应付租赁费`, ctx.account('ap'), amount, cur, { ...aux, partnerId: lessorId, contractCode: u.docNo })
+        : ctx.cr(`${s} - 应付租赁费(未填出租方)`, ctx.account('otherPayable'), amount, cur, aux));
+    }
+    if (!lines.length) return null;
+    return { date: u.docDate, summary: s, sourceNo: u.docNo, attachments: 0, groups: [{ projectId: u.projectId, lines }] };
+  },
 };
 
 /**
@@ -619,6 +660,7 @@ async function fundRule(ctx: PostingContext, id: string, kind: 'receipt' | 'paym
   if (!f) return null;
   let projectId: string | null = null;
   let contractCode: string | null = null;
+  let payable = ctx.account('ap');
   if (f.sourceType === 'sales_contract' || f.sourceType === 'purchase_order') {
     const c = await ctOf(ctx.db, f.sourceType === 'sales_contract' ? 'salesContract' : 'purchaseOrder', f.sourceId);
     projectId = c?.projectId ?? null;
@@ -643,9 +685,20 @@ async function fundRule(ctx: PostingContext, id: string, kind: 'receipt' | 'paym
     const r = f.sourceId ? await ctx.db.retentionRelease.findUnique({ where: { id: f.sourceId } }) : null;
     projectId = r?.projectId ?? null;
     contractCode = (await ctOf(ctx.db, f.sourceType === 'retention_release' ? 'mainContract' : 'subContract', r?.contractId))?.contractCode ?? null;
+  } else if (f.sourceType === 'labor_timesheet') {
+    // 劳务用工:按结算单的项目归属;班组没有劳务分包单位时结算单挂的是其他应付款,付款也冲其他应付款
+    const t = f.sourceId ? await ctx.db.laborTimesheet.findUnique({ where: { id: f.sourceId } }) : null;
+    projectId = t?.projectId ?? null;
+    if (t && !t.partnerId) payable = ctx.account('payrollPayable'); // 直接雇用的劳务:结算单挂应付职工薪酬,付款也冲它
+    else contractCode = t?.docNo ?? null; // 应付账款要求合同核算:劳务 / 设备结算没有合同,以结算单号作合同核算码,付款按它冲销
+  } else if (f.sourceType === 'equipment_usage') {
+    const u = f.sourceId ? await ctx.db.equipmentUsage.findUnique({ where: { id: f.sourceId } }) : null;
+    projectId = u?.projectId ?? null;
+    contractCode = u?.docNo ?? null;
   }
   const cur = { currency: f.currency, rate: f.rate };
-  const aux = { projectId, contractCode, partnerId: f.partnerId };
+  // 应付职工薪酬按部门核算(直接雇用劳务的工资付款)
+  const aux = { projectId, contractCode, partnerId: f.partnerId, ...(payable === ctx.account('payrollPayable') ? { deptId: f.deptId } : {}) };
   const bank = await ctx.bank(f.currency, f.bankAccountId);
   // 预提税(WHT):往来按全额冲销,银行按扣税后净额收付,差额记 WHT 科目(带税码与计税依据)
   const tc = f.whtCode && f.whtAmount.gt(0) ? await ctx.db.taxCode.findUnique({ where: { code: f.whtCode } }) : null;
@@ -658,7 +711,7 @@ async function fundRule(ctx: PostingContext, id: string, kind: 'receipt' | 'paym
       ctx.cr('收款 - 冲应收', ctx.account('ar'), f.totalAmount, cur, aux),
     ]
     : [
-      ctx.dr('付款 - 冲应付', ctx.account('ap'), f.totalAmount, cur, aux),
+      ctx.dr('付款 - 冲应付', payable, f.totalAmount, cur, aux),
       ctx.cr('付款', bank, net, cur, { projectId }),
       ...(tc ? [ctx.cr(`代扣预提税 ${tc.nameZh}`, tc.glAccountCode, f.whtAmount, cur, whtAux)] : []),
     ];

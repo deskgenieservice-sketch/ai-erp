@@ -582,7 +582,7 @@ export const deliveryNote: DocDef = {
  * 收付款单可关联的来源单据:金额上限字段 / 已执行字段
  * 销售合同按合同额收款;业主计量单、对下结算单按扣质保金后的净额收付
  */
-const FUND_SOURCES: Record<string, { model: 'salesContract' | 'purchaseOrder' | 'ownerMeasurement' | 'subSettlement' | 'depositPayment' | 'retentionRelease'; cap: string; done: string; kind?: 'receipt' | 'payment'; needApproved?: boolean; fixed?: Record<string, string> }> = {
+const FUND_SOURCES: Record<string, { model: 'salesContract' | 'purchaseOrder' | 'ownerMeasurement' | 'subSettlement' | 'depositPayment' | 'retentionRelease' | 'laborTimesheet' | 'equipmentUsage'; cap: string; done: string; kind?: 'receipt' | 'payment'; needApproved?: boolean; fixed?: Record<string, string> }> = {
   sales_contract: { model: 'salesContract', cap: 'totalAmount', done: 'receivedAmount' },
   owner_measurement: { model: 'ownerMeasurement', cap: 'netAmount', done: 'receivedAmount' },
   purchase_order: { model: 'purchaseOrder', cap: 'totalAmount', done: 'paidAmount' },
@@ -592,6 +592,9 @@ const FUND_SOURCES: Record<string, { model: 'salesContract' | 'purchaseOrder' | 
   // 质保金退还单(工程收尾):对上收回业主质保金只能做收款,对下退还分包质保金只能做付款;退还单须已审批
   retention_release: { model: 'retentionRelease', cap: 'totalAmount', done: 'settledAmount', kind: 'receipt', needApproved: true, fixed: { contractKind: 'main' } },
   sub_retention_release: { model: 'retentionRelease', cap: 'totalAmount', done: 'settledAmount', kind: 'payment', needApproved: true, fixed: { contractKind: 'sub' } },
+  // 劳务用工结算单 / 设备使用记录(工程资源):只能做付款,须已审批;设备使用记录只有租赁设备行产生应付,付款上限取租赁应付金额
+  labor_timesheet: { model: 'laborTimesheet', cap: 'totalAmount', done: 'settledAmount', kind: 'payment', needApproved: true },
+  equipment_usage: { model: 'equipmentUsage', cap: 'rentAmount', done: 'settledAmount', kind: 'payment', needApproved: true },
 };
 
 type Finder = { findUnique(a: object): Promise<Record<string, unknown> | null>; update(a: object): Promise<unknown> };

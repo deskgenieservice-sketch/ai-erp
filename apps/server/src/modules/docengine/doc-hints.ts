@@ -34,6 +34,8 @@ export const SUMMARY_HINTS: Record<string, Hint> = {
   retention_release: h('质保期满情况、业主验收 / 缺陷整改情况、收回安排', 'Warranty expiry, client acceptance / defect rectification, recovery arrangement'),
   sub_retention_release: h('质保期满情况、缺陷整改情况、退还安排', 'Warranty expiry, defect rectification, release arrangement'),
   cost_budget: h('编制依据(合同、报价、分包询价)、与上一版本的主要变化', 'Basis (contract, bid, subcontract quotes), main changes from the previous version'),
+  labor_timesheet: h('本月用工情况:施工部位、工种、考勤确认依据、与施工日志出勤的差异说明', 'Labour this month: work area, trades, attendance basis, differences from the site logs'),
+  equipment_usage: h('设备使用情况:使用部位、租赁合同 / 台班确认依据、停用与维修说明', 'Equipment use: work area, rental contract / shift confirmation, idle and repair notes'),
   schedule_plan: h('编制依据、关键线路、主要假设', 'Basis, critical path, key assumptions'),
   progress_report: h('本期完成情况、滞后原因与赶工措施', 'Progress this period, delay causes and recovery measures'),
   construction_log: h('其他需要记录的事项(来访、会议、指令、变更、事故)', 'Other events (visits, meetings, instructions, changes, incidents)'),

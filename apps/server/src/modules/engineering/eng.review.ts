@@ -8,6 +8,7 @@ import type { DocRecord, ReviewFact, ReviewFactsFn } from '../docengine/doc-def'
 import { D, LIVE, money, ok, partnerFacts, pct, ratioFact, risk, warn } from '../docengine/review-kit';
 import { POSTED } from '../finance/pl-closing';
 import { CLOSE_KINDS, CloseKind, COST_ITEMS, retentionPositions } from './closeout.defs';
+import { usageClashes } from './resources.defs';
 import { issueCost } from '../trade/stock-cost';
 
 type Db = Prisma.TransactionClient;
@@ -245,6 +246,87 @@ const costBudget: ReviewFactsFn = async (db: Db, d: DocRecord) => {
   return [ok(zh, en, true)];
 };
 
+/** 班组名称匹配:忽略大小写和空格;施工日志里的队伍名包含班组名也算 */
+const norm = (s: string) => s.replace(/\s+/g, '').toLowerCase();
+const isoDay = (d: unknown) => (d instanceof Date ? d.toISOString().slice(0, 10) : String(d ?? '').slice(0, 10));
+const list = (items: string[], max = 6) => (items.length > max ? `${items.slice(0, max).join('、')} 等 ${items.length} 项` : items.join('、'));
+const listEn = (items: string[], max = 6) => (items.length > max ? `${items.slice(0, max).join(', ')} and ${items.length - max} more` : items.join(', '));
+
+/**
+ * 劳务用工结算:按日期对比同项目施工日志里该班组的出勤人数(用工人数多于日志人数 / 没有施工日志的日期 → 黄)、
+ * 人工费(5401.05)已发生占当前预算、日单价高于班组默认单价 20%(黄)、劳务分包单位风险
+ */
+const laborTimesheet: ReviewFactsFn = async (db: Db, d: DocRecord) => {
+  const team = await db.laborTeam.findUnique({ where: { id: String(d.teamId) } });
+  if (!team) return [];
+  const facts: ReviewFact[] = [];
+  const lines = d.lines ?? [];
+  const sheet = new Map<string, number>();
+  for (const l of lines) sheet.set(isoDay(l.workDate), (sheet.get(isoDay(l.workDate)) ?? 0) + Number(l.headcount ?? 0));
+  const dates = [...sheet.keys()].sort();
+  if (dates.length) {
+    const logs = await db.constructionLog.findMany({
+      where: { projectId: String(d.projectId), docDate: { in: dates.map((x) => new Date(`${x}T00:00:00.000Z`)) }, status: { in: LIVE } },
+      select: { docDate: true, lines: { select: { team: true, headcount: true } } },
+    });
+    const names = [team.nameZh, team.nameEn].map(norm).filter(Boolean);
+    const match = (t: string) => names.some((n) => norm(t).includes(n));
+    const logged = new Map<string, number>();
+    for (const lg of logs) logged.set(isoDay(lg.docDate), (logged.get(isoDay(lg.docDate)) ?? 0) + lg.lines.filter((x) => match(x.team)).reduce((s, x) => s + x.headcount, 0));
+    const over = dates.filter((x) => logged.has(x) && sheet.get(x)! > logged.get(x)!);
+    const noLog = dates.filter((x) => !logged.has(x));
+    if (over.length) {
+      facts.push(warn(`用工人数多于施工日志里该班组出勤人数的日期:${list(over.map((x) => `${x}(用工 ${sheet.get(x)} / 日志 ${logged.get(x)})`))}`,
+        `Headcount exceeds the team attendance in the site log on: ${listEn(over.map((x) => `${x} (timesheet ${sheet.get(x)} / log ${logged.get(x)})`))}`));
+    }
+    if (noLog.length) {
+      facts.push(warn(`${noLog.length} 个日期没有对应的施工日志:${list(noLog)}`, `${noLog.length} date(s) have no site log: ${listEn(noLog)}`));
+    }
+    if (!over.length && !noLog.length) facts.push(ok(`${dates.length} 个用工日期的人数均不超过施工日志出勤`, `Headcount on all ${dates.length} dates is within the site logs`));
+  }
+  // 日单价高于班组默认单价 20%
+  if (team.dailyRate.gt(0) && team.currency === d.currency) {
+    const high = lines.filter((l) => D(l.price).gt(team.dailyRate.mul(1.2))).map((l) => `${isoDay(l.workDate)}(${D(l.price)})`);
+    if (high.length) {
+      facts.push(warn(`日单价高于班组默认单价 ${team.dailyRate} 的 20% 以上:${list(high)}`, `Day rate is more than 20% above the team default ${team.dailyRate}: ${listEn(high)}`, true));
+    }
+  }
+  const bf = await budgetFact(db, String(d.projectId), '5401.05', async () => (d.status === 'approved' ? D(0) : D(d.baseAmount)));
+  if (bf) facts.push(bf);
+  facts.push(...(await partnerFacts(db, d.partnerId, { zh: '劳务分包单位', en: 'Labour subcontractor' })));
+  return facts;
+};
+
+/**
+ * 设备使用记录:单价与设备档案不一致(黄)、同日被其他记录占用(红)、机械使用费(5401.04)已发生占当前预算、出租方风险
+ */
+const equipmentUsage: ReviewFactsFn = async (db: Db, d: DocRecord) => {
+  const lines = d.lines ?? [];
+  if (!lines.length) return [];
+  const facts: ReviewFact[] = [];
+  const eqs = await db.equipment.findMany({ where: { id: { in: [...new Set(lines.map((l) => String(l.equipmentId)))] } }, select: { id: true, nameZh: true, nameEn: true, rate: true, currency: true } });
+  const diff = lines.flatMap((l) => {
+    const eq = eqs.find((x) => x.id === String(l.equipmentId));
+    return eq && eq.currency === d.currency && !D(l.price).equals(eq.rate) ? [`${eq.nameZh}(${D(l.price)} / 档案 ${eq.rate})`] : [];
+  });
+  if (diff.length) {
+    facts.push(warn(`单价与设备档案单价不一致:${list([...new Set(diff)])}`, `Rate differs from the equipment record: ${listEn([...new Set(diff)])}`, true));
+  }
+  const clashes = await usageClashes(db, d);
+  if (clashes.length) {
+    const zh = clashes.map((c) => (c.kind === 'dup' ? `${c.name} ${c.date}(本单重复)` : c.kind === 'hours' ? `${c.name} ${c.date}(合计 ${c.hours} 小时)` : `${c.name} ${c.date}(已被 ${c.docNo} 占用)`));
+    facts.push(risk(`设备在这些日期已被其他使用记录占用或超时:${list(zh)}`, `Equipment is already taken or over 24 hours on: ${listEn(zh)}`));
+  } else {
+    facts.push(ok('所用设备在这些日期没有被其他使用记录占用', 'No other usage record occupies this equipment on these dates'));
+  }
+  const bf = await budgetFact(db, String(d.projectId), '5401.04', async () => (d.status === 'approved' ? D(0) : D(d.rentAmount).mul(D(d.rate)).toDecimalPlaces(2)));
+  if (bf) facts.push(bf);
+  for (const id of new Set(lines.filter((l) => l.ownership === 'rented' && l.lessorId).map((l) => String(l.lessorId)))) {
+    facts.push(...(await partnerFacts(db, id, { zh: '出租方', en: 'Lessor' })));
+  }
+  return facts;
+};
+
 export const ENG_REVIEW: Record<string, ReviewFactsFn> = {
   owner_measurement: ownerMeasurement,
   sub_settlement: subSettlement,
@@ -254,4 +336,6 @@ export const ENG_REVIEW: Record<string, ReviewFactsFn> = {
   retention_release: retentionRelease('main'),
   sub_retention_release: retentionRelease('sub'),
   cost_budget: costBudget,
+  labor_timesheet: laborTimesheet,
+  equipment_usage: equipmentUsage,
 };

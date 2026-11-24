@@ -129,6 +129,13 @@ export const NAV: SpaceDef[] = [
           doc('material_return', 'eng:mr'),
           { ...page('/trade/stock', 'menu.stock', 'trade:stock:view'), key: 'eng-stock' },
         ]),
+        group('eng-resource', 'nav.engResource', [
+          md('labor-team', 'nav.mdLaborTeam'),
+          doc('labor_timesheet', 'eng:lg'),
+          md('equipment', 'nav.mdEquipment'),
+          doc('equipment_usage', 'eng:tb'),
+          page('/eng/equipment', 'nav.equipmentLedger', 'eng:tb:view'),
+        ]),
         group('eng-qs', 'nav.engQs', [
           doc('quality_inspection', 'eng:qi'),
           doc('safety_inspection', 'eng:si'),

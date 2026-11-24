@@ -322,6 +322,8 @@ export class VoucherService {
       sub_final_settlement: () => this.prisma.finalSettlement.findMany({ where: { status: 'approved', contractKind: 'sub' }, select: { id: true } }),
       retention_release: () => this.prisma.retentionRelease.findMany({ where: { status: 'approved', contractKind: 'main' }, select: { id: true } }),
       sub_retention_release: () => this.prisma.retentionRelease.findMany({ where: { status: 'approved', contractKind: 'sub' }, select: { id: true } }),
+      labor_timesheet: () => this.prisma.laborTimesheet.findMany({ where: { status: 'approved' }, select: { id: true } }),
+      equipment_usage: () => this.prisma.equipmentUsage.findMany({ where: { status: 'approved' }, select: { id: true } }),
       material_issue: () => this.prisma.materialIssue.findMany({ where: { status: 'approved' }, select: { id: true } }),
       material_return: () => this.prisma.materialReturn.findMany({ where: { status: 'approved' }, select: { id: true } }),
       sales_return: () => this.prisma.salesReturn.findMany({ where: { status: 'approved' }, select: { id: true } }),

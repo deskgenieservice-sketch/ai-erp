@@ -843,7 +843,7 @@ export class DocEngineService {
       }
     }
     const list = [...ids];
-    const [partners, items, projects, warehouses, orgs, users, accounts, banks, taxCodes, positions] = await Promise.all([
+    const [partners, items, projects, warehouses, orgs, users, accounts, banks, taxCodes, positions, laborTeams, equipments] = await Promise.all([
       this.prisma.partner.findMany({ where: { id: { in: list } }, select: { id: true, nameZh: true } }),
       this.prisma.item.findMany({ where: { id: { in: list } }, select: { id: true, nameZh: true } }),
       this.prisma.project.findMany({ where: { id: { in: list } }, select: { id: true, nameZh: true } }),
@@ -854,8 +854,10 @@ export class DocEngineService {
       this.prisma.bankAccount.findMany({ where: { id: { in: list } }, select: { id: true, nameZh: true } }),
       this.prisma.taxCode.findMany({ where: { code: { in: list } }, select: { code: true, nameZh: true } }),
       this.prisma.position.findMany({ where: { id: { in: list } }, select: { id: true, nameZh: true } }),
+      this.prisma.laborTeam.findMany({ where: { id: { in: list } }, select: { id: true, nameZh: true } }),
+      this.prisma.equipment.findMany({ where: { id: { in: list } }, select: { id: true, nameZh: true } }),
     ]);
-    return new Map([...partners, ...items, ...projects, ...warehouses, ...orgs, ...users, ...accounts.map((x) => ({ id: x.code, nameZh: `${x.code} ${x.nameZh}` })), ...banks, ...taxCodes.map((x) => ({ id: x.code, nameZh: x.nameZh })), ...positions].map((x) => [x.id, x.nameZh]));
+    return new Map([...partners, ...items, ...projects, ...warehouses, ...orgs, ...users, ...accounts.map((x) => ({ id: x.code, nameZh: `${x.code} ${x.nameZh}` })), ...banks, ...taxCodes.map((x) => ({ id: x.code, nameZh: x.nameZh })), ...positions, ...laborTeams, ...equipments].map((x) => [x.id, x.nameZh]));
   }
 
   /** 某人已保存未提交(制单 / 驳回 / 撤回)的单据 */

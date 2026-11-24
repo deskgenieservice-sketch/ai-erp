@@ -10,6 +10,10 @@ export default {
       costItem: '成本项', budget: '预算', actual: '实际', diff: '差额(预算 − 实际)', execRate: '执行率', committed: '已承诺未发生',
       budgetTip: '均为本位币。实际 = 总账中该项目、该成本科目已审核 / 已过账凭证的借方减贷方;已承诺未发生(仅分包成本)= 已审批分包合同额 − 已审批对下结算,仅供参考。超预算标红。',
       over: '超预算', createRelease: '去办理',
+      eqPeriod: '期间', eqCode: '设备编码', eqName: '设备', eqOwnership: '自有 / 租赁', eqProject: '当前项目', eqStatus: '状态', eqQty: '本期使用量', eqAmount: '本期费用', eqUsedDays: '使用天数', eqIdleDays: '闲置天数',
+      own: '自有', rented: '租赁', hour: '台时', shift: '台班', day: '天', month: '月', idle: '闲置', working: '在用', repair: '维修', exit: '退场',
+      eqTotal: '合计',
+      eqTip: '只统计已审批的设备使用记录。费用为本位币,自有设备按内部核算单价计,不产生凭证;使用天数 = 有使用记录的日期数,闲置天数 = 本期天数 − 使用天数。',
     },
   },
   'en-US': {
@@ -22,6 +26,10 @@ export default {
       costItem: 'Cost item', budget: 'Budget', actual: 'Actual', diff: 'Variance (budget − actual)', execRate: 'Used', committed: 'Committed, not incurred',
       budgetTip: 'Base currency. Actual = debits minus credits of the project on that cost account in approved / posted vouchers. Committed (subcontract only) = approved subcontract value − approved settlements, for reference. Over-budget in red.',
       over: 'Over budget', createRelease: 'Handle',
+      eqPeriod: 'Period', eqCode: 'Code', eqName: 'Equipment', eqOwnership: 'Own / Rented', eqProject: 'Current project', eqStatus: 'Status', eqQty: 'Usage', eqAmount: 'Cost', eqUsedDays: 'Days used', eqIdleDays: 'Idle days',
+      own: 'Own', rented: 'Rented', hour: 'hours', shift: 'shifts', day: 'days', month: 'months', idle: 'Idle', working: 'In use', repair: 'Under repair', exit: 'Exited',
+      eqTotal: 'Total',
+      eqTip: 'Approved equipment usage records only. Cost is in base currency; own equipment is costed at the internal rate and posts no voucher. Days used = dates with a usage record; idle days = days in the period − days used.',
     },
   },
 };

@@ -88,6 +88,31 @@ class MasterdataLookupController {
     return this.prisma.warehouse.findMany({ where: { isActive: true }, orderBy: { code: 'asc' } });
   }
 
+  /** 劳务班组下拉(单据引用 laborTeam):带默认单价与币种,前端可预填日单价 */
+  @Get('labor-teams')
+  laborTeams() {
+    return this.prisma.laborTeam.findMany({
+      where: { isActive: true }, orderBy: { code: 'asc' },
+      select: { id: true, code: true, nameZh: true, nameEn: true, projectId: true, partnerId: true, dailyRate: true, currency: true },
+    });
+  }
+
+  /** 机械设备下拉(单据引用 equipment):带单价、计价单位与自有 / 租赁 */
+  @Get('equipments')
+  equipments() {
+    return this.prisma.equipment.findMany({
+      where: { isActive: true }, orderBy: { code: 'asc' },
+      select: { id: true, code: true, nameZh: true, nameEn: true, model: true, ownership: true, ownerPartnerId: true, rateUnit: true, rate: true, currency: true, projectId: true, status: true },
+    });
+  }
+
+  /** 已审批的固定资产卡片下拉(设备档案关联自有设备用) */
+  @Get('fixed-assets')
+  async fixedAssets() {
+    const rows = await this.prisma.fixedAsset.findMany({ where: { status: 'approved' }, orderBy: { docNo: 'asc' }, select: { id: true, docNo: true, assetName: true } });
+    return rows.map((r) => ({ id: r.id, code: r.docNo, nameZh: r.assetName, nameEn: r.assetName }));
+  }
+
   /** 资金账户下拉(不含对账参数) */
   @Get('bank-accounts')
   bankAccounts() {
@@ -178,6 +203,34 @@ class MasterdataAdminController {
     }
   }
 
+  /** ref 字段(项目 / 往来单位 / 币种 / 固定资产)必须指向存在的主数据 */
+  private async assertRefs(e: EntityDef, data: Record<string, unknown>) {
+    for (const f of e.fields) {
+      const v = f.type === 'ref' ? data[f.key] : undefined;
+      if (!v) continue;
+      const id = String(v);
+      const n = f.ref === 'project' ? await this.prisma.project.count({ where: { id } })
+        : f.ref === 'partner' ? await this.prisma.partner.count({ where: { id } })
+          : f.ref === 'currency' ? await this.prisma.currency.count({ where: { code: id } })
+            : await this.prisma.fixedAsset.count({ where: { id } });
+      if (!n) throw new BizException('masterdata.invalidRef');
+    }
+  }
+
+  /** 导出用:ref 字段的 id 换成「编码 名称」 */
+  private async refTexts(fields: FieldDef[], rows: Record<string, unknown>[]) {
+    const out = new Map<string, string>();
+    for (const kind of ['project', 'partner', 'fixedAsset'] as const) {
+      const ids = [...new Set(rows.flatMap((r) => fields.filter((f) => f.ref === kind).map((f) => r[f.key]).filter((v): v is string => typeof v === 'string' && !!v)))];
+      if (!ids.length) continue;
+      const list = kind === 'project' ? await this.prisma.project.findMany({ where: { id: { in: ids } }, select: { id: true, code: true, nameZh: true } })
+        : kind === 'partner' ? await this.prisma.partner.findMany({ where: { id: { in: ids } }, select: { id: true, code: true, nameZh: true } })
+          : (await this.prisma.fixedAsset.findMany({ where: { id: { in: ids } }, select: { id: true, docNo: true, assetName: true } })).map((x) => ({ id: x.id, code: x.docNo, nameZh: x.assetName }));
+      for (const x of list) out.set(`${kind}:${x.id}`, `${x.code} ${x.nameZh}`);
+    }
+    return out;
+  }
+
   /** 字段定义,前端据此生成表格与表单 */
   @Get('meta')
   @RequirePerm('masterdata:view')
@@ -193,6 +246,7 @@ class MasterdataAdminController {
     const restricted = (await this.fieldPerms.forUser(u)).forResource(e.key);
     const fields = e.fields.filter((f) => restricted[f.key] !== 'hidden');
     const rows = await this.delegate(e).findMany({ where: {}, orderBy: e.orderBy });
+    const refText = await this.refTexts(fields, rows);
 
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet(e.nameZh);
@@ -209,6 +263,7 @@ class MasterdataAdminController {
         const v = r[f.key];
         if (v === null || v === undefined) row[f.key] = '';
         else if (f.type === 'boolean') row[f.key] = v ? '是' : '否';
+        else if (f.type === 'ref') row[f.key] = f.ref === 'currency' ? v : refText.get(`${f.ref}:${v}`) ?? v;
         else if (f.type === 'select') row[f.key] = optLabel(f, v);
         else if (f.type === 'multiselect') row[f.key] = (Array.isArray(v) ? v : []).map((x) => optLabel(f, x)).join(',');
         else if (f.type === 'number') row[f.key] = Number(v);
@@ -232,7 +287,9 @@ class MasterdataAdminController {
     const e = this.entity(key);
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet(e.nameZh);
-    ws.columns = e.fields.map((f) => ({ header: f.required ? `${f.labelZh}*` : f.labelZh, key: f.key, width: Math.max(16, (f.width ?? 100) / 6) }));
+    // ref 字段(项目 / 往来单位等)按 id 存库,不能在表格里手填,模板与导入都不含
+    const fields = e.fields.filter((f) => f.type !== 'ref');
+    ws.columns = fields.map((f) => ({ header: f.required ? `${f.labelZh}*` : f.labelZh, key: f.key, width: Math.max(16, (f.width ?? 100) / 6) }));
     ws.getRow(1).font = { bold: true };
     const hint = (f: FieldDef) => {
       const opts = f.options?.map((o) => o.labelZh).join('/');
@@ -241,7 +298,7 @@ class MasterdataAdminController {
       if (f.type === 'multiselect') return `可多选,逗号分隔:${opts}`;
       return f.type === 'number' ? '数字' : '文本';
     };
-    const sample = ws.addRow(e.fields.map((f, i) => (i === 0 ? `示例:${hint(f)}` : hint(f))));
+    const sample = ws.addRow(fields.map((f, i) => (i === 0 ? `示例:${hint(f)}` : hint(f))));
     sample.font = { italic: true, color: { argb: 'FF999999' } };
     res.set({
       'Content-Type': XLSX_MIME,
@@ -272,7 +329,7 @@ class MasterdataAdminController {
     if (ws.rowCount - 1 > IMPORT_MAX_ROWS) throw new BizException('validation.failed');
 
     // 表头:列号 → 字段(认不出的列,如「状态」,忽略)
-    const byLabel = new Map(e.fields.map((f) => [normLabel(f.labelZh), f]));
+    const byLabel = new Map(e.fields.filter((f) => f.type !== 'ref').map((f) => [normLabel(f.labelZh), f]));
     const cols: { col: number; field: FieldDef }[] = [];
     ws.getRow(1).eachCell((cell, col) => {
       const f = byLabel.get(normLabel(cellText(cell.value)));
@@ -312,9 +369,11 @@ class MasterdataAdminController {
         if (!parsed.success) {
           throw new Error(parsed.error.issues.map((i) => `${e.fields.find((f) => f.key === i.path[0])?.labelZh ?? i.path.join('.')}: ${i.message}`).join('; '));
         }
-        const data = parsed.data as Record<string, unknown>;
+        // 已存在时只更新导入表里有值的列(partial() 会补默认值,不能让它覆盖原值)
+        const data = (exist ? Object.fromEntries(Object.entries(parsed.data as Record<string, unknown>).filter(([k]) => k in values)) : parsed.data) as Record<string, unknown>;
         for (const f of restricted) delete data[f];
         await this.assertItemTaxCodes(e, data);
+        await this.assertRefs(e, data);
         if (exist) {
           for (const f of e.fields) if (f.immutable) delete data[f.key];
           await d.update({ where: { [e.idField]: exist[e.idField] }, data });
@@ -395,6 +454,7 @@ class MasterdataAdminController {
     const data = new ZodPipe(e.schema).transform(raw) as Record<string, unknown>;
     for (const f of Object.keys((await this.fieldPerms.forUser(u)).forResource(e.key))) delete data[f];
     await this.assertItemTaxCodes(e, data);
+    await this.assertRefs(e, data);
     try {
       const row = await this.delegate(e).create({ data });
       await this.audit.log(u.id, `masterdata.${key}.create`, `${key}:${row[e.idField]}`, data);
@@ -409,11 +469,14 @@ class MasterdataAdminController {
   async update(@CurrentUser() u: AuthUser, @Param('entity') key: string, @Param('id') id: string, @Body() body: unknown) {
     const e = this.entity(key);
     this.assertManage(u, e);
-    const data = new ZodPipe(e.schema.partial()).transform(body) as Record<string, unknown>;
+    // 局部修改:zod 的 partial() 仍会把 .default() 补上,没传的字段会被默认值覆盖;只保留请求里实际带了的字段
+    const sent = body && typeof body === 'object' ? new Set(Object.keys(body as object)) : new Set<string>();
+    const data = Object.fromEntries(Object.entries(new ZodPipe(e.schema.partial()).transform(body) as Record<string, unknown>).filter(([k]) => sent.has(k)));
     // 不可修改的字段(如币种代码)、受字段权限限制的字段直接忽略
     for (const f of e.fields) if (f.immutable) delete data[f.key];
     for (const f of Object.keys((await this.fieldPerms.forUser(u)).forResource(e.key))) delete data[f];
     await this.assertItemTaxCodes(e, data);
+    await this.assertRefs(e, data);
     try {
       const row = await this.delegate(e).update({ where: { [e.idField]: id }, data });
       await this.audit.log(u.id, `masterdata.${key}.update`, `${key}:${id}`, data);

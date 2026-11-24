@@ -11,7 +11,7 @@ import { useApi } from '../../utils/useApi';
 
 interface ProjectRow extends Named {
   id: string; code: string; country: string | null;
-  contract: number; measured: number; received: number; subSettled: number; subPaid: number; purchase: number; material: number; expense: number; cost: number;
+  contract: number; measured: number; received: number; subSettled: number; subPaid: number; purchase: number; material: number; expense: number; labor?: number; equipment?: number; cost: number;
   schedule: { planId: string; planned: number; actual: number; planEnd: string | null } | null;
   targetCost: number | null; margin: number; marginRate: number | null; progress: number | null;
 }
@@ -37,6 +37,8 @@ export default function EngDashboard() {
     { title: t('eng.subSettled'), dataIndex: 'subSettled', width: 120, align: 'right', render: (v) => money(v) },
     { title: t('eng.material'), dataIndex: 'material', width: 110, align: 'right', render: (v) => money(v) },
     { title: t('eng.expense'), dataIndex: 'expense', width: 110, align: 'right', render: (v) => money(v) },
+    { title: t('eng.labor'), dataIndex: 'labor', width: 110, align: 'right', render: (v) => money(v ?? 0) },
+    { title: t('eng.equipment'), dataIndex: 'equipment', width: 110, align: 'right', render: (v) => money(v ?? 0) },
     {
       title: t('eng.cost'), width: 140, align: 'right', render: (_, p) => (
         <span>{money(p.cost)}{p.targetCost !== null && p.cost > p.targetCost && <Tag color="red" className="ml-1">{t('eng.costOver')}</Tag>}</span>
@@ -80,6 +82,8 @@ export default function EngDashboard() {
         { name: t('eng.subSettled'), value: Math.round(current.subSettled) },
         { name: t('eng.material'), value: Math.round(current.material) },
         { name: t('eng.expense'), value: Math.round(current.expense) },
+        { name: t('eng.labor'), value: Math.round(current.labor ?? 0) },
+        { name: t('eng.equipment'), value: Math.round(current.equipment ?? 0) },
       ],
     }],
   } : null;

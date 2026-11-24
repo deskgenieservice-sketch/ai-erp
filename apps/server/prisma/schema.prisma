@@ -3458,6 +3458,140 @@ model CostBudgetLine {
   @@index([docId])
 }
 
+// ============ 劳务班组与机械设备(工程资源) ============
+
+/// 劳务班组(主数据):只到班组与人数,不做工人花名册
+model LaborTeam {
+  id         String   @id @default(cuid())
+  code       String   @unique
+  nameZh     String
+  nameEn     String
+  leaderName String? // 班组长
+  phone      String?
+  projectId  String? // 当前所在项目
+  partnerId  String? // 劳务分包单位(往来单位)
+  payMode    String   @default("daily") // daily 计日 / piece 计件 / monthly 包月
+  dailyRate  Decimal  @default(0) @db.Decimal(18, 4) // 默认日工资单价
+  currency   String   @default("CNY")
+  headcount  Int      @default(0) // 在册人数
+  remark     String?
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+
+  @@index([projectId])
+}
+
+/// 机械设备(主数据):自有 / 租赁
+model Equipment {
+  id             String   @id @default(cuid())
+  code           String   @unique
+  nameZh         String
+  nameEn         String
+  model          String? // 规格型号
+  ownership      String   @default("own") // own 自有 / rented 租赁
+  fixedAssetId   String? // 自有设备关联的固定资产卡片
+  ownerPartnerId String? // 租赁设备的出租方(往来单位)
+  rateUnit       String   @default("shift") // hour 台时 / shift 台班 / day 天 / month 月
+  rate           Decimal  @default(0) @db.Decimal(18, 4) // 租赁单价或自有设备内部核算单价
+  currency       String   @default("CNY")
+  projectId      String? // 当前所在项目
+  status         String   @default("idle") // idle 闲置 / working 在用 / repair 维修 / exit 退场
+  remark         String?
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+
+  @@index([projectId])
+}
+
+/// 劳务用工结算单:按班组按月结算工日,审批后记人工费并挂应付
+model LaborTimesheet {
+  id            String               @id @default(cuid())
+  docNo         String               @unique
+  docDate       DateTime             @db.Date
+  status        String               @default("draft")
+  deptId        String
+  ownerId       String
+  createdById   String
+  wfInstanceId  String?
+  projectId     String
+  teamId        String
+  period        String // YYYY-MM
+  partnerId     String? // 班组的劳务分包单位(保存时带出)
+  settledAmount Decimal              @default(0) @db.Decimal(18, 2) // 已付款(付款单回写)
+  currency      String
+  rate          Decimal              @db.Decimal(18, 6)
+  totalAmount   Decimal              @default(0) @db.Decimal(18, 2)
+  baseAmount    Decimal              @default(0) @db.Decimal(18, 2)
+  remark        String?
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+  lines         LaborTimesheetLine[]
+
+  @@index([deptId, docDate])
+  @@index([projectId, teamId, period])
+}
+
+model LaborTimesheetLine {
+  id          String         @id @default(cuid())
+  docId       String
+  doc         LaborTimesheet @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq         Int
+  workDate    DateTime       @db.Date
+  headcount   Int
+  qty         Decimal        @db.Decimal(18, 3) // 工日
+  price       Decimal        @default(0) @db.Decimal(18, 4) // 日单价
+  amount      Decimal        @default(0) @db.Decimal(18, 2)
+  workContent String?
+
+  @@index([docId])
+}
+
+/// 设备使用记录:按项目按月登记设备使用量;租赁设备审批后记机械使用费并挂应付
+model EquipmentUsage {
+  id            String               @id @default(cuid())
+  docNo         String               @unique
+  docDate       DateTime             @db.Date
+  status        String               @default("draft")
+  deptId        String
+  ownerId       String
+  createdById   String
+  wfInstanceId  String?
+  projectId     String
+  period        String // YYYY-MM
+  partnerId     String? // 明细全是同一出租方的租赁设备时带出
+  rentAmount    Decimal              @default(0) @db.Decimal(18, 2) // 租赁设备行金额合计(应付,付款单上限)
+  settledAmount Decimal              @default(0) @db.Decimal(18, 2) // 已付款(付款单回写)
+  currency      String
+  rate          Decimal              @db.Decimal(18, 6)
+  totalAmount   Decimal              @default(0) @db.Decimal(18, 2)
+  baseAmount    Decimal              @default(0) @db.Decimal(18, 2)
+  remark        String?
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+  lines         EquipmentUsageLine[]
+
+  @@index([deptId, docDate])
+  @@index([projectId, period])
+}
+
+model EquipmentUsageLine {
+  id          String         @id @default(cuid())
+  docId       String
+  doc         EquipmentUsage @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq         Int
+  useDate     DateTime       @db.Date
+  equipmentId String
+  qty         Decimal        @db.Decimal(18, 3) // 台时 / 台班 / 天数 / 月数
+  price       Decimal        @default(0) @db.Decimal(18, 4)
+  amount      Decimal        @default(0) @db.Decimal(18, 2)
+  workContent String?
+  ownership   String         @default("own") // 保存时按设备档案带出
+  lessorId    String? // 租赁设备的出租方(保存时带出,凭证按它分行)
+
+  @@index([docId])
+  @@index([equipmentId, useDate])
+}
+
 // ============ AI 调用记录 ============
 
 /// 每次大模型调用一条(用途、单据、耗时、成败、走主模型还是备用模型);不存提示词与回复正文。

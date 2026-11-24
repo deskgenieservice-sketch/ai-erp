@@ -33,8 +33,8 @@ const INVOICE_ALL = ['finance:invoice:view', 'finance:invoice:create'];
 const TRADE_DOCS = ['qt', 'sc', 'pq', 'rq', 'po', 'gr', 'dn', 'sr', 'pt', 'pd', 'tr', 'lc', 'receipt', 'payment'];
 const TRADE_VIEW = [...TRADE_DOCS.map((d) => `trade:${d}:view`), 'trade:stock:view'];
 const TRADE_ALL = [...TRADE_VIEW, ...TRADE_DOCS.map((d) => `trade:${d}:create`)];
-const ENG_DOCS = ['ps', 'bid', 'mc', 'vo', 'om', 'sub', 'svo', 'ss', 'mp', 'mi', 'mr', 'sp', 'pr', 'cl', 'qi', 'si', 'bp', 'fs', 'sfs', 'rr', 'srr', 'cb'];
-const ENG_DOC_TYPES = ['project_setup', 'bid', 'main_contract', 'variation_order', 'owner_measurement', 'sub_contract', 'sub_variation', 'sub_settlement', 'material_plan', 'material_issue', 'material_return', 'schedule_plan', 'progress_report', 'construction_log', 'quality_inspection', 'safety_inspection', 'business_plan', 'final_settlement', 'sub_final_settlement', 'retention_release', 'sub_retention_release', 'cost_budget'];
+const ENG_DOCS = ['ps', 'bid', 'mc', 'vo', 'om', 'sub', 'svo', 'ss', 'mp', 'mi', 'mr', 'sp', 'pr', 'cl', 'qi', 'si', 'bp', 'fs', 'sfs', 'rr', 'srr', 'cb', 'lg', 'tb'];
+const ENG_DOC_TYPES = ['project_setup', 'bid', 'main_contract', 'variation_order', 'owner_measurement', 'sub_contract', 'sub_variation', 'sub_settlement', 'material_plan', 'material_issue', 'material_return', 'schedule_plan', 'progress_report', 'construction_log', 'quality_inspection', 'safety_inspection', 'business_plan', 'final_settlement', 'sub_final_settlement', 'retention_release', 'sub_retention_release', 'cost_budget', 'labor_timesheet', 'equipment_usage'];
 const ENG_VIEW = [...ENG_DOCS.map((d) => `eng:${d}:view`), 'eng:dashboard:view'];
 // 项目人员不含项目看板(含毛利等经营数据,只给部门经理、财务、领导)
 const ENG_ALL = [...ENG_DOCS.map((d) => `eng:${d}:view`), ...ENG_DOCS.map((d) => `eng:${d}:create`)];
@@ -229,6 +229,29 @@ async function seedRest(org: Record<string, string>, uid: Record<string, string>
     { code: 'WH-LOS', nameZh: '拉各斯仓库', nameEn: 'Lagos Warehouse', location: 'Apapa, Lagos, Nigeria' },
   ];
   for (const w of warehouses) await prisma.warehouse.upsert({ where: { code: w.code }, update: {}, create: w });
+
+  // —— 劳务班组与机械设备(演示):班组挂阿布贾住宅项目,一个关联劳务分包单位;设备 1 台自有 + 2 台租赁(出租方为机械租赁公司)——
+  const lessor = await prisma.partner.upsert({
+    where: { code: 'S-NG-002' }, update: {},
+    create: { code: 'S-NG-002', nameZh: '阿布贾工程机械租赁公司', nameEn: 'Abuja Plant Hire Ltd.', kinds: ['supplier'], country: 'Nigeria', contact: 'Ngozi Eze' },
+  });
+  const labourSub = await prisma.partner.findUnique({ where: { code: 'S-NG-001' } });
+  const demoProject = await prisma.project.findUnique({ where: { code: 'PJ20260001' } });
+  const teams = [
+    { code: 'LT001', nameZh: '钢筋班组', nameEn: 'Rebar Gang', leaderName: 'Chinedu Okafor', projectId: demoProject?.id, partnerId: labourSub?.id, payMode: 'daily', dailyRate: 15000, currency: 'NGN', headcount: 18 },
+    { code: 'LT002', nameZh: '混凝土班组', nameEn: 'Concrete Gang', leaderName: '王建国', projectId: demoProject?.id, payMode: 'monthly', dailyRate: 120, currency: 'CNY', headcount: 12 },
+  ];
+  for (const t of teams) await prisma.laborTeam.upsert({ where: { code: t.code }, update: {}, create: t });
+  const equipments = [
+    { code: 'EQ001', nameZh: '20 吨履带挖掘机', nameEn: '20t Crawler Excavator', model: 'CAT 320', ownership: 'own', rateUnit: 'shift', rate: 2800, currency: 'CNY', projectId: demoProject?.id, status: 'working' },
+    { code: 'EQ002', nameZh: '塔吊 QTZ63', nameEn: 'Tower Crane QTZ63', model: 'QTZ63', ownership: 'rented', ownerPartnerId: lessor.id, rateUnit: 'month', rate: 4500000, currency: 'NGN', projectId: demoProject?.id, status: 'working' },
+    { code: 'EQ003', nameZh: '混凝土泵车', nameEn: 'Concrete Pump Truck', model: '37m', ownership: 'rented', ownerPartnerId: lessor.id, rateUnit: 'hour', rate: 35000, currency: 'NGN', status: 'idle' },
+  ];
+  for (const e of equipments) await prisma.equipment.upsert({ where: { code: e.code }, update: {}, create: e });
+  // 自动编码的流水从演示数据之后接续,避免新建时撞 LT001 / EQ001
+  for (const [key, n] of [['LT', teams.length], ['EQ', equipments.length]] as const) {
+    await prisma.docSequence.upsert({ where: { key }, create: { key, value: n }, update: {} });
+  }
   }
 
   // —— 贸易审批流(条件节点示例:金额超过阈值才经总经理)——
@@ -289,6 +312,8 @@ async function seedRest(org: Record<string, string>, uid: Record<string, string>
     ['retention_release', '收回业主质保金审批', 'Retention Recovery Approval', [leader, fin]],
     ['sub_retention_release', '退还分包质保金审批', 'Subcontract Retention Release Approval', [leader, fin]],
     ['cost_budget', '成本预算审批', 'Cost Budget Approval', [leader, fin, ceo(0)]],
+    ['labor_timesheet', '劳务用工结算审批', 'Labour Timesheet Approval', [leader, fin]],
+    ['equipment_usage', '设备使用记录审批', 'Equipment Usage Approval', [leader, fin]],
     ['construction_log', '施工日志审阅', 'Construction Log Review', [{ ...leader, nameZh: '项目负责人审阅', nameEn: 'Project Lead Review' }]],
     ['quality_inspection', '质量检查', 'Quality Inspection', inspectFlow(false)],
     ['safety_inspection', '安全检查', 'Safety Inspection', inspectFlow(true)],

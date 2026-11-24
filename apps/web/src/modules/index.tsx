@@ -41,6 +41,7 @@ const GanttPage = lazy(() => import('./engineering/GanttPage'));
 const PlanExecutionPage = lazy(() => import('./engineering/PlanExecutionPage'));
 const RetentionLedgerPage = lazy(() => import('./engineering/RetentionLedgerPage'));
 const CostBudgetPage = lazy(() => import('./engineering/CostBudgetPage'));
+const EquipmentLedgerPage = lazy(() => import('./engineering/EquipmentLedgerPage'));
 const VoucherPage = lazy(() => import('./finance/VoucherPage'));
 const TrialBalancePage = lazy(() => import('./finance/TrialBalancePage'));
 const FxRevaluationPage = lazy(() => import('./finance/FxRevaluationPage'));
@@ -192,6 +193,8 @@ const ENG_DOCS = [
   { code: 'retention_release', perm: 'eng:rr' },
   { code: 'sub_retention_release', perm: 'eng:srr' },
   { code: 'cost_budget', perm: 'eng:cb' },
+  { code: 'labor_timesheet', perm: 'eng:lg' },
+  { code: 'equipment_usage', perm: 'eng:tb' },
 ];
 
 // 市场运营(各行业共用):商机、市场活动、客服工单
@@ -209,6 +212,7 @@ const engineering: FrontModule = {
     { path: '/eng/plan-execution', element: <PlanExecutionPage />, titleKey: 'nav.planExecution', perm: 'eng:bp:view' },
     { path: '/eng/retention', element: <RetentionLedgerPage />, titleKey: 'nav.retentionLedger', perm: 'eng:rr:view' },
     { path: '/eng/cost-budget', element: <CostBudgetPage />, titleKey: 'nav.costBudget', perm: 'eng:cb:view' },
+    { path: '/eng/equipment', element: <EquipmentLedgerPage />, titleKey: 'nav.equipmentLedger', perm: 'eng:tb:view' },
   ],
   docRoutes: Object.fromEntries(ENG_DOCS.map((d) => [d.code, (id: string) => `/biz/${d.code}/${id}`])),
 };

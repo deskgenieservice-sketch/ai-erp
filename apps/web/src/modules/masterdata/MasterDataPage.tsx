@@ -9,18 +9,21 @@ import { api, ApiError, download, Paged, upload } from '../../api/client';
 import { useAuth } from '../../auth/AuthProvider';
 import { useTabTitle } from '../../layout/tabs';
 import { pickName } from '../../utils/format';
-import { useMasterdata } from '../../utils/masterdata';
+import { refLabel, useMasterdata } from '../../utils/masterdata';
 import { invalidateMasterdata } from '../../utils/masterdata';
 import { useApi } from '../../utils/useApi';
 
 interface Option { value: string | number | boolean; labelZh: string; labelEn: string }
 interface FieldDef {
-  key: string; type: 'text' | 'textarea' | 'number' | 'boolean' | 'select' | 'multiselect' | 'date';
+  key: string; type: 'text' | 'textarea' | 'number' | 'boolean' | 'select' | 'multiselect' | 'date' | 'ref';
   labelZh: string; labelEn: string; required?: boolean; list?: boolean; width?: number;
   options?: Option[]; translateTo?: string; immutable?: boolean;
   autoCodeHint?: boolean; // 留空由后端自动编码,表单不强制必填
   /** 下拉选项从主数据动态取(如按类别过滤的税码) */
   optionsFrom?: { source: 'tax-codes'; kind: string };
+  /** type = 'ref':引用项目 / 往来单位 / 币种(存代码)/ 固定资产卡片;refFilter.kind 只列该类型的往来单位 */
+  ref?: 'project' | 'partner' | 'currency' | 'fixedAsset';
+  refFilter?: { kind: string };
 }
 interface EntityMeta {
   key: string; idField: string; nameZh: string; nameEn: string;
@@ -44,6 +47,9 @@ export default function MasterDataPage() {
   const { data: metas } = useApi(() => api<EntityMeta[]>('/masterdata/admin/meta'), []);
   const md = useMasterdata();
   const rawMeta = metas?.find((m) => m.key === entity);
+  // 引用固定资产卡片的字段(设备档案):按需取已审批的卡片
+  const needAssets = !!rawMeta?.fields.some((f) => f.ref === 'fixedAsset');
+  const { data: assets } = useApi(() => (needAssets ? api<{ id: string; code: string; nameZh: string; nameEn: string }[]>('/masterdata/fixed-assets') : Promise.resolve([])), [needAssets]);
   // optionsFrom 的下拉在前端按主数据缓存展开
   const meta = rawMeta && {
     ...rawMeta,
@@ -102,12 +108,15 @@ export default function MasterDataPage() {
       const v = values[f.key];
       values[f.key] = v === undefined || v === null || v === '' ? null : Number(v);
     });
+    // 引用字段清空时提交 null(否则更新时保持原值)
+    meta?.fields.filter((f) => f.type === 'ref').forEach((f) => { if (!values[f.key]) values[f.key] = null; });
     setSaving(true);
     try {
       if (editing === 'new') await api(`/masterdata/admin/${entity}`, { method: 'POST', body: values });
       else if (editing) await api(`/masterdata/admin/${entity}/${editing._id}`, { method: 'PUT', body: values });
       message.success(t('common.saved'));
       setEditing(null);
+      invalidateMasterdata();
       await reload();
     } catch (e) {
       if (e instanceof ApiError) message.error(e.message);
@@ -120,6 +129,7 @@ export default function MasterDataPage() {
     try {
       await api(`/masterdata/admin/${entity}/${row._id}/active`, { method: 'PUT', body: { active: !row._active } });
       message.success(t('common.saved'));
+      invalidateMasterdata();
       await reload();
     } catch (e) {
       message.error((e as ApiError).message);
@@ -134,6 +144,7 @@ export default function MasterDataPage() {
         try {
           await api(`/masterdata/admin/${entity}/${row._id}`, { method: 'DELETE' });
           message.success(t('common.deleted'));
+          invalidateMasterdata();
           await reload();
         } catch (e) {
           // 被单据引用时后端提示"建议停用"
@@ -200,6 +211,22 @@ export default function MasterDataPage() {
     }
   };
 
+  /** ref 字段显示:项目 / 往来单位按主数据缓存取名称,币种显示代码,固定资产取卡片 */
+  const refText = (f: FieldDef, v: unknown) => {
+    if (f.ref === 'currency') return String(v);
+    if (f.ref === 'fixedAsset') { const a = assets?.find((x) => x.id === v); return a ? `${a.code} ${pickName(a)}` : String(v); }
+    return refLabel(md, f.ref, v) || String(v);
+  };
+
+  /** ref 字段的下拉选项 */
+  const refOpts = (f: FieldDef) => {
+    const label = (x: { code?: string; nameZh: string; nameEn: string }) => `${x.code ? `${x.code} ` : ''}${pickName(x)}`;
+    if (f.ref === 'project') return (md?.projects ?? []).map((x) => ({ value: x.id, label: label(x) }));
+    if (f.ref === 'partner') return (md?.partners ?? []).filter((x) => !f.refFilter?.kind || x.kinds.includes(f.refFilter.kind)).map((x) => ({ value: x.id, label: label(x) }));
+    if (f.ref === 'currency') return (md?.currencies ?? []).map((x) => ({ value: x.code, label: `${x.code}-${pickName(x)}` }));
+    return (assets ?? []).map((x) => ({ value: x.id, label: label(x) }));
+  };
+
   /** 列渲染:select/multiselect 显示选项标签,boolean 显示 是/否 */
   const renderCell = (f: FieldDef, v: unknown) => {
     if (v === null || v === undefined || v === '') return '-';
@@ -208,6 +235,7 @@ export default function MasterDataPage() {
     if (f.type === 'select') return label(v);
     if (f.type === 'multiselect') return Array.isArray(v) ? v.map((x) => <Tag key={String(x)}>{label(x)}</Tag>) : String(v);
     if (f.type === 'date') return String(v).slice(0, 10);
+    if (f.type === 'ref') return refText(f, v);
     return String(v);
   };
 
@@ -244,6 +272,7 @@ export default function MasterDataPage() {
       case 'select': return <Select allowClear options={opts} disabled={disabled} />;
       case 'multiselect': return <Select mode="multiple" allowClear options={opts} disabled={disabled} />;
       case 'date': return <Input type="date" disabled={disabled} />;
+      case 'ref': return <Select allowClear showSearch optionFilterProp="label" options={refOpts(f)} disabled={disabled} />;
       default: return <Input disabled={disabled} placeholder={f.autoCodeHint ? t('fin.autoCodeHint') : undefined} />;
     }
   };

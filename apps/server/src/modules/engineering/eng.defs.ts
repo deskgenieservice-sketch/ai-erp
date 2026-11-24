@@ -24,6 +24,7 @@ import { ATT, BID_RESULT_STAGE, contractAttachments, INSPECT_STAGE, ISSUE_STAGE,
 import { withContractNature } from '../docengine/contract-kit';
 import { assertProjectActive, assignContractCode, CONTRACT_CODE_FIELD } from './contract-code';
 import { SITE_DEFS } from './site.defs';
+import { RESOURCE_DEFS } from './resources.defs';
 import { businessPlan } from './bizplan.defs';
 import { assertNotSettled, CLOSEOUT_DEFS, CloseKind } from './closeout.defs';
 import { parsePreds, summaryCodes } from './gantt-io';
@@ -1000,4 +1001,4 @@ export const progressReport: DocDef = {
   launchGroup: ENG_GROUP,
 };
 
-export const ENG_DEFS = [projectSetup, bid, mainContract, variationOrder, ownerMeasurement, subContract, subVariation, subSettlement, materialPlan, materialIssue, materialReturn, schedulePlan, progressReport, businessPlan, ...SITE_DEFS, ...CLOSEOUT_DEFS];
+export const ENG_DEFS = [projectSetup, bid, mainContract, variationOrder, ownerMeasurement, subContract, subVariation, subSettlement, materialPlan, materialIssue, materialReturn, schedulePlan, progressReport, businessPlan, ...SITE_DEFS, ...CLOSEOUT_DEFS, ...RESOURCE_DEFS];

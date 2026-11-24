@@ -16,12 +16,17 @@ export interface PositionLite extends Named { id: string; code: string; deptId: 
 export interface Partner extends Named { id: string; code: string; kinds: string[]; country: string | null; bankName?: string | null; bankAccount?: string | null; riskLevel?: string | null }
 export interface ItemLite extends Named { id: string; code: string; spec: string | null; uom: string; hsCode: string | null; salesTaxCode?: string | null; purchaseTaxCode?: string | null }
 export interface Warehouse extends Named { id: string; code: string; location: string | null }
+/** 劳务班组(单据引用 ref:'laborTeam') */
+export interface LaborTeamLite extends Named { id: string; code: string; projectId: string | null; partnerId: string | null; dailyRate: string; currency: string }
+/** 机械设备(单据引用 ref:'equipment') */
+export interface EquipmentLite extends Named { id: string; code: string; model: string | null; ownership: 'own' | 'rented'; ownerPartnerId: string | null; rateUnit: string; rate: string; currency: string; projectId: string | null; status: string }
 export interface TaxCodeLite extends Named { id: string; code: string; jurisdiction: string; kind: string; rate: string; glAccountCode: string }
 export interface BankAccountLite extends Named { id: string; code: string; kind: 'bank' | 'cash'; bankName: string | null; accountNo: string | null; currency: string }
 
 export interface Masterdata {
   currencies: Currency[]; expenseAccounts: ExpenseAccount[]; projects: Project[]; orgs: Org[]; users: UserLite[];
   partners: Partner[]; positions: PositionLite[]; items: ItemLite[]; warehouses: Warehouse[]; bankAccounts: BankAccountLite[]; taxCodes: TaxCodeLite[];
+  laborTeams: LaborTeamLite[]; equipments: EquipmentLite[];
 }
 
 let cache: Promise<Masterdata> | null = null;
@@ -39,7 +44,9 @@ function load(): Promise<Masterdata> {
     api<Warehouse[]>('/masterdata/warehouses'),
     api<BankAccountLite[]>('/masterdata/bank-accounts'),
     api<TaxCodeLite[]>('/masterdata/tax-codes'),
-  ]).then(([currencies, expenseAccounts, projects, orgs, users, partners, positions, items, warehouses, bankAccounts, taxCodes]) => ({ currencies, expenseAccounts, projects, orgs, users, partners, positions, items, warehouses, bankAccounts, taxCodes }))
+    api<LaborTeamLite[]>('/masterdata/labor-teams'),
+    api<EquipmentLite[]>('/masterdata/equipments'),
+  ]).then(([currencies, expenseAccounts, projects, orgs, users, partners, positions, items, warehouses, bankAccounts, taxCodes, laborTeams, equipments]) => ({ currencies, expenseAccounts, projects, orgs, users, partners, positions, items, warehouses, bankAccounts, taxCodes, laborTeams, equipments }))
     .catch((e) => { cache = null; throw e; });
   return cache;
 }
@@ -65,6 +72,8 @@ export function refLabel(md: Masterdata | undefined, ref: string | undefined, id
     case 'item': return named(find(md.items));
     case 'project': return named(find(md.projects));
     case 'warehouse': return named(find(md.warehouses));
+    case 'laborTeam': return named(find(md.laborTeams));
+    case 'equipment': return named(find(md.equipments));
     case 'expenseAccount': { const a = md.expenseAccounts.find((x) => x.code === key); return a ? `${a.code} ${pickName(a)}` : key; }
     case 'taxCode': { const c = md.taxCodes.find((x) => x.code === key); return c ? `${c.code} ${pickName(c)}` : key; }
     case 'bankAccount': { const b = find(md.bankAccounts); return b ? `${named(b)} · ${b.currency}` : key; }

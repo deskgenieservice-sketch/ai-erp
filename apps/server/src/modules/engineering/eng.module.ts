@@ -144,6 +144,12 @@ class EngController {
       this.prisma.schedulePlan.findMany({ where: { projectId: { in: ids }, isActive: true }, include: { lines: true } }),
       this.prisma.materialReturn.groupBy({ by: ['projectId'], where: approved, _sum: { baseAmount: true } }),
     ]);
+    // 劳务用工(本位币)与租赁设备费(只算租赁部分:自有设备不出凭证,口径与总账一致)
+    const [labor, rentRows] = await Promise.all([
+      this.prisma.laborTimesheet.groupBy({ by: ['projectId'], where: approved, _sum: { baseAmount: true } }),
+      this.prisma.equipmentUsage.findMany({ where: approved, select: { projectId: true, rentAmount: true, rate: true } }),
+    ]);
+    const rentOf = (id: string) => rentRows.filter((r) => r.projectId === id).reduce((t, r) => t + num(r.rentAmount) * num(r.rate), 0);
     // 收付款通过来源单据归到项目
     const [receipts, payments] = await Promise.all([
       this.prisma.fundBill.findMany({ where: { docType: 'receipt', status: 'approved', sourceType: 'owner_measurement', sourceId: { in: omRows.map((r) => r.id) } }, select: { sourceId: true, baseAmount: true } }),
@@ -163,12 +169,14 @@ class EngController {
       // 材料成本 = 领料 − 退料
       const material = sumBy(mi, p.id) - sumBy(mr, p.id);
       const exp = sumBy(expense, p.id);
-      const cost = subSettled + material + exp;
+      const laborCost = sumBy(labor, p.id);
+      const equipmentCost = Math.round(rentOf(p.id) * 100) / 100;
+      const cost = subSettled + material + exp + laborCost + equipmentCost;
       const plan = plans.find((x) => x.projectId === p.id);
       return {
         id: p.id, code: p.code, nameZh: p.nameZh, nameEn: p.nameEn, country: p.country, status: p.status,
         contract, measured, received: sumFund(receipts, omRows, p.id),
-        subSettled, subPaid: sumFund(payments, ssRows, p.id), purchase, material, expense: exp, cost,
+        subSettled, subPaid: sumFund(payments, ssRows, p.id), purchase, material, expense: exp, labor: laborCost, equipment: equipmentCost, cost,
         schedule: plan ? { planId: plan.id, planned: plannedPct(plan.lines, new Date()), actual: num(plan.actualPct), planEnd: plan.planEnd } : null,
         targetCost: p.targetCost === null ? null : num(p.targetCost),
         margin: measured - cost,
@@ -443,6 +451,42 @@ class EngController {
   }
 
   /**
+   * 设备台账(按月):每台设备一行——自有 / 租赁、当前项目、状态、本期使用量(按计价单位)、本期费用(本位币,含自有设备内部核算)、
+   * 使用天数(有使用记录的日期数)与闲置天数(本期天数 − 使用天数)。只统计已审批的使用记录;停用的设备仅在本期有使用时列出
+   */
+  @Get('equipment-ledger')
+  async equipmentLedger(@CurrentUser() u: AuthUser, @Query(new ZodPipe(z.object({ period: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/) }))) q: { period: string }) {
+    if (!hasPerm(u, 'masterdata:view') && !hasPerm(u, 'eng:tb:view')) throw new BizException('common.forbidden', 403);
+    const [y, m] = q.period.split('-').map(Number);
+    const start = new Date(Date.UTC(y, m - 1, 1));
+    const end = new Date(Date.UTC(y, m, 1));
+    const days = Math.round((end.getTime() - start.getTime()) / 864e5);
+    const lines = await this.prisma.equipmentUsageLine.findMany({
+      where: { useDate: { gte: start, lt: end }, doc: { status: 'approved' } },
+      select: { equipmentId: true, useDate: true, qty: true, amount: true, doc: { select: { rate: true } } },
+    });
+    const used = new Map<string, { qty: number; amount: number; dates: Set<string> }>();
+    for (const l of lines) {
+      const x = used.get(l.equipmentId) ?? { qty: 0, amount: 0, dates: new Set<string>() };
+      x.qty += num(l.qty);
+      x.amount += num(l.amount) * num(l.doc.rate);
+      x.dates.add(l.useDate.toISOString().slice(0, 10));
+      used.set(l.equipmentId, x);
+    }
+    const equipments = await this.prisma.equipment.findMany({ where: { OR: [{ isActive: true }, { id: { in: [...used.keys()] } }] }, orderBy: { code: 'asc' } });
+    const round = (v: number) => Math.round(v * 100) / 100;
+    const rows = equipments.map((e) => {
+      const x = used.get(e.id);
+      const usedDays = x?.dates.size ?? 0;
+      return {
+        id: e.id, code: e.code, nameZh: e.nameZh, nameEn: e.nameEn, model: e.model, ownership: e.ownership, projectId: e.projectId, status: e.status, isActive: e.isActive,
+        rateUnit: e.rateUnit, qty: Math.round((x?.qty ?? 0) * 1000) / 1000, amount: round(x?.amount ?? 0), usedDays, idleDays: days - usedDays,
+      };
+    });
+    return { period: q.period, days, rows, totals: { amount: round(rows.reduce((s, r) => s + r.amount, 0)), usedDays: rows.reduce((s, r) => s + r.usedDays, 0), idleDays: rows.reduce((s, r) => s + r.idleDays, 0) } };
+  }
+
+  /**
    * 成本预算执行:项目当前预算(已审批、isActive)按成本项对比总账实际(项目维度,已审核 / 已过账凭证,借 − 贷,本位币)
    * 「已承诺未发生」参考列只对 5401.01 分包成本:已审批分包合同额 − 已审批对下结算(本位币,不小于 0)
    */
@@ -492,6 +536,10 @@ class EngController {
       this.prisma.expenseClaimLine.findMany({ where: { projectId: id, claim: { status: 'approved' } }, select: { baseAmount: true, claim: { select: { docDate: true } } } }),
       this.prisma.materialReturn.findMany({ where: approved, select: { docDate: true, baseAmount: true } }),
     ]);
+    const [labor, rent] = await Promise.all([
+      this.prisma.laborTimesheet.findMany({ where: approved, select: { docDate: true, baseAmount: true } }),
+      this.prisma.equipmentUsage.findMany({ where: approved, select: { docDate: true, rentAmount: true, rate: true } }),
+    ]);
     const months = new Map<string, { measured: number; cost: number }>();
     const add = (d: Date, field: 'measured' | 'cost', v: Prisma.Decimal) => {
       const m = d.toISOString().slice(0, 7);
@@ -503,6 +551,8 @@ class EngController {
     [...ss, ...mi].forEach((r) => add(r.docDate, 'cost', r.baseAmount));
     claims.forEach((r) => add(r.claim.docDate, 'cost', r.baseAmount));
     mr.forEach((r) => add(r.docDate, 'cost', r.baseAmount.neg()));
+    labor.forEach((r) => add(r.docDate, 'cost', r.baseAmount));
+    rent.forEach((r) => add(r.docDate, 'cost', r.rentAmount.mul(r.rate).toDecimalPlaces(2)));
     return [...months.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([month, v]) => ({ month, ...v }));
   }
 }
