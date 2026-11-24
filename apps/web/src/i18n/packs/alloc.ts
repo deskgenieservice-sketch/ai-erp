@@ -10,6 +10,7 @@ const pack = {
       overBudget: '本次报销超出已批预算 {{over}},提交会被拦下;请先办理补充申请,批复后再提交',
       claimed: '这次出差已有报销单 {{claim}}(一次出差只能报销一次),本单无法提交',
       closed: '这次出差已报销闭合',
+      needProject: '所选科目按项目核算,须选择项目',
     },
   },
   'en-US': {
@@ -22,6 +23,7 @@ const pack = {
       overBudget: 'This claim exceeds the approved budget by {{over}} and will be blocked; file a supplementary request first',
       claimed: 'This trip already has claim {{claim}} (one claim per trip); this claim cannot be submitted',
       closed: 'This trip has been claimed and closed',
+      needProject: 'The selected account is tracked by project; choose a project',
     },
   },
 };

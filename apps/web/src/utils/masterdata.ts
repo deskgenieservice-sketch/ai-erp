@@ -49,6 +49,11 @@ export function invalidateMasterdata() {
   cache = null;
 }
 
+/** 费用科目按项目核算(如合同履约成本各明细):单据上须选项目,提交时后端同样校验 */
+export function accountNeedsProject(md: Masterdata | undefined, code: string | null | undefined): boolean {
+  return !!code && !!md?.expenseAccounts.find((a) => a.code === code)?.auxProject;
+}
+
 /** 引用字段 id → 显示名 */
 export function refLabel(md: Masterdata | undefined, ref: string | undefined, id: unknown): string {
   if (!md || !ref || !id) return '';

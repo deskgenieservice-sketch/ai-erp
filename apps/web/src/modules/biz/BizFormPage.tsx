@@ -34,7 +34,7 @@ import { OpinionBar } from '../../components/OpinionBar';
 import type { WfHistory } from '../../components/wf';
 import { useLeaveGuard, useTabs, useTabTitle } from '../../layout/tabs';
 import { money, pickName } from '../../utils/format';
-import { Masterdata, refLabel, useFxRates, useMasterdata, userLabel } from '../../utils/masterdata';
+import { accountNeedsProject, Masterdata, refLabel, useFxRates, useMasterdata, userLabel } from '../../utils/masterdata';
 import { useApi } from '../../utils/useApi';
 import { useAuth } from '../../auth/AuthProvider';
 import { PartnerRiskNote } from '../../components/PartnerRisk';
@@ -85,6 +85,17 @@ function WhenShown({ form, f, children }: { form: FormInstance; f: FieldMeta; ch
 function WatchedPartnerRisk({ form, name, md }: { form: FormInstance; name: string; md?: Masterdata }) {
   const v = Form.useWatch(name, form);
   return <PartnerRiskNote partnerId={v as string | undefined} md={md} />;
+}
+
+/**
+ * 表头项目字段:同表单所选费用科目按项目核算(如合同履约成本各明细)而项目未填时标红提示。
+ * 只提示不拦保存(草稿可不填),提交时后端校验;业务支付只有「费用」类按所选科目记账,预付 / 税款不提示
+ */
+function WatchNeedProject({ form, md, children }: { form: FormInstance; md?: Masterdata; children: (need: boolean) => ReactNode }) {
+  const account = Form.useWatch('accountCode', form) as string | undefined;
+  const project = Form.useWatch('projectId', form) as string | undefined;
+  const payType = Form.useWatch('payType', form) as string | undefined;
+  return <>{children(!project && (payType === undefined || payType === 'expense') && accountNeedsProject(md, account))}</>;
 }
 
 /** 提交前把当前不显示的字段(showWhen 不成立)置 null */
@@ -670,15 +681,21 @@ export default function BizFormPage() {
     }
     const aiState = aiMarks.header[f.key]; // undefined 未经 AI 填写;false 待核对;true 已核对
     const risk = f.type === 'ref' && f.ref === 'partner' ? <WatchedPartnerRisk form={form} name={f.key} md={md} /> : null;
+    const item = (needProject = false) => (
+      <Form.Item
+        name={f.key} label={label} rules={(f.required || f.requiredWhenShown) && !f.readonly ? [{ required: true, message: t('common.required') }] : undefined}
+        className={aiState === undefined ? undefined : aiState ? 'erp-ai-confirmed' : 'erp-ai-filled'}
+        validateStatus={needProject ? 'error' : undefined} help={needProject ? t('alloc.needProject') : undefined}
+        extra={risk || aiState !== undefined ? <>{risk}{aiState !== undefined && <AiCheck checked={aiState} onChange={(v) => setAiMarks((m) => ({ ...m, header: { ...m.header, [f.key]: v } }))} />}</> : undefined}
+      >
+        <FieldInput f={{ ...f, readonly: f.readonly || access === 'readonly' }} md={md} ownDeptIds={f.key === 'deptId' ? me?.deptIds : undefined} />
+      </Form.Item>
+    );
+    // 表头同时有可见的费用科目与项目时(如业务支付),项目按所选科目提示必填
+    const watchProject = editing && f.key === 'projectId' && allFields.some((x) => x.key === 'accountCode' && !x.hidden);
     return (
       <Col key={f.key} {...span}>
-        <Form.Item
-          name={f.key} label={label} rules={(f.required || f.requiredWhenShown) && !f.readonly ? [{ required: true, message: t('common.required') }] : undefined}
-          className={aiState === undefined ? undefined : aiState ? 'erp-ai-confirmed' : 'erp-ai-filled'}
-          extra={risk || aiState !== undefined ? <>{risk}{aiState !== undefined && <AiCheck checked={aiState} onChange={(v) => setAiMarks((m) => ({ ...m, header: { ...m.header, [f.key]: v } }))} />}</> : undefined}
-        >
-          <FieldInput f={{ ...f, readonly: f.readonly || access === 'readonly' }} md={md} ownDeptIds={f.key === 'deptId' ? me?.deptIds : undefined} />
-        </Form.Item>
+        {watchProject ? <WatchNeedProject form={form} md={md}>{item}</WatchNeedProject> : item()}
       </Col>
     );
   };
@@ -818,7 +835,7 @@ export default function BizFormPage() {
 
       {/* 一张单据一整页:表单(含明细与明细附件)→ 附件 → 审批记录;修改记录 / 沟通 / 关联单据放在最底部 */}
       <div className="mt-2">
-      <Form form={form} disabled={!editing} onValuesChange={(changed) => { dirtyRef.current = true; autoDays(Object.keys(changed)); setAiMarks((m) => confirmHeaderKeys(m, Object.keys(changed))); setComputeTick((n) => n + 1); }} labelCol={{ flex: '118px' }} labelAlign="left" labelWrap colon={false} className="erp-doc-form">
+      <Form form={form} disabled={!editing} onValuesChange={(changed) => { dirtyRef.current = true; autoDays(Object.keys(changed)); setAiMarks((m) => confirmHeaderKeys(m, Object.keys(changed))); setComputeTick((n) => n + 1); }} labelCol={{ flex: '118px' }} labelWrap colon={false} className="erp-doc-form">
         {mainSections.map((s) => (
           <DocSection key={s.key} title={pickName({ nameZh: s.titleZh, nameEn: s.titleEn })}>
             <Row gutter={16}>

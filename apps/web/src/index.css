@@ -28,6 +28,9 @@ body {
 }
 .erp-doc-form .ant-form-item { margin-bottom: 12px; }
 .erp-doc-form .ant-form-item-label > label { color: #555; }
+/* 单据表头的数字 / 金额框与同列其他输入框同宽,右边缘对齐(antd InputNumber 默认不撑满) */
+.erp-doc-form .ant-form-item-control-input-content > .ant-input-number,
+.erp-doc-form .ant-form-item-control-input-content > .ant-input-number-group-wrapper { width: 100%; }
 .erp-lines .ant-table-summary td { color: #fa541c; font-weight: 500; background: #fff8f0 !important; }
 
 /* —— 应用磁贴(工作台/业务发起)—— */

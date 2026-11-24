@@ -31,7 +31,7 @@ import { useLeaveGuard, useTabs, useTabTitle } from '../../layout/tabs';
 import { useTheme } from '../../theme/ThemeProvider';
 import { money, pickName } from '../../utils/format';
 import { expenseAccountItems, projectItems } from '../../utils/catalog';
-import { useFxRates, useMasterdata, userLabel } from '../../utils/masterdata';
+import { accountNeedsProject, useFxRates, useMasterdata, userLabel } from '../../utils/masterdata';
 
 const DOC_TYPE = 'expense_claim';
 
@@ -317,7 +317,7 @@ export default function ExpenseFormPage() {
       render: (v, r) => ro ? pickName(md.projects.find((p) => p.id === v))
         // 科目按项目核算(如合同履约成本各明细)时项目必填:先标红提示,提交时由后端拦截(草稿可不填)
         : <CatalogPicker size="small" title={t('catalog.project')} items={projectItems(md)} value={v ?? null}
-          status={!v && md.expenseAccounts.find((s) => s.code === r.accountCode)?.auxProject ? 'error' : undefined}
+          status={!v && accountNeedsProject(md, r.accountCode) ? 'error' : undefined}
           onChange={(x) => patchLine(r.key, { projectId: x })} />,
     },
     {

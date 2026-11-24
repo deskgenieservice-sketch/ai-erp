@@ -9,7 +9,7 @@ import { CatalogItem, CatalogPicker } from '../../components/CatalogPicker';
 import i18n from '../../i18n';
 import { expenseAccountItems, projectItems } from '../../utils/catalog';
 import { money } from '../../utils/format';
-import type { Masterdata } from '../../utils/masterdata';
+import { accountNeedsProject, type Masterdata } from '../../utils/masterdata';
 import { useApi } from '../../utils/useApi';
 
 export interface AllocRow { projectId: string | null; accountCode: string | null; amount: number; remark: string | null }
@@ -93,7 +93,8 @@ export function TravelAllocations({ value, onChange, editing, total, currency, m
           {
             title: t('alloc.project'), width: 280,
             render: (_, r) => (editing
-              ? <CatalogPicker items={projectItems(md)} title={i18n.t('catalog.project')} value={r.projectId} onChange={(v) => set(r._i, { projectId: v ?? null })} size="small" />
+              ? <CatalogPicker items={projectItems(md)} title={i18n.t('catalog.project')} value={r.projectId} onChange={(v) => set(r._i, { projectId: v ?? null })} size="small"
+                status={!r.projectId && accountNeedsProject(md, r.accountCode) ? 'error' : undefined} />
               : labelOf(projectItems(md), r.projectId)),
           },
           {
