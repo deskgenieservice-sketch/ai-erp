@@ -148,3 +148,25 @@ export async function setPlanned(db: Db, a: Omit<AllocInput, 'qty'> & { qty: Pri
     });
   }
 }
+
+/**
+ * 出库并优先从指定入库行的批次扣(采购退货:退哪一批就扣哪一批);该批次不够时,不足部分按先进先出扣其他批次。
+ * 批次不够(有期初等非入库单来源的库存)时,不足部分不记批次(账面库存由调用方校验)
+ */
+export async function allocateFromReceiptLine(db: Db, a: AllocInput, receiptLineId: string) {
+  const batches = await batchesOf(db, a.warehouseId, a.itemId, a.outDocId);
+  const ordered = [...batches.filter((b) => b.receiptLineId === receiptLineId), ...batches.filter((b) => b.receiptLineId !== receiptLineId)];
+  let left = a.qty;
+  for (const b of ordered) {
+    if (left.lte(0)) break;
+    if (b.remaining.lte(0)) continue;
+    const q = Prisma.Decimal.min(left, b.remaining);
+    await db.stockBatchAlloc.create({
+      data: {
+        receiptLineId: b.receiptLineId, receiptId: b.receiptId, receiptNo: b.receiptNo, itemId: a.itemId, warehouseId: a.warehouseId,
+        outDocType: a.outDocType, outDocId: a.outDocId, outDocNo: a.outDocNo, outLineId: a.outLineId, qty: q,
+      },
+    });
+    left = left.sub(q);
+  }
+}

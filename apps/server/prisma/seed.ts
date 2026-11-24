@@ -30,7 +30,7 @@ const HR_DOCS_ALL = ['hr:onboard', 'hr:transfer', 'hr:resign'].flatMap((p) => [`
 const FIN_ALL = ['finance:voucher:view', 'finance:voucher:manage', 'finance:settings', 'finance:cashier', 'finance:asset:view', 'finance:asset:create'];
 // 发票登记:业务员可登记销项 / 进项发票(财务审核),领导只看
 const INVOICE_ALL = ['finance:invoice:view', 'finance:invoice:create'];
-const TRADE_DOCS = ['qt', 'sc', 'pq', 'rq', 'po', 'gr', 'dn', 'receipt', 'payment'];
+const TRADE_DOCS = ['qt', 'sc', 'pq', 'rq', 'po', 'gr', 'dn', 'sr', 'pt', 'pd', 'tr', 'lc', 'receipt', 'payment'];
 const TRADE_VIEW = [...TRADE_DOCS.map((d) => `trade:${d}:view`), 'trade:stock:view'];
 const TRADE_ALL = [...TRADE_VIEW, ...TRADE_DOCS.map((d) => `trade:${d}:create`)];
 const ENG_DOCS = ['ps', 'bid', 'mc', 'vo', 'om', 'sub', 'svo', 'ss', 'mp', 'mi', 'mr', 'sp', 'pr', 'cl', 'qi', 'si', 'bp'];
@@ -47,6 +47,8 @@ const KEEPER_FIELDS = Object.fromEntries([
   ...['goods_receipt', 'delivery_note'].flatMap((d) => ['price', 'amount', 'totalAmount', 'baseAmount'].map((f) => [`${d}.${f}`, 'hidden'])),
   ['stock.avgCost', 'hidden'], ['stock.amount', 'hidden'],
   ...['material_issue', 'material_return'].flatMap((d) => ['price', 'amount', 'totalAmount', 'baseAmount'].map((f) => [`${d}.${f}`, 'hidden'])),
+  // 退货 / 盘点 / 调拨 / 到岸费用:同样看不到价格金额与成本类列
+  ...['sales_return', 'purchase_return', 'stock_count', 'stock_transfer', 'landed_cost'].flatMap((d) => ['price', 'amount', 'totalAmount', 'baseAmount', 'netAmount', 'taxAmount', 'goodsValue', 'allocAmount', 'unitCost', 'diffAmount', 'gainAmount', 'lossAmount'].map((f) => [`${d}.${f}`, 'hidden'])),
 ]);
 const ROLES = [
   { code: 'super_admin', nameZh: '超级管理员', nameEn: 'Super Administrator', description: '仅用于演示与初始化,生产环境应停用', permissions: ['*'], dataScope: 'all', sort: 0 },
@@ -67,7 +69,7 @@ const ROLES = [
     dataScopes: Object.fromEntries([...ENG_DOC_TYPES, 'purchase_requisition', 'goods_receipt'].map((d) => [d, 'project'])), sort: 16,
   },
   { code: 'trade_staff', nameZh: '贸易业务员', nameEn: 'Trade Staff', description: '报价、销售合同、采购、出入库、收付款全流程', permissions: [...TRADE_ALL, ...MARKET_ALL, ...INVOICE_ALL, 'masterdata:view'], dataScope: 'self', sort: 14 },
-  { code: 'warehouse_keeper', nameZh: '库管员', nameEn: 'Warehouse Keeper', description: '出入库、工程领料发料确认与库存查询;看不到价格金额(字段权限)', permissions: ['trade:gr:view', 'trade:gr:create', 'trade:dn:view', 'trade:dn:create', 'trade:stock:view', 'eng:mi:view', 'eng:mr:view'], dataScope: 'dept', dataScopes: { material_issue: 'all', material_return: 'all' }, fieldPerms: KEEPER_FIELDS, sort: 15 },
+  { code: 'warehouse_keeper', nameZh: '库管员', nameEn: 'Warehouse Keeper', description: '出入库、工程领料发料确认与库存查询;看不到价格金额(字段权限)', permissions: ['trade:gr:view', 'trade:gr:create', 'trade:dn:view', 'trade:dn:create', 'trade:sr:view', 'trade:pt:view', 'trade:pd:view', 'trade:pd:create', 'trade:tr:view', 'trade:tr:create', 'trade:stock:view', 'eng:mi:view', 'eng:mr:view'], dataScope: 'dept', dataScopes: { material_issue: 'all', material_return: 'all' }, fieldPerms: KEEPER_FIELDS, sort: 15 },
 ];
 
 // ---------------- 人员 ----------------
@@ -263,6 +265,11 @@ async function seedRest(org: Record<string, string>, uid: Record<string, string>
     ['purchase_order', '采购订单审批', 'Purchase Order Approval', [leader, fin, ceo(500_000)]],
     ['goods_receipt', '入库审批', 'Goods Receipt Approval', [leader]],
     ['delivery_note', '发货审批', 'Delivery Approval', [leader]],
+    ['sales_return', '销售退货审批', 'Sales Return Approval', [leader, { key: 'keeper', nameZh: '库管员收货确认', nameEn: 'Warehouse Receipt', assignee: { type: 'role', value: 'warehouse_keeper', mode: 'any' } }]],
+    ['purchase_return', '采购退货审批', 'Purchase Return Approval', [leader, { key: 'keeper', nameZh: '库管员出库确认', nameEn: 'Warehouse Issue', assignee: { type: 'role', value: 'warehouse_keeper', mode: 'any' } }]],
+    ['stock_count', '盘点审批', 'Stock Count Approval', [leader, fin]],
+    ['stock_transfer', '调拨审批', 'Stock Transfer Approval', [leader, { key: 'keeper', nameZh: '库管员确认', nameEn: 'Warehouse Confirmation', assignee: { type: 'role', value: 'warehouse_keeper', mode: 'any' } }]],
+    ['landed_cost', '到岸费用分摊审批', 'Landed Cost Approval', [leader, fin]],
     ['receipt', '收款确认', 'Receipt Confirmation', [fin]],
     ['payment', '付款审批', 'Payment Approval', [leader, fin, ceo(200_000)]],
     ['project_setup', '项目立项审批', 'Project Initiation Approval', [leader, ceo(0)]],
@@ -390,6 +397,7 @@ async function seedFinance() {
     ['1221', '其他应收款', 'Other receivables', 'asset', 'debit', false, ''],
     ['1221.01', '其他应收款-员工借款', 'Employee advances', 'asset', 'debit', true, 'e'],
     ['1405', '库存商品', 'Inventory', 'asset', 'debit', true, 'p'],
+    ['1901', '待处理财产损溢', 'Pending asset gains and losses', 'asset', 'debit', true, ''],
     ['1199', '内部往来', 'Inter-unit current account', 'asset', 'debit', true, 'p'],
     ['2202', '应付账款', 'Accounts payable', 'liability', 'credit', false, ''],
     ['2202.01', '应付账款-货款及分包款', 'AP - trade & subcontract', 'liability', 'credit', true, 'pbc'],

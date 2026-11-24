@@ -146,6 +146,11 @@ const TRADE_DOCS = [
   { code: 'purchase_order', perm: 'trade:po' },
   { code: 'goods_receipt', perm: 'trade:gr' },
   { code: 'delivery_note', perm: 'trade:dn' },
+  { code: 'sales_return', perm: 'trade:sr' },
+  { code: 'purchase_return', perm: 'trade:pt' },
+  { code: 'stock_count', perm: 'trade:pd' },
+  { code: 'stock_transfer', perm: 'trade:tr' },
+  { code: 'landed_cost', perm: 'trade:lc' },
   { code: 'receipt', perm: 'trade:receipt' },
   { code: 'payment', perm: 'trade:payment' },
 ];

@@ -94,7 +94,7 @@ Default payment approval: Department Head → Finance, plus General Manager abov
 
 ## Inventory
 
-"Business → Supply Chain → Inventory" shows the on-hand quantity, average cost and stock value per item and warehouse. Click "Moves" to see every stock movement (with unit cost and amount) and jump to its document. Inventory is only changed by approved goods receipts and delivery notes; it cannot be edited manually.
+"Business → Supply Chain → Inventory" shows the on-hand quantity, average cost and stock value per item and warehouse. Click "Moves" to see every stock movement (with unit cost and amount) and jump to its document. Inventory is only changed by approved goods receipts, delivery notes, returns, stock counts, transfers and landed cost allocations; it cannot be edited manually.
 
 **Costing (moving weighted average)**, calculated separately for each item and warehouse:
 
@@ -103,6 +103,42 @@ Default payment approval: Department Head → Finance, plus General Manager abov
 - Example: receive 10 t @100, then 10 t @130 → average 115; deliver 4 t → cost 460, and the remaining 16 t stay at 115.
 - The voucher generated on delivery approval also transfers the cost (Dr Cost of sales, Cr Inventory).
 - Warehouse keepers see quantities only, not costs or values (adjustable under the role's field permissions, "Stock Ledger").
+
+## Returns, stock counts, transfers and landed costs
+
+These documents close the loop between inventory, receivables and payables. They are approved like goods receipts and delivery notes and post on approval. Sales Return sits under "International Trade"; the others are under "Supply Chain".
+
+**Sales Return** (prefix SR, trading only)
+- Create it only from an approved delivery note ("Create Sales Return"); customer, items, prices and tax codes come from the source and cannot be changed; a reason is required;
+- Quantity cannot exceed "shipped − already returned"; the return warehouse defaults to the shipping warehouse and can be changed;
+- Approval: department head → warehouse keeper receipt confirmation. On approval the goods go back into stock at **the cost they left at**, the delivery line's "Returned" and the sales contract line's "Shipped" are rolled back, and the original batches are restored;
+- Voucher: Dr Revenue - trading + output tax, Cr Accounts receivable (customer and contract CT); also Dr Inventory, Cr Cost of sales to reverse the cost.
+
+**Purchase Return** (prefix PT)
+- Create it only from an approved goods receipt ("Create Purchase Return"); goods leave from the original receiving warehouse, quantity cannot exceed "received − already returned", and the warehouse must have enough stock;
+- Approval: department head → warehouse keeper issue confirmation. On approval stock leaves at the **original receipt cost** (so the moving average of the remaining stock is unaffected), the receipt line's "Returned" is updated, the purchase order's "Received" is rolled back and the original batch is reduced;
+- Voucher: Dr Accounts payable (gross, supplier), Cr Inventory + input tax.
+
+**Stock Count** (prefix PD)
+- Pick a warehouse and enter the counted quantity per item (may be 0); on save the system fills book quantity, difference, unit cost and difference amount from current stock;
+- Approval: department head → finance review. **Differences are recalculated against the book quantity at the moment of approval** and written back to the lines, so movements during the count are not wiped out; gains are received at the unit cost (or the latest receipt price if there is no balance), shortages are issued at moving-average cost;
+- Voucher: gain Dr Inventory, Cr 1901 Pending asset gains and losses; shortage Dr 1901, Cr Inventory. Finance clears 1901 manually once the cause is known;
+- An item can appear only once per count; a shortage above 5% of book value is flagged red during review.
+
+**Stock Transfer** (prefix DB)
+- Choose the source and destination warehouses (must differ) and quantities; the source warehouse must have enough stock; the unit cost shown is for reference;
+- Approval: department head → warehouse keeper confirmation. On approval the source issues at moving-average cost and the destination receives the same amount. It is an internal move within one company, so **no voucher** is generated.
+
+**Landed Cost Allocation** (prefix LC)
+- Spreads freight, duty, clearance charges, insurance etc. over goods already received: create it from an approved goods receipt ("Create Landed Cost Allocation"), which brings in all its lines; enter the payee (forwarder / broker), cost type, allocation basis (by value / by quantity) and the cost amount (document currency, converted at the document rate; rounding goes to the last line);
+- Approval: department head → finance review. Where the item still has stock in the warehouse, the cost is added to inventory and the moving-average unit cost rises; where the **goods are already sold**, the line does not touch stock and goes straight to cost of sales ("To COGS" ticked);
+- Voucher: Dr Inventory / Cost of sales, Cr Accounts payable (payee). Input VAT on freight is not split out yet.
+
+## Customer credit limit
+
+- Enter a "Credit limit (base currency)" on the customer record (blank = no control; 0 = no credit sales allowed) together with credit days;
+- **Outstanding receivable = approved delivery notes − approved sales returns − approved receipts** (base currency). When a delivery note is submitted and "outstanding + this document" exceeds the limit, submission is rejected with the limit, outstanding and document amounts; the check runs again on final approval;
+- Sales contract and delivery note review panels show the credit usage. Collect payment first, or have finance raise the limit, then submit again.
 
 ## Print and Export
 

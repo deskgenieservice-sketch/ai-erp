@@ -49,6 +49,7 @@ export const DEFAULT_ACCOUNT_KEYS: Record<string, { code: string; nameZh: string
   otherPayable: { code: '2241.02', nameZh: '其他应付款-其他单位', nameEn: 'Other payables - third parties' },
   assetImpairment: { code: '1603', nameZh: '固定资产减值准备', nameEn: 'Impairment provision - PPE' },
   impairmentLoss: { code: '6701', nameZh: '资产减值损失', nameEn: 'Impairment losses' },
+  stockCountPending: { code: '1901', nameZh: '待处理财产损溢', nameEn: 'Pending asset gains and losses' },
   interUnit: { code: '1199', nameZh: '内部往来', nameEn: 'Inter-unit current account' },
   ...PAYROLL_ACCOUNT_KEYS,
 };
@@ -79,7 +80,7 @@ export interface FinanceSettings {
 export const DEFAULT_FINANCE_SETTINGS: FinanceSettings = {
   accounts: Object.fromEntries(Object.entries(DEFAULT_ACCOUNT_KEYS).map(([k, v]) => [k, v.code])),
   projectExpenseToContractCost: true,
-  enabledDocTypes: ['expense_claim', 'travel_claim', 'loan_bill', 'goods_receipt', 'delivery_note', 'receipt', 'payment', 'owner_measurement', 'sub_settlement', 'material_issue', 'material_return', 'payment_request', 'deposit_payment', 'fixed_asset', 'asset_change', 'payroll'],
+  enabledDocTypes: ['expense_claim', 'travel_claim', 'loan_bill', 'goods_receipt', 'delivery_note', 'receipt', 'payment', 'owner_measurement', 'sub_settlement', 'material_issue', 'material_return', 'sales_return', 'purchase_return', 'stock_count', 'landed_cost', 'payment_request', 'deposit_payment', 'fixed_asset', 'asset_change', 'payroll'],
   autoApprove: false,
   autoPush: false,
   connector: 'manual',
@@ -380,6 +381,99 @@ export const POSTING_RULES: Record<string, PostingRule> = {
       ctx.cr(`退料 ${m.reason}`, ctx.account('contractCostMaterial'), m.totalAmount, cur, aux),
     ];
     return { date: m.docDate, summary: `退料 ${m.reason}`, sourceNo: m.docNo, attachments: 0, groups: [{ projectId: m.projectId, lines }] };
+  },
+
+  /**
+   * 销售退货:借 主营业务收入-贸易(不含税)+ 销项税(红冲,按税码分行)  贷 应收账款(价税合计,客户 / 销售合同 CT)
+   *          同时冲回成本:借 库存商品  贷 主营业务成本(金额取本单库存流水合计,本位币)
+   */
+  sales_return: async (ctx, id) => {
+    const r = await ctx.db.salesReturn.findUnique({ where: { id }, include: { lines: true } });
+    if (!r) return null;
+    const dn = await ctx.db.deliveryNote.findUnique({ where: { id: r.deliveryId }, select: { contractId: true } });
+    const sc = await ctOf(ctx.db, 'salesContract', dn?.contractId);
+    const cur = { currency: r.currency, rate: r.rate };
+    const aux = { projectId: sc?.projectId ?? null, contractCode: sc?.contractCode ?? null };
+    const debits = [ctx.dr('销售退货 - 冲销收入', ctx.account('revenueTrade'), r.netAmount, cur, aux), ...(await taxLines(ctx, r.lines, cur, aux, 'dr', '销售退货 - 销项税'))];
+    const lines = [...debits, balancing(ctx.cr('销售退货 - 冲应收', ctx.account('ar'), r.totalAmount, cur, { ...aux, partnerId: r.customerId }), debits)];
+    const moved = await ctx.db.stockMove.aggregate({ where: { docType: 'sales_return', docId: r.id }, _sum: { amount: true } });
+    const cost = D(moved._sum.amount);
+    if (cost.gt(0)) {
+      const base = await ctx.db.currency.findFirst({ where: { isBase: true }, select: { code: true } });
+      const baseCur = { currency: base?.code ?? 'CNY', rate: 1 };
+      lines.push(ctx.dr('销售退货 - 冲回成本', ctx.account('inventory'), cost, baseCur, aux), ctx.cr('销售退货 - 冲回成本', ctx.account('costOfSales'), cost, baseCur, aux));
+    }
+    return { date: r.docDate, summary: `销售退货 ${r.docNo}`, sourceNo: r.docNo, attachments: 0, groups: [{ projectId: aux.projectId, lines }] };
+  },
+
+  /** 采购退货:借 应付账款(价税合计,供应商 / 采购合同 CT)  贷 库存商品(不含税)+ 进项税(冲销,按税码分行) */
+  purchase_return: async (ctx, id) => {
+    const r = await ctx.db.purchaseReturn.findUnique({ where: { id }, include: { lines: true } });
+    if (!r) return null;
+    const gr = await ctx.db.goodsReceipt.findUnique({ where: { id: r.receiptId }, select: { orderId: true } });
+    const po = await ctOf(ctx.db, 'purchaseOrder', gr?.orderId);
+    const cur = { currency: r.currency, rate: r.rate };
+    const aux = { projectId: po?.projectId ?? null, contractCode: po?.contractCode ?? null };
+    const credits = [ctx.cr('采购退货', ctx.account('inventory'), r.netAmount, cur, aux), ...(await taxLines(ctx, r.lines, cur, aux, 'cr', '采购退货 - 进项税'))];
+    const lines = [balancing(ctx.dr('采购退货 - 冲应付', ctx.account('ap'), r.totalAmount, cur, { ...aux, partnerId: r.supplierId }), credits), ...credits];
+    return { date: r.docDate, summary: `采购退货 ${r.docNo}`, sourceNo: r.docNo, attachments: 0, groups: [{ projectId: aux.projectId, lines }] };
+  },
+
+  /**
+   * 盘点:盘盈 借 库存商品  贷 待处理财产损溢;盘亏 借 待处理财产损溢  贷 库存商品(金额取本单库存流水,本位币)
+   * ponytail: 待处理财产损溢要等财务查明原因后手工转入营业外收支 / 管理费用,这里只做挂账
+   */
+  stock_count: async (ctx, id) => {
+    const c = await ctx.db.stockCount.findUnique({ where: { id } });
+    if (!c) return null;
+    const moves = await ctx.db.stockMove.findMany({ where: { docType: 'stock_count', docId: c.id }, select: { amount: true } });
+    const gain = moves.reduce((s, m) => (m.amount.gt(0) ? s.add(m.amount) : s), ZERO);
+    const loss = moves.reduce((s, m) => (m.amount.lt(0) ? s.add(m.amount.neg()) : s), ZERO);
+    const base = await ctx.db.currency.findFirst({ where: { isBase: true }, select: { code: true } });
+    const cur = { currency: base?.code ?? 'CNY', rate: 1 };
+    const aux = { projectId: c.projectId };
+    const lines: DraftLine[] = [];
+    if (gain.gt(0)) lines.push(ctx.dr('盘盈', ctx.account('inventory'), gain, cur, aux), ctx.cr('盘盈 - 待处理财产损溢', ctx.account('stockCountPending'), gain, cur, aux));
+    if (loss.gt(0)) lines.push(ctx.dr('盘亏 - 待处理财产损溢', ctx.account('stockCountPending'), loss, cur, aux), ctx.cr('盘亏', ctx.account('inventory'), loss, cur, aux));
+    if (!lines.length) return null;
+    return { date: c.docDate, summary: `库存盘点 ${c.docNo}`, sourceNo: c.docNo, attachments: 0, groups: [{ projectId: c.projectId, lines }] };
+  },
+
+  /**
+   * 到岸费用分摊:借 库存商品(未进销售成本部分)+ 主营业务成本(货已卖完部分)  贷 应付账款(费用方)
+   * 金额均为本位币(分摊时已按单据汇率折算);按来源入库单所属采购订单的项目 / 合同分组,应付带费用方
+   * ponytail: 运费进项税暂不拆,全部计入货物成本;按项目分组时应付按组拆开
+   */
+  landed_cost: async (ctx, id) => {
+    const c = await ctx.db.landedCost.findUnique({ where: { id }, include: { lines: true } });
+    if (!c) return null;
+    const base = await ctx.db.currency.findFirst({ where: { isBase: true }, select: { code: true } });
+    const baseCur = { currency: base?.code ?? 'CNY', rate: 1 };
+    const grs = await ctx.db.goodsReceipt.findMany({ where: { id: { in: [...new Set(c.lines.map((l) => l.receiptId))] } }, select: { id: true, orderId: true, projectId: true } });
+    const groups = new Map<string, { projectId: string | null; contractCode: string | null; inv: Prisma.Decimal; cogs: Prisma.Decimal }>();
+    for (const l of c.lines) {
+      const gr = grs.find((x) => x.id === l.receiptId);
+      const po = await ctOf(ctx.db, 'purchaseOrder', gr?.orderId);
+      const projectId = po?.projectId ?? gr?.projectId ?? null;
+      const contractCode = po?.contractCode ?? null;
+      const key = `${projectId}|${contractCode}`;
+      const g = groups.get(key) ?? { projectId, contractCode, inv: ZERO, cogs: ZERO };
+      if (l.toCogs) g.cogs = g.cogs.add(l.allocAmount);
+      else g.inv = g.inv.add(l.allocAmount);
+      groups.set(key, g);
+    }
+    const out: DraftGroup[] = [];
+    for (const g of groups.values()) {
+      const aux = { projectId: g.projectId, contractCode: g.contractCode };
+      const debits: DraftLine[] = [];
+      if (g.inv.gt(0)) debits.push(ctx.dr('到岸费用 - 计入库存成本', ctx.account('inventory'), g.inv, baseCur, aux));
+      if (g.cogs.gt(0)) debits.push(ctx.dr('到岸费用 - 货已售出,计入销售成本', ctx.account('costOfSales'), g.cogs, baseCur, aux));
+      if (!debits.length) continue;
+      const total = g.inv.add(g.cogs);
+      out.push({ projectId: g.projectId, lines: [...debits, balancing(ctx.cr('到岸费用 - 应付费用方', ctx.account('ap'), total, baseCur, { ...aux, partnerId: c.partnerId }), debits)] });
+    }
+    if (!out.length) return null;
+    return { date: c.docDate, summary: `到岸费用分摊 ${c.docNo}`, sourceNo: c.docNo, attachments: 0, groups: out };
   },
 
   /** 收款:借 银行存款  贷 应收账款(按来源归到项目与合同) */

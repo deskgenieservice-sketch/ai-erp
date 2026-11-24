@@ -16,8 +16,12 @@ import { STOCK_FIELD_RESOURCE, unitCostOf } from './stock-cost';
 import { TRADE_REVIEW } from './trade.review';
 
 /** 贸易行业专属单据(与前端 nav.tsx 的「国际贸易」板块、市场运营里的报价一致);采购与库存是各行业共用的供应链,收付款属财务 */
-const TRADE_ONLY = ['quotation', 'sales_contract', 'delivery_note'];
+const TRADE_ONLY = ['quotation', 'sales_contract', 'delivery_note', 'sales_return'];
 import { TRADE_DEFS } from './trade.defs';
+import { TRADE_LOOP_DEFS } from './trade-loop.defs';
+
+/** 贸易单据 + 闭环单据(退货 / 盘点 / 调拨 / 到岸费用) */
+const ALL_DEFS = [...TRADE_DEFS, ...TRADE_LOOP_DEFS];
 
 const stockQuery = z.object({
   itemId: z.string().max(40).optional(),
@@ -165,20 +169,20 @@ export class TradeModule implements OnModuleInit {
   constructor(private readonly engine: DocEngineService, private readonly registry: Registry) {}
 
   onModuleInit() {
-    TRADE_DEFS.forEach((d) => this.engine.register({ ...d, industry: d.industry ?? (TRADE_ONLY.includes(d.code) ? 'trade' : undefined), reviewFacts: d.reviewFacts ?? TRADE_REVIEW[d.code] }));
+    ALL_DEFS.forEach((d) => this.engine.register({ ...d, industry: d.industry ?? (TRADE_ONLY.includes(d.code) ? 'trade' : undefined), reviewFacts: d.reviewFacts ?? TRADE_REVIEW[d.code] }));
     this.registry.registerModule({
       code: 'trade',
       nameZh: '贸易业务',
       nameEn: 'Trading',
       permissions: [
-        ...TRADE_DEFS.flatMap((d) => [
+        ...ALL_DEFS.flatMap((d) => [
           { code: `${d.perm}:view`, nameZh: `${d.nameZh}-查看`, nameEn: `${d.nameEn} - view` },
           { code: `${d.perm}:create`, nameZh: `${d.nameZh}-新建/提交`, nameEn: `${d.nameEn} - create & submit` },
         ]),
         { code: 'trade:stock:view', nameZh: '库存查询', nameEn: 'View inventory' },
       ],
       apps: [
-        ...TRADE_DEFS.map((d) => ({
+        ...ALL_DEFS.map((d) => ({
           code: d.code, category: d.app.category, nameZh: d.nameZh, nameEn: d.nameEn, icon: d.app.icon, color: d.app.color,
           route: `/biz/${d.code}`, status: 'ready' as const, perm: `${d.perm}:view`, sort: d.app.sort,
         })),

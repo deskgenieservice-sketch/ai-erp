@@ -842,21 +842,22 @@ model GoodsReceipt {
 }
 
 model GoodsReceiptLine {
-  id         String       @id @default(cuid())
-  docId      String
-  doc        GoodsReceipt @relation(fields: [docId], references: [id], onDelete: Cascade)
-  seq        Int
-  itemId     String
-  item       Item         @relation("GrLineItem", fields: [itemId], references: [id])
-  qty        Decimal      @db.Decimal(18, 3)
-  price      Decimal      @db.Decimal(18, 4)
-  amount     Decimal      @db.Decimal(18, 2)
-  taxCode    String? // 税码(TaxCode.code),空=按物料 / 设置默认
-  taxRate    Decimal      @default(0) @db.Decimal(6, 3)
-  taxAmount  Decimal      @default(0) @db.Decimal(18, 2)
-  netAmount  Decimal      @default(0) @db.Decimal(18, 2)
-  sourceLine String? // 来源采购订单行 id
-  remark     String?
+  id          String       @id @default(cuid())
+  docId       String
+  doc         GoodsReceipt @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq         Int
+  itemId      String
+  item        Item         @relation("GrLineItem", fields: [itemId], references: [id])
+  qty         Decimal      @db.Decimal(18, 3)
+  price       Decimal      @db.Decimal(18, 4)
+  amount      Decimal      @db.Decimal(18, 2)
+  taxCode     String? // 税码(TaxCode.code),空=按物料 / 设置默认
+  taxRate     Decimal      @default(0) @db.Decimal(6, 3)
+  taxAmount   Decimal      @default(0) @db.Decimal(18, 2)
+  netAmount   Decimal      @default(0) @db.Decimal(18, 2)
+  sourceLine  String? // 来源采购订单行 id
+  returnedQty Decimal      @default(0) @db.Decimal(18, 3) // 已退货(采购退货单审批后回写)
+  remark      String?
 
   @@index([docId])
 }
@@ -898,21 +899,22 @@ model DeliveryNote {
 }
 
 model DeliveryNoteLine {
-  id         String       @id @default(cuid())
-  docId      String
-  doc        DeliveryNote @relation(fields: [docId], references: [id], onDelete: Cascade)
-  seq        Int
-  itemId     String
-  item       Item         @relation("DnLineItem", fields: [itemId], references: [id])
-  qty        Decimal      @db.Decimal(18, 3)
-  price      Decimal      @db.Decimal(18, 4)
-  amount     Decimal      @db.Decimal(18, 2)
-  taxCode    String? // 税码(TaxCode.code),空=按物料 / 设置默认
-  taxRate    Decimal      @default(0) @db.Decimal(6, 3)
-  taxAmount  Decimal      @default(0) @db.Decimal(18, 2)
-  netAmount  Decimal      @default(0) @db.Decimal(18, 2)
-  sourceLine String? // 来源销售合同行 id
-  remark     String?
+  id          String       @id @default(cuid())
+  docId       String
+  doc         DeliveryNote @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq         Int
+  itemId      String
+  item        Item         @relation("DnLineItem", fields: [itemId], references: [id])
+  qty         Decimal      @db.Decimal(18, 3)
+  price       Decimal      @db.Decimal(18, 4)
+  amount      Decimal      @db.Decimal(18, 2)
+  taxCode     String? // 税码(TaxCode.code),空=按物料 / 设置默认
+  taxRate     Decimal      @default(0) @db.Decimal(6, 3)
+  taxAmount   Decimal      @default(0) @db.Decimal(18, 2)
+  netAmount   Decimal      @default(0) @db.Decimal(18, 2)
+  sourceLine  String? // 来源销售合同行 id
+  returnedQty Decimal      @default(0) @db.Decimal(18, 3) // 已退货(销售退货单审批后回写)
+  remark      String?
 
   @@index([docId])
 }
@@ -3361,4 +3363,216 @@ model AiCallLog {
 
   @@index([createdAt])
   @@index([kind, createdAt])
+}
+
+// ============ 贸易闭环:退货 / 盘点 / 调拨 / 到岸费用 ============
+
+/// 销售退货单:从已审批发货单下推,按原出库成本退回仓库,冲减收入与应收
+model SalesReturn {
+  id           String            @id @default(cuid())
+  docNo        String            @unique
+  docDate      DateTime          @db.Date
+  status       String            @default("draft")
+  deptId       String
+  ownerId      String
+  createdById  String
+  wfInstanceId String?
+  customerId   String
+  warehouseId  String
+  deliveryId   String // 来源发货单
+  reason       String
+  taxInclusive Boolean           @default(false)
+  netAmount    Decimal           @default(0) @db.Decimal(18, 2)
+  taxAmount    Decimal           @default(0) @db.Decimal(18, 2)
+  currency     String
+  rate         Decimal           @db.Decimal(18, 6)
+  totalAmount  Decimal           @default(0) @db.Decimal(18, 2)
+  baseAmount   Decimal           @default(0) @db.Decimal(18, 2)
+  remark       String?
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+  lines        SalesReturnLine[]
+}
+
+model SalesReturnLine {
+  id         String      @id @default(cuid())
+  docId      String
+  doc        SalesReturn @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq        Int
+  sourceLine String // 发货单明细行
+  itemId     String
+  qty        Decimal     @db.Decimal(18, 3)
+  price      Decimal     @db.Decimal(18, 4)
+  amount     Decimal     @db.Decimal(18, 2)
+  taxCode    String?
+  taxRate    Decimal     @default(0) @db.Decimal(6, 3)
+  taxAmount  Decimal     @default(0) @db.Decimal(18, 2)
+  netAmount  Decimal     @default(0) @db.Decimal(18, 2)
+  remark     String?
+
+  @@index([docId])
+}
+
+/// 采购退货单:从已审批入库单下推,按原入库成本退出库存,冲减应付
+model PurchaseReturn {
+  id           String               @id @default(cuid())
+  docNo        String               @unique
+  docDate      DateTime             @db.Date
+  status       String               @default("draft")
+  deptId       String
+  ownerId      String
+  createdById  String
+  wfInstanceId String?
+  supplierId   String
+  warehouseId  String
+  receiptId    String // 来源入库单
+  reason       String
+  taxInclusive Boolean              @default(false)
+  netAmount    Decimal              @default(0) @db.Decimal(18, 2)
+  taxAmount    Decimal              @default(0) @db.Decimal(18, 2)
+  currency     String
+  rate         Decimal              @db.Decimal(18, 6)
+  totalAmount  Decimal              @default(0) @db.Decimal(18, 2)
+  baseAmount   Decimal              @default(0) @db.Decimal(18, 2)
+  remark       String?
+  createdAt    DateTime             @default(now())
+  updatedAt    DateTime             @updatedAt
+  lines        PurchaseReturnLine[]
+}
+
+model PurchaseReturnLine {
+  id         String         @id @default(cuid())
+  docId      String
+  doc        PurchaseReturn @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq        Int
+  sourceLine String // 入库单明细行
+  itemId     String
+  qty        Decimal        @db.Decimal(18, 3)
+  price      Decimal        @db.Decimal(18, 4)
+  amount     Decimal        @db.Decimal(18, 2)
+  taxCode    String?
+  taxRate    Decimal        @default(0) @db.Decimal(6, 3)
+  taxAmount  Decimal        @default(0) @db.Decimal(18, 2)
+  netAmount  Decimal        @default(0) @db.Decimal(18, 2)
+  remark     String?
+
+  @@index([docId])
+}
+
+/// 盘点单:实盘数与账面数的差异,审批通过按差异调整库存
+model StockCount {
+  id           String           @id @default(cuid())
+  docNo        String           @unique
+  docDate      DateTime         @db.Date
+  status       String           @default("draft")
+  deptId       String
+  ownerId      String
+  createdById  String
+  wfInstanceId String?
+  warehouseId  String
+  projectId    String? // 项目仓盘点时填写:库存商品科目按项目辅助核算,凭证带上项目
+  gainAmount   Decimal          @default(0) @db.Decimal(18, 2) // 盘盈金额
+  lossAmount   Decimal          @default(0) @db.Decimal(18, 2) // 盘亏金额(正数)
+  currency     String
+  rate         Decimal          @db.Decimal(18, 6)
+  totalAmount  Decimal          @default(0) @db.Decimal(18, 2)
+  baseAmount   Decimal          @default(0) @db.Decimal(18, 2)
+  remark       String?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+  lines        StockCountLine[]
+}
+
+model StockCountLine {
+  id         String     @id @default(cuid())
+  docId      String
+  doc        StockCount @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq        Int
+  itemId     String
+  bookQty    Decimal    @default(0) @db.Decimal(18, 3) // 账面数
+  countQty   Decimal    @db.Decimal(18, 3) // 实盘数
+  diffQty    Decimal    @default(0) @db.Decimal(18, 3) // 差异 = 实盘 - 账面(可负)
+  unitCost   Decimal    @default(0) @db.Decimal(18, 4) // 结存单价
+  diffAmount Decimal    @default(0) @db.Decimal(18, 2) // 差异金额(可负)
+  remark     String?
+
+  @@index([docId])
+}
+
+/// 调拨单:调出仓按移动加权成本出库,调入仓同金额入库
+model StockTransfer {
+  id              String              @id @default(cuid())
+  docNo           String              @unique
+  docDate         DateTime            @db.Date
+  status          String              @default("draft")
+  deptId          String
+  ownerId         String
+  createdById     String
+  wfInstanceId    String?
+  fromWarehouseId String
+  toWarehouseId   String
+  currency        String
+  rate            Decimal             @db.Decimal(18, 6)
+  totalAmount     Decimal             @default(0) @db.Decimal(18, 2)
+  baseAmount      Decimal             @default(0) @db.Decimal(18, 2)
+  remark          String?
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+  lines           StockTransferLine[]
+}
+
+model StockTransferLine {
+  id     String        @id @default(cuid())
+  docId  String
+  doc    StockTransfer @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq    Int
+  itemId String
+  qty    Decimal       @db.Decimal(18, 3)
+  price  Decimal       @db.Decimal(18, 4)
+  amount Decimal       @db.Decimal(18, 2)
+  remark String?
+
+  @@index([docId])
+}
+
+/// 到岸费用分摊单:把运费 / 关税等分摊到入库单的货物成本
+model LandedCost {
+  id           String           @id @default(cuid())
+  docNo        String           @unique
+  docDate      DateTime         @db.Date
+  status       String           @default("draft")
+  deptId       String
+  ownerId      String
+  createdById  String
+  wfInstanceId String?
+  partnerId    String // 费用方(货代 / 报关行等)
+  costType     String // freight / duty / clearance / insurance / other
+  allocBy      String           @default("amount") // amount 按货值 / qty 按数量
+  currency     String
+  rate         Decimal          @db.Decimal(18, 6)
+  totalAmount  Decimal          @default(0) @db.Decimal(18, 2)
+  baseAmount   Decimal          @default(0) @db.Decimal(18, 2)
+  remark       String?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+  lines        LandedCostLine[]
+}
+
+model LandedCostLine {
+  id          String     @id @default(cuid())
+  docId       String
+  doc         LandedCost @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq         Int
+  sourceLine  String // 入库单明细行
+  receiptId   String
+  receiptNo   String     @default("") // 入库单号(显示用)
+  itemId      String
+  warehouseId String
+  qty         Decimal    @db.Decimal(18, 3)
+  goodsValue  Decimal    @db.Decimal(18, 2) // 该入库行不含税本位币货值
+  allocAmount Decimal    @default(0) @db.Decimal(18, 2) // 分到的费用(本位币)
+  toCogs      Boolean    @default(false) // 货已售完,直接进销售成本
+  remark      String?
+
+  @@index([docId])
 }

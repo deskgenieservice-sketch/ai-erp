@@ -5,6 +5,7 @@
 import { Prisma } from '@prisma/client';
 import type { DocRecord, ReviewFact, ReviewFactsFn } from '../docengine/doc-def';
 import { D, money, ok, partnerFacts, pct, ratioFact, risk, warn } from '../docengine/review-kit';
+import { customerArBase } from './credit';
 import { stockBalance } from './stock-cost';
 
 type Db = Prisma.TransactionClient;
@@ -56,7 +57,8 @@ const purchaseOrder: ReviewFactsFn = async (db: Db, d: DocRecord) => {
  */
 const salesContract: ReviewFactsFn = async (db: Db, d: DocRecord) => {
   const facts: ReviewFact[] = [];
-  const exposure = await customerExposure(db, String(d.customerId), d.id);
+  // 在途应收 = 已发货未收款(发货 − 退货 − 收款);合同本身尚未发货,按全额占用额度核对
+  const exposure = await customerArBase(db, String(d.customerId));
   const thisBase = D(d.totalAmount).mul(D(d.rate)).toDecimalPlaces(2);
   const partner = await db.partner.findUnique({ where: { id: String(d.customerId) }, select: { creditLimit: true } });
   const limit = partner?.creditLimit ?? null;
@@ -64,7 +66,7 @@ const salesContract: ReviewFactsFn = async (db: Db, d: DocRecord) => {
     const r = ratioFact(exposure.add(thisBase), limit, null, { zh: '客户在途应收(含本单,本位币)', en: 'Customer exposure incl. this (base)' }, { zh: '信用额度', en: 'credit limit' });
     if (r) facts.push(r);
   } else if (exposure.gt(0)) {
-    facts.push(warn(`客户另有已签合同未收款 ${money(exposure)}(本位币),该客户未设信用额度`, `Customer has ${money(exposure)} (base) uncollected on other contracts; no credit limit set`, true));
+    facts.push(warn(`客户另有在途应收 ${money(exposure)}(本位币),该客户未设信用额度`, `Customer has ${money(exposure)} (base) outstanding receivables; no credit limit set`, true));
   }
   if (!d.paymentTerm) facts.push(warn('未填写付款条件', 'No payment term specified'));
   if (d.deliveryDate && d.docDate && new Date(String(d.deliveryDate)) < new Date(String(d.docDate))) facts.push(warn('交货日期早于合同日期', 'Delivery date is before the contract date'));
@@ -104,6 +106,14 @@ const deliveryNote: ReviewFactsFn = async (db: Db, d: DocRecord) => {
       }
     }
   }
+  // 信用额度:在途应收(不含本单)+ 本单本位币 对比额度
+  const partner = await db.partner.findUnique({ where: { id: String(d.customerId) }, select: { creditLimit: true } });
+  const limit = partner?.creditLimit ?? null;
+  if (limit && limit.gt(0)) {
+    const exposure = await customerArBase(db, String(d.customerId), d.id);
+    const r = ratioFact(exposure.add(D(d.totalAmount).mul(D(d.rate)).toDecimalPlaces(2)), limit, null, { zh: '客户在途应收(含本单,本位币)', en: 'Customer exposure incl. this (base)' }, { zh: '信用额度', en: 'credit limit' });
+    if (r) facts.push(r);
+  }
   facts.push(...(await partnerFacts(db, d.customerId, { zh: '客户', en: 'Customer' })));
   return facts;
 };
@@ -140,9 +150,80 @@ const payment: ReviewFactsFn = async (db: Db, d: DocRecord) => {
   return facts;
 };
 
+/**
+ * 销售退货:退货金额占原发货行的比例(超 50% 黄);客户风险
+ */
+const salesReturn: ReviewFactsFn = async (db: Db, d: DocRecord) => {
+  const facts: ReviewFact[] = [];
+  const dn = await db.deliveryNote.findUnique({ where: { id: String(d.deliveryId) }, select: { lines: { select: { id: true, amount: true } } } });
+  if (dn) {
+    const ids = new Set((d.lines ?? []).map((l) => String(l.sourceLine)));
+    const orig = dn.lines.filter((l) => ids.has(l.id)).reduce((s, l) => s.add(l.amount), D(0));
+    const back = (d.lines ?? []).reduce((s, l) => s.add(D(l.amount)), D(0));
+    const p = pct(back, orig);
+    if (p !== null && p > 50) facts.push(warn(`本次退货金额占原发货行金额的 ${p}%,请核实退货原因与货物状态`, `This return is ${p}% of the original shipped lines — verify reason and goods condition`, true));
+    else if (p !== null) facts.push(ok(`本次退货金额占原发货行金额的 ${p}%`, `This return is ${p}% of the original shipped lines`, true));
+  }
+  facts.push(...(await partnerFacts(db, d.customerId, { zh: '客户', en: 'Customer' })));
+  return facts;
+};
+
+/** 采购退货:供应商风险 */
+const purchaseReturn: ReviewFactsFn = async (db: Db, d: DocRecord) => partnerFacts(db, d.supplierId, { zh: '供应商', en: 'Supplier' });
+
+/**
+ * 盘点:有盘亏黄(列出盘亏金额);盘亏金额超过账面金额 5% 红
+ */
+const stockCount: ReviewFactsFn = async (_db: Db, d: DocRecord) => {
+  const facts: ReviewFact[] = [];
+  const lines = d.lines ?? [];
+  const lossLines = lines.filter((l) => D(l.diffAmount).lt(0));
+  const loss = lossLines.reduce((s, l) => s.add(D(l.diffAmount).neg()), D(0));
+  const book = lines.reduce((s, l) => s.add(D(l.bookQty).mul(D(l.unitCost))), D(0));
+  if (lossLines.length) {
+    const p = pct(loss, book);
+    const zh = `盘亏 ${lossLines.length} 项,盘亏金额 ${money(loss)}(本位币)${p !== null ? `,占账面金额 ${money(book)} 的 ${p}%` : ''}`;
+    const en = `${lossLines.length} item(s) short, loss ${money(loss)} (base)${p !== null ? `, ${p}% of book value ${money(book)}` : ''}`;
+    if (p !== null && p > 5) facts.push(risk(`${zh},超过 5%`, `${en} — above 5%`, true));
+    else facts.push(warn(zh, en, true));
+  } else if (lines.length) {
+    facts.push(ok('无盘亏', 'No shortage found', true));
+  }
+  return facts;
+};
+
+/**
+ * 到岸费用分摊:费用占被分摊货值超 30% 黄;有货已售完的行(费用直接进销售成本)黄
+ */
+const landedCost: ReviewFactsFn = async (db: Db, d: DocRecord) => {
+  const facts: ReviewFact[] = [];
+  const lines = d.lines ?? [];
+  const goods = lines.reduce((s, l) => s.add(D(l.goodsValue)), D(0));
+  const fee = D(d.baseAmount);
+  const p = pct(fee, goods);
+  if (p !== null) {
+    const zh = `费用 ${money(fee)} 占被分摊货值 ${money(goods)}(本位币)的 ${p}%`;
+    const en = `Cost ${money(fee)} = ${p}% of allocated goods value ${money(goods)} (base)`;
+    facts.push(p > 30 ? warn(`${zh},费用占比偏高`, `${en} — unusually high`, true) : ok(zh, en, true));
+  }
+  // 已审批的看落库的标记;未审批的按当前结存预判
+  let cogs = 0;
+  for (const l of lines) {
+    if (d.status === 'approved') { if (l.toCogs) cogs++; continue; }
+    const bal = await stockBalance(db, String(l.itemId), String(l.warehouseId));
+    if (!bal.qty.gt(0)) cogs++;
+  }
+  if (cogs) facts.push(warn(`${cogs} 行货物已售完,对应费用将直接计入销售成本`, `${cogs} line(s) already sold — their cost goes straight to cost of sales`, true));
+  return facts;
+};
+
 export const TRADE_REVIEW: Record<string, ReviewFactsFn> = {
   purchase_order: purchaseOrder,
   sales_contract: salesContract,
   delivery_note: deliveryNote,
+  sales_return: salesReturn,
+  purchase_return: purchaseReturn,
+  stock_count: stockCount,
+  landed_cost: landedCost,
   payment,
 };

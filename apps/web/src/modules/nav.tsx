@@ -136,6 +136,7 @@ export const NAV: SpaceDef[] = [
       board('trade', 'nav.trade', <GlobalOutlined />, [
         doc('sales_contract', 'trade:sc'),
         doc('delivery_note', 'trade:dn'),
+        doc('sales_return', 'trade:sr'),
       ], 'trade'),
       // 各行业共用:采购与库存
       board('supply', 'nav.supply', <ShoppingCartOutlined />, [
@@ -143,6 +144,10 @@ export const NAV: SpaceDef[] = [
         doc('purchase_inquiry', 'trade:rq'),
         doc('purchase_order', 'trade:po'),
         doc('goods_receipt', 'trade:gr'),
+        doc('purchase_return', 'trade:pt'),
+        doc('landed_cost', 'trade:lc'),
+        doc('stock_transfer', 'trade:tr'),
+        doc('stock_count', 'trade:pd'),
         page('/trade/stock', 'menu.stock', 'trade:stock:view'),
         md('item', 'menu.mdItem'),
         md('warehouse', 'menu.mdWarehouse'),

@@ -40,6 +40,11 @@ export const SUMMARY_HINTS: Record<string, Hint> = {
   purchase_order: h('采购背景、供应商选择理由、交货与付款条件', 'Background, supplier selection, delivery and payment terms'),
   goods_receipt: h('到货情况、质量与数量差异', 'Arrival condition, quality / quantity differences'),
   delivery_note: h('发货安排、运输方式与注意事项', 'Shipping arrangements and notes'),
+  sales_return: h('退货原因、货物状态、与客户的处理约定', 'Return reason, goods condition, agreement with the customer'),
+  purchase_return: h('退货原因、与供应商的处理约定', 'Return reason, agreement with the supplier'),
+  stock_count: h('盘点范围、盘点方式、差异原因初步说明', 'Scope, method and preliminary explanation of differences'),
+  stock_transfer: h('调拨原因与运输安排', 'Reason and transport arrangement'),
+  landed_cost: h('费用性质、对应的货运 / 报关单据、分摊口径说明', 'Nature of the cost, related freight / customs documents, allocation basis'),
   receipt: h('收款事由、对应合同 / 发票', 'Purpose, related contract / invoice'),
   payment: h('付款事由、对应合同 / 发票、是否已到付款节点', 'Purpose, related contract / invoice, milestone reached'),
   // 财务

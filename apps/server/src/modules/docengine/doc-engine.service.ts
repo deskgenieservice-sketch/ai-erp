@@ -498,12 +498,18 @@ export class DocEngineService {
     }
     // 整单明细派生(可读库,如工资表按档案与本年累计算个税);金额以钩子返回的 qty × price 重算
     if (def.computeLines && lines.length) {
-      lines = (await def.computeLines(db as Prisma.TransactionClient, { ...biz, ...base }, lines)).map((l) => {
-        const qty = D(l.qty).toDecimalPlaces(3);
-        const price = D(l.price).toDecimalPlaces(4);
-        return { ...l, qty, price, amount: qty.mul(price).toDecimalPlaces(2) };
-      });
-      total = lines.reduce((s, l) => (!def.totalFlag || l[def.totalFlag] ? s.add(l.amount as Prisma.Decimal) : s), new Prisma.Decimal(0));
+      const derivedLines = await def.computeLines(db as Prisma.TransactionClient, { ...biz, ...base, rate, totalAmount: total }, lines);
+      if (def.plainLines) {
+        // 无数量单价的明细(盘点、到岸费用分摊):钩子返回什么就存什么,不重算金额
+        lines = derivedLines;
+      } else {
+        lines = derivedLines.map((l) => {
+          const qty = D(l.qty).toDecimalPlaces(3);
+          const price = D(l.price).toDecimalPlaces(4);
+          return { ...l, qty, price, amount: qty.mul(price).toDecimalPlaces(2) };
+        });
+        total = lines.reduce((s, l) => (!def.totalFlag || l[def.totalFlag] ? s.add(l.amount as Prisma.Decimal) : s), new Prisma.Decimal(0));
+      }
     }
     // 自动带税:合计改为价税合计,表头另存不含税金额与税额(doc-tax.ts)
     let taxHeader: Record<string, unknown> = {};

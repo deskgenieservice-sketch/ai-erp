@@ -13,6 +13,7 @@ import { lockRow } from '../../core/row-lock';
 import { DocDef, DocRecord, FieldMeta, SectionMeta } from '../docengine/doc-def';
 import { withContractNature } from '../docengine/contract-kit';
 import { allocate } from './stock-batches';
+import { assertCredit } from './credit';
 
 /** 采购订单追溯材料需用计划:订单 ← 采购申请(或 ← 询价 ← 采购申请),采购申请的来源需用计划 */
 async function planOfOrder(db: Prisma.TransactionClient, orderId: string): Promise<string | null> {
@@ -29,15 +30,15 @@ import { assertProjectActive, assignContractCode, CONTRACT_CODE_FIELD } from '..
 import { ATT, BID_RESULT_STAGE, contractAttachments, INSPECT_STAGE, ISSUE_STAGE, LEAVE_BACK_STAGE, OWNER_CONFIRM_STAGE, OWNER_REPLY_STAGE, PAY_ATTACHMENTS, PAY_STAGE, POA_ISSUE_STAGE, POD_STAGE, RECEIVE_FUND_STAGE, SIGN_STAGE, SUB_CONFIRM_STAGE, TRIP_BACK_STAGE, TRIP_READY_STAGE } from '../docengine/stage-kits';
 import { issueCost, lockStock, stockBalance, unitCostOf } from './stock-cost';
 
-const D = (v: unknown) => new Prisma.Decimal(String(v ?? 0));
-const num = (v: unknown) => Number(v ?? 0);
-const optStr = (max: number) => z.string().trim().max(max).nullish().transform((v) => v || null);
+export const D = (v: unknown) => new Prisma.Decimal(String(v ?? 0));
+export const num = (v: unknown) => Number(v ?? 0);
+export const optStr = (max: number) => z.string().trim().max(max).nullish().transform((v) => v || null);
 const optDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish().transform((v) => v || null);
-const optId = z.string().max(40).nullish().transform((v) => v || null);
+export const optId = z.string().max(40).nullish().transform((v) => v || null);
 
 // ---------------- 公共片段 ----------------
 
-const SECTIONS: SectionMeta[] = [
+export const SECTIONS: SectionMeta[] = [
   { key: 'basic', titleZh: '基本信息', titleEn: 'Basic Information' },
   { key: 'biz', titleZh: '业务信息', titleEn: 'Business Information' },
 ];
@@ -71,20 +72,20 @@ const lineSchema = z.object({
   remark: optStr(200),
 });
 /** 带税单据的明细:多一个税码(留空 = 按物料 / 财务设置默认,见 docengine/doc-tax.ts) */
-const taxLineSchema = lineSchema.extend({ taxCode: optStr(40) });
+export const taxLineSchema = lineSchema.extend({ taxCode: optStr(40) });
 /** 入库/发货明细:多一个来源行(采购订单行 / 销售合同行),用于执行量回写 */
 const sourcedLineSchema = taxLineSchema.extend({ sourceLine: optId });
 
 /** 带税单据表头:单价含税开关 + 只读的不含税金额 / 税额 */
-const TAX_HEADER_FIELDS: FieldMeta[] = [
+export const TAX_HEADER_FIELDS: FieldMeta[] = [
   { key: 'taxInclusive', labelZh: '单价含税', labelEn: 'Prices Incl. Tax', type: 'boolean', section: 'biz' },
   { key: 'netAmount', labelZh: '不含税金额', labelEn: 'Net Amount', type: 'money', readonly: true, section: 'biz' },
   { key: 'taxAmount', labelZh: '税额', labelEn: 'Tax', type: 'money', readonly: true, section: 'biz', list: true },
 ];
-const taxHeaderSchema = { taxInclusive: z.coerce.boolean().default(false) };
+export const taxHeaderSchema = { taxInclusive: z.coerce.boolean().default(false) };
 
 /** 带税单据的明细税列(插在金额之后):销售选销项税码,采购选进项税码 */
-function taxLineColumns(side: 'sales' | 'purchase'): FieldMeta[] {
+export function taxLineColumns(side: 'sales' | 'purchase'): FieldMeta[] {
   return [
     { key: 'taxCode', labelZh: '税码', labelEn: 'Tax Code', type: 'ref', ref: 'taxCode', refFilter: { kind: side === 'sales' ? 'vat_output' : 'vat_input' }, width: 150 },
     { key: 'taxAmount', labelZh: '税额', labelEn: 'Tax', type: 'money', readonly: true, width: 110 },
@@ -98,7 +99,7 @@ function remainingLines(lines: DocRecord['lines'], doneField: string, keepPrice 
     .filter((l) => l.qty > 0);
 }
 
-async function itemName(db: Prisma.TransactionClient, itemId: unknown) {
+export async function itemName(db: Prisma.TransactionClient, itemId: unknown) {
   return (await db.item.findUnique({ where: { id: String(itemId) } }))?.nameZh ?? String(itemId);
 }
 
@@ -120,7 +121,7 @@ async function checkSourceRemaining(
   }
 }
 
-async function stockOf(db: Prisma.TransactionClient, itemId: string, warehouseId: string) {
+export async function stockOf(db: Prisma.TransactionClient, itemId: string, warehouseId: string) {
   return (await stockBalance(db, itemId, warehouseId)).qty;
 }
 
@@ -449,7 +450,7 @@ export const goodsReceipt: DocDef = {
     ...TAX_HEADER_FIELDS,
   ],
   tax: { side: 'purchase' },
-  lineColumns: itemLines([], 'purchase'),
+  lineColumns: itemLines([{ key: 'returnedQty', labelZh: '已退货', labelEn: 'Returned', type: 'number', readonly: true, width: 100, precision: 3 }], 'purchase'),
   headerSchema: z.object({ ...taxHeaderSchema, warehouseId: z.string().min(1).max(40), supplierId: optId, orderId: optId, projectId: optId, materialPlanId: optId }),
   lineSchema: sourcedLineSchema,
   title: (d) => (d.materialPlanId ? '材料入库' : '采购入库'),
@@ -479,7 +480,24 @@ export const goodsReceipt: DocDef = {
     }
   },
   progress: (d) => [{ labelZh: '开票进度', labelEn: 'Invoiced', done: num(d.invoicedAmount), total: num(d.totalAmount) }],
-  pushTo: [invoicePush('goods_receipt')],
+  pushTo: [
+    invoicePush('goods_receipt'),
+    {
+      target: 'purchase_return', labelZh: '生成采购退货单', labelEn: 'Create Purchase Return',
+      map: (d) => ({
+        header: { supplierId: d.supplierId, warehouseId: d.warehouseId, receiptId: d.id, taxInclusive: d.taxInclusive },
+        lines: remainingLines(d.lines, 'returnedQty'),
+      }),
+    },
+    {
+      target: 'landed_cost', labelZh: '生成到岸费用分摊单', labelEn: 'Create Landed Cost Allocation',
+      // 带出本入库单全部行;分摊口径与金额在分摊单里填(货值 = 该行不含税金额折本位币)
+      map: (d) => ({
+        header: { costType: 'freight', allocBy: 'amount' },
+        lines: (d.lines ?? []).map((l) => ({ sourceLine: l.id, receiptId: d.id, itemId: l.itemId, warehouseId: d.warehouseId, qty: num(l.qty), goodsValue: D(l.netAmount ?? l.amount).mul(D(d.rate)).toDecimalPlaces(2).toNumber() })),
+      }),
+    },
+  ],
   stages: [INSPECT_STAGE], attachmentTypes: [ATT.shipping, ATT.customs, ATT.inspection],
   app: { category: 'trade', icon: 'InboxOutlined', color: '#722ed1', sort: 4 },
   launchGroup: { code: 'trade', nameZh: '国际贸易部', nameEn: 'International Trade', color: '#1677ff' },
@@ -503,7 +521,7 @@ export const deliveryNote: DocDef = {
     ...TAX_HEADER_FIELDS,
   ],
   tax: { side: 'sales' },
-  lineColumns: itemLines([], 'sales'),
+  lineColumns: itemLines([{ key: 'returnedQty', labelZh: '已退货', labelEn: 'Returned', type: 'number', readonly: true, width: 100, precision: 3 }], 'sales'),
   headerSchema: z.object({
     ...taxHeaderSchema,
     customerId: z.string().min(1).max(40), warehouseId: z.string().min(1).max(40), contractId: optId,
@@ -522,6 +540,8 @@ export const deliveryNote: DocDef = {
       const available = await stockOf(db, itemId, String(d.warehouseId));
       if (qty.gt(available)) throw new BizException('trade.stockShort', 400, { item: await itemName(db, itemId), available: available.toString(), need: qty.toString() });
     }
+    // 客户信用额度:在途应收 + 本单 > 额度则拒绝
+    await assertCredit(db, d);
   },
   onApproved: async (db, d) => {
     const warehouseId = String(d.warehouseId);
@@ -541,7 +561,16 @@ export const deliveryNote: DocDef = {
     }
   },
   progress: (d) => [{ labelZh: '开票进度', labelEn: 'Invoiced', done: num(d.invoicedAmount), total: num(d.totalAmount) }],
-  pushTo: [invoicePush('delivery_note')],
+  pushTo: [
+    invoicePush('delivery_note'),
+    {
+      target: 'sales_return', labelZh: '生成销售退货单', labelEn: 'Create Sales Return',
+      map: (d) => ({
+        header: { customerId: d.customerId, warehouseId: d.warehouseId, deliveryId: d.id, taxInclusive: d.taxInclusive },
+        lines: remainingLines(d.lines, 'returnedQty'),
+      }),
+    },
+  ],
   stages: [POD_STAGE], attachmentTypes: [ATT.shipping, ATT.customs, ATT.pod],
   app: { category: 'trade', icon: 'GlobalOutlined', color: '#2f54eb', sort: 5 },
   launchGroup: { code: 'trade', nameZh: '国际贸易部', nameEn: 'International Trade', color: '#1677ff' },
