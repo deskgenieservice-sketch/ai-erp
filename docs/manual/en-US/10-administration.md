@@ -59,11 +59,15 @@ A live preview appears as you adjust settings. After you click Save, the changes
 
 In "AI Configuration", set up the AI large language model interface:
 
-1. Enter the API endpoint address.
-2. Enter the model name.
+1. Choose a provider (local GB10 or a common cloud vendor); the endpoint and a recommended model are filled in, or click "Fetch models".
+2. For cloud models enter the API key (stored encrypted, only partially shown; re-enter it when switching vendors).
 3. Click "Test Connection" to confirm it works.
 
-The API Key is not entered on the page. It is configured through a server environment variable maintained by operations staff. When it is not configured, employees see a "Not Configured" message when using AI features.
+**Fallback model**: optionally set a fallback (suggested: GB10 as primary, a cloud vendor as fallback). When the primary is unreachable or fails, the fallback is used automatically; streamed answers switch only before any text is shown.
+
+**AI usage**: the right side shows, for the last 30 days, calls, success rate, average time, fallback count and adoptions per purpose (assistant, AI review, AI fill, invoice OCR, contract review…), plus reviews and fills per document type. "Adopted" means an approver used the AI suggestion as the comment, or a user confirmed AI-filled values. Only purpose, timing and outcome are logged — no conversation content.
+
+When AI is not configured, employees see a "Not Configured" message; the "System checks" in the approval box do not depend on AI and are always shown.
 
 ## Master Data Maintenance
 

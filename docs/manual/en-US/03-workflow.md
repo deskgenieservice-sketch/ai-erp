@@ -39,9 +39,25 @@ As an approver, handle a to-do document as follows:
 
 Note: a comment is required when rejecting and optional when approving. The comment is recorded in the approval history and is visible to the applicant.
 
+### System Checks
+
+When the approval box opens, "System checks" appear at the top: results calculated from posted data — red is a risk, yellow needs attention, green is OK. They do not use AI and are shown even when AI is unavailable. Currently covered:
+
+| Document | Checks |
+|---|---|
+| Owner Measurement | Cumulative measured vs contract value (incl. approved variations), duplicate period, measurement ahead of actual progress, earlier measurements unconfirmed / uncollected |
+| Subcontract Settlement | Cumulative settled vs subcontract value, duplicate period, settlements exceeding client measurements (negative cash flow), subcontractor risk and qualification |
+| Material Issue | Cumulative issue per item vs the material plan; items not in any plan |
+| Purchase Order | Net unit price vs the average of the last 3 purchases (flag above +10%); supplier risk |
+| Sales Contract | Customer exposure and credit-limit usage, payment term, delivery date, customer risk |
+| Delivery Note | Stock availability, amount shipped on credit, customer risk |
+| Payment | Paid vs order / settlement after this payment, payments above received goods or invoices, paying account selected |
+
+Users who cannot see the document's amounts (e.g. warehouse keepers) only see checks without amounts.
+
 ### AI Approval Assistant
 
-Click "AI Approval Assistant" in the approval box and the AI large language model produces a summary and risk alerts for the document, helping you grasp the key points faster. AI output is for reference only. The final judgment and approval decision remain the approver's responsibility.
+Click "AI Approval Assistant" in the approval box. AI combines the document, the system checks, the actual attachments, earlier approvers' comments and relevant policies from the knowledge base into a summary, points to check and a recommendation. Red system-check risks are always listed. Click "Use suggestion as comment" to quote it. AI output is for reference only; the final decision remains the approver's responsibility.
 
 ## Withdrawing and Resubmitting
 
