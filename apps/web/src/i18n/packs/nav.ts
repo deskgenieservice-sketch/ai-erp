@@ -2,6 +2,7 @@
 export default {
   'zh-CN': {
     nav: {
+      more: '更多', back: '返回', language: '语言', help: '帮助中心',
       im: '消息', aiAssistant: 'AI助手', aiAssistantTip: 'AI助手(可上下拖动)', work: '工作台', home: '首页',
       biz: '业务', bizTitle: '业务中心', fin: '财务', finTitle: '财务中心',
       org: '综合', orgTitle: '综合管理', data: '数据', dataTitle: '数据与知识', sys: '设置', sysTitle: '系统设置',
@@ -17,6 +18,7 @@ export default {
   },
   'en-US': {
     nav: {
+      more: 'More', back: 'Back', language: 'Language', help: 'Help',
       im: 'Chat', aiAssistant: 'AI Assistant', aiAssistantTip: 'AI assistant (drag up/down)', work: 'Work', home: 'Home',
       biz: 'Business', bizTitle: 'Business', fin: 'Finance', finTitle: 'Finance',
       org: 'Admin', orgTitle: 'HR & Admin', data: 'Data', dataTitle: 'Data & Knowledge', sys: 'Settings', sysTitle: 'Settings',

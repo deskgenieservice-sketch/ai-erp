@@ -146,3 +146,81 @@ body {
 .erp-flow-nav-red { color: #f5222d; }
 .erp-flow-nav-item.active .erp-flow-nav-red, .erp-flow-nav-item.active .erp-flow-nav-num { color: #fff; }
 .erp-flow-nav-num { color: #8c8c8c; font-weight: 400; }
+
+/* ============================================================
+   手机外壳(分界与 utils/useMobile.ts 一致:767.98px)
+   动效统一用 --erp-ease / --erp-dur;系统「减少动态效果」时整体关闭
+   层级:底部栏 950 < 菜单遮罩 960 < 半呼出菜单 970 < antd 弹窗 1000(弹窗盖住一切)
+   ============================================================ */
+:root { --erp-ease: cubic-bezier(.32, .72, 0, 1); --erp-dur: 280ms; --erp-bar-h: 56px; }
+
+.erp-icon-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 40px; height: 40px; padding: 0; border: 0; border-radius: 8px; background: none; color: inherit; font-size: 18px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.erp-icon-btn:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+.erp-icon-btn:active { background: rgba(127, 127, 127, .15); }
+.erp-header-btn { color: var(--erp-header-fg); }
+.erp-mobile-title { flex: 1; min-width: 0; margin: 0 4px; font-size: 16px; font-weight: 600; line-height: 1.3; color: var(--erp-header-fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* —— 底部图标栏 —— */
+.erp-bottom-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 950; display: flex; height: calc(var(--erp-bar-h) + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom); background: #fff; border-top: 1px solid #e8eaee; box-shadow: 0 -2px 10px rgba(0, 0, 0, .04); }
+.erp-bottom-item { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 0; border: 0; background: none; color: #5c6370; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: color var(--erp-dur) var(--erp-ease); }
+.erp-bottom-item.active { color: var(--erp-primary); }
+.erp-bottom-item:focus-visible { outline: 2px solid var(--erp-primary); outline-offset: -4px; border-radius: 8px; }
+.erp-bottom-icon { display: inline-block; font-size: 21px; line-height: 1; color: inherit; transition: transform var(--erp-dur) var(--erp-ease); }
+.erp-bottom-item.active .erp-bottom-icon { transform: translateY(-1px) scale(1.08); }
+.erp-bottom-item:active .erp-bottom-icon { transform: scale(.88); }
+.erp-bottom-label { font-size: 11px; line-height: 1.2; }
+.erp-bottom-item.active .erp-bottom-label { font-weight: 600; }
+/* 选中指示条:随选中项滑动 */
+.erp-bottom-indicator { position: absolute; top: 0; left: calc(100% / var(--tabs) * var(--active)); width: calc(100% / var(--tabs)); display: flex; justify-content: center; pointer-events: none; transition: left var(--erp-dur) var(--erp-ease); }
+.erp-bottom-indicator::before { content: ''; width: 28px; height: 3px; border-radius: 0 0 3px 3px; background: var(--erp-primary); }
+
+/* —— 半呼出菜单:停在底部栏之上,底部栏仍可点(切换空间直接换菜单)—— */
+.erp-sheet-mask { position: fixed; top: 0; left: 0; right: 0; bottom: calc(var(--erp-bar-h) + env(safe-area-inset-bottom)); z-index: 960; background: rgba(15, 20, 30, .38); opacity: 0; pointer-events: none; transition: opacity var(--erp-dur) var(--erp-ease); }
+.erp-sheet-mask.open { opacity: 1; pointer-events: auto; }
+.erp-nav-sheet { position: fixed; top: 0; left: 0; bottom: calc(var(--erp-bar-h) + env(safe-area-inset-bottom)); z-index: 970; width: min(78vw, 320px); display: flex; flex-direction: column; padding-top: env(safe-area-inset-top); background: #fff; border-radius: 0 16px 16px 0; box-shadow: 4px 0 24px rgba(0, 0, 0, .18); outline: none; transform: translateX(-105%); visibility: hidden; transition: transform var(--erp-dur) var(--erp-ease), visibility 0s linear var(--erp-dur); }
+.erp-nav-sheet.open { transform: translateX(0); visibility: visible; transition: transform var(--erp-dur) var(--erp-ease), visibility 0s; }
+.erp-nav-sheet.dragging { transition: none; }
+.erp-nav-sheet-head { flex: 0 0 52px; display: flex; align-items: center; justify-content: space-between; padding: 0 6px 0 20px; font-size: 17px; font-weight: 600; color: #1f2329; border-bottom: 1px solid #f0f1f4; }
+.erp-nav-sheet-body { flex: 1; overflow-y: auto; overscroll-behavior: contain; }
+/* 菜单项加高到 44px,方便手指点 */
+.erp-nav-sheet .ant-menu-item, .erp-nav-sheet .ant-menu-submenu-title { height: 44px !important; line-height: 44px !important; }
+.erp-more-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 16px; }
+.erp-more-item { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 14px 4px; border: 0; border-radius: 12px; background: #f6f7f9; color: #1f2329; font-size: 13px; cursor: pointer; }
+.erp-more-icon { font-size: 24px; color: var(--erp-primary); }
+
+@media (max-width: 767.98px) {
+  /* 内容区让出底部栏;呼出菜单时内容缩小、右移,露在遮罩下 */
+  .erp-content { padding-bottom: calc(var(--erp-bar-h) + env(safe-area-inset-bottom) + 12px) !important; }
+  .erp-main { transform-origin: 100% 45%; transition: transform var(--erp-dur) var(--erp-ease), border-radius var(--erp-dur) var(--erp-ease); }
+  html.erp-nav-open .erp-main { transform: translateX(16px) scale(.94); border-radius: 14px; overflow: hidden; }
+  html.erp-nav-open body { overflow: hidden; }
+
+  /* —— 全系统弹窗 → 底部面板(各页面不用改)—— */
+  .ant-modal-wrap { overflow: hidden; }
+  .ant-modal { position: fixed !important; top: auto !important; left: 0 !important; right: 0 !important; bottom: 0 !important; margin: 0 !important; width: 100vw !important; max-width: 100vw !important; padding-bottom: 0 !important; }
+  .ant-modal .ant-modal-container, .ant-modal .ant-modal-content { position: relative; max-height: 92vh; overflow-y: auto; overscroll-behavior: contain; border-radius: 16px 16px 0 0 !important; padding-top: 26px !important; padding-bottom: calc(16px + env(safe-area-inset-bottom)) !important; }
+  /* 拖拽条:提示可下拉关闭 */
+  .ant-modal .ant-modal-container::before, .ant-modal .ant-modal-content::before { content: ''; position: absolute; top: 9px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: #d5d8de; }
+  .ant-modal-footer .ant-btn { height: 40px; min-width: 88px; }
+  /* 进出:从底部升起 / 沉下(不写 from,下拉关闭时从手指松开的位置接着沉下) */
+  .ant-modal.ant-zoom-enter, .ant-modal.ant-zoom-appear { opacity: 1 !important; transform: translateY(100%); animation-name: erp-sheet-in !important; animation-duration: var(--erp-dur) !important; animation-timing-function: var(--erp-ease) !important; }
+  .ant-modal.ant-zoom-leave { animation-name: erp-sheet-out !important; animation-duration: 220ms !important; animation-timing-function: cubic-bezier(.4, 0, 1, 1) !important; }
+  /* 确认框 → 底部动作面板:按钮通栏、主按钮在上 */
+  .ant-modal-confirm .ant-modal-confirm-btns { display: flex; flex-direction: column-reverse; gap: 10px; margin-top: 20px; }
+  .ant-modal-confirm .ant-modal-confirm-btns .ant-btn { width: 100%; height: 44px; margin: 0 !important; font-size: 16px; }
+  /* 侧边抽屉 → 全屏;底部抽屉圆角 */
+  .ant-drawer-left .ant-drawer-content-wrapper, .ant-drawer-right .ant-drawer-content-wrapper { width: 100vw !important; max-width: 100vw; }
+  .ant-drawer-bottom .ant-drawer-content-wrapper { border-radius: 16px 16px 0 0; overflow: hidden; }
+  /* 日期区间面板上下排,不超出屏幕 */
+  .ant-picker-dropdown .ant-picker-panels { flex-direction: column; }
+}
+@keyframes erp-sheet-in { from { transform: translateY(100%); } to { transform: translateY(0); } }
+@keyframes erp-sheet-out { to { transform: translateY(100%); } }
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --erp-dur: 1ms; }
+  .ant-modal.ant-zoom-enter, .ant-modal.ant-zoom-appear, .ant-modal.ant-zoom-leave { animation-duration: 1ms !important; }
+}
+/* 呼出菜单时 AI 助手悬浮钮让开 */
+html.erp-nav-open .erp-ai-dock { opacity: 0; pointer-events: none; }
+.erp-ai-dock { transition: opacity var(--erp-dur) var(--erp-ease); }

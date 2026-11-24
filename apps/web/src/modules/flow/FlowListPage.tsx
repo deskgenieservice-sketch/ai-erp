@@ -2,11 +2,12 @@
 // 右侧按板块分类页签 + 筛选 + 列表。板块与左侧导航同一套分类,随公司开通的行业变化(见 nav.tsx groupByNav);
 // 各状态的接口、筛选项、列见 flowModes.ts。只列与本人有关的流程,不需要查询权限
 import { ReloadOutlined, SearchOutlined } from '@ant-design/icons';
-import { Badge, Button, Card, DatePicker, Empty, Grid, Input, Select, Space, Table, Tabs, Tag, Typography } from 'antd';
+import { Badge, Button, Card, DatePicker, Empty, Input, Select, Space, Table, Tabs, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs, { Dayjs } from 'dayjs';
 import { ReactNode, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useMobile } from '../../utils/useMobile';
 import { useNavigate } from 'react-router';
 import { api, Paged } from '../../api/client';
 import { useAuth } from '../../auth/AuthProvider';
@@ -56,7 +57,7 @@ const KIND_COLORS: Record<string, string> = { approve: 'blue', handle: 'orange',
 export default function FlowListPage({ mode }: { mode: Mode }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const wide = Grid.useBreakpoint().md !== false;
+  const wide = !useMobile();
   const counts = useApi(() => api<Counts>('/workflow/counts'), [mode]);
   // 未完成填报角标:暂存稿 + 已保存未提交
   const draftCount = useApi(() => api<{ total: number }>('/drafts/count'), [mode]);

@@ -2,9 +2,10 @@
 // 跟随当前页面:顶部显示正在看的单据;单据在编辑时可上传照片 / 扫描件 / 文档或粘贴文字,由 AI 识别后填入当前表单,
 // 填完提醒还缺的必填项(表单上标红,人工补充);对话时把当前单据内容一并告诉 AI,回答对应这张单据。
 import { ClearOutlined, FileSearchOutlined, RightOutlined, RobotOutlined, SendOutlined, UploadOutlined } from '@ant-design/icons';
-import { Alert, Button, Card, Drawer, Grid, Input, Space, Spin, Tooltip, Typography, Upload } from 'antd';
+import { Alert, Button, Card, Drawer, Input, Space, Spin, Tooltip, Typography, Upload } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useMobile } from '../utils/useMobile';
 import { useLocation, useNavigate } from 'react-router';
 import { api, ApiError } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
@@ -59,7 +60,7 @@ export function AiAssistant() {
     return parts.filter(Boolean).join('\n\n');
   };
   // 窄屏(手机)助手占满全宽,没有左边缘可挂把手
-  const wide = Grid.useBreakpoint().md !== false;
+  const wide = !useMobile();
   // 换了页面(另一张单据)时清空已选的文件与说明,避免把上一张单据的材料填进这一张
   useEffect(() => { setFiles([]); setNote(''); }, [ctx?.docType, ctx?.title]);
 

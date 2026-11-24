@@ -186,7 +186,8 @@ export default function ImPage({ defaultTab = 'chats' }: { defaultTab?: 'chats' 
     );
 
   return (
-    <Card styles={{ body: { padding: 0, height: 'calc(100vh - 150px)', minHeight: 420, display: 'flex' } }}>
+    // 手机:可见高度(dvh,不含浏览器地址栏)− 顶栏 52 − 内容上下留白 8+12 − 底部图标栏 56(含安全区)− 卡片边框 2
+    <Card styles={{ body: { padding: 0, height: mobile ? 'calc(100dvh - 130px - env(safe-area-inset-bottom))' : 'calc(100vh - 150px)', minHeight: mobile ? 360 : 420, display: 'flex' } }}>
       {(!mobile || !activeId) && <div style={{ width: mobile ? '100%' : 320, flexShrink: 0 }}>{listPane}</div>}
       {(!mobile || activeId) && <div className="flex-1 min-w-0">{chatPane}</div>}
       <NewChatModal open={newOpen} onClose={() => setNewOpen(false)} onCreated={async (id) => { setNewOpen(false); await convs.reload(); select(id); }} />

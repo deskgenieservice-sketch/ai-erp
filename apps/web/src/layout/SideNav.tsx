@@ -2,9 +2,9 @@
 // - 结构来自 modules/nav.tsx;按权限过滤,空间里没有可见页面就不显示该图标
 // - 点有二级菜单的图标只切换菜单、内容区留白(/space/<空间>,不生成页签),点菜单项才打开页面;消息直接打开会话页
 // - 再点当前空间的图标不会收起二级菜单(已收起时会展开);收起只用菜单标题右侧的折叠按钮
-// - 窄屏(< md)二级菜单改为抽屉
+// - 手机(< md)改为底部图标栏 + 半呼出菜单,见 MobileNav.tsx
 import { MenuFoldOutlined } from '@ant-design/icons';
-import { Badge, ConfigProvider, Drawer, Grid, Menu, Tooltip } from 'antd';
+import { Badge, ConfigProvider, Menu, Tooltip } from 'antd';
 import type { MenuProps } from 'antd';
 import { CSSProperties, ReactNode, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -14,6 +14,8 @@ import { useAuth } from '../auth/AuthProvider';
 import { leafItems, locate, MenuDef, NAV, SpaceDef, visibleMenus } from '../modules/nav';
 import { useTheme } from '../theme/ThemeProvider';
 import { readableOn } from '../utils/format';
+import { useMobile } from '../utils/useMobile';
+import { MobileNav } from './MobileNav';
 import { useUnread } from './unreadStore';
 
 const COLLAPSE_KEY = 'erp_sider_collapsed';
@@ -27,22 +29,24 @@ const readJson = <T,>(key: string, fallback: T): T => {
 };
 const writeStr = (key: string, v: string) => { try { localStorage.setItem(key, v); } catch { /* 无痕模式等 */ } };
 
-export function SideNav() {
-  const { t } = useTranslation();
+/** 按权限与公司开通行业过滤后的空间(没有可见页面的空间不显示);桌面图标栏、手机底部栏与头像菜单共用 */
+export function useVisibleSpaces(): SpaceDef[] {
   const { me, can } = useAuth();
-  const { theme } = useTheme();
-  const navigate = useNavigate();
-  const { pathname, search } = useLocation();
-  const screens = Grid.useBreakpoint();
-  const narrow = screens.md === false;
-  const unread = useUnread();
-
-  // 按权限过滤后的空间
-  const spaces = useMemo(
+  return useMemo(
     () => NAV.map((s) => ({ ...s, menus: s.menus ? visibleMenus(s.menus, can, me?.company?.industries) : undefined })).filter((s) => s.path || s.menus?.length),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [me],
   );
+}
+
+export function SideNav() {
+  const { t } = useTranslation();
+  const { theme } = useTheme();
+  const navigate = useNavigate();
+  const { pathname, search } = useLocation();
+  const mobile = useMobile();
+  const unread = useUnread();
+  const spaces = useVisibleSpaces();
 
   const hit = useMemo(() => locate(pathname, spaces), [pathname, spaces]);
   // 留白页 /space/<空间>:点图标后内容区留白,图标栏选中该空间
@@ -65,7 +69,6 @@ export function SideNav() {
 
   const [collapsed, setCollapsed] = useState(() => readJson<number>(COLLAPSE_KEY, 0) === 1);
   const setCollapsedSaved = (v: boolean) => { setCollapsed(v); writeStr(COLLAPSE_KEY, v ? '1' : '0'); };
-  const [drawerOpen, setDrawerOpen] = useState(false);
 
   // 工作台角标 = 待办数;收到推送(tick 变化)时刷新
   const [todo, setTodo] = useState(0);
@@ -79,8 +82,7 @@ export function SideNav() {
     if (s.key === space?.key && hasMenu) {
       // 再点当前空间:只保证二级菜单是展开的,不会把它收起(收起容易误以为菜单没了);
       // 收起只用菜单标题右侧的折叠按钮
-      if (narrow) setDrawerOpen(true);
-      else if (collapsed) setCollapsedSaved(false);
+      if (collapsed) setCollapsedSaved(false);
       return;
     }
     setSpaceKey(s.key);
@@ -88,8 +90,7 @@ export function SideNav() {
       // 有二级菜单的空间:切换菜单,内容区留白(不能停在上一个空间的页面上,否则图标和内容对不上),
       // 等用户点具体菜单项再打开页面
       navigate(`/space/${s.key}`);
-      if (narrow) setDrawerOpen(true);
-      else if (collapsed) setCollapsedSaved(false);
+      if (collapsed) setCollapsedSaved(false);
       return;
     }
     // 单页空间(消息 / 工作台):打开本空间主页面;上次停在主页面(含查询参数,如某个会话)才沿用
@@ -133,9 +134,19 @@ export function SideNav() {
     );
   };
 
+  // 手机:底部图标栏 + 半呼出菜单(有二级菜单的空间只呼出菜单,不跳留白页;单页空间照常直接打开)
+  if (mobile) {
+    return (
+      <MobileNav
+        spaces={spaces} current={hit?.space ?? space?.key} badges={badges} onSingle={enterSpace}
+        renderMenu={(s, onPick) => <SpaceMenu space={s} selected={hit?.space === s.key ? hit.item : undefined} onPick={onPick} />}
+      />
+    );
+  }
+
   const hasMenu = !!space?.menus?.length;
-  const menu = hasMenu && space ? <SpaceMenu space={space} selected={hit?.space === space.key ? hit.item : undefined} onPick={(p) => { navigate(p); setDrawerOpen(false); }} /> : null;
-  const showColumn = hasMenu && !narrow && !collapsed;
+  const menu = hasMenu && space ? <SpaceMenu space={space} selected={hit?.space === space.key ? hit.item : undefined} onPick={(p) => navigate(p)} /> : null;
+  const showColumn = hasMenu && !collapsed;
 
   return (
     <>
@@ -169,16 +180,6 @@ export function SideNav() {
         </aside>
       )}
 
-      <Drawer
-        open={narrow && drawerOpen && hasMenu}
-        onClose={() => setDrawerOpen(false)}
-        placement="left"
-        size={MENU_W + 32}
-        title={space ? t(space.titleKey) : undefined}
-        styles={{ body: { padding: 0 } }}
-      >
-        {menu}
-      </Drawer>
     </>
   );
 }
@@ -195,7 +196,7 @@ function ColumnHeader({ title, action }: { title: string; action: ReactNode }) {
 /** 二级菜单:板块与其中的子分类都可折叠,子分类默认收起、点开才展开。展开状态按空间记在本地,窗口缩放 / 抽屉切换重新挂载后保持 */
 const OPEN_KEY = 'erp_nav_open';
 
-function SpaceMenu({ space, selected, onPick }: { space: SpaceDef; selected?: string; onPick: (path: string) => void }) {
+export function SpaceMenu({ space, selected, onPick }: { space: SpaceDef; selected?: string; onPick: (path: string) => void }) {
   const { t } = useTranslation();
   const menus = useMemo(() => space.menus ?? [], [space.menus]);
   const paths = useMemo(() => Object.fromEntries(leafItems(menus).map((m) => [m.key, m.path!])), [menus]);

@@ -4,6 +4,7 @@ import { LeftOutlined, RightOutlined, RobotOutlined } from '@ant-design/icons';
 import { Tooltip } from 'antd';
 import { KeyboardEvent, PointerEvent, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useMobile } from '../utils/useMobile';
 import { openAiAssistant } from './AiAssistant';
 
 const POS_KEY = 'erp_ai_float_y';
@@ -36,7 +37,10 @@ export function AiFloat() {
   }, []);
 
   const h = hidden ? HIDDEN_H : SHOWN_H;
-  const clamp = (v: number) => Math.max(TOP_MIN, Math.min(v, viewH - h - GAP));
+  // 手机上不能压住底部图标栏(高度含安全区,按实际渲染量)
+  const mobile = useMobile();
+  const barH = mobile ? (document.querySelector('.erp-bottom-bar')?.getBoundingClientRect().height ?? 64) : 0;
+  const clamp = (v: number) => Math.max(TOP_MIN, Math.min(v, viewH - h - GAP - barH));
   const shown = clamp(top);
 
   // 拖动:移动超过 4px 视为拖动,松开不触发点击
@@ -83,7 +87,7 @@ export function AiFloat() {
     return (
       <Tooltip title={t('nav.aiShow')} placement="left" mouseEnterDelay={0.4}>
         <button
-          type="button" aria-label={t('nav.aiShow')} className="erp-ai-tab erp-no-print" data-dragging={dragging ? '1' : undefined}
+          type="button" aria-label={t('nav.aiShow')} className="erp-ai-tab erp-no-print erp-ai-dock" data-dragging={dragging ? '1' : undefined}
           {...dragProps} onClick={clickOr(() => setHide(false))}
           style={{ position: 'fixed', right: 0, top: shown, zIndex: 900, width: 16, height: HIDDEN_H }}
         >
@@ -94,7 +98,7 @@ export function AiFloat() {
   }
 
   return (
-    <div className="erp-no-print" style={{ position: 'fixed', right: 0, top: shown, zIndex: 900, display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
+    <div className="erp-no-print erp-ai-dock" style={{ position: 'fixed', right: 0, top: shown, zIndex: 900, display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
       <Tooltip title={t('nav.aiAssistantTip')} placement="left" mouseEnterDelay={0.6}>
         <button
           type="button" aria-label={t('nav.aiAssistantTip')} className="erp-ai-float" data-dragging={dragging ? '1' : undefined}
