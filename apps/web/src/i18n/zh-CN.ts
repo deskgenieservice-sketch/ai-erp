@@ -13,8 +13,17 @@ const zhCN = {
   app: { workbench: '工作台', appCenter: '应用中心', globalSearch: '请输入单号或关键字搜索', notifications: '待办提醒' },
   login: {
     title: '登录', username: '用户名', password: '密码', submit: '登 录', welcome: '欢迎回来',
-    slogan: '工程 + 贸易一体化企业管理平台',
-    features: ['统一工作台与流程中心', '单据引擎 + 审批流', '中英文双语、主题可定制', 'AI 原生:智能填单 / 审批助手'],
+    // 登录页只讲框架与概要,不绑定某个行业(行业方案在系统内按公司开通,后续再做定制)
+    eyebrow: '一体化企业经营管理平台',
+    slogan: '组织、流程、业务与财务在同一平台协同。既可支撑多领域集团统一管控,也可按行业开通专属模块。',
+    features: [
+      { title: '多组织管控', desc: '集团、子公司、部门分级管理,数据按组织与权限隔离' },
+      { title: '流程与单据', desc: '统一单据引擎与审批流,随业务灵活配置' },
+      { title: '业财一体', desc: '业务单据自动生成凭证,资金、资产、税务贯通' },
+      { title: 'AI 原生', desc: '智能填单、审批辅助、数据问答' },
+    ],
+    industries: '行业方案按需开通', industryList: ['集团管控', '贸易', '制造', '工程', '服务'],
+    signInTo: '登录 {{name}}', accountHint: '账号由企业管理员开通;忘记密码请联系管理员',
   },
   menu: {
     workbench: '工作台', flow: '流程中心', todo: '我的待办', done: '我的已办', mine: '我的申请', launch: '业务发起',

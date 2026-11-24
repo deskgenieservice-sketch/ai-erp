@@ -15,8 +15,16 @@ const enUS: Messages = {
   app: { workbench: 'Workbench', appCenter: 'App Center', globalSearch: 'Search by document no. or keyword', notifications: 'To-do' },
   login: {
     title: 'Sign in', username: 'Username', password: 'Password', submit: 'Sign in', welcome: 'Welcome back',
-    slogan: 'Integrated platform for engineering & trading enterprises',
-    features: ['Unified workbench & workflow center', 'Document engine + approval workflow', 'Bilingual UI, customizable theme', 'AI-native: smart fill & approval assistant'],
+    eyebrow: 'Integrated business management platform',
+    slogan: 'Organization, workflow, operations and finance on one platform — from multi-industry group control to industry-specific modules enabled as needed.',
+    features: [
+      { title: 'Multi-entity control', desc: 'Group, subsidiaries and departments, with data isolated by entity and role' },
+      { title: 'Workflow & documents', desc: 'One document engine and approval workflow, configured to your business' },
+      { title: 'Operations-finance link', desc: 'Documents post vouchers automatically; cash, assets and tax connected' },
+      { title: 'AI-native', desc: 'Smart form filling, approval assistance, data Q&A' },
+    ],
+    industries: 'Industry solutions, enabled as needed', industryList: ['Group control', 'Trading', 'Manufacturing', 'Engineering', 'Services'],
+    signInTo: 'Sign in to {{name}}', accountHint: 'Accounts are issued by your administrator; contact them if you forget your password',
   },
   menu: {
     workbench: 'Workbench', flow: 'Workflow', todo: 'My To-Do', done: 'Handled', mine: 'My Requests', launch: 'Start a Process',
