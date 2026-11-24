@@ -279,7 +279,7 @@
 | 数据隔离 | `DataScopeService`:`resolve` 带 `companyDeptIds`,`where` 对列表加「部门属于当前公司」,`canSee` 按部门范围的可见性限定当前公司,本人经手 / 参与项目不受限;`assertDeptAllowed` 不允许挂到其他公司的部门 |
 | 帐套 | `AccountBook.companyId`;新建公司自动建默认帐套;凭证按单据所属公司(注册表 `companyOf`)记入该公司默认帐套;帐套列表、凭证列表、科目余额表、总账、报表、出纳日记账、往来账龄、数据中心按 `companyBookWhere()` / 当前公司过滤 |
 | 行业 | `Org.industries`(公司):engineering / trade / manufacturing / retail;前端 `nav.tsx` 的板块 / 页面标 `industry`,按当前公司行业显示;空 = 全部 |
-| 行业包(后端) | `DocDef.industry` 标单据所属行业(工程模块全部 = engineering;贸易只有报价、销售合同、发货单、销售退货 = trade;供应链、财务、OA 通用不标);引擎 `assertIndustry` 在新建默认值 / 新建 / 提交 / 下推时校验当前公司已开通,管理员「全部公司」不限制,查看与审批不受影响。**新增行业的做法**:新模块的单据标 `industry`,`nav.tsx` 加对应板块并标 `industry`,`iam.module.ts` 的行业枚举加值,种子里加该行业的角色、审批流;回归 `scripts/industry-pack-test.py` |
+| 行业包(后端) | `DocDef.industry` 标单据所属行业(工程模块全部 = engineering;销售侧(报价、销售合同、发货单、销售退货、佣金结算、出口退税)= ['trade', 'manufacturing'](可属于多个行业,开通任一即可用);供应链、财务、OA 通用不标);引擎 `assertIndustry` 在新建默认值 / 新建 / 提交 / 下推时校验当前公司已开通,管理员「全部公司」不限制,查看与审批不受影响。**新增行业的做法**:新模块的单据标 `industry`,`nav.tsx` 加对应板块并标 `industry`,`iam.module.ts` 的行业枚举加值,种子里加该行业的角色、审批流;回归 `scripts/industry-pack-test.py` |
 | 上锁功能 | `/workbench/catalog` 对没有权限的应用返回 `locked: true`;敏感前缀(system:、payroll:、hr:payroll、hr:employee、finance:voucher/settings/cashier、data:center)不返回 |
 | 权限申请 | 单据 `perm_request`(QX):申请在期限内兼任某岗位;审批 部门负责人 → 安全管理员;通过后建 `UserPosition(isPrimary=false, startDate, endDate)` 并同步岗位角色 |
 | 兼岗期限 | `UserPosition.endDate`;`syncPositionRoles` 只算在任岗位;人事到期任务每小时 `applyHoldDates` 卸任过期兼岗、给当天开始的兼岗带出角色 |

@@ -592,6 +592,7 @@ model Item {
   hsCode          String? // 海关编码(贸易报关)
   salesTaxCode    String? // 默认销项税码(TaxCode.code)
   purchaseTaxCode String? // 默认进项税码(TaxCode.code)
+  refundRate      Decimal  @default(0) @db.Decimal(5, 2) // 出口退税率 %(0 = 不退税)
   isActive        Boolean  @default(true)
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
@@ -687,40 +688,44 @@ model QuotationLine {
 }
 
 model SalesContract {
-  id             String              @id @default(cuid())
-  docNo          String              @unique
-  contractCode   String?             @unique // 合同编码 CT + 年份 + 4 位流水,审批通过时生成;必须归属某个 PJ 项目
-  docDate        DateTime            @db.Date
-  status         String              @default("draft")
-  deptId         String
-  ownerId        String
-  createdById    String
-  wfInstanceId   String?
-  customerId     String
-  projectId      String?
-  contractNo     String? // 客户合同号
-  incoterm       String? // FOB / CIF / EXW ...
-  paymentTerm    String? // T/T 30% 预付等
-  destPort       String?
-  deliveryDate   DateTime?           @db.Date
-  currency       String
-  rate           Decimal             @db.Decimal(18, 6)
-  totalAmount    Decimal             @default(0) @db.Decimal(18, 2)
-  baseAmount     Decimal             @default(0) @db.Decimal(18, 2)
-  taxInclusive   Boolean             @default(false) // 单价含税
-  netAmount      Decimal             @default(0) @db.Decimal(18, 2) // 不含税金额(totalAmount 为价税合计)
-  taxAmount      Decimal             @default(0) @db.Decimal(18, 2) // 税额
-  invoicedAmount Decimal             @default(0) @db.Decimal(18, 2) // 已开票(价税合计口径,发票登记审批后回写)
-  receivedAmount Decimal             @default(0) @db.Decimal(18, 2) // 已收款(原币,收款单审批后回写)
-  contractNature String              @default("business") // business 经营合同 / framework 框架协议 / intent 意向书 / general 普通协议
-  remark         String?
+  id                String              @id @default(cuid())
+  docNo             String              @unique
+  contractCode      String?             @unique // 合同编码 CT + 年份 + 4 位流水,审批通过时生成;必须归属某个 PJ 项目
+  docDate           DateTime            @db.Date
+  status            String              @default("draft")
+  deptId            String
+  ownerId           String
+  createdById       String
+  wfInstanceId      String?
+  customerId        String
+  projectId         String?
+  contractNo        String? // 客户合同号
+  incoterm          String? // FOB / CIF / EXW ...
+  paymentTerm       String? // T/T 30% 预付等
+  destPort          String?
+  deliveryDate      DateTime?           @db.Date
+  currency          String
+  rate              Decimal             @db.Decimal(18, 6)
+  totalAmount       Decimal             @default(0) @db.Decimal(18, 2)
+  baseAmount        Decimal             @default(0) @db.Decimal(18, 2)
+  taxInclusive      Boolean             @default(false) // 单价含税
+  netAmount         Decimal             @default(0) @db.Decimal(18, 2) // 不含税金额(totalAmount 为价税合计)
+  taxAmount         Decimal             @default(0) @db.Decimal(18, 2) // 税额
+  invoicedAmount    Decimal             @default(0) @db.Decimal(18, 2) // 已开票(价税合计口径,发票登记审批后回写)
+  receivedAmount    Decimal             @default(0) @db.Decimal(18, 2) // 已收款(原币,收款单审批后回写)
+  agentId           String? // 代理商(往来单位,kind agent)
+  commissionRate    Decimal             @default(0) @db.Decimal(5, 2) // 佣金率 %
+  commissionBasis   String              @default("received") // received 按回款 / contract 按合同额
+  commissionSettled Decimal             @default(0) @db.Decimal(18, 2) // 已结算佣金(原币,佣金结算单审批后回写)
+  contractNature    String              @default("business") // business 经营合同 / framework 框架协议 / intent 意向书 / general 普通协议
+  remark            String?
   /// 签订日期(签订经办节点填写;签署版附件分类 signed)
-  signedDate     DateTime?           @db.Date
+  signedDate        DateTime?           @db.Date
   /// 合同到期日(到期提醒)
-  endDate        DateTime?           @db.Date
-  createdAt      DateTime            @default(now())
-  updatedAt      DateTime            @updatedAt
-  lines          SalesContractLine[]
+  endDate           DateTime?           @db.Date
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+  lines             SalesContractLine[]
 
   customer Partner  @relation("ScCustomer", fields: [customerId], references: [id])
   project  Project? @relation("ScProject", fields: [projectId], references: [id])
@@ -765,6 +770,13 @@ model PurchaseOrder {
   contractId     String? // 来源销售合同(以销定采)
   deliveryDate   DateTime?           @db.Date
   paymentTerm    String?
+  blNo           String? // 提单号
+  vessel         String? // 船名航次
+  etd            DateTime?           @db.Date // 预计开船
+  eta            DateTime?           @db.Date // 预计到港
+  atd            DateTime?           @db.Date // 实际开船(记「开船」节点时回写)
+  ata            DateTime?           @db.Date // 实际到港(记「到港」节点时回写)
+  destPort       String?
   currency       String
   rate           Decimal             @db.Decimal(18, 6)
   totalAmount    Decimal             @default(0) @db.Decimal(18, 2)
@@ -880,6 +892,9 @@ model DeliveryNote {
   customsDeclNo  String? // 报关单号
   destPort       String?
   etd            DateTime?          @db.Date // 预计开船日
+  eta            DateTime?          @db.Date // 预计到港日
+  atd            DateTime?          @db.Date // 实际开船日(记「开船」节点时回写)
+  ata            DateTime?          @db.Date // 实际到港日(记「到港」节点时回写)
   currency       String
   rate           Decimal            @db.Decimal(18, 6)
   totalAmount    Decimal            @default(0) @db.Decimal(18, 2)
@@ -3825,4 +3840,117 @@ model LandedCostLine {
   remark      String?
 
   @@index([docId])
+}
+
+// ============ 贸易 P2:物流节点、销售佣金、出口退税 ============
+
+/// 物流节点:进口挂采购订单、出口挂发货单;同一节点可重复记(分批到港)
+model ShipmentEvent {
+  id          String   @id @default(cuid())
+  docType     String // purchase_order | delivery_note
+  docId       String
+  node        String // booked 订舱 / loaded 装柜 / departed 开船 / arrived 到港 / cleared 清关放行 / delivered 送达
+  at          DateTime @db.Date
+  location    String?
+  note        String?
+  createdById String
+  createdAt   DateTime @default(now())
+
+  @@index([docType, docId])
+}
+
+/// 佣金结算单:按代理商、按销售合同计提并结算佣金
+model CommissionSettlement {
+  id            String                     @id @default(cuid())
+  docNo         String                     @unique
+  docDate       DateTime                   @db.Date
+  status        String                     @default("draft")
+  deptId        String
+  ownerId       String
+  createdById   String
+  wfInstanceId  String?
+  agentId       String
+  period        String // YYYY-MM
+  settledAmount Decimal                    @default(0) @db.Decimal(18, 2) // 已付款(付款单回写)
+  currency      String
+  rate          Decimal                    @db.Decimal(18, 6)
+  totalAmount   Decimal                    @default(0) @db.Decimal(18, 2)
+  baseAmount    Decimal                    @default(0) @db.Decimal(18, 2)
+  remark        String?
+  createdAt     DateTime                   @default(now())
+  updatedAt     DateTime                   @updatedAt
+  lines         CommissionSettlementLine[]
+
+  @@index([deptId, docDate])
+  @@index([agentId, period])
+}
+
+model CommissionSettlementLine {
+  id              String               @id @default(cuid())
+  docId           String
+  doc             CommissionSettlement @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq             Int
+  salesContractId String
+  contractNo      String               @default("") // 销售合同单号(显示用)
+  basisAmount     Decimal              @default(0) @db.Decimal(18, 2) // 计佣基数(原币)
+  commissionRate  Decimal              @default(0) @db.Decimal(5, 2)
+  commissionDue   Decimal              @default(0) @db.Decimal(18, 2) // 应计佣金 = 基数 × 佣金率
+  settledBefore   Decimal              @default(0) @db.Decimal(18, 2) // 此前已结算
+  qty             Decimal              @db.Decimal(18, 3)
+  price           Decimal              @db.Decimal(18, 4) // 本次结算佣金
+  amount          Decimal              @db.Decimal(18, 2)
+  remark          String?
+
+  @@index([docId])
+}
+
+/// 出口退税申报单:按发货单 + 物料申报应退税额
+model ExportRefund {
+  id               String             @id @default(cuid())
+  docNo            String             @unique
+  docDate          DateTime           @db.Date
+  status           String             @default("draft")
+  deptId           String
+  ownerId          String
+  createdById      String
+  wfInstanceId     String?
+  period           String // 申报所属期 YYYY-MM
+  refundTotal      Decimal            @default(0) @db.Decimal(18, 2) // 应退税额合计
+  transferOutTotal Decimal            @default(0) @db.Decimal(18, 2) // 进项税额转出合计
+  receivedAmount   Decimal            @default(0) @db.Decimal(18, 2) // 已收退税款(收款单回写)
+  currency         String
+  rate             Decimal            @db.Decimal(18, 6)
+  totalAmount      Decimal            @default(0) @db.Decimal(18, 2)
+  baseAmount       Decimal            @default(0) @db.Decimal(18, 2)
+  remark           String?
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+  lines            ExportRefundLine[]
+
+  @@index([deptId, docDate])
+  @@index([period])
+}
+
+model ExportRefundLine {
+  id            String       @id @default(cuid())
+  docId         String
+  doc           ExportRefund @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq           Int
+  deliveryId    String
+  deliveryNo    String       @default("")
+  customsDeclNo String       @default("")
+  itemId        String
+  shipQty       Decimal      @default(0) @db.Decimal(18, 3) // 出口数量(发货数 − 已退货数)
+  costBase      Decimal      @default(0) @db.Decimal(18, 2) // 出库成本(本位币)
+  vatRate       Decimal      @default(0) @db.Decimal(6, 3) // 进项税率 %
+  refundRate    Decimal      @default(0) @db.Decimal(5, 2) // 退税率 %
+  refundAmount  Decimal      @default(0) @db.Decimal(18, 2) // 应退税额 = 成本 × 退税率
+  transferOut   Decimal      @default(0) @db.Decimal(18, 2) // 进项税额转出 = 成本 × (进项税率 − 退税率)
+  qty           Decimal      @db.Decimal(18, 3) // 固定 1
+  price         Decimal      @db.Decimal(18, 4) // = 应退税额
+  amount        Decimal      @db.Decimal(18, 2)
+  remark        String?
+
+  @@index([docId])
+  @@index([deliveryId])
 }

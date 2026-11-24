@@ -65,6 +65,7 @@ const KIND_OPTIONS = [
   { value: 'customer', labelZh: '客户', labelEn: 'Customer' },
   { value: 'supplier', labelZh: '供应商', labelEn: 'Supplier' },
   { value: 'subcontractor', labelZh: '分包商', labelEn: 'Subcontractor' },
+  { value: 'agent', labelZh: '代理商', labelEn: 'Agent' },
 ];
 
 /** 往来单位风险等级:黑名单禁止发起任何引用它的业务单据 */
@@ -168,7 +169,7 @@ export const ENTITIES: EntityDef[] = [
     ],
     schema: z.object({
       code: codeField, nameZh: str(100).min(1), nameEn: str(200).min(1),
-      kinds: z.array(z.enum(['customer', 'supplier', 'subcontractor'])).min(1),
+      kinds: z.array(z.enum(['customer', 'supplier', 'subcontractor', 'agent'])).min(1),
       regNo: opt(60), riskLevel: z.enum(['normal', 'watch', 'high', 'blacklist']).default('normal'),
       qualificationExpiry: dateField.nullish().transform((v) => v ?? null), creditNote: opt(1000),
       creditLimit: z.coerce.number().min(0).max(1e13).nullish().transform((v) => (v === undefined || v === null ? null : v)),
@@ -192,9 +193,12 @@ export const ENTITIES: EntityDef[] = [
       { key: 'hsCode', type: 'text', labelZh: 'HS 编码', labelEn: 'HS Code', list: true, width: 120 },
       { key: 'salesTaxCode', type: 'select', labelZh: '默认销项税码', labelEn: 'Default Output Tax', width: 140, optionsFrom: { source: 'tax-codes', kind: 'vat_output' } },
       { key: 'purchaseTaxCode', type: 'select', labelZh: '默认进项税码', labelEn: 'Default Input Tax', width: 140, optionsFrom: { source: 'tax-codes', kind: 'vat_input' } },
+      { key: 'refundRate', type: 'number', labelZh: '出口退税率(%,0=不退税)', labelEn: 'Export Refund Rate (%)', list: true, width: 130 },
     ],
     schema: z.object({
       salesTaxCode: opt(40), purchaseTaxCode: opt(40),
+      // 不写 default:局部修改时没传的字段不能被默认值覆盖;新增时缺省由数据库默认值 0 补
+      refundRate: z.coerce.number().min(0).max(100).optional(),
       code: codeField, nameZh: str(100).min(1), nameEn: str(200).min(1), spec: opt(200), uom: str(20).min(1),
       category: opt(60), hsCode: z.string().trim().regex(/^[0-9.]{0,14}$/, 'digits only').nullish().transform((v) => v || null),
     }),

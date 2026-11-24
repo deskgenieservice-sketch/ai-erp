@@ -230,7 +230,8 @@ export class DocEngineService {
     const companyId = currentCompanyId();
     if (!companyId) return;
     const org = await this.prisma.org.findUnique({ where: { id: companyId }, select: { industries: true, nameZh: true } });
-    if (org?.industries.length && !org.industries.includes(def.industry)) {
+    const need = Array.isArray(def.industry) ? def.industry : [def.industry];
+    if (org?.industries.length && !need.some((x) => org.industries.includes(x))) {
       throw new BizException('doc.industryOff', 403, { doc: def.nameZh, company: org.nameZh });
     }
   }
@@ -514,7 +515,8 @@ export class DocEngineService {
       if ((f.type === 'date' || f.type === 'datetime') && f.key in biz) (biz as Record<string, unknown>)[f.key] = biz[f.key] ? new Date(String(biz[f.key])) : null;
     }
     // 整单明细派生(可读库,如工资表按档案与本年累计算个税);金额以钩子返回的 qty × price 重算
-    if (def.computeLines && lines.length) {
+    // 明细可为空的单据(linesOptional)也要走钩子:钩子可在明细为空时自动带出(佣金结算、出口退税申报)
+    if (def.computeLines && (lines.length || def.linesOptional)) {
       const derivedLines = await def.computeLines(db as Prisma.TransactionClient, { ...biz, ...base, rate, totalAmount: total }, lines);
       if (def.plainLines) {
         // 无数量单价的明细(盘点、到岸费用分摊):钩子返回什么就存什么,不重算金额

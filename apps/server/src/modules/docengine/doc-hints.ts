@@ -52,6 +52,8 @@ export const SUMMARY_HINTS: Record<string, Hint> = {
   stock_count: h('盘点范围、盘点方式、差异原因初步说明', 'Scope, method and preliminary explanation of differences'),
   stock_transfer: h('调拨原因与运输安排', 'Reason and transport arrangement'),
   landed_cost: h('费用性质、对应的货运 / 报关单据、分摊口径说明', 'Nature of the cost, related freight / customs documents, allocation basis'),
+  commission_settlement: h('代理协议依据、本期结算的合同与佣金计算口径、与代理商的确认情况', 'Agency agreement basis, contracts settled this period and calculation basis, confirmation from the agent'),
+  export_refund: h('申报所属期、报关与进项发票齐备情况、退税率依据', 'Declaration period, completeness of customs and input invoices, basis of refund rates'),
   receipt: h('收款事由、对应合同 / 发票', 'Purpose, related contract / invoice'),
   payment: h('付款事由、对应合同 / 发票、是否已到付款节点', 'Purpose, related contract / invoice, milestone reached'),
   // 财务

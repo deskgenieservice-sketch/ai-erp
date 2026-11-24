@@ -52,6 +52,10 @@ export const DEFAULT_ACCOUNT_KEYS: Record<string, { code: string; nameZh: string
   impairmentLoss: { code: '6701', nameZh: '资产减值损失', nameEn: 'Impairment losses' },
   stockCountPending: { code: '1901', nameZh: '待处理财产损溢', nameEn: 'Pending asset gains and losses' },
   interUnit: { code: '1199', nameZh: '内部往来', nameEn: 'Inter-unit current account' },
+  commission: { code: '6601.07', nameZh: '销售费用-佣金及代理费', nameEn: 'Selling - commissions & agency fees' },
+  exportRefundReceivable: { code: '1221.04', nameZh: '其他应收款-应收出口退税', nameEn: 'Export VAT refund receivable' },
+  vatExportRefund: { code: '2221.05', nameZh: '应交税费-应交增值税(出口退税)', nameEn: 'VAT - export refund' },
+  vatTransferOut: { code: '2221.03', nameZh: '应交税费-应交增值税(进项税额转出)', nameEn: 'VAT - input tax transferred out' },
   ...PAYROLL_ACCOUNT_KEYS,
 };
 
@@ -81,7 +85,7 @@ export interface FinanceSettings {
 export const DEFAULT_FINANCE_SETTINGS: FinanceSettings = {
   accounts: Object.fromEntries(Object.entries(DEFAULT_ACCOUNT_KEYS).map(([k, v]) => [k, v.code])),
   projectExpenseToContractCost: true,
-  enabledDocTypes: ['expense_claim', 'travel_claim', 'loan_bill', 'goods_receipt', 'delivery_note', 'receipt', 'payment', 'owner_measurement', 'sub_settlement', 'final_settlement', 'sub_final_settlement', 'retention_release', 'sub_retention_release', 'labor_timesheet', 'equipment_usage', 'material_issue', 'material_return', 'sales_return', 'purchase_return', 'stock_count', 'landed_cost', 'payment_request', 'deposit_payment', 'fixed_asset', 'asset_change', 'payroll'],
+  enabledDocTypes: ['expense_claim', 'travel_claim', 'loan_bill', 'goods_receipt', 'delivery_note', 'receipt', 'payment', 'owner_measurement', 'sub_settlement', 'final_settlement', 'sub_final_settlement', 'retention_release', 'sub_retention_release', 'labor_timesheet', 'equipment_usage', 'material_issue', 'material_return', 'sales_return', 'purchase_return', 'stock_count', 'landed_cost', 'commission_settlement', 'export_refund', 'payment_request', 'deposit_payment', 'fixed_asset', 'asset_change', 'payroll'],
   autoApprove: false,
   autoPush: false,
   connector: 'manual',
@@ -477,6 +481,59 @@ export const POSTING_RULES: Record<string, PostingRule> = {
     return { date: c.docDate, summary: `到岸费用分摊 ${c.docNo}`, sourceNo: c.docNo, attachments: 0, groups: out };
   },
 
+  /**
+   * 佣金结算:借 销售费用-佣金及代理费(部门 / 项目)  贷 应付账款(代理商,合同核算码取对应销售合同的 CT 码)
+   * 按合同分行,按合同所属项目分组(各组借贷平衡)
+   */
+  commission_settlement: async (ctx, id) => {
+    const c = await ctx.db.commissionSettlement.findUnique({ where: { id }, include: { lines: { orderBy: { seq: 'asc' } } } });
+    if (!c) return null;
+    const cur = { currency: c.currency, rate: c.rate };
+    const groups = new Map<string | null, DraftLine[]>();
+    for (const l of c.lines) {
+      if (!l.amount.gt(0)) continue;
+      const sc = await ctOf(ctx.db, 'salesContract', l.salesContractId);
+      const projectId = sc?.projectId ?? null;
+      const lines = groups.get(projectId) ?? [];
+      lines.push(
+        ctx.dr(`销售佣金 ${c.period} ${l.contractNo}`.slice(0, 200), ctx.account('commission'), l.amount, cur, { deptId: c.deptId, projectId, contractCode: sc?.contractCode ?? null }),
+        ctx.cr(`销售佣金 ${c.period} ${l.contractNo} - 应付代理商`.slice(0, 200), ctx.account('ap'), l.amount, cur, { projectId, partnerId: c.agentId, contractCode: sc?.contractCode ?? null }),
+      );
+      groups.set(projectId, lines);
+    }
+    if (!groups.size) return null;
+    return { date: c.docDate, summary: `销售佣金 ${c.period}`, sourceNo: c.docNo, attachments: 0, groups: [...groups.entries()].map(([projectId, lines]) => ({ projectId, lines })) };
+  },
+
+  /**
+   * 出口退税申报:借 其他应收款-应收出口退税  贷 应交税费-应交增值税(出口退税);借 主营业务成本  贷 应交税费-进项税额转出
+   * 本位币;按发货单所属销售合同的项目分组(主营业务成本按项目核算)
+   */
+  export_refund: async (ctx, id) => {
+    const r = await ctx.db.exportRefund.findUnique({ where: { id }, include: { lines: true } });
+    if (!r) return null;
+    const base = await ctx.db.currency.findFirst({ where: { isBase: true }, select: { code: true } });
+    const cur = { currency: base?.code ?? 'CNY', rate: 1 };
+    const dns = await ctx.db.deliveryNote.findMany({ where: { id: { in: [...new Set(r.lines.map((l) => l.deliveryId))] } }, select: { id: true, contractId: true } });
+    const byProject = new Map<string | null, { refund: Prisma.Decimal; out: Prisma.Decimal }>();
+    for (const l of r.lines) {
+      const sc = await ctOf(ctx.db, 'salesContract', dns.find((x) => x.id === l.deliveryId)?.contractId);
+      const projectId = sc?.projectId ?? null;
+      const g = byProject.get(projectId) ?? { refund: ZERO, out: ZERO };
+      byProject.set(projectId, { refund: g.refund.add(l.refundAmount), out: g.out.add(l.transferOut) });
+    }
+    const groups: DraftGroup[] = [];
+    for (const [projectId, g] of byProject) {
+      const aux = { projectId };
+      const lines: DraftLine[] = [];
+      if (g.refund.gt(0)) lines.push(ctx.dr(`出口退税 ${r.period} - 应收退税款`, ctx.account('exportRefundReceivable'), g.refund, cur, aux), ctx.cr(`出口退税 ${r.period} - 应退税额`, ctx.account('vatExportRefund'), g.refund, cur, aux));
+      if (g.out.gt(0)) lines.push(ctx.dr(`出口退税 ${r.period} - 进项税额转出计入成本`, ctx.account('costOfSales'), g.out, cur, aux), ctx.cr(`出口退税 ${r.period} - 进项税额转出`, ctx.account('vatTransferOut'), g.out, cur, aux));
+      if (lines.length) groups.push({ projectId, lines });
+    }
+    if (!groups.length) return null;
+    return { date: r.docDate, summary: `出口退税申报 ${r.period}`, sourceNo: r.docNo, attachments: 0, groups };
+  },
+
   /** 收款:借 银行存款  贷 应收账款(按来源归到项目与合同) */
   receipt: async (ctx, id) => fundRule(ctx, id, 'receipt'),
   /** 付款:借 应付账款  贷 银行存款 */
@@ -676,6 +733,13 @@ async function fundRule(ctx: PostingContext, id: string, kind: 'receipt' | 'paym
     const aux = { projectId: dp?.projectId ?? null, partnerId: f.partnerId };
     const lines = [ctx.dr('保证金退回', await ctx.bank(f.currency, f.bankAccountId), f.totalAmount, cur, { projectId: aux.projectId }), ctx.cr('保证金退回', ctx.account('deposit'), f.totalAmount, cur, aux)];
     return { date: f.paidDate ?? f.docDate, summary: `保证金退回 ${f.docNo}`, sourceNo: f.docNo, attachments: 0, groups: [{ projectId: aux.projectId, lines }] };
+  } else if (f.sourceType === 'export_refund') {
+    // 出口退税款到账:借 银行存款  贷 其他应收款-应收出口退税(往来 = 税务机关)
+    const cur = { currency: f.currency, rate: f.rate };
+    const lines = [ctx.dr('出口退税款到账', await ctx.bank(f.currency, f.bankAccountId), f.totalAmount, cur, {}), ctx.cr('出口退税款到账 - 冲应收退税', ctx.account('exportRefundReceivable'), f.totalAmount, cur, { partnerId: f.partnerId })];
+    return { date: f.paidDate ?? f.docDate, summary: `出口退税收款 ${f.docNo}`, sourceNo: f.docNo, attachments: 0, groups: [{ projectId: null, lines }] };
+  } else if (f.sourceType === 'commission_settlement') {
+    return commissionPaymentRule(ctx, f);
   } else if (f.sourceType === 'sub_settlement') {
     const s = f.sourceId ? await ctx.db.subSettlement.findUnique({ where: { id: f.sourceId } }) : null;
     projectId = s?.projectId ?? null;
@@ -716,4 +780,36 @@ async function fundRule(ctx: PostingContext, id: string, kind: 'receipt' | 'paym
       ...(tc ? [ctx.cr(`代扣预提税 ${tc.nameZh}`, tc.glAccountCode, f.whtAmount, cur, whtAux)] : []),
     ];
   return { date: f.paidDate ?? f.docDate, summary: `${kind === 'receipt' ? '收款' : '付款'} ${f.docNo}`, sourceNo: f.docNo, attachments: 0, groups: [{ projectId, lines }] };
+}
+
+/**
+ * 佣金付款:借 应付账款(代理商,按结算单各合同分行,合同核算码取销售合同 CT 码)  贷 银行存款;预提税(WHT)同口径按比例拆
+ * 付款金额按结算单各行金额占比分摊(尾差落最后一行),按合同所属项目分组,各组借贷平衡
+ */
+async function commissionPaymentRule(ctx: PostingContext, f: { id: string; docNo: string; docDate: Date; paidDate: Date | null; currency: string; rate: Prisma.Decimal; totalAmount: Prisma.Decimal; whtCode: string | null; whtAmount: Prisma.Decimal; partnerId: string; sourceId: string | null; bankAccountId: string | null }): Promise<DraftVoucher | null> {
+  const cs = f.sourceId ? await ctx.db.commissionSettlement.findUnique({ where: { id: f.sourceId }, include: { lines: { orderBy: { seq: 'asc' } } } }) : null;
+  const rows = cs?.lines.filter((l) => l.amount.gt(0)) ?? [];
+  if (!cs || !rows.length) return null;
+  const cur = { currency: f.currency, rate: f.rate };
+  const bank = await ctx.bank(f.currency, f.bankAccountId);
+  const tc = f.whtCode && f.whtAmount.gt(0) ? await ctx.db.taxCode.findUnique({ where: { code: f.whtCode } }) : null;
+  const total = rows.reduce((s, l) => s.add(l.amount), ZERO);
+  let left = f.totalAmount;
+  let leftWht = tc ? f.whtAmount : ZERO;
+  const groups = new Map<string | null, DraftLine[]>();
+  for (const [i, l] of rows.entries()) {
+    const last = i === rows.length - 1;
+    const share = last ? left : f.totalAmount.mul(l.amount).div(total).toDecimalPlaces(2);
+    const wht = last ? leftWht : (tc ? f.whtAmount.mul(l.amount).div(total).toDecimalPlaces(2) : ZERO);
+    left = left.sub(share);
+    leftWht = leftWht.sub(wht);
+    const sc = await ctOf(ctx.db, 'salesContract', l.salesContractId);
+    const projectId = sc?.projectId ?? null;
+    const lines = groups.get(projectId) ?? [];
+    lines.push(ctx.dr(`付款 - 冲应付佣金 ${l.contractNo}`.slice(0, 200), ctx.account('ap'), share, cur, { projectId, partnerId: f.partnerId, contractCode: sc?.contractCode ?? null }));
+    lines.push(ctx.cr('付款', bank, share.sub(wht), cur, { projectId }));
+    if (tc && wht.gt(0)) lines.push(ctx.cr(`代扣预提税 ${tc.nameZh}`, tc.glAccountCode, wht, cur, { projectId, partnerId: f.partnerId, taxCode: tc.code, taxBase: ctx.base(share, f.rate) }));
+    groups.set(projectId, lines);
+  }
+  return { date: f.paidDate ?? f.docDate, summary: `付款 ${f.docNo}`, sourceNo: f.docNo, attachments: 0, groups: [...groups.entries()].map(([projectId, lines]) => ({ projectId, lines })) };
 }

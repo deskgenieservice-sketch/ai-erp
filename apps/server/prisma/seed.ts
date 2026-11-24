@@ -30,7 +30,7 @@ const HR_DOCS_ALL = ['hr:onboard', 'hr:transfer', 'hr:resign'].flatMap((p) => [`
 const FIN_ALL = ['finance:voucher:view', 'finance:voucher:manage', 'finance:settings', 'finance:cashier', 'finance:asset:view', 'finance:asset:create'];
 // 发票登记:业务员可登记销项 / 进项发票(财务审核),领导只看
 const INVOICE_ALL = ['finance:invoice:view', 'finance:invoice:create'];
-const TRADE_DOCS = ['qt', 'sc', 'pq', 'rq', 'po', 'gr', 'dn', 'sr', 'pt', 'pd', 'tr', 'lc', 'receipt', 'payment'];
+const TRADE_DOCS = ['qt', 'sc', 'pq', 'rq', 'po', 'gr', 'dn', 'sr', 'pt', 'pd', 'tr', 'lc', 'yj', 'ts', 'receipt', 'payment'];
 const TRADE_VIEW = [...TRADE_DOCS.map((d) => `trade:${d}:view`), 'trade:stock:view'];
 const TRADE_ALL = [...TRADE_VIEW, ...TRADE_DOCS.map((d) => `trade:${d}:create`)];
 const ENG_DOCS = ['ps', 'bid', 'mc', 'vo', 'om', 'sub', 'svo', 'ss', 'mp', 'mi', 'mr', 'sp', 'pr', 'cl', 'qi', 'si', 'bp', 'fs', 'sfs', 'rr', 'srr', 'cb', 'lg', 'tb'];
@@ -57,7 +57,7 @@ const ROLES = [
   { code: 'auditor', nameZh: '审计管理员', nameEn: 'Auditor', description: '三员之一:只读审计日志', permissions: ['system:audit'], dataScope: 'self', sort: 3 },
   { code: 'employee', nameZh: '普通员工', nameEn: 'Employee', description: '填报本人单据', permissions: EMP, dataScope: 'self', sort: 10 },
   { code: 'dept_manager', nameZh: '部门经理', nameEn: 'Department Manager', description: '审批并查看本部门及下级数据', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, ...MARKET_VIEW, 'eng:member:manage'], dataScope: 'deptTree', sort: 11 },
-  { code: 'finance', nameZh: '财务人员', nameEn: 'Finance Staff', description: '财务审核,收付款,查看全部报销,维护基础数据与知识库', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, 'trade:receipt:create', 'trade:payment:create', ...FIN_ALL, ...INVOICE_ALL, 'masterdata:view', 'masterdata:manage', 'kb:manage', 'hr:payroll:view', 'payroll:manage'], dataScope: 'company', dataScopes: { expense_claim: 'all', travel_claim: 'all', loan_bill: 'all', payment_request: 'all', deposit_payment: 'all' }, sort: 12 },
+  { code: 'finance', nameZh: '财务人员', nameEn: 'Finance Staff', description: '财务审核,收付款,查看全部报销,维护基础数据与知识库', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, 'trade:receipt:create', 'trade:payment:create', 'trade:yj:create', 'trade:ts:create', ...FIN_ALL, ...INVOICE_ALL, 'masterdata:view', 'masterdata:manage', 'kb:manage', 'hr:payroll:view', 'payroll:manage'], dataScope: 'company', dataScopes: { expense_claim: 'all', travel_claim: 'all', loan_bill: 'all', payment_request: 'all', deposit_payment: 'all' }, sort: 12 },
   // 出纳:管钱不管账——日记账、银行对账、收付款,能看凭证但不能审核(不相容岗位分离)
   { code: 'cashier', nameZh: '出纳', nameEn: 'Cashier', description: '资金日报、日记账、银行流水导入与对账、收付款;不能审核凭证', permissions: [...EMP, 'trade:receipt:view', 'trade:receipt:create', 'trade:payment:view', 'trade:payment:create', 'finance:cashier', 'finance:voucher:view', 'masterdata:view'], dataScope: 'company', sort: 12 },
   { code: 'hr', nameZh: '人事专员', nameEn: 'HR Officer', description: '维护员工工资档案、生成并提交工资表、标记发放、导出银行文件;入职/调岗/离职、岗位任职、员工证件、印章台账', permissions: [...EMP, ...HR_DOCS_ALL, 'hr:employee:manage', 'office:seal:manage', 'hr:payroll:view', 'hr:payroll:create', 'payroll:manage', 'masterdata:view'], dataScope: 'self', dataScopes: Object.fromEntries(['payroll', 'hiring_request', 'leave_request', 'business_trip', 'overseas_trip', 'hr_onboard', 'hr_transfer', 'hr_resign'].map((d) => [d, 'all'])), sort: 15 },
@@ -195,13 +195,16 @@ async function seedRest(org: Record<string, string>, uid: Record<string, string>
     { code: 'C-GH-001', nameZh: '阿克拉建材贸易公司', nameEn: 'Accra Building Materials Trading Ltd.', kinds: ['customer'], country: 'Ghana', contact: 'Kwame Mensah' },
     { code: 'S-CN-001', nameZh: '唐山钢铁集团有限公司', nameEn: 'Tangshan Iron & Steel Group Co., Ltd.', kinds: ['supplier'], country: 'China', contact: '刘经理' },
     { code: 'S-NG-001', nameZh: '拉各斯本地劳务分包公司', nameEn: 'Lagos Local Labour Subcontractor Ltd.', kinds: ['subcontractor', 'supplier'], country: 'Nigeria', contact: 'Chinedu Okafor' },
+    // 销售佣金:代理商;出口退税:收款单的付款方(税务机关,收款单付款方必填)
+    { code: 'A-NG-001', nameZh: '拉各斯销售代理公司', nameEn: 'Lagos Sales Agency Ltd.', kinds: ['agent'], country: 'Nigeria', contact: 'Tunde Bello' },
+    { code: 'TAX-REFUND', nameZh: '国家税务局(出口退税)', nameEn: 'State Taxation Administration (export VAT refund)', kinds: ['customer', 'supplier'], country: 'China' },
   ];
   for (const p of partners) await prisma.partner.upsert({ where: { code: p.code }, update: {}, create: p });
   const items = [
-    { code: 'M-STL-001', nameZh: '热轧带肋钢筋 HRB400', nameEn: 'Hot-rolled Ribbed Rebar HRB400', spec: 'Φ12mm', uom: 't', category: '钢材', hsCode: '7214200000' },
+    { code: 'M-STL-001', nameZh: '热轧带肋钢筋 HRB400', nameEn: 'Hot-rolled Ribbed Rebar HRB400', spec: 'Φ12mm', uom: 't', category: '钢材', hsCode: '7214200000', refundRate: 13 },
     { code: 'M-CEM-001', nameZh: '普通硅酸盐水泥 P.O 42.5', nameEn: 'Ordinary Portland Cement P.O 42.5', spec: '50kg/袋', uom: 'bag', category: '水泥', hsCode: '2523290000' },
     { code: 'M-EQP-001', nameZh: '履带式液压挖掘机', nameEn: 'Crawler Hydraulic Excavator', spec: '20t', uom: 'set', category: '工程机械', hsCode: '8429521200' },
-    { code: 'M-ELE-001', nameZh: '铜芯电力电缆 YJV', nameEn: 'Copper Power Cable YJV', spec: '3×95+1×50', uom: 'm', category: '电气', hsCode: '8544492100' },
+    { code: 'M-ELE-001', nameZh: '铜芯电力电缆 YJV', nameEn: 'Copper Power Cable YJV', spec: '3×95+1×50', uom: 'm', category: '电气', hsCode: '8544492100', refundRate: 13 },
   ];
   for (const it of items) await prisma.item.upsert({ where: { code: it.code }, update: {}, create: it });
   }
@@ -293,6 +296,8 @@ async function seedRest(org: Record<string, string>, uid: Record<string, string>
     ['stock_count', '盘点审批', 'Stock Count Approval', [leader, fin]],
     ['stock_transfer', '调拨审批', 'Stock Transfer Approval', [leader, { key: 'keeper', nameZh: '库管员确认', nameEn: 'Warehouse Confirmation', assignee: { type: 'role', value: 'warehouse_keeper', mode: 'any' } }]],
     ['landed_cost', '到岸费用分摊审批', 'Landed Cost Approval', [leader, fin]],
+    ['commission_settlement', '佣金结算审批', 'Commission Settlement Approval', [leader, fin]],
+    ['export_refund', '出口退税申报审批', 'Export Refund Declaration Approval', [leader, fin]],
     ['receipt', '收款确认', 'Receipt Confirmation', [fin]],
     ['payment', '付款审批', 'Payment Approval', [leader, fin, ceo(200_000)]],
     ['project_setup', '项目立项审批', 'Project Initiation Approval', [leader, ceo(0)]],
@@ -426,6 +431,7 @@ async function seedFinance() {
     ['1125', '合同资产-质保金', 'Contract asset - retention', 'asset', 'debit', true, 'pbc'],
     ['1221', '其他应收款', 'Other receivables', 'asset', 'debit', false, ''],
     ['1221.01', '其他应收款-员工借款', 'Employee advances', 'asset', 'debit', true, 'e'],
+    ['1221.04', '其他应收款-应收出口退税', 'Export VAT refund receivable', 'asset', 'debit', true, ''],
     ['1405', '库存商品', 'Inventory', 'asset', 'debit', true, 'p'],
     ['1901', '待处理财产损溢', 'Pending asset gains and losses', 'asset', 'debit', true, ''],
     ['1199', '内部往来', 'Inter-unit current account', 'asset', 'debit', true, 'p'],
@@ -437,7 +443,9 @@ async function seedFinance() {
     ['2221', '应交税费', 'Taxes payable', 'liability', 'credit', false, ''],
     ['2221.01', '应交税费-应交增值税(进项税额)', 'VAT - input (PRC)', 'liability', 'credit', true, ''],
     ['2221.02', '应交税费-应交增值税(销项税额)', 'VAT - output (PRC)', 'liability', 'credit', true, ''],
+    ['2221.03', '应交税费-应交增值税(进项税额转出)', 'VAT - input tax transferred out', 'liability', 'credit', true, ''],
     ['2221.04', '应交税费-未交增值税', 'VAT payable (PRC)', 'liability', 'credit', true, ''],
+    ['2221.05', '应交税费-应交增值税(出口退税)', 'VAT - export refund', 'liability', 'credit', true, ''],
     ['2221.10', '应交税费-尼日利亚 VAT 销项', 'Output VAT (Nigeria)', 'liability', 'credit', true, ''],
     ['2221.11', '应交税费-尼日利亚 VAT 进项', 'Input VAT (Nigeria)', 'liability', 'credit', true, ''],
     ['2221.12', '应交税费-尼日利亚 VAT 应缴净额', 'VAT payable - net (Nigeria)', 'liability', 'credit', true, ''],

@@ -219,8 +219,8 @@ export interface DocDef {
   aiReview?: 'construction' | 'subcontract' | 'trade_sale' | 'trade_purchase';
   /** 审核时的系统核对(累计占合同比例、超计划、比历史价等),见 ReviewFact;由各业务模块的 *.review.ts 提供 */
   reviewFacts?: ReviewFactsFn;
-  /** 所属行业包(engineering / trade …);不填 = 各行业通用。公司开通的行业里没有它时不能新建,见 industry-packs.ts */
-  industry?: string;
+  /** 所属行业包(engineering / trade / manufacturing …),可属于多个行业(如销售合同:贸易与制造);不填 = 各行业通用。公司开通的行业一个都不含时不能新建,见引擎 assertIndustry */
+  industry?: string | string[];
 }
 
 /** 引擎内置的表头字段(所有单据都有) */

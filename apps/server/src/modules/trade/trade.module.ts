@@ -16,12 +16,17 @@ import { STOCK_FIELD_RESOURCE, unitCostOf } from './stock-cost';
 import { TRADE_REVIEW } from './trade.review';
 
 /** 贸易行业专属单据(与前端 nav.tsx 的「国际贸易」板块、市场运营里的报价一致);采购与库存是各行业共用的供应链,收付款属财务 */
-const TRADE_ONLY = ['quotation', 'sales_contract', 'delivery_note', 'sales_return'];
+const TRADE_ONLY = ['quotation', 'sales_contract', 'delivery_note', 'sales_return', 'commission_settlement', 'export_refund'];
+/** 销售侧单据:贸易与制造企业都要用(制造企业同样要报价、签销售合同、发货、退货、付佣金、出口退税) */
+const SALES_INDUSTRIES = ['trade', 'manufacturing'];
 import { TRADE_DEFS } from './trade.defs';
 import { TRADE_LOOP_DEFS } from './trade-loop.defs';
+import { TRADE_P2_DEFS } from './trade-p2.defs';
+import { ShipmentController, shipmentOverdueRule } from './shipments';
+import { ReminderService } from '../collab/reminders';
 
-/** 贸易单据 + 闭环单据(退货 / 盘点 / 调拨 / 到岸费用) */
-const ALL_DEFS = [...TRADE_DEFS, ...TRADE_LOOP_DEFS];
+/** 贸易单据 + 闭环单据(退货 / 盘点 / 调拨 / 到岸费用)+ P2 单据(佣金结算 / 出口退税申报) */
+const ALL_DEFS = [...TRADE_DEFS, ...TRADE_LOOP_DEFS, ...TRADE_P2_DEFS];
 
 const stockQuery = z.object({
   itemId: z.string().max(40).optional(),
@@ -164,12 +169,16 @@ class TradeController {
   }
 }
 
-@Module({ controllers: [TradeController, StockOpeningController] })
+@Module({ controllers: [TradeController, StockOpeningController, ShipmentController] })
 export class TradeModule implements OnModuleInit {
-  constructor(private readonly engine: DocEngineService, private readonly registry: Registry) {}
+  constructor(
+    private readonly engine: DocEngineService, private readonly registry: Registry, private readonly reminders: ReminderService, private readonly prisma: PrismaService,
+  ) {}
 
   onModuleInit() {
-    ALL_DEFS.forEach((d) => this.engine.register({ ...d, industry: d.industry ?? (TRADE_ONLY.includes(d.code) ? 'trade' : undefined), reviewFacts: d.reviewFacts ?? TRADE_REVIEW[d.code] }));
+    // 物流到港逾期提醒:预计到港日已过仍没有到港节点,每天提醒经办人一次
+    this.reminders.register(shipmentOverdueRule(this.prisma));
+    ALL_DEFS.forEach((d) => this.engine.register({ ...d, industry: d.industry ?? (TRADE_ONLY.includes(d.code) ? SALES_INDUSTRIES : undefined), reviewFacts: d.reviewFacts ?? TRADE_REVIEW[d.code] }));
     this.registry.registerModule({
       code: 'trade',
       nameZh: '贸易业务',

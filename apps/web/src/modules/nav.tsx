@@ -28,7 +28,7 @@ export interface MenuDef {
   /** true:渲染为阶段小标题(不可折叠),children 为该阶段的页面 */
   group?: boolean;
   /** 所属行业(engineering / trade / manufacturing / retail):当前公司未开通该行业时整项隐藏 */
-  industry?: string;
+  industry?: string | string[];
   children?: MenuDef[];
 }
 
@@ -56,10 +56,12 @@ const md = (entity: string, labelKey: string): MenuDef =>
 const page = (path: string, labelKey: string, perm?: string, extra?: Partial<MenuDef>): MenuDef =>
   ({ key: path, labelKey, path, perm, ...extra });
 const group = (key: string, labelKey: string, children: MenuDef[]): MenuDef => ({ key, labelKey, group: true, children });
-const board = (key: string, labelKey: string, icon: ReactNode, children: MenuDef[], industry?: string): MenuDef => ({ key, labelKey, icon, children, industry });
-const only = (industry: string, m: MenuDef): MenuDef => ({ ...m, industry });
+const board = (key: string, labelKey: string, icon: ReactNode, children: MenuDef[], industry?: string | string[]): MenuDef => ({ key, labelKey, icon, children, industry });
+const only = (industry: string | string[], m: MenuDef): MenuDef => ({ ...m, industry });
 
 const VOUCHER = 'finance:voucher:view';
+/** 销售侧(报价、销售合同、发货、退货、佣金、出口退税):贸易与制造共用,与后端 trade.module.ts SALES_INDUSTRIES 一致 */
+const SALES = ['trade', 'manufacturing'];
 
 export const NAV: SpaceDef[] = [
   {
@@ -89,7 +91,7 @@ export const NAV: SpaceDef[] = [
         doc('opportunity', 'market:opp'),
         doc('marketing_activity', 'market:act'),
         only('engineering', doc('bid', 'eng:bid')),
-        only('trade', doc('quotation', 'trade:qt')),
+        only(SALES, doc('quotation', 'trade:qt')),
         doc('service_ticket', 'market:svc'),
       ]),
       // 工程项目按业务子类分组,方便查找
@@ -151,7 +153,9 @@ export const NAV: SpaceDef[] = [
         doc('sales_contract', 'trade:sc'),
         doc('delivery_note', 'trade:dn'),
         doc('sales_return', 'trade:sr'),
-      ], 'trade'),
+        doc('commission_settlement', 'trade:yj'),
+        doc('export_refund', 'trade:ts'),
+      ], SALES),
       // 各行业共用:采购与库存
       board('supply', 'nav.supply', <ShoppingCartOutlined />, [
         doc('purchase_requisition', 'trade:pq'),
@@ -160,6 +164,7 @@ export const NAV: SpaceDef[] = [
         doc('goods_receipt', 'trade:gr'),
         doc('purchase_return', 'trade:pt'),
         doc('landed_cost', 'trade:lc'),
+        page('/trade/shipments', 'nav.shipments', 'trade:po:view'),
         doc('stock_transfer', 'trade:tr'),
         doc('stock_count', 'trade:pd'),
         page('/trade/stock', 'menu.stock', 'trade:stock:view'),
@@ -279,8 +284,9 @@ export const NAV: SpaceDef[] = [
 ];
 
 /** 行业是否开通:公司未设置行业(空)视为全部开通 */
-export const industryOn = (industry: string | undefined, industries: string[] | undefined) =>
-  !industry || !industries?.length || industries.includes(industry);
+/** 菜单 / 板块可属于多个行业(如国际贸易板块:贸易与制造都要卖货),开通其中任一即显示 */
+export const industryOn = (industry: string | string[] | undefined, industries: string[] | undefined) =>
+  !industry || !industries?.length || (Array.isArray(industry) ? industry : [industry]).some((x) => industries.includes(x));
 
 /** 按权限与当前公司开通的行业过滤菜单树:没有可见子项的板块 / 阶段整块去掉 */
 export function visibleMenus(list: MenuDef[], can: (perm: string) => boolean, industries?: string[]): MenuDef[] {
@@ -309,7 +315,7 @@ export interface NavSection {
   /** 与左侧导航一致的排序值 */
   order: number;
   /** 该入口所属行业(行业板块或行业专属页面) */
-  industry?: string;
+  industry?: string | string[];
 }
 
 /**
@@ -346,8 +352,8 @@ export function navSection(path: string): NavSection | undefined {
 }
 
 /** 菜单项在某棵子树里时,取路径上最近的 industry(阶段分组等中间层) */
-function industryInside(root: MenuDef, leaf: MenuDef): string | undefined {
-  const walk = (m: MenuDef, inherited?: string): string | undefined | null => {
+function industryInside(root: MenuDef, leaf: MenuDef): string | string[] | undefined {
+  const walk = (m: MenuDef, inherited?: string | string[]): string | string[] | undefined | null => {
     const ind = m.industry ?? inherited;
     if (m === leaf) return ind ?? null;
     for (const c of m.children ?? []) {

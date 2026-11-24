@@ -14,6 +14,7 @@ import { DocDef, DocRecord, FieldMeta, SectionMeta } from '../docengine/doc-def'
 import { withContractNature } from '../docengine/contract-kit';
 import { allocate } from './stock-batches';
 import { assertCredit } from './credit';
+import { refundLinesOfDelivery } from './export-refund';
 
 /** 采购订单追溯材料需用计划:订单 ← 采购申请(或 ← 询价 ← 采购申请),采购申请的来源需用计划 */
 async function planOfOrder(db: Prisma.TransactionClient, orderId: string): Promise<string | null> {
@@ -44,7 +45,19 @@ export const SECTIONS: SectionMeta[] = [
 ];
 const SHIP_SECTIONS: SectionMeta[] = [...SECTIONS, { key: 'ship', titleZh: '物流与报关', titleEn: 'Logistics & Customs' }];
 
+/** 物流跟踪用的表头字段(采购订单 / 发货单共用):业务信息,不影响审批;实际开船 / 到港日由物流节点回写 */
+const SHIP_TRACK_FIELDS: FieldMeta[] = [
+  { key: 'etd', labelZh: '预计开船', labelEn: 'ETD', type: 'date', section: 'ship', list: true },
+  { key: 'eta', labelZh: '预计到港', labelEn: 'ETA', type: 'date', section: 'ship', list: true },
+  { key: 'atd', labelZh: '实际开船', labelEn: 'ATD', type: 'date', readonly: true, section: 'ship' },
+  { key: 'ata', labelZh: '实际到港', labelEn: 'ATA', type: 'date', readonly: true, section: 'ship' },
+];
+
 const INCOTERMS = ['EXW', 'FCA', 'FOB', 'CFR', 'CIF', 'CPT', 'CIP', 'DAP', 'DDP'].map((v) => ({ value: v, labelZh: v, labelEn: v }));
+const COMMISSION_BASIS = [
+  { value: 'received', labelZh: '按回款', labelEn: 'By collections' },
+  { value: 'contract', labelZh: '按合同额', labelEn: 'By contract value' },
+];
 const PAY_METHODS = [
   { value: 'TT', labelZh: '电汇 T/T', labelEn: 'T/T' },
   { value: 'LC', labelZh: '信用证 L/C', labelEn: 'L/C' },
@@ -197,7 +210,14 @@ async function markQuotationWon(db: Prisma.TransactionClient, contractId: string
 export const salesContract: DocDef = withContractNature({
   code: 'sales_contract', nameZh: '销售合同', nameEn: 'Sales Contract', prefix: 'SC', perm: 'trade:sc',
   model: 'salesContract', lineModel: 'salesContractLine', sections: SECTIONS, aiReview: 'trade_sale',
-  validate: (db, d) => assertProjectActive(db, d.projectId),
+  validate: async (db, d) => {
+    await assertProjectActive(db, d.projectId);
+    // 有佣金率必须选代理商,代理商须是启用的「代理商」类往来单位
+    if (d.agentId) {
+      const agent = await db.partner.findUnique({ where: { id: String(d.agentId) }, select: { kinds: true, isActive: true } });
+      if (!agent || !agent.isActive || !agent.kinds.includes('agent')) throw new BizException('trade.scAgent');
+    } else if (D(d.commissionRate).gt(0)) throw new BizException('trade.scAgentNeeded');
+  },
   onApproved: async (db, d) => {
     await assignContractCode(db, 'salesContract', d);
     await markQuotationWon(db, d.id);
@@ -215,6 +235,11 @@ export const salesContract: DocDef = withContractNature({
     { key: 'deliveryDate', labelZh: '交货期', labelEn: 'Delivery Date', type: 'date', section: 'biz', list: true },
     { key: 'receivedAmount', labelZh: '已收款', labelEn: 'Received', type: 'money', readonly: true, section: 'biz' },
     { key: 'invoicedAmount', labelZh: '已开票', labelEn: 'Invoiced', type: 'money', readonly: true, section: 'biz' },
+    // 销售佣金:挂代理商的合同按佣金率计提,由「佣金结算单」结算
+    { key: 'agentId', labelZh: '代理商', labelEn: 'Agent', type: 'ref', ref: 'partner', refFilter: { kind: 'agent' }, section: 'biz' },
+    { key: 'commissionRate', labelZh: '佣金率(%)', labelEn: 'Commission Rate (%)', type: 'number', precision: 2, section: 'biz' },
+    { key: 'commissionBasis', labelZh: '计佣基数', labelEn: 'Commission Basis', type: 'select', options: COMMISSION_BASIS, section: 'biz' },
+    { key: 'commissionSettled', labelZh: '已结算佣金', labelEn: 'Commission Settled', type: 'money', readonly: true, section: 'biz' },
     ...TAX_HEADER_FIELDS,
   ],
   tax: { side: 'sales' },
@@ -223,6 +248,7 @@ export const salesContract: DocDef = withContractNature({
     ...taxHeaderSchema,
     customerId: z.string().min(1).max(40), contractNo: optStr(60), projectId: z.string().min(1).max(40), incoterm: optStr(10),
     paymentTerm: optStr(200), destPort: optStr(100), deliveryDate: optDate,
+    agentId: optId, commissionRate: z.coerce.number().min(0).max(100).default(0), commissionBasis: z.enum(['received', 'contract']).default('received'),
   }),
   lineSchema: taxLineSchema,
   title: (d) => `${d.contractNo ?? ''} ${d.destPort ? `→ ${d.destPort}` : ''}`.trim() || '销售合同',
@@ -383,7 +409,7 @@ export const purchaseInquiry: DocDef = {
 
 export const purchaseOrder: DocDef = {
   code: 'purchase_order', nameZh: '采购订单', nameEn: 'Purchase Order', prefix: 'PO', perm: 'trade:po',
-  model: 'purchaseOrder', lineModel: 'purchaseOrderLine', sections: SECTIONS, aiReview: 'trade_purchase',
+  model: 'purchaseOrder', lineModel: 'purchaseOrderLine', sections: SHIP_SECTIONS, aiReview: 'trade_purchase',
   validate: (db, d) => assertProjectActive(db, d.projectId),
   onApproved: (db, d) => assignContractCode(db, 'purchaseOrder', d),
   fields: [
@@ -394,6 +420,10 @@ export const purchaseOrder: DocDef = {
     { key: 'contractId', labelZh: '来源销售合同', labelEn: 'Source Contract', type: 'ref', ref: 'doc:sales_contract', readonly: true, section: 'basic' },
     { key: 'deliveryDate', labelZh: '要求到货', labelEn: 'Required Date', type: 'date', section: 'biz', list: true },
     { key: 'paymentTerm', labelZh: '付款条件', labelEn: 'Payment Terms', type: 'text', section: 'biz', span: 12 },
+    { key: 'blNo', labelZh: '提单号', labelEn: 'B/L No.', type: 'text', section: 'ship' },
+    { key: 'vessel', labelZh: '船名航次', labelEn: 'Vessel / Voyage', type: 'text', section: 'ship' },
+    { key: 'destPort', labelZh: '目的港', labelEn: 'Destination Port', type: 'text', section: 'ship' },
+    ...SHIP_TRACK_FIELDS,
     { key: 'paidAmount', labelZh: '已付款', labelEn: 'Paid', type: 'money', readonly: true, section: 'biz' },
     { key: 'invoicedAmount', labelZh: '已开票', labelEn: 'Invoiced', type: 'money', readonly: true, section: 'biz' },
     ...TAX_HEADER_FIELDS,
@@ -403,6 +433,7 @@ export const purchaseOrder: DocDef = {
   headerSchema: z.object({
     ...taxHeaderSchema,
     supplierId: z.string().min(1).max(40), projectId: z.string().min(1).max(40), contractId: optId, deliveryDate: optDate, paymentTerm: optStr(200),
+    blNo: optStr(60), vessel: optStr(100), destPort: optStr(100), etd: optDate, eta: optDate,
   }),
   lineSchema: taxLineSchema,
   title: (d) => `采购 ${d.paymentTerm ?? ''}`.trim(),
@@ -516,7 +547,7 @@ export const deliveryNote: DocDef = {
     { key: 'vessel', labelZh: '船名航次', labelEn: 'Vessel / Voyage', type: 'text', section: 'ship' },
     { key: 'customsDeclNo', labelZh: '报关单号', labelEn: 'Customs Decl. No.', type: 'text', section: 'ship' },
     { key: 'destPort', labelZh: '目的港', labelEn: 'Destination Port', type: 'text', section: 'ship' },
-    { key: 'etd', labelZh: '预计开船', labelEn: 'ETD', type: 'date', section: 'ship', list: true },
+    ...SHIP_TRACK_FIELDS,
     { key: 'invoicedAmount', labelZh: '已开票', labelEn: 'Invoiced', type: 'money', readonly: true, section: 'biz' },
     ...TAX_HEADER_FIELDS,
   ],
@@ -525,7 +556,7 @@ export const deliveryNote: DocDef = {
   headerSchema: z.object({
     ...taxHeaderSchema,
     customerId: z.string().min(1).max(40), warehouseId: z.string().min(1).max(40), contractId: optId,
-    blNo: optStr(60), vessel: optStr(100), customsDeclNo: optStr(60), destPort: optStr(100), etd: optDate,
+    blNo: optStr(60), vessel: optStr(100), customsDeclNo: optStr(60), destPort: optStr(100), etd: optDate, eta: optDate,
   }),
   lineSchema: sourcedLineSchema,
   title: (d) => `发货 ${d.destPort ?? ''} ${d.blNo ? `B/L ${d.blNo}` : ''}`.trim(),
@@ -570,6 +601,14 @@ export const deliveryNote: DocDef = {
         lines: remainingLines(d.lines, 'returnedQty'),
       }),
     },
+    {
+      target: 'export_refund', labelZh: '出口退税申报', labelEn: 'Export VAT Refund Declaration',
+      // 带出本发货单可申报的物料行;发货单没有报关单号或已全部申报时拒绝
+      map: async (d, db) => ({
+        header: { period: d.docDate instanceof Date ? d.docDate.toISOString().slice(0, 7) : String(d.docDate).slice(0, 7) },
+        lines: await refundLinesOfDelivery(db, d.id),
+      }),
+    },
   ],
   stages: [POD_STAGE], attachmentTypes: [ATT.shipping, ATT.customs, ATT.pod],
   app: { category: 'trade', icon: 'GlobalOutlined', color: '#2f54eb', sort: 5 },
@@ -582,7 +621,7 @@ export const deliveryNote: DocDef = {
  * 收付款单可关联的来源单据:金额上限字段 / 已执行字段
  * 销售合同按合同额收款;业主计量单、对下结算单按扣质保金后的净额收付
  */
-const FUND_SOURCES: Record<string, { model: 'salesContract' | 'purchaseOrder' | 'ownerMeasurement' | 'subSettlement' | 'depositPayment' | 'retentionRelease' | 'laborTimesheet' | 'equipmentUsage'; cap: string; done: string; kind?: 'receipt' | 'payment'; needApproved?: boolean; fixed?: Record<string, string> }> = {
+const FUND_SOURCES: Record<string, { model: 'salesContract' | 'purchaseOrder' | 'ownerMeasurement' | 'subSettlement' | 'depositPayment' | 'retentionRelease' | 'laborTimesheet' | 'equipmentUsage' | 'commissionSettlement' | 'exportRefund'; cap: string; done: string; kind?: 'receipt' | 'payment'; needApproved?: boolean; fixed?: Record<string, string> }> = {
   sales_contract: { model: 'salesContract', cap: 'totalAmount', done: 'receivedAmount' },
   owner_measurement: { model: 'ownerMeasurement', cap: 'netAmount', done: 'receivedAmount' },
   purchase_order: { model: 'purchaseOrder', cap: 'totalAmount', done: 'paidAmount' },
@@ -595,6 +634,9 @@ const FUND_SOURCES: Record<string, { model: 'salesContract' | 'purchaseOrder' | 
   // 劳务用工结算单 / 设备使用记录(工程资源):只能做付款,须已审批;设备使用记录只有租赁设备行产生应付,付款上限取租赁应付金额
   labor_timesheet: { model: 'laborTimesheet', cap: 'totalAmount', done: 'settledAmount', kind: 'payment', needApproved: true },
   equipment_usage: { model: 'equipmentUsage', cap: 'rentAmount', done: 'settledAmount', kind: 'payment', needApproved: true },
+  // 佣金结算单(贸易):只能做付款,须已审批;出口退税申报单:只能做收款(税务机关退税款),须已审批
+  commission_settlement: { model: 'commissionSettlement', cap: 'totalAmount', done: 'settledAmount', kind: 'payment', needApproved: true },
+  export_refund: { model: 'exportRefund', cap: 'totalAmount', done: 'receivedAmount', kind: 'receipt', needApproved: true },
 };
 
 type Finder = { findUnique(a: object): Promise<Record<string, unknown> | null>; update(a: object): Promise<unknown> };

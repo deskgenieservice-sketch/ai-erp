@@ -34,6 +34,7 @@ const ExpenseDashboard = lazy(() => import('./analytics/ExpenseDashboard'));
 const BizListPage = lazy(() => import('./biz/BizListPage'));
 const BizFormPage = lazy(() => import('./biz/BizFormPage'));
 const StockPage = lazy(() => import('./trade/StockPage'));
+const ShipmentsPage = lazy(() => import('./trade/ShipmentsPage'));
 const WorkflowConfigPage = lazy(() => import('./admin/WorkflowConfigPage'));
 const EngDashboard = lazy(() => import('./engineering/EngDashboard'));
 const ProjectRelationsPage = lazy(() => import('./engineering/ProjectRelationsPage'));
@@ -154,6 +155,8 @@ const TRADE_DOCS = [
   { code: 'stock_count', perm: 'trade:pd' },
   { code: 'stock_transfer', perm: 'trade:tr' },
   { code: 'landed_cost', perm: 'trade:lc' },
+  { code: 'commission_settlement', perm: 'trade:yj' },
+  { code: 'export_refund', perm: 'trade:ts' },
   { code: 'receipt', perm: 'trade:receipt' },
   { code: 'payment', perm: 'trade:payment' },
 ];
@@ -165,6 +168,8 @@ const trade: FrontModule = {
     { path: '/biz/:docType/new', element: <BizFormPage />, titleKey: 'menu.trade' },
     { path: '/biz/:docType/:id', element: <BizFormPage />, titleKey: 'menu.trade' },
     { path: '/trade/stock', element: <StockPage />, titleKey: 'menu.stock', perm: 'trade:stock:view' },
+    // 采购订单 / 发货单任一可看即可进;列表本身按单据逐个过滤
+    { path: '/trade/shipments', element: <ShipmentsPage />, titleKey: 'nav.shipments' },
   ],
   docRoutes: Object.fromEntries(TRADE_DOCS.map((d) => [d.code, (id: string) => `/biz/${d.code}/${id}`])),
 };

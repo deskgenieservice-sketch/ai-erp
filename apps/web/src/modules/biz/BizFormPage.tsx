@@ -49,6 +49,7 @@ import { TravelAllocations } from './TravelAllocations';
 import { DocRefSelect } from './DocRefSelect';
 import { clearPageCtx, setPageCtx } from '../../layout/pageContext';
 import { IssueBatchesPanel, PlanOverviewPanel, ReceiptBatchesPanel } from '../engineering/MaterialPanels';
+import { ShipInfo, ShipmentPanel } from '../trade/ShipmentPanel';
 import {
   AiCheck, AiMarks, AiPayload, confirmHeaderKeys, confirmLineFields, emptyMarks, fromAiPayload, hasMarks, lineAllConfirmed, setLineConfirmed, toAiPayload,
 } from './aiFill';
@@ -907,6 +908,10 @@ export default function BizFormPage() {
       {!isNew && docType === 'material_plan' && doc.status === 'approved' && <PlanOverviewPanel id={id!} refreshKey={version} />}
       {!isNew && docType === 'material_issue' && <IssueBatchesPanel id={id!} editable={!!a?.edit && !editing} refreshKey={version} />}
       {!isNew && docType === 'goods_receipt' && doc.status === 'approved' && <ReceiptBatchesPanel id={id!} refreshKey={version} />}
+      {/* 物流节点:进口挂采购订单、出口挂发货单,审批通过后登记 */}
+      {!isNew && (docType === 'purchase_order' || docType === 'delivery_note') && doc.status === 'approved' && (
+        <ShipmentPanel docType={docType} id={id!} refreshKey={version} info={doc as unknown as ShipInfo} onChanged={() => void load()} />
+      )}
 
       <DocSection title={t('p2.tabAttach')}>
         {!isNew && <DocCompare docType={docType} docId={id!} />}

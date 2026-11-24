@@ -140,6 +140,33 @@ These documents close the loop between inventory, receivables and payables. They
 - **Outstanding receivable = approved delivery notes − approved sales returns − approved receipts** (base currency). When a delivery note is submitted and "outstanding + this document" exceeds the limit, submission is rejected with the limit, outstanding and document amounts; the check runs again on final approval;
 - Sales contract and delivery note review panels show the credit usage. Collect payment first, or have finance raise the limit, then submit again.
 
+## Logistics Tracking
+
+- Import shipments are tracked on the **purchase order**, export shipments on the **delivery note**. Fill B/L number, vessel / voyage, destination port, ETD and ETA in the "Logistics & Customs" section; actual departure (ATD) and arrival (ATA) are written back from the nodes and are read-only. These fields are business information only and do not affect approval or posting;
+- Once the document is **approved**, a "Logistics Tracking" panel appears below it. Click "Record node" and pick the node (Booked → Loaded → Departed → Arrived → Customs cleared → Delivered), date, location and note. The same node can be recorded repeatedly (e.g. split arrivals). Anyone who can create the document, or a warehouse keeper, can record; you can only delete your own entries (managers with master-data permission can delete any);
+- Recording "Departed" / "Arrived" writes the earliest date back to ATD / ATA; deleting a node recalculates them. If the B/L, vessel, ETD / ETA change after approval, use "Edit shipping info" (on delivery notes you can also add the customs declaration number needed for export refund; it cannot be changed once an active declaration uses it);
+- **Logistics page** (Supply Chain → Logistics Tracking) lists approved purchase orders (import) and delivery notes (export) that have a B/L number or any node, filterable by direction and status. "In transit" excludes imports already arrived and cleared and exports already delivered; rows past ETA with no "Arrived" node are marked red as overdue; click the number to open the document. On mobile the table scrolls horizontally;
+- Reminder: if a document is still without an "Arrived" node one day after ETA, its handler is reminded once a day (rule "Shipment overdue", adjustable under reminder rules);
+- Review hint: when a payment linked to a purchase order takes the cumulative paid amount above 50% of the order and the order has no "Departed" node yet, the review shows a yellow "Paid over half but goods not shipped".
+
+## Sales Commission
+
+- Create a business partner of type **Agent**. On the **sales contract**, choose the agent, enter the commission rate (0–100%) and the basis: **by collections** (amount received on the contract) or **by contract value**. A commission rate requires an agent. "Commission settled" is written back when settlements are approved;
+- **Commission Settlement** (prefix YJ, International Trade): choose the agent and period; **save with empty lines** and the system pulls all approved contracts of that agent in the same currency with unsettled commission. Each line shows basis, rate, commission due and settled before; "This settlement" defaults to the amount left and **can be reduced but not exceeded**. Duplicate, non-agent or unapproved contracts are rejected. Everything is re-checked on submit and approval so two settlements cannot settle the same commission twice;
+- Approval: department head → finance review. On approval each contract's "Commission settled" increases; voucher: Dr Selling expenses - commissions & agency fees (6601.07), Cr Accounts payable (agent), one line per contract with the sales contract's CT code;
+- Payment: "Create payment" from an approved settlement (payee = agent). Payment cannot exceed the settlement amount and is written back on approval; the payment voucher splits the AP debit by contract;
+- Review hints: agent risk (blacklist / high risk / expired qualification); commission rate above 10% is yellow; settling a collection-based contract with nothing collected is red.
+
+## Export VAT Refund
+
+- Enter the **export refund rate (%)** on the **item** master data (0 = no refund). The item's input VAT rate is taken from the latest approved goods receipt line, falling back to the item's default input tax code;
+- **Export Refund Declaration** (prefix TS, International Trade, base currency): enter the declaration period (YYYY-MM). Create it either ① from an approved delivery note with "Export VAT refund declaration" (pushes that delivery's item lines) or ② by saving with empty lines, which pulls **all** approved, customs-declared, not-yet-declared delivery lines delivered in the period (including 0%-rate items — delete the lines you do not declare before submitting);
+- Per line (delivery note + item): export cost from the delivery's stock movements (returned goods deducted proportionally), **refund = cost × refund rate**, **input tax transferred out = cost × (input VAT rate − refund rate), not below 0**. The document amount is the total refund;
+- Blocked on submit: delivery not approved, no customs declaration number, item refund rate is 0 (maintain it on the item), or the same delivery + item already in another active (pending / approved) declaration;
+- Approval: department head → finance review. Voucher: Dr Other receivables - export VAT refund (1221.04) / Cr VAT - export refund (2221.05); Dr Cost of sales (6401) / Cr VAT - input tax transferred out (2221.03);
+- Receiving the refund: "Create receipt" from the approved declaration (payer defaults to "State Taxation Administration (export VAT refund)"). The receipt cannot exceed the refund due and is written back on approval; voucher Dr Bank / Cr export refund receivable;
+- Review hints: a 0% refund rate is red; goods receipts whose input invoices are incomplete give a yellow "the tax bureau will not refund"; refund above 17% of export cost is yellow (refund rate may be wrong).
+
 ## Print and Export
 
 - "Print" on a document produces an A4 layout with letterhead, document details, lines, amount in words, approval history and signature boxes;

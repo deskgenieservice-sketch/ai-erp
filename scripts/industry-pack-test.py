@@ -48,7 +48,7 @@ req = urllib.request.Request(API + "/auth/login", data=json.dumps({"username": "
 with urllib.request.urlopen(req) as r:
     admin = json.load(r)["data"]["token"]
 
-org = {code: sql(f"SELECT id FROM \"Org\" WHERE code = '{code}'") for code in ["HQ", "TRDCO", "GROUP"]}
+org = {code: sql(f"SELECT id FROM \"Org\" WHERE code = '{code}'") for code in ["HQ", "TRDCO", "GROUP", "CTMFG"]}
 check("演示公司齐全(HQ / TRDCO / GROUP)", all(org.values()), org)
 check("HQ 只开通工程、TRDCO 只开通贸易", sql(f"SELECT industries::text FROM \"Org\" WHERE id = '{org['HQ']}'") == "{engineering}"
       and sql(f"SELECT industries::text FROM \"Org\" WHERE id = '{org['TRDCO']}'") == "{trade}")
@@ -65,7 +65,11 @@ print("② 贸易公司")
 check("贸易公司不能新建主合同(工程专属)", call("GET", "/biz/main_contract/defaults", admin, org["TRDCO"])[0] == 403)
 check("贸易公司可新建销售合同", call("GET", "/biz/sales_contract/defaults", admin, org["TRDCO"])[0] == 200)
 
-print("③ 不限制的情况")
+print("③ 制造企业(销售侧单据贸易与制造共用)")
+check("制造企业可新建销售合同 / 发货单 / 报价", all(call("GET", f"/biz/{d}/defaults", admin, org["CTMFG"])[0] == 200 for d in ["sales_contract", "delivery_note", "quotation"]))
+check("制造企业不能新建工程主合同", call("GET", "/biz/main_contract/defaults", admin, org["CTMFG"])[0] == 403)
+
+print("④ 不限制的情况")
 check("集团(未设行业 = 全部开通)两类都能建", call("GET", "/biz/quotation/defaults", admin, org["GROUP"])[0] == 200 and call("GET", "/biz/main_contract/defaults", admin, org["GROUP"])[0] == 200)
 check("管理员「全部公司」不限制", call("GET", "/biz/quotation/defaults", admin)[0] == 200)
 check("已有单据照常可查看(工程公司查报价列表)", call("GET", "/biz/quotation", admin, org["HQ"])[0] == 200)
