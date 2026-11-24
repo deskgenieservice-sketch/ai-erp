@@ -141,7 +141,7 @@ export class AiFillService {
     if (!input.stage && !hasPerm(user, `${def.perm}:create`)) throw new BizException('common.forbidden', 403);
     const stage: StageDef | undefined = input.stage ? this.engine.stagesOf(def).find((s) => s.key === input.stage) : undefined;
     if (input.stage && !stage) throw new BizException('validation.failed', 400, undefined, [{ path: 'stage', message: 'unknown stage' }]);
-    const headerFields = stage ? stage.fields ?? [] : [...BUILTIN, ...def.fields.filter((f) => !f.readonly), ...(def.amountFromHeader ? [{ key: 'totalAmount', labelZh: '金额', labelEn: 'Amount', type: 'money' } as FieldMeta] : [])];
+    const headerFields = stage ? stage.fields ?? [] : [...BUILTIN, ...def.fields.filter((f) => !f.readonly && !f.hidden && f.type !== 'json'), ...(def.amountFromHeader ? [{ key: 'totalAmount', labelZh: '金额', labelEn: 'Amount', type: 'money' } as FieldMeta] : [])];
     const lineFields = !stage && def.lineSchema ? (def.lineColumns ?? []).filter((c) => !c.readonly) : [];
     const { text: fileText, images } = await this.readFiles(input.files);
     const userText = [input.text?.trim(), fileText].filter(Boolean).join('\n\n');

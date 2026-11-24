@@ -206,6 +206,7 @@ export const NAV: SpaceDef[] = [
         doc('hr_transfer', 'hr:transfer', 'nav.hrTransfer'),
         doc('hr_resign', 'hr:resign', 'nav.hrResign'),
         doc('leave_request', 'hr:leave'),
+        doc('business_trip', 'hr:btrip'),
         doc('overseas_trip', 'hr:trip'),
         page('/hr/employee-documents', 'org2.menuDocs'),
         // 通讯录不再单列:员工在「消息 → 通讯录」里查人;增删人员、授权在「设置 → 用户管理」(仅管理员)

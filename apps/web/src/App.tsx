@@ -2,6 +2,7 @@ import { Button, Result, Spin } from 'antd';
 import { Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
 import { createBrowserRouter, createRoutesFromElements, Navigate, Outlet, Route, RouterProvider, useLocation, useNavigate } from 'react-router';
+import { RouteError } from './components/RouteError';
 import { AuthProvider, useAuth } from './auth/AuthProvider';
 import MainLayout from './layout/MainLayout';
 import { ALL_ROUTES } from './modules';
@@ -40,7 +41,7 @@ function Guarded({ perm, children }: { perm?: string; children: React.ReactNode 
 
 // 用数据路由(createBrowserRouter):填写页离开拦截要用 useBlocker,只有数据路由支持
 const router = createBrowserRouter(createRoutesFromElements(
-  <Route element={<Suspense fallback={<Spin />}><Outlet /></Suspense>}>
+  <Route element={<Suspense fallback={<Spin />}><Outlet /></Suspense>} errorElement={<RouteError />}>
     <Route path="/login" element={<LoginPage />} />
     {/* 打印页不套主框架 */}
     <Route path="/print/gantt/:id" element={<RequireAuth><GanttPrintPage /></RequireAuth>} />
@@ -48,7 +49,8 @@ const router = createBrowserRouter(createRoutesFromElements(
     <Route element={<RequireAuth><MainLayout /></RequireAuth>}>
       <Route index element={<Navigate to="/workbench" replace />} />
       {ALL_ROUTES.map((r) => (
-        <Route key={r.path} path={r.path} element={<Guarded perm={r.perm}>{r.element}</Guarded>} />
+        // 页面出错只替换内容区,顶栏 / 菜单 / 页签保留
+        <Route key={r.path} path={r.path} element={<Guarded perm={r.perm}>{r.element}</Guarded>} errorElement={<RouteError />} />
       ))}
       {/* 点左侧图标栏(有二级菜单的空间)时的留白页:不生成页签,等点了菜单项再打开页面 */}
       <Route path="/space/:key" element={<div style={{ minHeight: '100%' }} />} />

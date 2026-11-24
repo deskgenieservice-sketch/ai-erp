@@ -45,6 +45,7 @@ import { HandlePanel } from './HandlePanel';
 import { fieldShown } from './types';
 import { AiApplyPayload, AiFillDrawer } from './AiFillDrawer';
 import { CustomColumnModal, ExtraColumn, LineImportModal } from './LineImportModal';
+import { TravelAllocations } from './TravelAllocations';
 import { DocRefSelect } from './DocRefSelect';
 import { clearPageCtx, setPageCtx } from '../../layout/pageContext';
 import { IssueBatchesPanel, PlanOverviewPanel, ReceiptBatchesPanel } from '../engineering/MaterialPanels';
@@ -632,6 +633,13 @@ export default function BizFormPage() {
     if (access === 'hidden') {
       return <Col key={f.key} {...span}><Form.Item label={label}><Input disabled placeholder={t('biz.hiddenByPerm')} /></Form.Item></Col>;
     }
+    // 结构化数据字段:按「单据.字段」用专用组件编辑(值由 Form.Item 注入)
+    if (f.type === 'json') {
+      const editor = docType === 'travel_claim' && f.key === 'allocations'
+        ? <TravelAllocations editing={editing && access !== 'readonly'} total={total} currency={currency ?? ''} md={md} form={form} claimId={id} />
+        : null;
+      return <Col key={f.key} span={24}><Form.Item name={f.key} noStyle>{editor ?? <span />}</Form.Item></Col>;
+    }
     // 系统计算字段直接显示当前值
     const taxComputed = meta.tax && !meta.amountFromHeader ? (f.key === 'netAmount' ? money(taxTotals.net) : f.key === 'taxAmount' ? money(taxTotals.tax) : null) : null;
     const computed = taxComputed ?? (f.key === 'rate' ? rate.toFixed(6) : f.key === 'baseAmount' ? money(total * rate) : f.key === 'totalAmount' && !meta.amountFromHeader && linesOn ? money(total) : null);
@@ -642,9 +650,10 @@ export default function BizFormPage() {
       if (!f.readonly && editing && access !== 'readonly') {
         return (
           <Col key={f.key} {...span}>
-            <Form.Item label={label} extra={r ? <Typography.Link style={{ fontSize: 12 }} onClick={() => navigate(`/biz/${r.docType}/${r.id}`)}>{r.docNo}</Typography.Link> : undefined}>
+            <Form.Item label={label} required={!!(f.required || f.requiredWhenShown)} extra={r ? <Typography.Link style={{ fontSize: 12 }} onClick={() => navigate(`/biz/${r.docType}/${r.id}`)}>{r.docNo}</Typography.Link> : undefined}>
               <Space.Compact className="w-full">
-                <Form.Item name={f.key} noStyle><DocRefSelect f={f} form={form} /></Form.Item>
+                {/* 单据引用也要按必填 / 显示即必填校验(如差旅报销的关联出差申请) */}
+                <Form.Item name={f.key} noStyle rules={f.required || f.requiredWhenShown ? [{ required: true, message: t('common.required') }] : undefined}><DocRefSelect f={f} form={form} /></Form.Item>
               </Space.Compact>
             </Form.Item>
           </Col>
@@ -676,7 +685,10 @@ export default function BizFormPage() {
 
   const renderField = (f: FieldMeta) => (f.showWhen ? <WhenShown key={f.key} form={form} f={f}>{renderFieldInner(f)}</WhenShown> : renderFieldInner(f));
 
-  const sectionFields = (key: string) => allFields.filter((f) => (f.section ?? 'basic') === key);
+  const sectionFields = (key: string) => allFields.filter((f) => !f.hidden && (f.section ?? 'basic') === key);
+  // 排在明细之后的区块(如差旅报销的费用摊销);内容简介放在明细之前的最后一个区块
+  const mainSections = meta.sections.filter((s) => !s.afterLines);
+  const tailSections = meta.sections.filter((s) => s.afterLines);
 
   // —— 明细列 ——
   const ro = !editing;
@@ -807,14 +819,14 @@ export default function BizFormPage() {
       {/* 一张单据一整页:表单(含明细与明细附件)→ 附件 → 审批记录;修改记录 / 沟通 / 关联单据放在最底部 */}
       <div className="mt-2">
       <Form form={form} disabled={!editing} onValuesChange={(changed) => { dirtyRef.current = true; autoDays(Object.keys(changed)); setAiMarks((m) => confirmHeaderKeys(m, Object.keys(changed))); setComputeTick((n) => n + 1); }} labelCol={{ flex: '118px' }} labelAlign="left" labelWrap colon={false} className="erp-doc-form">
-        {meta.sections.map((s) => (
+        {mainSections.map((s) => (
           <DocSection key={s.key} title={pickName({ nameZh: s.titleZh, nameEn: s.titleEn })}>
             <Row gutter={16}>
               {sectionFields(s.key).map(renderField)}
               {s.key === 'basic' && (
                 <Col xs={24} md={12} xl={6}><Form.Item label={t('biz.status')}><Input disabled value={doc.wf?.handling ? t('p2.handling', { name: pickName(doc.wf.handling) }) : t(`doc.status.${doc.status}`)} /></Form.Item></Col>
               )}
-              {s.key === meta.sections[meta.sections.length - 1].key && (
+              {s.key === mainSections[mainSections.length - 1]?.key && (
                 <Col span={24}>
                   <Form.Item name="remark" label={t('biz.remark')}>
                     <Input.TextArea maxLength={1000} showCount autoSize={{ minRows: 3, maxRows: 12 }}
@@ -863,6 +875,11 @@ export default function BizFormPage() {
             </ConfigProvider>
           </DocSection>
         )}
+        {tailSections.map((s) => (
+          <DocSection key={s.key} title={pickName({ nameZh: s.titleZh, nameEn: s.titleEn })}>
+            <Row gutter={16}>{sectionFields(s.key).map(renderField)}</Row>
+          </DocSection>
+        ))}
       </Form>
       </div>
 

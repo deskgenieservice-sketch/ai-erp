@@ -108,7 +108,8 @@ export class AuthGuard implements CanActivate {
         positions: { select: { startDate: true, endDate: true, position: { select: { deptId: true, isActive: true } } } },
       },
     });
-    if (!user || !user.isActive || user.tokenVersion !== payload.tv) throw new BizException('auth.expired', 401);
+    // 限时账号到期即失效(不等定时任务封存)
+    if (!user || !user.isActive || user.tokenVersion !== payload.tv || (user.activeUntil && user.activeUntil < new Date())) throw new BizException('auth.expired', 401);
 
     // 在任岗位(已开始、未到期)所在部门也算本人部门:兼岗即可在该部门办事
     const today = bizToday();

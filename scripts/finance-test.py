@@ -79,6 +79,29 @@ def create(doc_type, user, body):
     return doc_id
 
 
+def new_trip(user="zhangsan", frm="阿布贾", to="拉各斯", start="2026-11-10 09:00", end="2026-11-12 18:00", amount=10000, parent=None, approve=True):
+    """建一张出差申请(parent = 原申请 id 时为补充申请)并审批通过(差旅报销必须关联已审批的出差申请;返回销差节点留给申请人,不影响「已审批」)"""
+    trip = create("business_trip", user, {"currency": "CNY", "totalAmount": amount, "fromPlace": frm, "toPlace": to,
+                                          "startDate": start, "endDate": end, "vehicle": "plane", "purpose": f"{to}出差",
+                                          **({"isSupplement": True, "parentTripId": parent} if parent else {})})
+    ok(call("POST", f"/biz/business_trip/{trip}/submit", T[user], {}))
+    if approve:
+        approve_trip(trip, user)
+    return trip
+
+
+def approve_trip(trip, user="zhangsan"):
+    # 只批到「已审批」为止:之后的返回销差是经办节点(要填实际返回日期),发起人也可能在 APPROVERS 里
+    for _ in range(6):
+        if ok(call("GET", f"/biz/business_trip/{trip}", T[user]))["status"] == "approved":
+            break
+        for u in APPROVERS:
+            task = ok(call("GET", f"/biz/business_trip/{trip}", T[u]))["actions"]["approveTaskId"] if call("GET", f"/biz/business_trip/{trip}", T[u])[0] == 200 else None
+            if task:
+                ok(call("POST", f"/workflow/tasks/{task}/approve", T[u], {"comment": "同意"}))
+                break
+
+
 def vouchers_of(source_no):
     return ok(call("GET", f"/finance/vouchers?keyword={source_no}&pageSize=50", T["wangwu"]))["items"]
 
@@ -195,7 +218,7 @@ try:
 
     users = {u["username"]: u["id"] for u in ok(call("GET", "/masterdata/users", T["zhangsan"]))}
     line = lambda frm, to, d1, d2, tf, hf, days, rate: {"travelerId": users["zhangsan"], "departDate": d1, "arriveDate": d2, "fromPlace": frm, "toPlace": to, "vehicle": "plane", "transportFee": tf, "hotelFee": hf, "allowanceDays": days, "allowanceRate": rate, "otherFee": 0}
-    tc_body = {"currency": "CNY", "tripReason": "拉各斯客户拜访", "tripType": "domestic", "attachments": 4, "loanId": loan_id, "loanOffset": 9000,
+    tc_body = {"currency": "CNY", "tripReason": "拉各斯客户拜访", "tripType": "domestic", "businessTripId": new_trip(), "attachments": 4, "loanId": loan_id, "loanOffset": 9000,
                "lines": [line("阿布贾", "拉各斯", "2026-11-10", "2026-11-12", 1800, 1200, 3, 150), line("拉各斯", "阿布贾", "2026-11-12", "2026-11-12", 1700, 0, 0, 0)]}
     tc_id = create("travel_claim", "zhangsan", tc_body)
     tc = ok(call("GET", f"/biz/travel_claim/{tc_id}", T["zhangsan"]))
@@ -214,17 +237,106 @@ try:
           acc.get("6602.01", [0])[0] == 5150 and acc.get("1221.01", [0, 0])[1] == 3000 and acc.get("2241.01", [0, 0])[1] == 2150, acc)
 
     print("①b 差旅报销的费用科目 = 会计科目")
-    check("新建差旅单默认费用科目 = 科目设置的差旅费(6602.01)", ok(call("GET", "/biz/travel_claim/defaults", T["zhangsan"])).get("accountCode") == "6602.01")
+    check("新建差旅单默认摊销行科目 = 科目设置的差旅费(6602.01)", (ok(call("GET", "/biz/travel_claim/defaults", T["zhangsan"])).get("allocations") or [{}])[0].get("accountCode") == "6602.01")
     one = {"currency": "CNY", "tripReason": "费用科目测试", "lines": [line("阿布贾", "卡诺", "2026-11-15", "2026-11-16", 800, 0, 0, 0)]}
-    bad = create("travel_claim", "zhangsan", {**one, "accountCode": "1002"})  # 草稿可暂存,提交时校验
+    bad = create("travel_claim", "zhangsan", {**one, "allocations": [{"accountCode": "1002", "amount": 0}]})  # 草稿可暂存,提交时校验
     s, r = call("POST", f"/biz/travel_claim/{bad}/submit", T["zhangsan"], {})
     check("选非报销科目(银行存款)提交被拦截", s == 400 and "费用科目" in str(r.get("message")), r.get("message"))
     call("DELETE", f"/biz/travel_claim/{bad}", T["zhangsan"])
-    tc2 = create("travel_claim", "zhangsan", {**one, "accountCode": "6602.02"})
+    tc2 = create("travel_claim", "zhangsan", {**one, "allocations": [{"accountCode": "6602.02", "amount": 0}], "tripType": "domestic", "businessTripId": new_trip(to="卡诺")})
     ok(call("POST", f"/biz/travel_claim/{tc2}/submit", T["zhangsan"], {}))
     approve_all("travel_claim", tc2)
     acc = lines_by_account(voucher(vouchers_of(ok(call("GET", f"/biz/travel_claim/{tc2}", T["zhangsan"]))["docNo"])[0]["id"]))
     check("凭证借方取单据上选的科目(6602.02 交通费 800)", acc.get("6602.02", [0])[0] == 800 and "6602.01" not in acc, acc)
+
+    print("①c 差旅报销的出差依据")
+    trip = new_trip(to="卡杜纳", start="2026-11-20 09:00", end="2026-11-21 12:00")
+    check("出差申请审批通过", ok(call("GET", f"/biz/business_trip/{trip}", T["zhangsan"]))["status"] == "approved")
+    nolink = create("travel_claim", "zhangsan", {**one, "tripType": "domestic"})
+    s, r = call("POST", f"/biz/travel_claim/{nolink}/submit", T["zhangsan"], {})
+    check("境内差旅不关联出差申请 → 提交被拦截", s == 400 and "出差申请" in str(r.get("message")), r.get("message"))
+    others = new_trip(user="lisi", to="伊巴丹")
+    d = ok(call("GET", f"/biz/travel_claim/{nolink}", T["zhangsan"]))
+    d.update({"businessTripId": others})
+    ok(call("PUT", f"/biz/travel_claim/{nolink}", T["zhangsan"], d))
+    s, r = call("POST", f"/biz/travel_claim/{nolink}/submit", T["zhangsan"], {})
+    check("关联别人的出差申请 → 提交被拦截", s == 400 and "本人" in str(r.get("message")), r.get("message"))
+    call("DELETE", f"/biz/travel_claim/{nolink}", T["zhangsan"])
+    pushed = ok(call("POST", f"/biz/business_trip/{trip}/push/travel_claim", T["zhangsan"]))
+    ln = (pushed.get("lines") or [{}])[0]
+    check("出差申请下推报销:带出关联、类型与行程", pushed.get("businessTripId") == trip and pushed.get("tripType") == "domestic"
+          and ln.get("toPlace") == "卡杜纳" and ln.get("departDate") == "2026-11-20" and ln.get("arriveDate") == "2026-11-21", {k: pushed.get(k) for k in ("businessTripId", "tripType")} | {"line": ln})
+    check("下推带出补助天数 = 出差天数(1.5)", float(ln.get("allowanceDays") or 0) == 1.5, ln.get("allowanceDays"))
+    pushed["lines"][0].update({"transportFee": 600, "hotelFee": 0, "allowanceRate": 0, "otherFee": 0})
+    first = ok(call("POST", "/biz/travel_claim", T["zhangsan"], {k: v for k, v in pushed.items() if k != "_source"}))["id"]
+    ok(call("POST", f"/biz/travel_claim/{first}/submit", T["zhangsan"], {}))
+    dup = create("travel_claim", "zhangsan", {**one, "tripType": "domestic", "businessTripId": trip})
+    s, r = call("POST", f"/biz/travel_claim/{dup}/submit", T["zhangsan"], {})
+    check("同一次出差重复报销 → 提交被拦截(一事一报)", s == 400 and "只能报销一次" in str(r.get("message")), r.get("message"))
+    call("DELETE", f"/biz/travel_claim/{dup}", T["zhangsan"])
+    over = create("travel_claim", "zhangsan", {**one, "tripType": "overseas"})
+    s, r = call("POST", f"/biz/travel_claim/{over}/submit", T["zhangsan"], {})
+    check("境外差旅不关联出国(境)审批 → 提交被拦截", s == 400 and "出国" in str(r.get("message")), r.get("message"))
+    call("DELETE", f"/biz/travel_claim/{over}", T["zhangsan"])
+    call("POST", f"/biz/travel_claim/{first}/withdraw", T["zhangsan"], {})
+
+    print("①d 补充申请:预算合计、一事一报、报销后闭合")
+    root = new_trip(to="哈科特港", amount=1000)
+    # 明细 1,500 超过原申请 1,000
+    body = {**one, "tripReason": "哈科特港出差", "tripType": "domestic", "businessTripId": root, "lines": [line("阿布贾", "哈科特港", "2026-11-25", "2026-11-26", 1500, 0, 0, 0)]}
+    claim = create("travel_claim", "zhangsan", body)
+    s, r = call("POST", f"/biz/travel_claim/{claim}/submit", T["zhangsan"], {})
+    check("报销 1,500 超原申请预算 1,000 → 提交被拦截", s == 400 and "超过" in str(r.get("message")) and "补充申请" in str(r.get("message")), r.get("message"))
+    sup = new_trip(to="哈科特港", amount=800, parent=root, approve=False)
+    check("补充申请指向原申请", ok(call("GET", f"/biz/business_trip/{sup}", T["zhangsan"])).get("parentTripId") == root)
+    s, r = call("POST", f"/biz/travel_claim/{claim}/submit", T["zhangsan"], {})
+    check("补充申请未批 → 仍被拦截,并提示待批", s == 400 and "待批" in str(r.get("message")), r.get("message"))
+    approve_trip(sup)
+    sup2 = new_trip(to="哈科特港", amount=100, parent=sup)  # 选了补充申请 → 自动换成原申请
+    check("补充的补充自动指向原申请", ok(call("GET", f"/biz/business_trip/{sup2}", T["zhangsan"])).get("parentTripId") == root)
+    matter = ok(call("GET", f"/finance/trip-matter?kind=domestic&id={sup}", T["zhangsan"]))
+    check("预算合计 = 原申请 + 已批补充(1,000 + 800 + 100)", matter["rootId"] == root and float(matter["budget"]) == 1900 and len(matter["trips"]) == 3, matter)
+    ok(call("POST", f"/biz/travel_claim/{claim}/submit", T["zhangsan"], {}))
+    check("补充申请批复后报销可提交", ok(call("GET", f"/biz/travel_claim/{claim}", T["zhangsan"]))["status"] == "approving")
+    pushed = ok(call("POST", f"/biz/business_trip/{sup}/push/travel_claim", T["zhangsan"]))
+    check("从补充申请下推报销 → 关联到原申请", pushed.get("businessTripId") == root, pushed.get("businessTripId"))
+    approve_all("travel_claim", claim)
+    check("报销审批通过", ok(call("GET", f"/biz/travel_claim/{claim}", T["zhangsan"]))["status"] == "approved")
+    late = create("business_trip", "zhangsan", {"currency": "CNY", "totalAmount": 200, "fromPlace": "阿布贾", "toPlace": "哈科特港", "startDate": "2026-11-26 09:00",
+                                                "endDate": "2026-11-26 18:00", "purpose": "补报", "isSupplement": True, "parentTripId": root})
+    s, r = call("POST", f"/biz/business_trip/{late}/submit", T["zhangsan"], {})
+    check("报销已审批(出差闭合)后不能再补充申请", s == 400 and "闭合" in str(r.get("message")), r.get("message"))
+    call("DELETE", f"/biz/business_trip/{late}", T["zhangsan"])
+    nop = create("business_trip", "zhangsan", {"currency": "CNY", "totalAmount": 100, "fromPlace": "a", "toPlace": "b", "startDate": "2026-11-27 09:00", "endDate": "2026-11-27 18:00", "purpose": "x", "isSupplement": True})
+    s, r = call("POST", f"/biz/business_trip/{nop}/submit", T["zhangsan"], {})
+    check("补充申请不选原申请 → 提交被拦截", s == 400 and "原申请" in str(r.get("message")), r.get("message"))
+    d = ok(call("GET", f"/biz/business_trip/{nop}", T["zhangsan"]))
+    d.update({"parentTripId": new_trip(user="lisi", to="乔斯")})
+    ok(call("PUT", f"/biz/business_trip/{nop}", T["zhangsan"], d))
+    s, r = call("POST", f"/biz/business_trip/{nop}/submit", T["zhangsan"], {})
+    check("补充别人的出差申请 → 提交被拦截", s == 400 and "本人" in str(r.get("message")), r.get("message"))
+    call("DELETE", f"/biz/business_trip/{nop}", T["zhangsan"])
+
+    print("①e 费用摊销:按项目 / 科目归集,合计须等于报销合计,凭证按行记账")
+    pjs = {p["code"]: p["id"] for p in ok(call("GET", "/masterdata/projects", T["zhangsan"]))}
+    body = {**one, "tripReason": "摊销测试", "tripType": "domestic", "businessTripId": new_trip(to="埃努古"),
+            "lines": [line("阿布贾", "埃努古", "2026-11-28", "2026-11-29", 1000, 0, 0, 0)],
+            "allocations": [{"projectId": pjs["PJ20260003"], "accountCode": "6602.01", "amount": 600}, {"projectId": None, "accountCode": "6602.02", "amount": 300}]}
+    ac = create("travel_claim", "zhangsan", body)
+    s, r = call("POST", f"/biz/travel_claim/{ac}/submit", T["zhangsan"], {})
+    check("摊销合计 900 ≠ 报销合计 1,000 → 提交被拦截", s == 400 and "不一致" in str(r.get("message")), r.get("message"))
+    d = ok(call("GET", f"/biz/travel_claim/{ac}", T["zhangsan"]))
+    d["allocations"][1]["amount"] = 400
+    ok(call("PUT", f"/biz/travel_claim/{ac}", T["zhangsan"], d))
+    d = ok(call("GET", f"/biz/travel_claim/{ac}", T["zhangsan"]))
+    check("表头项目 / 科目取摊销第一行", d.get("projectId") == pjs["PJ20260003"] and d.get("accountCode") == "6602.01", {k: d.get(k) for k in ("projectId", "accountCode")})
+    ok(call("POST", f"/biz/travel_claim/{ac}/submit", T["zhangsan"], {}))
+    approve_all("travel_claim", ac)
+    acc = {}
+    for v in vouchers_of(d["docNo"]):
+        for k, (dr, cr) in lines_by_account(voucher(v["id"])).items():
+            acc.setdefault(k, [0.0, 0.0]); acc[k][0] += dr; acc[k][1] += cr
+    check("凭证借方按摊销行:6602.01 600 + 6602.02 400,贷 应付报销 1,000", acc.get("6602.01", [0])[0] == 600 and acc.get("6602.02", [0])[0] == 400 and acc.get("2241.01", [0, 0])[1] == 1000, acc)
 
     print("② 独立核算项目:单独帐套,一张报销按帐套拆凭证")
     ps_id = create("project_setup", "zhangsan", {"currency": "USD", "totalAmount": 3_000_000, "projectKind": "engineering", "projectNameZh": "卡诺供水项目",

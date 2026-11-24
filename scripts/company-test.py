@@ -80,8 +80,8 @@ test_users, test_positions = [], []
 
 
 def new_user(tag, dept, role_codes=("employee",)):
-    name = f"ct{TAG}{tag}"
-    uid = ok(call("POST", "/iam/users", T["sysadmin"], {"username": name, "nameZh": f"公司测试{tag}", "nameEn": f"Company {tag}", "deptId": dept, "password": PWD}))["id"]
+    r = ok(call("POST", "/iam/users", T["sysadmin"], {"nameZh": f"公司测试{tag}", "nameEn": f"Company {tag}", "deptId": dept, "password": PWD}))
+    uid, name = r["id"], r["username"]  # 账号由系统随机生成
     sql(f"UPDATE \"User\" SET \"mustChangePwd\"=false WHERE id='{uid}'")
     ok(call("PUT", f"/iam/users/{uid}/roles", T["secadmin"], {"roleIds": [roles[c]["id"] for c in role_codes]}))
     test_users.append(uid)
@@ -252,7 +252,7 @@ try:
 finally:
     for uid in test_users:
         call("PUT", f"/iam/positions/assign/{uid}", T["sysadmin"], {"primaryId": None, "otherIds": []})
-        call("PUT", f"/iam/users/{uid}/active", T["sysadmin"], {"isActive": False})
+        call("PUT", f"/iam/users/{uid}/active", T["sysadmin"], {"isActive": False, "password": "Demo@123"})
     for pid in reversed(test_positions):
         call("DELETE", f"/iam/positions/{pid}", T["sysadmin"])
 

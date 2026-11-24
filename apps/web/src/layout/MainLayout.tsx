@@ -140,7 +140,8 @@ export default function MainLayout() {
           <Layout style={{ minWidth: 0 }}>
             <TabsBar />
             <Content style={{ padding: 12, minWidth: 0 }}>
-              <Watermark content={theme.watermark && me ? [pickName(me), me.username] : undefined} font={{ color: 'rgba(0,0,0,.05)', fontSize: 14 }} gap={[120, 120]}>
+              {/* 水印容器默认 overflow:hidden 会让页面里所有 position:sticky 失效;clip 同样裁掉水印但不形成滚动容器 */}
+              <Watermark style={{ overflow: 'clip' }} content={theme.watermark && me ? [pickName(me), me.username] : undefined} font={{ color: 'rgba(0,0,0,.05)', fontSize: 14 }} gap={[120, 120]}>
                 <Suspense fallback={<div className="p-10 text-center"><Spin /></div>}>
                   <Outlet />
                 </Suspense>

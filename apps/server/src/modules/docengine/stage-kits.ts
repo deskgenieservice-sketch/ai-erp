@@ -123,6 +123,9 @@ export const TRIP_BACK_STAGE: StageDef = {
   schema: z.object({ actualReturnDate: isoDate }),
 };
 
+/** 境内出差返回销差(与回国销差同一事件 trip_closed,名称不同) */
+export const BTRIP_BACK_STAGE: StageDef = { ...TRIP_BACK_STAGE, nameZh: '返回销差', nameEn: 'Trip Closure' };
+
 export const LEAVE_BACK_STAGE: StageDef = {
   key: 'leave_back', nameZh: '销假', nameEn: 'Return from Leave', kind: 'handle', event: 'resumed', store: 'event',
   fields: [{ key: 'actualReturnDate', labelZh: '实际返岗日期', labelEn: 'Actual Return Date', type: 'date', required: true }],

@@ -74,11 +74,13 @@ T = {u: ok(call("POST", "/auth/login", body={"username": u, "password": PWD}))["
 roles = {r["code"]: r for r in ok(call("GET", "/iam/roles", T["secadmin"]))}
 orgs = {o["code"]: o for o in ok(call("GET", "/iam/orgs", T["sysadmin"]))}
 test_users = []
+UNAME = {}  # uid -> 系统生成的账号
 
 
 def new_user(tag, dept):
-    name = f"im{TAG}{tag}"
-    uid = ok(call("POST", "/iam/users", T["sysadmin"], {"username": name, "nameZh": f"通信测试{tag}", "nameEn": f"IM {tag}", "deptId": dept, "password": PWD}))["id"]
+    r = ok(call("POST", "/iam/users", T["sysadmin"], {"nameZh": f"通信测试{tag}", "nameEn": f"IM {tag}", "deptId": dept, "password": PWD}))
+    uid, name = r["id"], r["username"]  # 账号由系统随机生成
+    UNAME[uid] = name
     sql(f"UPDATE \"User\" SET \"mustChangePwd\"=false WHERE id='{uid}'")
     ok(call("PUT", f"/iam/users/{uid}/roles", T["secadmin"], {"roleIds": [roles["employee"]["id"]]}))
     test_users.append(uid)
@@ -159,7 +161,7 @@ try:
     check("A 自动进入本部门群", eng is not None, [c["name"] for c in ok(call("GET", "/im/conversations", TA))])
     check("C 不在工程部群", all(c["kind"] != "dept" or "海外工程部" not in (c["name"] or "") for c in ok(call("GET", "/im/conversations", TC))))
     # A 调到贸易部(直接改部门)后同步
-    u = next(x for x in ok(call("GET", f"/iam/users?keyword=im{TAG}a", T["sysadmin"]))["items"] if x["id"] == A)
+    u = next(x for x in ok(call("GET", f"/iam/users?keyword={UNAME[A]}", T["sysadmin"]))["items"] if x["id"] == A)
     ok(call("PUT", f"/iam/users/{A}", T["sysadmin"], {"nameZh": u["nameZh"], "nameEn": u["nameEn"], "deptId": TRD, "email": None, "phone": None, "position": None, "locale": "zh-CN"}))
     ok(call("POST", "/im/sync", T["sysadmin"]))
     names = [c["name"] or "" for c in ok(call("GET", "/im/conversations", TA)) if c["kind"] == "dept"]
@@ -184,7 +186,7 @@ try:
 
 finally:
     for uid in test_users:
-        call("PUT", f"/iam/users/{uid}/active", T["sysadmin"], {"isActive": False})
+        call("PUT", f"/iam/users/{uid}/active", T["sysadmin"], {"isActive": False, "password": "Demo@123"})
     call("POST", "/im/sync", T["sysadmin"])
 
 print(f"\n通过 {passed},失败 {failed}")

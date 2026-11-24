@@ -204,6 +204,7 @@ const OA_DOCS = [
   { code: 'supplies_request', perm: 'oa:supplies' },
   { code: 'asset_request', perm: 'oa:asset' },
   { code: 'leave_request', perm: 'hr:leave' },
+  { code: 'business_trip', perm: 'hr:btrip' },
   { code: 'overseas_trip', perm: 'hr:trip' },
   { code: 'hiring_request', perm: 'hr:hiring' },
   { code: 'contract_approval', perm: 'legal:contract' },

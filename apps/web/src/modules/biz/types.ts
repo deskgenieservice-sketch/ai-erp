@@ -9,8 +9,11 @@ export interface FieldMeta {
   key: string;
   labelZh: string;
   labelEn: string;
-  type: 'text' | 'textarea' | 'number' | 'money' | 'date' | 'datetime' | 'select' | 'ref' | 'boolean';
+  /** json:结构化数据,由 BizFormPage 里按「单据.字段」注册的专用组件编辑(如差旅报销的费用摊销) */
+  type: 'text' | 'textarea' | 'number' | 'money' | 'date' | 'datetime' | 'select' | 'ref' | 'boolean' | 'json';
   ref?: string;
+  /** 不在表单显示(服务端派生,列表等仍用) */
+  hidden?: boolean;
   refFilter?: Record<string, string>;
   options?: { value: string; labelZh: string; labelEn: string }[];
   required?: boolean;
@@ -58,7 +61,8 @@ export interface AttachmentTypeMeta { key: string; labelZh: string; labelEn: str
 export interface DocMeta extends Named {
   code: string;
   prefix: string;
-  sections: { key: string; titleZh: string; titleEn: string }[];
+  /** afterLines:排在明细之后(如费用摊销) */
+  sections: { key: string; titleZh: string; titleEn: string; afterLines?: boolean }[];
   fields: FieldMeta[];
   lineColumns: FieldMeta[];
   /** 明细分区标题(空 = 默认「明细」) */

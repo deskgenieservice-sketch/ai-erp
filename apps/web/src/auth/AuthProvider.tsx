@@ -1,4 +1,5 @@
-import { createContext, ReactNode, useCallback, useContext, useEffect, useState } from 'react';
+import { ReactNode, useCallback, useContext, useEffect, useState } from 'react';
+import { stableContext } from '../utils/stableContext';
 import { api, tokenStore } from '../api/client';
 import type { Named } from '../utils/format';
 
@@ -38,7 +39,8 @@ interface Ctx {
   reloadMe: () => Promise<void>;
 }
 
-const AuthCtx = createContext<Ctx>(null as never);
+// 热更新时保持同一个 Context(见 utils/stableContext)
+const AuthCtx = stableContext<Ctx>('auth');
 export const useAuth = () => useContext(AuthCtx);
 
 export function AuthProvider({ children }: { children: ReactNode }) {

@@ -35,6 +35,33 @@ body {
 .erp-app-tile:hover { background: #f0f5ff; }
 .erp-launch-card { border-top: 4px solid var(--card-color, var(--erp-primary)); background: #f7f8fa; border-radius: 2px; }
 
+/* —— 左右分栏页的左侧列表(审批流程配置、打印模板):宽屏下吸顶 + 独立滚动,右侧往下翻时左边不跟着走 ——
+   吸顶位置 = 顶栏 52px + 12px;限高按页签栏下方的初始位置算,保证整栏首屏放得下;窄屏上下堆叠时不吸顶,保持整页自然滚动 */
+@media (min-width: 992px) {
+  .erp-side-list { position: sticky; top: 64px; }
+  .erp-side-list > .ant-card-body { max-height: calc(100vh - 230px); overflow-y: auto; overscroll-behavior: contain; }
+  /* 审批流程配置右侧:整块与左栏等高,基本设置 + 流程图固定在上,节点设置单独滚动 */
+  .erp-wf-editor { position: sticky; top: 64px; height: calc(100vh - 189px); min-height: 480px; display: flex; flex-direction: column; }
+  .erp-wf-editor > .ant-card-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .erp-wf-steps { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scroll-behavior: smooth; }
+}
+.erp-wf-steps { padding: 2px 6px 8px 2px; }
+
+/* —— 流程图 —— */
+.erp-wfd-panel { background-color: #fafbfc; background-image: radial-gradient(#e3e6eb 1px, transparent 1px); background-size: 14px 14px; }
+.erp-wfd-node { transition: box-shadow .15s, transform .15s; }
+.erp-wfd-node:hover { transform: translateY(-1px); box-shadow: 0 3px 8px rgba(0, 0, 0, .08); }
+.erp-wfd-node:focus-visible, .erp-wfd-plus:focus-visible { outline: 2px solid var(--erp-primary); outline-offset: 2px; }
+.erp-wfd-plus {
+  position: absolute; width: 18px; height: 18px; border-radius: 50%; border: 1px solid; padding: 0; cursor: pointer;
+  display: flex; align-items: center; justify-content: center; opacity: 0; transition: opacity .15s;
+}
+.erp-wfd-panel:hover .erp-wfd-plus, .erp-wfd-plus:focus-visible { opacity: 1; }
+@media (hover: none) { .erp-wfd-plus { opacity: 1; } }
+/* 节点设置卡片:选中时左侧色条 + 浅色描边,与流程图联动 */
+.erp-wf-step { transition: box-shadow .2s, border-color .2s; border-left: 4px solid var(--step-color) !important; }
+.erp-wf-step.is-active { box-shadow: 0 0 0 2px color-mix(in srgb, var(--step-color) 30%, transparent); }
+
 /* —— 打印:只留单据本身 —— */
 @media print {
   .erp-no-print, .ant-layout-sider, .ant-layout-header, .erp-tabs, .ant-float-btn { display: none !important; }

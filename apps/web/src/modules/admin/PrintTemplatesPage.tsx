@@ -50,7 +50,7 @@ export default function PrintTemplatesPage() {
   return (
     <Row gutter={12}>
       <Col xs={24} md={7}>
-        <Card size="small" title={<span><PrinterOutlined /> {t('menu.printTemplates')}</span>} loading={list.loading}>
+        <Card size="small" className="erp-side-list" title={<span><PrinterOutlined /> {t('menu.printTemplates')}</span>} loading={list.loading}>
           <Menu
             mode="inline" style={{ borderInlineEnd: 'none' }} selectedKeys={docType ? [docType] : []} onClick={({ key }) => setDocType(key)}
             items={(list.data ?? []).map((d) => ({

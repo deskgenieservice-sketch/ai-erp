@@ -8,7 +8,8 @@ import enUS from 'antd/locale/en_US';
 import zhCN from 'antd/locale/zh_CN';
 import dayjs from 'dayjs';
 import 'dayjs/locale/zh-cn';
-import { createContext, ReactNode, useContext, useEffect, useMemo, useState } from 'react';
+import { ReactNode, useContext, useEffect, useMemo, useState } from 'react';
+import { stableContext } from '../utils/stableContext';
 import { useTranslation } from 'react-i18next';
 import { api } from '../api/client';
 import { readableOn, shade } from '../utils/format';
@@ -63,7 +64,8 @@ interface Ctx {
   companyName: string;
 }
 
-const ThemeCtx = createContext<Ctx>(null as never);
+// 热更新时保持同一个 Context(见 utils/stableContext)
+const ThemeCtx = stableContext<Ctx>('theme');
 export const useTheme = () => useContext(ThemeCtx);
 
 export function ThemeProvider({ children }: { children: ReactNode }) {

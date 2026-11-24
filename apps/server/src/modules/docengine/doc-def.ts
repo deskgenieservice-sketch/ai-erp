@@ -10,7 +10,8 @@ import type { z } from 'zod';
 import type { AuthUser } from '../../common/auth';
 
 /** datetime:日期 + 时间(精确到分钟,如请假起止),存完整时间戳;date:纯业务日期 */
-export type FieldType = 'text' | 'textarea' | 'number' | 'money' | 'date' | 'datetime' | 'select' | 'ref' | 'boolean';
+/** json:结构化数据(如费用摊销表),由前端按「单据.字段」注册的专用组件编辑,headerSchema 负责校验 */
+export type FieldType = 'text' | 'textarea' | 'number' | 'money' | 'date' | 'datetime' | 'select' | 'ref' | 'boolean' | 'json';
 
 /** 引用类型:主数据或上游单据;'doc:@字段名' 表示单据类型取自该字段(如收付款单的 sourceType) */
 export type RefType = 'partner' | 'item' | 'project' | 'warehouse' | 'dept' | 'company' | 'user' | 'position' | 'currency' | 'expenseAccount' | 'bankAccount' | 'taxCode' | 'userBankCard' | `doc:${string}`;
@@ -27,6 +28,8 @@ export interface FieldMeta {
   required?: boolean;
   /** 系统计算或回写的字段,界面只读 */
   readonly?: boolean;
+  /** 不在表单里显示(由 computeHeader 派生,仍参与列表、项目树等),如差旅报销表头的项目 / 科目改由费用摊销汇总 */
+  hidden?: boolean;
   /** 表单栅格宽度(24 栅格),默认 6 */
   span?: number;
   section?: string;
@@ -57,6 +60,8 @@ export interface SectionMeta {
   key: string;
   titleZh: string;
   titleEn: string;
+  /** 排在明细之后显示(如差旅报销的「费用摊销」) */
+  afterLines?: boolean;
 }
 
 /** 带明细的单据数据(读库后) */

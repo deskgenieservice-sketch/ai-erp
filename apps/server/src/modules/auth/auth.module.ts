@@ -39,8 +39,10 @@ class AuthController {
   @Post('login')
   async login(@Body(new ZodPipe(loginSchema)) dto: z.infer<typeof loginSchema>, @Ip() ip: string, @Headers('user-agent') ua?: string) {
     const user = await this.prisma.user.findUnique({ where: { username: dto.username } });
-    // 用户不存在、已停用、密码错误一律返回同样提示,避免枚举账号
-    if (!user || !user.isActive) throw new BizException('auth.invalid', 401);
+    // 用户不存在、已停用、密码错误一律返回同样提示,避免枚举账号;
+    // 限时账号到期(含已被封存的)放到密码验证通过之后再明确告知,临时员工知道该找谁,外人也探不到账号
+    const expired = Boolean(user?.activeUntil && user.activeUntil < new Date());
+    if (!user || (!user.isActive && !expired)) throw new BizException('auth.invalid', 401);
     if (user.lockedUntil && user.lockedUntil > new Date()) {
       const minutes = Math.ceil((user.lockedUntil.getTime() - Date.now()) / 60_000);
       throw new BizException('auth.locked', 423, { minutes });
@@ -55,6 +57,10 @@ class AuthController {
       await this.audit.log(user.id, lock ? 'auth.locked' : 'auth.login_failed', `user:${user.id}`, { ip, failed });
       if (lock) throw new BizException('auth.locked', 423, { minutes: LOCK_MINUTES });
       throw new BizException('auth.invalid', 401);
+    }
+    if (expired) {
+      await this.audit.log(user.id, 'auth.login_expired', `user:${user.id}`, { ip });
+      throw new BizException('auth.accountExpired', 403);
     }
     await this.prisma.user.update({ where: { id: user.id }, data: { failedLogins: 0, lockedUntil: null, lastLoginAt: new Date() } });
     await this.audit.log(user.id, 'auth.login', `user:${user.id}`, { ip, ua: ua?.slice(0, 200) });

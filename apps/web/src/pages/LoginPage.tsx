@@ -80,12 +80,6 @@ export default function LoginPage() {
             </Form.Item>
             <Button type="primary" htmlType="submit" block loading={busy}>{t('login.submit')}</Button>
           </Form>
-          {import.meta.env.DEV && (
-            <div className="mt-6 text-xs text-gray-500 leading-6" style={{ background: '#fff', padding: 12, borderRadius: 6 }}>
-              <div className="font-medium">{t('login.demoAccounts')}</div>
-              admin(管理员)· zhangsan(员工)· lisi(部门经理)· wangwu(财务)
-            </div>
-          )}
         </div>
       </div>
     </div>

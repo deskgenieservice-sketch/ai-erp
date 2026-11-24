@@ -10,10 +10,12 @@ import base64
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 import zipfile
@@ -77,34 +79,43 @@ s, tpl = call("GET", "/iam/import/template", T["sysadmin"], raw=True)
 check("系统管理员可下载导入模板(含组织、人员两张表)", s == 200 and "组织" in zipfile.ZipFile(io.BytesIO(tpl)).read("xl/workbook.xml").decode())
 check("普通员工不能导入", call("GET", "/iam/import/template", T["zhangsan"], raw=True)[0] == 403)
 P = f"T{TAG}"
+NA, NB, NE = f"测试甲{TAG}", f"测试乙{TAG}", f"带角色{TAG}"   # 账号留空由系统生成,按姓名查人
 orgs = [["编码*", "名称*", "英文名称", "类型*(公司/部门)", "上级编码", "负责人用户名"],
-        [f"{P}-B", "测试二级部门", "", "部门", f"{P}-A", f"u{TAG}a"],   # 上级写在后面:多轮处理
+        [f"{P}-B", "测试二级部门", "", "部门", f"{P}-A", NA],   # 上级写在后面:多轮处理;负责人可填姓名(全公司唯一时)
         [f"{P}-A", "测试一级部门", "Test Dept A", "部门", "HQ", ""],
         [f"{P}-X", "坏上级", "", "部门", "NOPE-XYZ", ""],
         ["bad code!", "非法编码", "", "部门", "", ""]]
 users = [["用户名*", "姓名*", "英文名", "部门编码*", "岗位", "角色编码", "邮箱", "手机"],
-         [f"u{TAG}a", "测试甲", "Test A", f"{P}-B", "测试岗位", "employee", "a@example.com", ""],
-         [f"u{TAG}b", "测试乙", "", f"{P}-A", "", "", "", ""],
-         ["zhangsan", "重复用户", "", f"{P}-A", "", "", "", ""],
-         [f"u{TAG}c", "部门不存在", "", "NOPE-XYZ", "", "", "", ""],
-         [f"u{TAG}d", "坏角色", "", f"{P}-A", "", "no_such_role", "", ""]]
+         ["", NA, "Test A", f"{P}-B", "测试岗位", "employee", "a@example.com", ""],
+         ["", NB, "", f"{P}-A", "", "", "", ""],
+         [f"u{TAG}v", "非VIP账号", "", f"{P}-A", "", "", "", ""],
+         ["", "部门不存在", "", "NOPE-XYZ", "", "", "", ""],
+         ["", "坏角色", "", f"{P}-A", "", "no_such_role", "", ""]]
 r = ok(upload(T["sysadmin"], "/iam/import", make_xlsx([["组织", orgs], ["人员", users]])))
 check("组织:新增 2(上级在后也能建)", r["orgs"]["created"] == 2, r["orgs"])
-check("人员:新增 2、跳过 1(用户名已存在)", r["users"]["created"] == 2 and r["users"]["skipped"] == 1, r["users"])
+check("人员:账号留空新增 2", r["users"]["created"] == 2, r["users"])
 msgs = " ".join(e["message"] for e in r["errors"])
-check("出错行:上级不存在、非法编码、部门不存在、角色不存在", all(k in msgs for k in ["NOPE-XYZ", "bad code!", "部门编码", "no_such_role"]), r["errors"])
+check("出错行:上级不存在、非法编码、部门不存在、角色不存在、非 VIP 号段账号被拒", all(k in msgs for k in ["NOPE-XYZ", "bad code!", "部门编码", "no_such_role", "VIP"]), r["errors"])
 check("系统管理员导入时角色不生效(三员分立)", r["rolesApplied"] is False)
 pw = zipfile.ZipFile(io.BytesIO(base64.b64decode(r["passwordsFile"]))).read("xl/sharedStrings.xml").decode()
-check("初始密码清单含新账号", f"u{TAG}a" in pw and f"u{TAG}b" in pw)
-users_all = ok(call("GET", f"/iam/users?keyword=u{TAG}&pageSize=20", T["sysadmin"]))["items"]
-ua = next((x for x in users_all if x["username"] == f"u{TAG}a"), None)
+
+
+def find_user(name):
+    return next((x for x in ok(call("GET", f"/iam/users?keyword={urllib.parse.quote(name)}&pageSize=20", T["sysadmin"]))["items"] if x["nameZh"] == name), None)
+
+
+ua, ub = find_user(NA), find_user(NB)
+check("新账号为系统生成的 7 位数字", bool(ua and ub) and re.fullmatch(r"\d{7}", ua["username"]) is not None and re.fullmatch(r"\d{7}", ub["username"]) is not None, (ua, ub))
+check("初始密码清单含新账号", bool(ua and ub) and ua["username"] in pw and ub["username"] in pw)
 check("新账号首次登录须改密", ua and ua.get("mustChangePwd") is True, ua and ua.get("mustChangePwd"))
 orgs_all = ok(call("GET", "/iam/orgs", T["sysadmin"]))
 b = next((o for o in orgs_all if o["code"] == f"{P}-B"), None)
 a = next((o for o in orgs_all if o["code"] == f"{P}-A"), None)
-check("二级部门挂在一级部门下,负责人已设", b and a and b["parentId"] == a["id"] and b.get("leaderId") == (ua or {}).get("id"), b)
-r2 = ok(upload(T["admin"], "/iam/import", make_xlsx([["人员", [users[0], [f"u{TAG}e", "带角色", "", f"{P}-A", "", "employee,finance", "", ""]]]])))
-check("有分配权限(超级管理员)导入时角色生效", r2["rolesApplied"] is True and r2["users"]["created"] == 1)
+check("二级部门挂在一级部门下,负责人(按姓名)已设", b and a and b["parentId"] == a["id"] and b.get("leaderId") == (ua or {}).get("id"), b)
+r3 = ok(upload(T["sysadmin"], "/iam/import", make_xlsx([["人员", [users[0], users[2]]]])))
+check("账号留空时同部门同名人员跳过", r3["users"]["created"] == 0 and r3["users"]["skipped"] == 1, r3["users"])
+r2 = ok(upload(T["admin"], "/iam/import", make_xlsx([["人员", [users[0], ["", NE, "", f"{P}-A", "", "employee,finance", "", ""]]]])))
+check("有分配权限(超级管理员)导入时角色生效", r2["rolesApplied"] is True and r2["users"]["created"] == 1, r2["users"])
 
 print("② 期初库存导入")
 whs = {w["code"]: w["id"] for w in ok(call("GET", "/masterdata/warehouses", T["admin"]))}
@@ -130,8 +141,10 @@ check("每个未通过 / 警告项都有处理办法", all(c.get("fix") for c in
 check("普通员工不能看上线体检", call("GET", "/system/maintenance/golive-check", T["zhangsan"])[0] == 403)
 
 # 清理:停用测试账号
-for x in ok(call("GET", f"/iam/users?keyword=u{TAG}&pageSize=20", T["sysadmin"]))["items"]:
-    call("PUT", f"/iam/users/{x['id']}/active", T["sysadmin"], {"active": False})
+for n in (NA, NB, NE):
+    x = find_user(n)
+    if x:
+        call("PUT", f"/iam/users/{x['id']}/active", T["sysadmin"], {"isActive": False, "password": "Demo@123"})
 
 print(f"\n通过 {passed},失败 {failed}")
 sys.exit(1 if failed else 0)

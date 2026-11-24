@@ -5,7 +5,7 @@
 //   system:role:manage、system:role:assign → 安全管理员
 //   system:audit                            → 审计管理员
 // ============================================================
-import { Body, Controller, Delete, Get, Module, OnModuleInit, Param, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Logger, Module, OnModuleDestroy, OnModuleInit, Param, Post, Put, Query } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { randomInt } from 'node:crypto';
@@ -25,7 +25,8 @@ import { buildPermRequestDef } from './perm-request.defs';
 import { DirectoryController, EmployeeDocController, PositionController, SealController } from './org-extra';
 import { ReminderService } from '../collab/reminders';
 import { BulkImportController } from './bulk-import';
-import { bizToday, bizTodayDate } from '../../core/biz-date';
+import { bizDayEnd, bizToday, bizTodayDate } from '../../core/biz-date';
+import { allocateUsername, vipCodes } from './username';
 
 const DATA_SCOPES = ['self', 'dept', 'deptTree', 'company', 'all', 'custom', 'project'] as const;
 const code = z.string().trim().min(1).max(40).regex(/^[A-Za-z0-9_-]+$/, 'letters, digits, _ or -');
@@ -131,11 +132,12 @@ class OrgController {
 const userQuery = pageQuery.extend({
   keyword: z.string().trim().max(60).optional(),
   deptId: z.string().max(40).optional(),
-  status: z.enum(['active', 'inactive', 'locked']).optional(),
+  status: z.enum(['active', 'inactive', 'locked', 'expired']).optional(),
 });
 
 const userSchema = z.object({
-  username: z.string().trim().min(2).max(40).regex(/^[A-Za-z0-9_.-]+$/),
+  // 新建时:不填 = 系统随机生成 7 位编码;填写只接受 VIP 号段(见 username.ts)。编辑时不可改
+  username: z.string().trim().max(40).regex(/^[A-Za-z0-9_.-]*$/).optional(),
   nameZh,
   nameEn,
   email: z.union([z.email(), z.literal('')]).nullish(),
@@ -148,6 +150,12 @@ const userSchema = z.object({
   locale: z.enum(['zh-CN', 'en-US']).default('zh-CN'),
 });
 const createUserSchema = userSchema.extend({ password: passwordSchema.optional() });
+// 启用 / 停用 / 设有效期:须输入当前管理员自己的登录密码;activeUntil = 有效期至(YYYY-MM-DD,含当天),null = 长期
+const activeSchema = z.object({
+  isActive: z.boolean(),
+  password: z.string().min(1).max(200),
+  activeUntil: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
+});
 const assignSchema = z.object({ roleIds: z.array(z.string()).max(20) });
 
 @Controller('iam/users')
@@ -166,7 +174,11 @@ class UserController {
       ...(q.keyword ? { OR: [{ username: { contains: q.keyword, mode: 'insensitive' } }, { nameZh: { contains: q.keyword } }, { nameEn: { contains: q.keyword, mode: 'insensitive' } }] } : {}),
       // 按部门筛选:主部门或兼职部门在该部门(含下级)内
       ...(tree ? { AND: [{ OR: [{ deptId: { in: tree } }, { partTimeDepts: { some: { deptId: { in: tree } } } }] }] } : {}),
-      ...(q.status === 'active' ? { isActive: true } : q.status === 'inactive' ? { isActive: false } : q.status === 'locked' ? { lockedUntil: { gt: new Date() } } : {}),
+      ...(q.status === 'active' ? { isActive: true }
+        : q.status === 'inactive' ? { isActive: false }
+          : q.status === 'locked' ? { lockedUntil: { gt: new Date() } }
+            // 到期封存:限时账号已过有效期(定时任务封存前也算)
+            : q.status === 'expired' ? { activeUntil: { lt: new Date() } } : {}),
     };
     const [total, rows] = await Promise.all([
       this.prisma.user.count({ where }),
@@ -186,6 +198,9 @@ class UserController {
         isPartTime: Boolean(tree && !(x.deptId && tree.includes(x.deptId))),
         roles: roles.map((r) => ({ id: r.role.id, code: r.role.code, nameZh: r.role.nameZh, nameEn: r.role.nameEn, source: r.source })),
         locked: Boolean(x.lockedUntil && x.lockedUntil > new Date()),
+        expired: Boolean(x.activeUntil && x.activeUntil < new Date()),
+        // 有效期按业务时区的日期给前端显示(存的是当天结束时刻,浏览器按本地时区换算会差一天)
+        activeUntilDate: x.activeUntil ? bizToday(x.activeUntil) : null,
       })),
     };
   }
@@ -204,17 +219,18 @@ class UserController {
   @RequirePerm('system:user:manage')
   async create(@CurrentUser() u: AuthUser, @Body(new ZodPipe(createUserSchema)) dto: z.infer<typeof createUserSchema>) {
     const plain = dto.password ?? tempPassword();
-    const { password: _p, partTimeDeptIds, ...data } = dto;
+    const { password: _p, partTimeDeptIds, username: wanted, ...data } = dto;
     const partTime = await this.checkPartTime(dto.deptId, partTimeDeptIds ?? []);
+    const username = await allocateUsername(this.prisma, wanted);
     try {
       const row = await this.prisma.user.create({
         data: {
-          ...data, email: data.email || null, passwordHash: await bcrypt.hash(plain, 10), mustChangePwd: true,
+          ...data, username, email: data.email || null, passwordHash: await bcrypt.hash(plain, 10), mustChangePwd: true,
           partTimeDepts: { create: partTime.map((deptId) => ({ deptId })) },
         },
       });
       await this.audit.log(u.id, 'iam.user.create', `user:${row.id}`, { username: row.username });
-      return { id: row.id, tempPassword: dto.password ? undefined : plain };
+      return { id: row.id, username: row.username, tempPassword: dto.password ? undefined : plain };
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') throw new BizException('iam.usernameTaken');
       throw e;
@@ -240,13 +256,39 @@ class UserController {
     return true;
   }
 
-  /** 启用/停用:停用时令牌立即失效 */
+  /** VIP 号段占用情况(新建用户时选号) */
+  @Get('vip-codes')
+  @RequirePerm('system:user:manage')
+  vip() {
+    return vipCodes(this.prisma);
+  }
+
+  /**
+   * 启用 / 停用 / 改有效期:须输入当前管理员自己的密码确认(输错记审计)。
+   * 启用时可限时(activeUntil,含当天,业务时区当天结束);到期由定时任务封存,数据全部保留。停用时令牌立即失效。
+   */
   @Put(':id/active')
   @RequirePerm('system:user:manage')
-  async setActive(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body(new ZodPipe(z.object({ isActive: z.boolean() }))) dto: { isActive: boolean }) {
+  async setActive(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body(new ZodPipe(activeSchema)) dto: z.infer<typeof activeSchema>) {
     if (id === u.id) throw new BizException('iam.cannotDisableSelf');
-    await this.prisma.user.update({ where: { id }, data: { isActive: dto.isActive, ...(dto.isActive ? {} : { tokenVersion: { increment: 1 } }) } });
-    await this.audit.log(u.id, dto.isActive ? 'iam.user.enable' : 'iam.user.disable', `user:${id}`);
+    const me = await this.prisma.user.findUniqueOrThrow({ where: { id: u.id }, select: { passwordHash: true } });
+    if (!(await bcrypt.compare(dto.password, me.passwordHash))) {
+      await this.audit.log(u.id, 'iam.user.active_denied', `user:${id}`, { isActive: dto.isActive });
+      throw new BizException('iam.badAdminPassword', 400);
+    }
+    // ponytail: 管理员密码确认没有单独限次;要防暴力试错时,复用登录的失败计数 + 锁定
+    let activeUntil: Date | null = null;
+    if (dto.isActive && dto.activeUntil) {
+      if (dto.activeUntil < bizToday()) throw new BizException('iam.activeUntilPast');
+      activeUntil = bizDayEnd(dto.activeUntil);
+    }
+    await this.prisma.user.update({
+      where: { id },
+      data: dto.isActive
+        ? { isActive: true, activeUntil }
+        : { isActive: false, tokenVersion: { increment: 1 } },
+    });
+    await this.audit.log(u.id, dto.isActive ? 'iam.user.enable' : 'iam.user.disable', `user:${id}`, dto.isActive ? { activeUntil: dto.activeUntil ?? null } : undefined);
     // 停用的用户若是部门负责人,提示管理员改负责人(不自动清空;审批会自动上溯)
     const leaderOf = dto.isActive ? [] : (await this.prisma.org.findMany({ where: { leaderId: id }, select: { nameZh: true }, orderBy: { code: 'asc' } })).map((o) => o.nameZh);
     return { leaderOf };
@@ -436,13 +478,34 @@ class AuditController {
 }
 
 @Module({ controllers: [OrgController, UserController, RoleController, AuditController, PositionController, DirectoryController, SealController, EmployeeDocController, BulkImportController] })
-export class IamModule implements OnModuleInit {
+export class IamModule implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger('IAM');
+  private timer?: NodeJS.Timeout;
   constructor(
     private readonly registry: Registry, private readonly prisma: PrismaService, private readonly reminders: ReminderService,
-    private readonly engine: DocEngineService, private readonly org: OrgService,
+    private readonly engine: DocEngineService, private readonly org: OrgService, private readonly audit: AuditService,
   ) {}
 
+  /** 限时账号到期封存:停用 + 令牌失效;单据、审批记录等数据不动(登录与令牌校验另有到期拦截,这里只是把状态落库) */
+  async sealExpired() {
+    const due = await this.prisma.user.findMany({ where: { isActive: true, activeUntil: { lt: new Date() } }, select: { id: true, username: true } });
+    for (const x of due) {
+      await this.prisma.user.update({ where: { id: x.id }, data: { isActive: false, tokenVersion: { increment: 1 } } });
+      await this.audit.log(null, 'iam.user.expire', `user:${x.id}`, { username: x.username });
+    }
+    if (due.length) this.logger.log(`sealed ${due.length} expired account(s)`);
+  }
+
+  onModuleDestroy() {
+    if (this.timer) clearInterval(this.timer);
+  }
+
   onModuleInit() {
+    // 到期封存:启动后 1 分钟跑一次,之后每小时一次
+    const run = () => this.sealExpired().catch((e) => this.logger.warn(`seal expired accounts failed: ${e}`));
+    setTimeout(run, 60_000).unref();
+    this.timer = setInterval(run, 3600_000);
+    this.timer.unref();
     // 权限申请单(临时兼任岗位)
     const permReq = buildPermRequestDef(this.org);
     this.engine.register(permReq);

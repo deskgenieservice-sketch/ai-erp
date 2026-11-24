@@ -15,7 +15,8 @@ export function DocRefSelect({ f, form, value, onChange, disabled }: { f: FieldM
   const watchKey = filters.find(([, v]) => v.startsWith('@'))?.[1].slice(1) ?? '_none';
   const watched = Form.useWatch(watchKey, { form, preserve: true });
   const { data } = useApi(() => api<{ items: Row[] }>(`/biz/${type}`, { query: { status: 'approved', pageSize: 200 } }).then((r) => r.items), [type]);
-  const rows = (data ?? []).filter((r) => filters.every(([k, v]) => (v.startsWith('@') ? !watched || r[k] === watched : r[k] === v)));
+  // 固定值按字符串比较(refFilter 里布尔写成 'false' 等)
+  const rows = (data ?? []).filter((r) => filters.every(([k, v]) => (v.startsWith('@') ? !watched || r[k] === watched : String(r[k]) === v)));
   const title = (r: Row) => [r.planName, r.version, r.contractNo, r.title].find((x) => typeof x === 'string' && x) as string | undefined;
   return (
     <Select allowClear showSearch optionFilterProp="label" className="w-full" disabled={disabled} value={value ?? undefined}

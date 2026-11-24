@@ -69,6 +69,7 @@ roles = {r["code"]: r for r in ok(call("GET", "/iam/roles", T["secadmin"]))}
 orgs = {o["code"]: o for o in ok(call("GET", "/iam/orgs", T["sysadmin"]))}
 HQ = orgs["HQ"]["id"]
 test_users, test_positions, saved_flows = [], [], {}
+vip_users = []  # 测试占用的 VIP 号,结束时释放
 
 
 def ensure_org(code, leader=None):
@@ -82,8 +83,8 @@ def ensure_org(code, leader=None):
 
 
 def new_user(tag, dept, role_codes=("employee",)):
-    name = f"og{TAG}{tag}"
-    uid = ok(call("POST", "/iam/users", T["sysadmin"], {"username": name, "nameZh": f"组织测试{tag}", "nameEn": f"Org {tag}", "deptId": dept, "password": PWD}))["id"]
+    r = ok(call("POST", "/iam/users", T["sysadmin"], {"nameZh": f"组织测试{tag}", "nameEn": f"Org {tag}", "deptId": dept, "password": PWD}))
+    uid, name = r["id"], r["username"]  # 账号由系统随机生成
     sql(f"UPDATE \"User\" SET \"mustChangePwd\"=false WHERE id='{uid}'")
     ok(call("PUT", f"/iam/users/{uid}/roles", T["secadmin"], {"roleIds": [roles[c]["id"] for c in role_codes]}))
     test_users.append(uid)
@@ -236,8 +237,7 @@ try:
     flow("hr_onboard", [step("hr", "user", sql("SELECT id FROM \"User\" WHERE username='admin'"))])
     pD, codeD = new_position("D", D, role_codes=["trade_staff"])
     hr = T["chenshisan"]
-    newname = f"ogn{TAG}"
-    ob_fields = {"nameZh": f"新员工{TAG}", "nameEn": f"New {TAG}", "username": newname, "nationality": "local", "employmentType": "local",
+    ob_fields = {"nameZh": f"新员工{TAG}", "nameEn": f"New {TAG}", "nationality": "local", "employmentType": "local",
                  "targetDeptId": D, "positionId": pC, "hireDate": TODAY.isoformat(), "phone": "+234800000000"}
     st, res = create_doc(hr, "hr_onboard", ob_fields)
     ob_full = ok((st, res))["id"]
@@ -246,6 +246,15 @@ try:
     ok(call("DELETE", f"/biz/hr_onboard/{ob_full}", hr))
     ob = ok(create_doc(hr, "hr_onboard", {**ob_fields, "positionId": pD}))["id"]
     wrong = ok(create_doc(hr, "hr_onboard", {**ob_fields, "username": "zhangsan", "positionId": pD}))["id"]
+    r = submit(hr, "hr_onboard", wrong)
+    check("非 VIP 号段的自定义账号被拦截", r[0] == 400 and "VIP" in r[1].get("message", ""), r)
+    ok(call("DELETE", f"/biz/hr_onboard/{wrong}", hr))
+    # 先占用一个 VIP 空闲号,再用它办入职
+    vip = ok(call("GET", "/iam/users/vip-codes", T["sysadmin"]))["free"][0]
+    vu = ok(call("POST", "/iam/users", T["sysadmin"], {"username": vip, "nameZh": f"组织测试VIP{TAG}", "nameEn": f"Org VIP {TAG}", "deptId": D, "password": PWD}))
+    test_users.append(vu["id"])
+    vip_users.append((vu["id"], vip))
+    wrong = ok(create_doc(hr, "hr_onboard", {**ob_fields, "username": vip, "positionId": pD}))["id"]
     r = submit(hr, "hr_onboard", wrong)
     check("登录账号已被占用时拦截", r[0] == 400 and "已被占用" in r[1].get("message", ""), r)
     ok(call("DELETE", f"/biz/hr_onboard/{wrong}", hr))
@@ -258,12 +267,14 @@ try:
     obd = ok(call("GET", f"/biz/hr_onboard/{ob}", hr))
     N = obd.get("createdUserId")
     test_users.append(N)
-    check("审批通过后开通账号", bool(N) and sql(f"SELECT username FROM \"User\" WHERE id='{N}'") == newname)
+    newname = sql(f"SELECT username FROM \"User\" WHERE id='{N}'") if N else ""
+    check("审批通过后开通账号(账号自动生成 7 位数字)", bool(N) and re.fullmatch(r"\d{7}", newname) is not None, newname)
     check("新账号首次登录须改密", sql(f"SELECT \"mustChangePwd\" FROM \"User\" WHERE id='{N}'") == "t")
     check("新账号任职到岗位(主岗)", sql(f"SELECT \"isPrimary\" FROM \"UserPosition\" WHERE \"userId\"='{N}' AND \"positionId\"='{pD}'") == "t")
     check("岗位角色带出", "trade_staff:position" in user_roles(N), user_roles(N))
     check("建员工档案(当地员工按 NG PAYE)", sql(f"SELECT \"taxScheme\" FROM \"EmployeeProfile\" WHERE \"userId\"='{N}'") == "NG_PAYE")
     check("入职单回写已开通账号", obd["createdUserId"] == N)
+    check("入职单 username 字段回写生成的账号", obd.get("username") == newname, obd.get("username"))
     sql(f"UPDATE \"User\" SET \"mustChangePwd\"=false, \"passwordHash\"=(SELECT \"passwordHash\" FROM \"User\" WHERE username='zhangsan') WHERE id='{N}'")
     T[newname] = login(newname)
 
@@ -312,11 +323,11 @@ try:
     check("原令牌立即失效", call("GET", "/auth/me", T[newname])[0] == 401)
 
     print("== h 通讯录 / 员工证件 / 印章台账")
-    dirv = ok(call("GET", f"/iam/directory?keyword=og{TAG}x", T["zhangsan"]))
+    dirv = ok(call("GET", f"/iam/directory?keyword={xn}", T["zhangsan"]))
     xu = next((u for u in dirv["users"] if u["id"] == X), None)
     check("通讯录按关键字找到人员并带岗位", xu is not None and xu["positions"][0]["id"] == pA, xu)
     check("通讯录不含银行账户等敏感字段", xu is not None and "bankAccount" not in xu and "passwordHash" not in xu)
-    check("通讯录不含停用人员", all(u["id"] != N for u in ok(call("GET", f"/iam/directory?keyword=ogn{TAG}", T["zhangsan"]))["users"]))
+    check("通讯录不含停用人员", all(u["id"] != N for u in ok(call("GET", f"/iam/directory?keyword={newname}", T["zhangsan"]))["users"]))
     ed = ok(call("POST", "/hr/employee-documents", hr, {"userId": X, "kind": "work_permit", "docNo": f"WP{TAG}", "country": "Nigeria", "issuedAt": (TODAY - timedelta(days=300)).isoformat(), "expiresAt": (TODAY + timedelta(days=20)).isoformat()}))
     check("证件签发晚于到期被拦截", call("POST", "/hr/employee-documents", hr, {"userId": X, "kind": "visa", "docNo": "V1", "issuedAt": TODAY.isoformat(), "expiresAt": (TODAY - timedelta(days=1)).isoformat()})[0] == 400)
     mine = ok(call("GET", "/hr/employee-documents", T[xn]))
@@ -354,7 +365,10 @@ finally:
     for uid in test_users:
         if uid:
             call("PUT", f"/iam/positions/assign/{uid}", T["sysadmin"], {"primaryId": None, "otherIds": []})
-            call("PUT", f"/iam/users/{uid}/active", T["sysadmin"], {"isActive": False})
+            call("PUT", f"/iam/users/{uid}/active", T["sysadmin"], {"isActive": False, "password": "Demo@123"})
+    # 测试占用的 VIP 号还回号段(账号改成占位名,用户本身保留)
+    for vid, vcode in vip_users:
+        sql(f"UPDATE \"User\" SET username = 'vip-test-{vcode}-{TAG}' WHERE id = '{vid}'")
     # 先删下级岗位(汇报关系引用上级,倒序删)
     for pid in reversed(test_positions):
         call("DELETE", f"/iam/positions/{pid}", T["sysadmin"])

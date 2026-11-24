@@ -14,6 +14,31 @@ import { ATT, BID_RESULT_STAGE, contractAttachments, INSPECT_STAGE, ISSUE_STAGE,
 import { payeeCardFields, payeeCardHeader } from '../docengine/payee-card';
 import { assetChangePush } from './asset-change.defs';
 import { DEFAULT_ACCOUNT_KEYS } from './posting';
+import { checkClaimTrip, rootTripId } from './trip-matter';
+
+/** 费用摊销:报销金额按项目 / 核算科目归集;合计须等于报销合计(只有一行时自动等于) */
+const ALLOC_SECTION = { key: 'alloc', titleZh: '费用摊销', titleEn: 'Cost Allocation', afterLines: true };
+interface AllocRow { projectId: string | null; accountCode: string | null; amount: number; remark: string | null }
+const allocSchema = z.array(z.object({
+  projectId: z.string().max(40).nullish().transform((v) => v || null),
+  accountCode: z.string().trim().max(40).nullish().transform((v) => v || null),
+  amount: z.coerce.number().min(0).max(1e12).default(0),
+  remark: z.string().trim().max(200).nullish().transform((v) => v || null),
+})).max(50).default([]);
+
+/** 摊销校验:至少一行;每行科目为可报销末级科目、金额 > 0;合计 = 报销合计 */
+async function checkAllocations(db: Prisma.TransactionClient, d: DocRecord) {
+  const rows = (Array.isArray(d.allocations) ? d.allocations : []) as AllocRow[];
+  if (!rows.length) throw new BizException('finance.allocRequired');
+  let sum = new Prisma.Decimal(0);
+  for (const [i, r] of rows.entries()) {
+    await checkExpenseAccount(db, r.accountCode, 'finance.travelSubject');
+    if (!(Number(r.amount) > 0)) throw new BizException('finance.allocAmount', 400, { row: i + 1 });
+    if (r.projectId && !(await db.project.findUnique({ where: { id: r.projectId }, select: { id: true } }))) throw new BizException('finance.allocProject', 400, { row: i + 1 });
+    sum = sum.add(new Prisma.Decimal(r.amount).toDecimalPlaces(2));
+  }
+  if (!sum.eq(new Prisma.Decimal(String(d.totalAmount ?? 0)))) throw new BizException('finance.allocMismatch', 400, { alloc: sum.toFixed(2), total: new Prisma.Decimal(String(d.totalAmount ?? 0)).toFixed(2) });
+}
 
 const D = (v: unknown) => new Prisma.Decimal(String(v ?? 0));
 const num = (v: unknown) => Number(v ?? 0);
@@ -43,7 +68,7 @@ async function checkExpenseAccount(db: Prisma.TransactionClient, code: unknown, 
 }
 
 /** 财务设置「科目设置」里的差旅费科目(差旅报销单的默认费用科目) */
-async function travelAccountOf(db: Prisma.TransactionClient): Promise<string> {
+export async function travelAccountOf(db: Prisma.TransactionClient): Promise<string> {
   const row = await db.setting.findUnique({ where: { key: 'finance' } });
   const accounts = ((row?.value ?? {}) as { accounts?: Record<string, string> }).accounts ?? {};
   return accounts.travel ?? DEFAULT_ACCOUNT_KEYS.travel.code;
@@ -74,7 +99,8 @@ export const loanBill: DocDef = {
 
 // ---------------- 差旅报销单 ----------------
 
-const VEHICLES = [
+/** 交通工具(差旅报销明细;出差申请共用,下推时值原样带过去) */
+export const VEHICLES = [
   { value: 'plane', labelZh: '飞机', labelEn: 'Flight' },
   { value: 'train', labelZh: '火车', labelEn: 'Train' },
   { value: 'car', labelZh: '汽车', labelEn: 'Car' },
@@ -84,15 +110,26 @@ const VEHICLES = [
 
 export const travelClaim: DocDef = {
   code: 'travel_claim', nameZh: '差旅费报销单', nameEn: 'Travel Expense Claim', prefix: 'CL', perm: 'finance:travel',
-  model: 'travelClaim', lineModel: 'travelClaimLine', sections: SECTIONS,
+  model: 'travelClaim', lineModel: 'travelClaimLine', sections: [...SECTIONS, ALLOC_SECTION],
   fields: [
     { key: 'tripReason', labelZh: '出差事由', labelEn: 'Trip Purpose', type: 'text', required: true, section: 'basic', span: 12, list: true },
-    { key: 'projectId', labelZh: '项目(PJ)', labelEn: 'Project (PJ)', type: 'ref', ref: 'project', section: 'basic', list: true },
-    { key: 'accountCode', labelZh: '费用科目', labelEn: 'Expense Account', type: 'ref', ref: 'expenseAccount', required: true, section: 'basic' },
+    // 项目 / 费用科目改在「费用摊销」逐行填,表头取第一行(列表、项目树沿用)
+    { key: 'projectId', labelZh: '项目(PJ)', labelEn: 'Project (PJ)', type: 'ref', ref: 'project', section: 'basic', list: true, hidden: true },
+    { key: 'accountCode', labelZh: '费用科目', labelEn: 'Expense Account', type: 'ref', ref: 'expenseAccount', section: 'basic', hidden: true },
     {
-      key: 'tripType', labelZh: '出差类型', labelEn: 'Trip Type', type: 'select', section: 'basic',
+      key: 'tripType', labelZh: '出差类型', labelEn: 'Trip Type', type: 'select', section: 'basic', required: true,
       options: [{ value: 'domestic', labelZh: '境内', labelEn: 'Domestic' }, { value: 'overseas', labelZh: '境外', labelEn: 'Overseas' }],
     },
+    // 出差依据(费用摊销区块):境内关联出差申请、境外关联因公出国(境)审批,只选原申请(补充申请自动归入);规则见 trip-matter.ts
+    {
+      key: 'businessTripId', labelZh: '关联出差申请', labelEn: 'Business Trip', type: 'ref', ref: 'doc:business_trip', section: 'alloc', span: 12,
+      refFilter: { ownerId: '@ownerId', isSupplement: 'false' }, showWhen: { field: 'tripType', equals: 'domestic' }, requiredWhenShown: true,
+    },
+    {
+      key: 'overseasTripId', labelZh: '关联出国(境)审批', labelEn: 'Overseas Trip', type: 'ref', ref: 'doc:overseas_trip', section: 'alloc', span: 12,
+      refFilter: { ownerId: '@ownerId', isSupplement: 'false' }, showWhen: { field: 'tripType', equals: 'overseas' }, requiredWhenShown: true,
+    },
+    { key: 'allocations', labelZh: '费用摊销', labelEn: 'Cost Allocation', type: 'json', section: 'alloc', span: 24 },
     { key: 'attachments', labelZh: '附件张数', labelEn: 'Receipts', type: 'number', section: 'biz', precision: 0 },
     { key: 'loanId', labelZh: '核销借款单', labelEn: 'Offset Loan', type: 'ref', ref: 'doc:loan_bill', section: 'biz' },
     { key: 'loanOffset', labelZh: '核销借款金额', labelEn: 'Loan Offset', type: 'money', section: 'biz' },
@@ -116,7 +153,8 @@ export const travelClaim: DocDef = {
     { key: 'remark', labelZh: '说明', labelEn: 'Remark', type: 'text', width: 160 },
   ],
   headerSchema: z.object({
-    tripReason: z.string().trim().min(1).max(200), projectId: optId, accountCode: z.string().trim().min(1).max(40), tripType: optStr(20),
+    tripReason: z.string().trim().min(1).max(200), projectId: optId, accountCode: optStr(40),
+    tripType: z.enum(['domestic', 'overseas']).default('domestic'), businessTripId: optId, overseasTripId: optId, allocations: allocSchema,
     attachments: z.coerce.number().int().min(0).max(999).default(0),
     loanId: optId, loanOffset: money, payeeCardId: optId,
   }),
@@ -136,12 +174,24 @@ export const travelClaim: DocDef = {
       allowance, qty: 1, price: total,
     };
   },
-  // 实付 = 报销合计 − 核销借款
-  computeHeader: async (db, h, total) => ({ payAmount: total.sub(D(h.loanOffset)), ...(await payeeCardHeader(db, h)) }),
-  loadDefaults: async (db) => ({ accountCode: await travelAccountOf(db) }),
+  // 实付 = 报销合计 − 核销借款;摊销只有一行时金额 = 报销合计;表头项目 / 科目取摊销第一行;关联出差一律指向原申请
+  computeHeader: async (db, h, total) => {
+    const raw = (h.allocations ?? []) as AllocRow[];
+    const allocations = raw.length === 1 ? [{ ...raw[0], amount: Number(total) }] : raw;
+    const overseas = h.tripType === 'overseas';
+    return {
+      payAmount: total.sub(D(h.loanOffset)), ...(await payeeCardHeader(db, h)),
+      allocations, projectId: allocations[0]?.projectId ?? null, accountCode: allocations[0]?.accountCode ?? null,
+      ...(overseas
+        ? { overseasTripId: await rootTripId(db, 'overseas', h.overseasTripId as string | null) }
+        : { businessTripId: await rootTripId(db, 'domestic', h.businessTripId as string | null) }),
+    };
+  },
+  loadDefaults: async (db) => ({ tripType: 'domestic', allocations: [{ projectId: null, accountCode: await travelAccountOf(db), amount: 0, remark: null }] }),
   title: (d) => String(d.tripReason),
   validate: async (db, d) => {
-    await checkExpenseAccount(db, d.accountCode, 'finance.travelSubject');
+    await checkAllocations(db, d);
+    await checkClaimTrip(db, d);
     for (const l of d.lines ?? []) {
       if ((l.arriveDate as Date) < (l.departDate as Date)) throw new BizException('finance.dateOrder', 400, { row: l.seq });
     }

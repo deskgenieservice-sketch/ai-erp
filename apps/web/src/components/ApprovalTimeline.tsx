@@ -1,6 +1,6 @@
 // 审批轨迹:发起 → 已处理节点 → 当前节点 → 未到达节点
 import { CheckCircleFilled, ClockCircleOutlined, CloseCircleFilled, MinusCircleOutlined, SendOutlined, SwapOutlined } from '@ant-design/icons';
-import { Empty, Spin, Tag, Timeline, Typography } from 'antd';
+import { Empty, Spin, Tag, Timeline, Tooltip, Typography } from 'antd';
 import { useTranslation } from 'react-i18next';
 import { api } from '../api/client';
 import { dateTime, Named, pickName } from '../utils/format';
@@ -12,6 +12,8 @@ interface History {
   createdAt: string;
   initiator: Named;
   steps: ({ index: number } & Named)[];
+  /** 驳回后重新提交时沿用上一轮同意结果的节点下标 */
+  carried?: number[];
   tasks: { id: string; kind?: string; parentTaskId?: string | null; stepIndex: number; stepNameZh: string; stepNameEn: string; status: string; comment: string | null; actedAt: string | null; createdAt: string; assignee?: Named }[];
 }
 
@@ -44,6 +46,7 @@ export function ApprovalTimeline({ docType, docId, refreshKey }: { docType: stri
           <b>{pickName({ nameZh: task.stepNameZh, nameEn: task.stepNameEn })}</b>
           {task.kind === 'addsign_before' && <Tag color="gold" className="!ml-2">{t('wfx.kindBefore')}</Tag>}
           {task.kind === 'addsign_after' && <Tag color="geekblue" className="!ml-2">{t('wfx.kindAfter')}</Tag>}
+          {data.carried?.includes(task.stepIndex) && <Tooltip title={t('wfd.carriedTip')}><Tag className="!ml-2">{t('wfd.carried')}</Tag></Tooltip>}
         </span>
       ),
       content: (

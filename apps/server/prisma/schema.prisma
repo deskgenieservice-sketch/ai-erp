@@ -82,6 +82,8 @@ model User {
   notifyPrefs       Json? // 通知偏好 { todoMail?: boolean },空 = 全部默认开
   locale            String     @default("zh-CN")
   isActive          Boolean    @default(true)
+  /// 限时启用:账号有效期至(含当天,按业务时区当天结束);到期由定时任务封存(isActive=false),数据全部保留。空 = 长期有效
+  activeUntil       DateTime?
   // 账号安全
   tokenVersion      Int        @default(0) // 改密/停用/重置时 +1,旧令牌立即失效
   failedLogins      Int        @default(0)
@@ -1462,34 +1464,39 @@ model LoanBill {
 
 /// 差旅报销单(与通用报销单分开)
 model TravelClaim {
-  id           String            @id @default(cuid())
-  docNo        String            @unique
-  docDate      DateTime          @db.Date
-  status       String            @default("draft")
-  deptId       String
-  ownerId      String // 报销人
-  createdById  String
-  wfInstanceId String?
-  tripReason   String // 出差事由
-  projectId    String?
-  accountCode  String? // 费用科目(会计科目,末级、允许报销);为空时按财务设置的差旅费科目
-  tripType     String? // domestic 境内 / overseas 境外
-  loanId       String? // 核销的借款单
-  loanOffset   Decimal           @default(0) @db.Decimal(18, 2) // 核销借款金额
-  payAmount    Decimal           @default(0) @db.Decimal(18, 2) // 实付金额 = 报销 − 核销
-  attachments  Int               @default(0)
-  currency     String
-  rate         Decimal           @db.Decimal(18, 6)
-  totalAmount  Decimal           @default(0) @db.Decimal(18, 2)
-  baseAmount   Decimal           @default(0) @db.Decimal(18, 2)
-  remark       String?
-  payeeCardId  String? // 收款银行卡(借款人 / 报销人本人的卡);下面三列是快照
-  payeeName    String?
-  payeeBank    String?
-  payeeAccount String?
-  createdAt    DateTime          @default(now())
-  updatedAt    DateTime          @updatedAt
-  lines        TravelClaimLine[]
+  id             String            @id @default(cuid())
+  docNo          String            @unique
+  docDate        DateTime          @db.Date
+  status         String            @default("draft")
+  deptId         String
+  ownerId        String // 报销人
+  createdById    String
+  wfInstanceId   String?
+  tripReason     String // 出差事由
+  projectId      String?
+  accountCode    String? // 费用科目(会计科目,末级、允许报销);为空时按财务设置的差旅费科目
+  tripType       String? // domestic 境内 / overseas 境外
+  /// 关联的出差申请(境内,须已审批)/ 因公出国(境)审批(境外,须已审批):差旅报销必须有出差依据
+  businessTripId String?
+  overseasTripId String?
+  /// 费用摊销:[{ projectId, accountCode, amount, remark }],合计须等于报销合计;凭证按行记科目与项目。表头 projectId / accountCode 取第一行(兼容列表与项目树)
+  allocations    Json              @default("[]")
+  loanId         String? // 核销的借款单
+  loanOffset     Decimal           @default(0) @db.Decimal(18, 2) // 核销借款金额
+  payAmount      Decimal           @default(0) @db.Decimal(18, 2) // 实付金额 = 报销 − 核销
+  attachments    Int               @default(0)
+  currency       String
+  rate           Decimal           @db.Decimal(18, 6)
+  totalAmount    Decimal           @default(0) @db.Decimal(18, 2)
+  baseAmount     Decimal           @default(0) @db.Decimal(18, 2)
+  remark         String?
+  payeeCardId    String? // 收款银行卡(借款人 / 报销人本人的卡);下面三列是快照
+  payeeName      String?
+  payeeBank      String?
+  payeeAccount   String?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+  lines          TravelClaimLine[]
 
   dept Org @relation("TcDept", fields: [deptId], references: [id])
 }
@@ -1938,6 +1945,9 @@ model OverseasTrip {
   purpose      String
   companions   String? // 随行人员
   inviter      String? // 邀请单位
+  /// 补充申请:同出差申请(见 BusinessTrip)
+  isSupplement Boolean  @default(false)
+  parentTripId String?
   currency     String
   rate         Decimal  @db.Decimal(18, 6)
   totalAmount  Decimal  @default(0) @db.Decimal(18, 2)
@@ -1947,6 +1957,41 @@ model OverseasTrip {
   updatedAt    DateTime @updatedAt
 
   @@index([deptId, docDate])
+}
+
+/// 出差申请(境内 / 当地出差;出国出境走 OverseasTrip)。差旅费报销须关联已审批的出差申请
+model BusinessTrip {
+  id           String   @id @default(cuid())
+  docNo        String   @unique
+  docDate      DateTime @db.Date
+  status       String   @default("draft")
+  deptId       String
+  ownerId      String
+  createdById  String
+  wfInstanceId String?
+  fromPlace    String // 出发地
+  toPlace      String // 目的地
+  startDate    DateTime // 与请假、出国一致:精确到分钟
+  endDate      DateTime
+  tripDays     Decimal  @default(0) @db.Decimal(5, 1) // 按半天计
+  vehicle      String? // 交通工具
+  projectId    String?
+  companions   String? // 同行人员
+  handoverId   String? // 工作交接人:审批通过后出差期间的待办自动交给他
+  /// 补充申请(延期、追加预算、事后补报):关联原申请(始终指向原申请,不会指向另一张补充申请);同一件事 = 原申请 + 已批补充申请
+  isSupplement Boolean  @default(false)
+  parentTripId String?
+  purpose      String
+  currency     String
+  rate         Decimal  @db.Decimal(18, 6)
+  totalAmount  Decimal  @default(0) @db.Decimal(18, 2) // 预算
+  baseAmount   Decimal  @default(0) @db.Decimal(18, 2)
+  remark       String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([deptId, docDate])
+  @@index([ownerId])
 }
 
 /// 用工审批

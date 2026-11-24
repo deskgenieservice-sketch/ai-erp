@@ -42,7 +42,8 @@ const hsSchema = z.object({
   category: z.string().trim().max(60).optional(),
 });
 const reviewSaveSchema = reviewSchema.extend({ result: resultInputSchema });
-const translateSchema = z.object({ text: z.string().trim().min(1).max(4000), to: z.enum(['zh-CN', 'en-US']) });
+// short = 界面短标签(流程 / 节点名称、按钮文字):要简洁的名词短语,不带标点、引号、解释
+const translateSchema = z.object({ text: z.string().trim().min(1).max(4000), to: z.enum(['zh-CN', 'en-US']), short: z.boolean().optional() });
 const overrideSchema = z.object({
   baseUrl: z.union([z.url(), z.literal('')]).optional(),
   model: z.string().max(100).optional(),
@@ -226,11 +227,17 @@ class AiController {
   @Post('translate')
   async translate(@Body(new ZodPipe(translateSchema)) dto: z.infer<typeof translateSchema>) {
     const target = dto.to === 'en-US' ? 'English' : 'Simplified Chinese';
+    const style = dto.short
+      ? ` The text is a short UI label (a workflow or step name, or a button caption): reply with a concise ${dto.to === 'en-US' ? 'Title Case ' : ''}label only, no quotes, no trailing punctuation, no explanation.`
+      : '';
     const reply = await this.llm.chat([
-      { role: 'system', content: `Translate the user text into ${target}. Use formal business terminology for engineering & international trade. Output the translation only.` },
+      { role: 'system', content: `Translate the user text into ${target}. Use formal business terminology for engineering & international trade.${style} Output the translation only.` },
       { role: 'user', content: dto.text },
     ], { temperature: 0 });
-    return { text: reply };
+    if (!dto.short) return { text: reply };
+    // 短标签:只取第一行,去掉模型偶尔带的引号与句末标点
+    const line = reply.split('\n').map((x) => x.trim()).find(Boolean) ?? '';
+    return { text: line.replace(/^["'“‘「《]+|["'”’」》]+$/g, '').replace(/[.。!！;；:：]+$/, '').trim() };
   }
 }
 

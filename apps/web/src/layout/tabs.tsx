@@ -4,7 +4,8 @@
 // - 填写页有未保存的改动时,任何跳转(左侧菜单、切换 / 关闭页签、消息链接等)先问「保存为未完成 / 不保存 / 取消」
 //   页面通过 useLeaveGuard 登记「有没有改动」和「怎么暂存」
 import { App, Button, Modal, Tabs, Tag } from 'antd';
-import { createContext, ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { stableContext } from '../utils/stableContext';
 import { useTranslation } from 'react-i18next';
 import { useBlocker, useLocation, useNavigate } from 'react-router';
 import { matchRoute } from '../modules';
@@ -34,7 +35,8 @@ interface Ctx {
   releaseTab: (key: string) => void;
 }
 
-const TabsCtx = createContext<Ctx>(null as never);
+// 热更新时保持同一个 Context(见 utils/stableContext)
+const TabsCtx = stableContext<Ctx>('tabs');
 const HOME = '/workbench';
 // 不进页签的页面:工作台、消息(会话页)是左侧图标栏的独立入口,不再重复占页签
 const noTab = (p: string) => p === HOME || p === '/im' || p.startsWith('/im/');
@@ -117,20 +119,21 @@ export function TabsProvider({ children }: { children: ReactNode }) {
 
 export const useTabs = () => useContext(TabsCtx);
 
-/** 页面内设置当前页签标题,如单据号 */
+/** 页面内设置当前页签标题,如单据号(不在主框架内渲染时,如打印页,什么也不做) */
 export function useTabTitle(title?: string) {
-  const { setTitle } = useTabs();
+  const setTitle = useTabs()?.setTitle;
   const { pathname } = useLocation();
-  useEffect(() => { if (title) setTitle(pathname, title); }, [title, pathname, setTitle]);
+  useEffect(() => { if (title && setTitle) setTitle(pathname, title); }, [title, pathname, setTitle]);
 }
 
 /** 填写页登记离开拦截;传 null 表示当前不在填写(只读查看),不拦截 */
 export function useLeaveGuard(guard: FormGuard | null) {
-  const { setGuard } = useTabs();
+  const setGuard = useTabs()?.setGuard;
   const { pathname } = useLocation();
   const ref = useRef(guard);
   ref.current = guard;
   useEffect(() => {
+    if (!setGuard) return undefined;
     setGuard(pathname, {
       isDirty: () => !!ref.current?.isDirty(),
       saveDraft: () => (ref.current ? ref.current.saveDraft() : Promise.resolve(undefined)),

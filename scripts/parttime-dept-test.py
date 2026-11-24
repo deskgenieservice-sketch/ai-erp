@@ -84,10 +84,10 @@ def ensure_org(code, parent, leader=None):
 
 
 def new_user(tag, dept, part=None):
-    name = f"ptd{TAG}{tag}"
-    uid = ok(call("POST", "/iam/users", T["sysadmin"], {
-        "username": name, "nameZh": f"兼职测试{tag}", "nameEn": f"PT {tag}", "deptId": dept, "password": PWD, "partTimeDeptIds": part or [],
-    }))["id"]
+    r = ok(call("POST", "/iam/users", T["sysadmin"], {
+        "nameZh": f"兼职测试{tag}", "nameEn": f"PT {tag}", "deptId": dept, "password": PWD, "partTimeDeptIds": part or [],
+    }))
+    uid, name = r["id"], r["username"]  # 账号由系统随机生成
     sql(f"UPDATE \"User\" SET \"mustChangePwd\"=false WHERE id='{uid}'")
     ok(call("PUT", f"/iam/users/{uid}/roles", T["secadmin"], {"roleIds": [role_id]}))
     test_users.append(uid)
@@ -144,14 +144,14 @@ try:
     ok(call("PUT", f"/iam/users/{X}", T["sysadmin"], {
         "nameZh": "兼职测试x", "nameEn": "PT x", "deptId": OFF, "locale": "zh-CN", "partTimeDeptIds": [TRD],
     }))
-    items = ok(call("GET", f"/iam/users?deptId={TRD}&keyword=ptd{TAG}&pageSize=50", T["sysadmin"]))["items"]
+    items = ok(call("GET", f"/iam/users?deptId={TRD}&pageSize=50", T["sysadmin"]))["items"]
     ix = next((i for i in items if i["id"] == X), None)
     iy = next((i for i in items if i["id"] == Y), None)
     check("TRD 筛选能查到 X 且 isPartTime", bool(ix) and ix["isPartTime"] is True, items)
     check("TRD 筛选里主部门成员 Y 不标兼职", bool(iy) and iy["isPartTime"] is False)
     check("用户列表返回兼职部门名称", bool(ix) and [d["id"] for d in ix["partTimeDepts"]] == [TRD] and ix["partTimeDepts"][0]["nameZh"])
     ok(call("GET", "/iam/users?pageSize=5", T["sysadmin"]))
-    items = ok(call("GET", f"/iam/users?deptId={OFF}&keyword=ptd{TAG}&pageSize=50", T["sysadmin"]))["items"]
+    items = ok(call("GET", f"/iam/users?deptId={OFF}&pageSize=50", T["sysadmin"]))["items"]
     check("OFF 筛选能查到 X 且不标兼职", any(i["id"] == X and i["isPartTime"] is False for i in items))
 
     print("== b X 兼职后可看到 TRD 单据")
@@ -212,7 +212,7 @@ try:
     check("取消兼职后 X 打不开知识库文档", call("GET", f"/kb/docs/{kb}", TX)[0] == 404)
     sr = ok(call("GET", f"/search?q=PT%E5%85%BC%E8%81%8C%E7%9F%A5%E8%AF%86%E5%BA%93{TAG}&scope=kb", TX))
     check("取消兼职后 X 检索不到", not any(k["id"] == kb for k in sr["kb"]))
-    items = ok(call("GET", f"/iam/users?deptId={TRD}&keyword=ptd{TAG}x&pageSize=50", T["sysadmin"]))["items"]
+    items = ok(call("GET", f"/iam/users?deptId={TRD}&keyword={xn}&pageSize=50", T["sysadmin"]))["items"]
     check("取消兼职后 TRD 筛选不再列出 X", not any(i["id"] == X for i in items))
     r = create_seal(TX, TRD, "x-trd2")
     check("取消兼职后 X 以 TRD 建单 → 403", r[0] == 403, r)
@@ -229,7 +229,7 @@ try:
     docs.append((T[mn], d1))
     ok(call("POST", f"/biz/seal_request/{d1}/submit", T[mn], {}))
     check("负责人在职:审批落到 L", first_assignee(T[mn], d1) == L)
-    r = call("PUT", f"/iam/users/{L}/active", T["sysadmin"], {"isActive": False})
+    r = call("PUT", f"/iam/users/{L}/active", T["sysadmin"], {"isActive": False, "password": "Demo@123"})
     check("停用负责人返回 leaderOf 含该部门名", r[0] in (200, 201) and "兼职测试-PTT-C" in r[1]["data"]["leaderOf"], r)
     r = create_seal(T[mn], TC, "m2")
     d2 = r[1]["data"]["id"]
@@ -249,9 +249,9 @@ try:
 
     print("== h 兼职部门参数校验")
     base = {"nameZh": "兼职测试h", "nameEn": "PT h", "deptId": OFF, "locale": "zh-CN"}
-    r = call("POST", "/iam/users", T["sysadmin"], {**base, "username": f"ptd{TAG}h1", "partTimeDeptIds": [OFF]})
+    r = call("POST", "/iam/users", T["sysadmin"], {**base, "partTimeDeptIds": [OFF]})
     check("创建:兼职部门含主部门 → 400", r[0] == 400, r)
-    r = call("POST", "/iam/users", T["sysadmin"], {**base, "username": f"ptd{TAG}h2", "partTimeDeptIds": ["no-such-dept"]})
+    r = call("POST", "/iam/users", T["sysadmin"], {**base, "partTimeDeptIds": ["no-such-dept"]})
     check("创建:不存在的部门 → 400", r[0] == 400, r)
     r = call("PUT", f"/iam/users/{X}", T["sysadmin"], {**base, "partTimeDeptIds": [OFF]})
     check("编辑:兼职部门含主部门 → 400", r[0] == 400, r)
@@ -259,7 +259,7 @@ try:
     check("编辑:不存在的部门 → 400", r[0] == 400, r)
     r = call("PUT", f"/iam/users/{X}", T["sysadmin"], {**base, "partTimeDeptIds": [TRD, FIN, ENG, HQ, TC, TD, TP, "a", "b", "c", "d"]})
     check("编辑:超过 10 个 → 400", r[0] == 400, r)
-    check("校验失败不改动现有兼职", ok(call("GET", f"/iam/users?keyword=ptd{TAG}x", T["sysadmin"]))["items"][0]["partTimeDepts"] == [])
+    check("校验失败不改动现有兼职", ok(call("GET", f"/iam/users?keyword={xn}", T["sysadmin"]))["items"][0]["partTimeDepts"] == [])
     # 部门删除:有兼职人员时提示
     TE = ensure_org("PTT-E", TP)            # 无子部门、无主部门人员,只有兼职人员
     ok(call("PUT", f"/iam/users/{X}", T["sysadmin"], {**base, "partTimeDeptIds": [TE]}))
@@ -283,7 +283,7 @@ finally:
         call("DELETE", f"/kb/docs/{k}", T["admin"])
     for u in test_users:
         call("PUT", f"/iam/users/{u}/roles", T["secadmin"], {"roleIds": []})
-        call("PUT", f"/iam/users/{u}/active", T["sysadmin"], {"isActive": False})
+        call("PUT", f"/iam/users/{u}/active", T["sysadmin"], {"isActive": False, "password": "Demo@123"})
     if role_id:
         call("DELETE", f"/iam/roles/{role_id}", T["secadmin"])
 

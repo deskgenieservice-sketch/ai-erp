@@ -40,32 +40,66 @@ async function loadReminder(prisma: PrismaService): Promise<ReminderSettings> {
   return { ...DEFAULT_REMINDER, ...((row?.value as Partial<ReminderSettings> | undefined) ?? {}) };
 }
 
+const conditionSchema = z.object({
+  field: z.string().max(40),
+  op: z.enum(['>', '>=', '<', '<=', '==', '!=']),
+  value: z.union([z.number(), z.string().max(60)]),
+});
 const stepSchema = z.object({
   key: z.string().trim().min(1).max(40),
   timeoutHours: z.number().int().min(1).max(720).nullish(),
   nameZh: z.string().trim().min(1).max(40),
   nameEn: z.string().trim().min(1).max(80),
+  // values:可多选的类型选多个对象(如几个办事处的负责人);旧接口只传 value 也接受。存库统一为 values,并保留 value = 第一个(兼容旧读取)
   assignee: z.object({
     type: z.enum(ASSIGNEE_TYPES),
     value: z.string().max(40).optional(),
+    values: z.array(z.string().trim().min(1).max(40)).max(50).optional(),
     mode: z.enum(['any', 'all']).optional(),
-  }).refine((a) => !['role', 'user', 'position', 'deptLeaderOf', 'sealKeeper'].includes(a.type) || !!a.value, { message: 'value required', path: ['value'] }),
+  })
+    .transform((a) => {
+      const values = [...new Set(a.values?.length ? a.values : a.value ? [a.value] : [])];
+      return values.length ? { ...a, values, value: values[0] } : { type: a.type, ...(a.mode ? { mode: a.mode } : {}) };
+    })
+    .refine((a) => !['role', 'user', 'position', 'deptLeaderOf', 'sealKeeper'].includes(a.type) || ('values' in a && a.values.length > 0), { message: 'value required', path: ['values'] }),
   kind: z.enum(STEP_KINDS).optional(),
   stage: z.string().max(40).nullish(),
   actionZh: z.string().trim().max(20).nullish(),
   actionEn: z.string().trim().max(40).nullish(),
-  condition: z.object({
-    field: z.string().max(40),
-    op: z.enum(['>', '>=', '<', '<=', '==', '!=']),
-    value: z.union([z.number(), z.string().max(60)]),
-  }).nullish(),
+  condition: conditionSchema.nullish(),
 });
+// 条件分支:按顺序取第一条条件全部满足的分支;conditions 为空 = 「其他情况」,只能有一条且排最后;分支里不能再套分支
+const branchGroupSchema = z.object({
+  kind: z.literal('branch'),
+  key: z.string().trim().min(1).max(40),
+  nameZh: z.string().trim().min(1).max(40),
+  nameEn: z.string().trim().min(1).max(80),
+  branches: z.array(z.object({
+    key: z.string().trim().min(1).max(40),
+    nameZh: z.string().trim().min(1).max(40),
+    nameEn: z.string().trim().min(1).max(80),
+    conditions: z.array(conditionSchema).max(5).default([]),
+    steps: z.array(stepSchema).max(20),
+  })).min(2).max(6),
+}).refine((g) => g.branches.every((b, i) => b.conditions.length > 0 || i === g.branches.length - 1), { message: 'default branch must be last', path: ['branches'] });
 const definitionSchema = z.object({
   nameZh: z.string().trim().min(1).max(60),
   nameEn: z.string().trim().min(1).max(100),
   enabled: z.boolean(),
-  steps: z.array(stepSchema).min(1).max(20),
+  steps: z.array(z.union([branchGroupSchema, stepSchema])).min(1).max(20),
   signedCopy: z.enum(['none', 'onSubmit', 'afterApproval']).default('none'),
+}).superRefine((d, ctx) => {
+  // 节点 / 分支的 key 全局唯一(驳回续审、退回重办按 key 对应节点)
+  const keys: string[] = [];
+  let total = 0;
+  for (const n of d.steps) {
+    keys.push(n.key);
+    if (n.kind === 'branch') for (const b of n.branches) { keys.push(b.key, ...b.steps.map((st) => st.key)); total += b.steps.length; }
+    else total++;
+  }
+  if (new Set(keys).size !== keys.length) ctx.addIssue({ code: 'custom', message: 'duplicate key', path: ['steps'] });
+  if (!total) ctx.addIssue({ code: 'custom', message: 'no step', path: ['steps'] });
+  if (total > 40) ctx.addIssue({ code: 'custom', message: 'too many steps', path: ['steps'] });
 });
 
 @Controller('workflow')
@@ -96,9 +130,27 @@ class WorkflowController {
   @Put('definitions/:docType')
   @RequirePerm('system:workflow')
   async saveDefinition(@CurrentUser() u: AuthUser, @Param('docType') docType: string, @Body(new ZodPipe(definitionSchema)) dto: z.infer<typeof definitionSchema>) {
-    // 审批节点必须全部排在经办 / 备案节点之前:「批复」= 审批节点走完,之后才办理(付款、签订、备案),否则会先过账后审批
-    const firstHandle = dto.steps.findIndex((st) => st.kind && st.kind !== 'approve');
-    if (firstHandle >= 0 && dto.steps.slice(firstHandle).some((st) => !st.kind || st.kind === 'approve')) throw new BizException('wf.approveAfterHandle');
+    // 审批节点必须全部排在经办 / 备案节点之前:「批复」= 审批节点走完,之后才办理(付款、签订、备案),否则会先过账后审批。
+    // 有分支时每条路径都要满足:逐项走,分支里各条分支分别检查;只要有一条分支出现过经办,之后就不能再有审批(保守判断)
+    const isApprove = (st: { kind?: string }) => !st.kind || st.kind === 'approve';
+    let handled = false;
+    for (const n of dto.steps) {
+      if (n.kind === 'branch') {
+        let anyHandle = false;
+        for (const b of n.branches) {
+          let h: boolean = handled;
+          for (const st of b.steps) {
+            if (isApprove(st) && h) throw new BizException('wf.approveAfterHandle');
+            if (!isApprove(st)) h = true;
+          }
+          anyHandle ||= h;
+        }
+        handled = anyHandle;
+      } else {
+        if (isApprove(n) && handled) throw new BizException('wf.approveAfterHandle');
+        if (!isApprove(n)) handled = true;
+      }
+    }
     const steps = dto.steps as unknown as Prisma.InputJsonValue;
     const row = await this.prisma.wfDefinition.upsert({
       where: { docType },

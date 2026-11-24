@@ -220,17 +220,41 @@ export const POSTING_RULES: Record<string, PostingRule> = {
     return { date: c.docDate, summary: `通用报销 ${c.reason}`, sourceNo: c.docNo, attachments: c.attachmentCount, groups };
   },
 
-  /** 差旅报销:借 单据上的费用科目(未填按科目设置的差旅费;工程项目进合同履约成本)  贷 员工借款(核销部分)+ 应付报销款(实付部分) */
+  /**
+   * 差旅报销:借 费用摊销各行的科目(工程项目进合同履约成本),按项目分组
+   *          贷 员工借款(核销部分)+ 应付报销款(实付部分),按各组金额占比分摊(最后一组取余数,合计不差分)
+   * 没有摊销的旧单据:按表头科目 / 项目一笔
+   */
   travel_claim: async (ctx, id) => {
     const t = await ctx.db.travelClaim.findUnique({ where: { id } });
     if (!t) return null;
     const cur = { currency: t.currency, rate: t.rate };
-    const aux = { projectId: t.projectId, employeeId: t.ownerId, deptId: t.deptId };
-    const expense = (await ctx.isEngProject(t.projectId)) ? ctx.account('contractCostOther') : (t.accountCode ?? ctx.account('travel'));
-    const lines = [ctx.dr(`差旅 ${t.tripReason}`, expense, t.totalAmount, cur, aux)];
-    if (t.loanOffset.gt(0)) lines.push(ctx.cr(`差旅 ${t.tripReason} - 核销借款`, ctx.account('employeeLoan'), t.loanOffset, cur, aux));
-    if (t.payAmount.gt(0)) lines.push(ctx.cr(`差旅 ${t.tripReason} - 应付报销款`, ctx.account('employeePayable'), t.payAmount, cur, aux));
-    return { date: t.docDate, summary: `差旅报销 ${t.tripReason}`, sourceNo: t.docNo, attachments: t.attachments, groups: [{ projectId: t.projectId, lines }] };
+    const rows = ((Array.isArray(t.allocations) ? t.allocations : []) as { projectId?: string | null; accountCode?: string | null; amount?: number; remark?: string | null }[])
+      .filter((r) => Number(r.amount) > 0);
+    const allocs = rows.length ? rows : [{ projectId: t.projectId, accountCode: t.accountCode, amount: Number(t.totalAmount), remark: null }];
+    const byProject = new Map<string | null, DraftLine[]>();
+    for (const r of allocs) {
+      const projectId = r.projectId ?? null;
+      const account = (await ctx.isEngProject(projectId)) ? ctx.account('contractCostOther') : (r.accountCode ?? ctx.account('travel'));
+      const lines = byProject.get(projectId) ?? [];
+      lines.push(ctx.dr(`差旅 ${t.tripReason}${r.remark ? ` - ${r.remark}` : ''}`.slice(0, 200), account, new Prisma.Decimal(r.amount ?? 0).toDecimalPlaces(2), cur, { projectId, employeeId: t.ownerId, deptId: t.deptId }));
+      byProject.set(projectId, lines);
+    }
+    const entries = [...byProject.entries()];
+    let loanLeft = t.loanOffset;
+    const groups: DraftGroup[] = entries.map(([projectId, lines], i) => {
+      const aux = { projectId, employeeId: t.ownerId, deptId: t.deptId };
+      const sum = lines.reduce((s, x) => s.add(x.debit), ZERO);
+      const last = i === entries.length - 1;
+      const loan = last ? loanLeft : (t.totalAmount.gt(0) ? t.loanOffset.mul(sum).div(t.totalAmount).toDecimalPlaces(2) : ZERO);
+      loanLeft = loanLeft.sub(loan);
+      const pay = sum.sub(loan);
+      const out = [...lines];
+      if (loan.gt(0)) out.push(ctx.cr(`差旅 ${t.tripReason} - 核销借款`, ctx.account('employeeLoan'), loan, cur, aux));
+      if (pay.gt(0)) out.push(ctx.cr(`差旅 ${t.tripReason} - 应付报销款`, ctx.account('employeePayable'), pay, cur, aux));
+      return { projectId, lines: out };
+    });
+    return { date: t.docDate, summary: `差旅报销 ${t.tripReason}`, sourceNo: t.docNo, attachments: t.attachments, groups };
   },
 
   /** 借款:借 其他应收款-员工借款  贷 银行存款 */

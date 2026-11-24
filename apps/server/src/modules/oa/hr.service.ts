@@ -6,6 +6,7 @@ import { Prisma } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { randomBytes } from 'node:crypto';
 import { BizException } from '../../common/http';
+import { allocateUsername, isVipCode, VIP_MAX, VIP_MIN } from '../iam/username';
 import { PrismaService } from '../../common/prisma';
 import { AuditService, NumberingService } from '../../core/core.module';
 import { DataScopeService } from '../../core/datascope';
@@ -62,8 +63,12 @@ export class HrService {
   async validateOnboard(db: Tx, d: DocRecord) {
     // 已开通账号的单据(审批通过后重复回调)不再校验账号占用
     if (d.createdUserId) return;
-    const taken = await db.user.findUnique({ where: { username: String(d.username) }, select: { id: true } });
-    if (taken) throw new BizException('hr.usernameTaken', 400, { username: d.username });
+    // 填了账号:只能是 VIP 号段内且未占用;留空到开通时再生成
+    if (d.username) {
+      if (!isVipCode(String(d.username))) throw new BizException('iam.usernameNotVip', 400, { min: String(VIP_MIN), max: String(VIP_MAX) });
+      const taken = await db.user.findUnique({ where: { username: String(d.username) }, select: { id: true } });
+      if (taken) throw new BizException('hr.usernameTaken', 400, { username: d.username });
+    }
     await this.assertPosition(db, String(d.positionId), String(d.targetDeptId));
   }
 
@@ -71,9 +76,10 @@ export class HrService {
   async applyOnboard(db: Tx, d: DocRecord) {
     if (d.createdUserId) return;
     const hireDate = d.hireDate as Date;
+    const username = await allocateUsername(db, d.username ? String(d.username) : null);
     const user = await db.user.create({
       data: {
-        username: String(d.username), nameZh: String(d.nameZh), nameEn: String(d.nameEn),
+        username, nameZh: String(d.nameZh), nameEn: String(d.nameEn),
         phone: (d.phone as string) ?? null, email: (d.email as string) ?? null, deptId: String(d.targetDeptId),
         passwordHash: await bcrypt.hash(randomBytes(24).toString('base64url'), 10), mustChangePwd: true,
       },
@@ -87,7 +93,8 @@ export class HrService {
         taxScheme: d.nationality === 'cn' ? 'CN_IIT' : 'NG_PAYE', payCurrency: d.nationality === 'cn' ? 'CNY' : 'NGN',
       },
     });
-    await db.hrOnboard.update({ where: { id: d.id }, data: { createdUserId: user.id } });
+    // 生成的账号回写到入职单上,人事在单据里就能看到发给员工的账号
+    await db.hrOnboard.update({ where: { id: d.id }, data: { createdUserId: user.id, username } });
     await this.audit.log(null, 'hr.onboard.apply', `user:${user.id}`, { docNo: d.docNo, username: user.username }, db);
     this.dataScope.invalidateOrgs();
     await this.notify.send({

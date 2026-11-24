@@ -1,16 +1,44 @@
 // ============================================================
 // 行政 / 人事 / 法务申请单(通用单据引擎配置)
 //   综合办公室:用印申请、办公用品申领、固定资产申请
-//   人力资源部:请假、因公出国(境)、用工审批
+//   人力资源部:请假、出差申请、因公出国(境)、用工审批
+//   出差申请 / 因公出国(境)审批通过后可下推差旅费报销(报销单必须关联其中之一,见 finance.defs travel_claim)
 //   商法合规部:合同审批单(非业务主链合同)、授权委托
 // 这些单据只走审批、不过账;审批条件字段(请假天数、印章类型等)可在流程配置里使用。
 // ============================================================
 import { halfDays } from '../../core/half-days';
 import { z } from 'zod';
 import { BizException } from '../../common/http';
-import { ATT, contractAttachments, ISSUE_STAGE, LEAVE_BACK_STAGE, POA_ISSUE_STAGE, SIGN_STAGE, TRIP_BACK_STAGE, TRIP_READY_STAGE } from '../docengine/stage-kits';
+import { ATT, BTRIP_BACK_STAGE, contractAttachments, ISSUE_STAGE, LEAVE_BACK_STAGE, POA_ISSUE_STAGE, SIGN_STAGE, TRIP_BACK_STAGE, TRIP_READY_STAGE } from '../docengine/stage-kits';
 import { DocDef, SectionMeta } from '../docengine/doc-def';
-import { bizDayEnd, bizDayStart } from '../../core/biz-date';
+import { bizDayEnd, bizDayStart, bizToday } from '../../core/biz-date';
+import { travelAccountOf, VEHICLES } from '../finance/finance.defs';
+import { checkSupplement, normalizeSupplement, rootTripId, TripKind } from '../finance/trip-matter';
+
+
+
+/** 出差 / 出国审批通过后下推差旅费报销:带出事由、项目和一行行程(日期按业务时区) */
+const toTravelClaim = (kind: TripKind) => ({
+  target: 'travel_claim', labelZh: '报销差旅费', labelEn: 'Claim Travel Expenses',
+  // 补充申请下推时也关联到原申请(一件事一张报销);费用摊销先带一行(项目取出差申请上的,科目用默认差旅费,金额随报销合计)
+  map: async (src: Record<string, unknown>, db: Parameters<NonNullable<DocDef['validate']>>[0]) => ({
+    header: {
+      tripType: kind,
+      ...(kind === 'domestic' ? { businessTripId: await rootTripId(db, kind, String(src.id)) } : { overseasTripId: await rootTripId(db, kind, String(src.id)) }),
+      tripReason: String(src.purpose ?? '').slice(0, 200),
+      projectId: src.projectId ?? null,
+      allocations: [{ projectId: src.projectId ?? null, accountCode: await travelAccountOf(db), amount: 0, remark: null }],
+    },
+    lines: [{
+      travelerId: src.ownerId,
+      departDate: bizToday(src.startDate as Date), arriveDate: bizToday(src.endDate as Date),
+      fromPlace: kind === 'domestic' ? src.fromPlace : '',
+      toPlace: kind === 'domestic' ? src.toPlace : String(src.countries ?? '').slice(0, 60),
+      vehicle: kind === 'domestic' ? (src.vehicle ?? null) : 'plane',
+      allowanceDays: Number(src.tripDays ?? 0),
+    }],
+  }),
+});
 
 const optStr = (max: number) => z.string().trim().max(max).nullish().transform((v) => v || null);
 const reqStr = (max: number) => z.string().trim().min(1).max(max);
@@ -29,6 +57,19 @@ const opts = (pairs: [string, string, string][]) => pairs.map(([value, labelZh, 
 const enumOf = (o: { value: string }[]) => z.enum(o.map((x) => x.value) as [string, ...string[]]);
 const DAY = 864e5;
 const daysBetween = (a: unknown, b: unknown) => Math.round((new Date(String(b)).getTime() - new Date(String(a)).getTime()) / DAY) + 1;
+
+/**
+ * 补充申请字段(出差申请、因公出国(境)审批共用):勾选「补充申请」后必须选原申请(本人已批复的原申请)。
+ * 原申请 + 已批补充申请 = 同一件事,预算合计、一事一报(见 finance/trip-matter.ts)
+ */
+const supplementFields = (docType: string): DocDef['fields'] => [
+  { key: 'isSupplement', labelZh: '补充申请', labelEn: 'Supplementary', type: 'boolean', section: 'basic' },
+  {
+    key: 'parentTripId', labelZh: '原申请', labelEn: 'Original Request', type: 'ref', ref: `doc:${docType}`, section: 'basic',
+    refFilter: { ownerId: '@ownerId', isSupplement: 'false' }, showWhen: { field: 'isSupplement', equals: true }, requiredWhenShown: true,
+  },
+];
+const supplementSchema = { isSupplement: z.boolean().nullish().transform((v) => !!v), parentTripId: optId };
 
 const SECTIONS: SectionMeta[] = [
   { key: 'basic', titleZh: '基本信息', titleEn: 'Basic Information' },
@@ -187,12 +228,63 @@ export const leaveRequest: DocDef = {
   launchGroup: HR,
 };
 
+// ---------------- 出差申请(境内 / 当地出差)----------------
+
+export const businessTrip: DocDef = {
+  code: 'business_trip', nameZh: '出差申请', nameEn: 'Business Trip Request', prefix: 'CC', perm: 'hr:btrip',
+  model: 'businessTrip', sections: SECTIONS, amountFromHeader: true,
+  fields: [
+    ...supplementFields('business_trip'),
+    { key: 'fromPlace', labelZh: '出发地', labelEn: 'From', type: 'text', required: true, section: 'basic', list: true },
+    { key: 'toPlace', labelZh: '目的地', labelEn: 'Destination', type: 'text', required: true, section: 'basic', list: true },
+    // 与请假、出国同一套时间逻辑:起止精确到时间,天数按半天计(core/half-days.ts)
+    { key: 'startDate', labelZh: '出发时间', labelEn: 'Departure', type: 'datetime', defaultTime: '09:00', required: true, section: 'basic', list: true },
+    { key: 'endDate', labelZh: '返回时间', labelEn: 'Return', type: 'datetime', defaultTime: '18:00', required: true, section: 'basic' },
+    { key: 'tripDays', labelZh: '出差天数', labelEn: 'Days', type: 'number', precision: 1, readonly: true, section: 'basic', list: true },
+    { key: 'vehicle', labelZh: '交通工具', labelEn: 'Transport', type: 'select', options: VEHICLES, section: 'basic' },
+    { key: 'projectId', labelZh: '项目(PJ)', labelEn: 'Project (PJ)', type: 'ref', ref: 'project', section: 'biz' },
+    { key: 'companions', labelZh: '同行人员', labelEn: 'Companions', type: 'text', section: 'biz' },
+    { key: 'handoverId', labelZh: '工作交接人', labelEn: 'Handover To', type: 'ref', ref: 'user', section: 'biz' },
+    { key: 'purpose', labelZh: '出差事由', labelEn: 'Purpose', type: 'textarea', required: true, section: 'biz', span: 24 },
+  ],
+  headerSchema: z.object({
+    fromPlace: reqStr(60), toPlace: reqStr(60), startDate: isoDateTime('09:00'), endDate: isoDateTime('18:00'),
+    vehicle: optStr(20), projectId: optId, companions: optStr(300), handoverId: optId, purpose: reqStr(1000), ...supplementSchema,
+  }),
+  computeHeader: async (db, h) => ({
+    tripDays: h.startDate instanceof Date && h.endDate instanceof Date ? halfDays(h.startDate, h.endDate) : 0,
+    ...(await normalizeSupplement(db, 'domestic', h)),
+  }),
+  title: (d) => `${d.isSupplement ? '补充 ' : ''}出差 ${d.fromPlace} → ${d.toPlace}`,
+  validate: async (db, d) => {
+    if ((d.endDate as Date) <= (d.startDate as Date)) throw new BizException('oa.dateRange');
+    await checkSupplement(db, 'domestic', d);
+    if (d.handoverId && d.handoverId === d.ownerId) throw new BizException('oa.handoverSelf');
+  },
+  // 审批通过且指定了交接人:出差期间申请人的新待办自动交给交接人(与请假相同)
+  onApproved: async (db, d) => {
+    if (!d.handoverId || d.handoverId === d.ownerId) return;
+    await db.delegation.create({
+      data: {
+        fromUserId: String(d.ownerId), toUserId: String(d.handoverId), startAt: d.startDate as Date, endAt: d.endDate as Date,
+        reason: `出差 ${d.docNo}`, sourceType: 'business_trip', sourceId: d.id, createdById: String(d.createdById),
+      },
+    });
+  },
+  conditionFields: [{ key: 'tripDays', nameZh: '出差天数', nameEn: 'Trip days' }, { key: 'baseAmount', nameZh: '预算(本位币)', nameEn: 'Budget (base)' }],
+  stages: [BTRIP_BACK_STAGE],
+  pushTo: [toTravelClaim('domestic')],
+  app: app('CarOutlined', '#13c2c2', 5),
+  launchGroup: HR,
+};
+
 // ---------------- 因公出国(境)----------------
 
 export const overseasTrip: DocDef = {
   code: 'overseas_trip', nameZh: '因公出国(境)审批', nameEn: 'Overseas Business Trip', prefix: 'CG', perm: 'hr:trip',
   model: 'overseasTrip', sections: SECTIONS, amountFromHeader: true,
   fields: [
+    ...supplementFields('overseas_trip'),
     { key: 'countries', labelZh: '出访国家 / 地区', labelEn: 'Countries', type: 'text', required: true, section: 'basic', span: 12, list: true },
     // 与请假同一套时间逻辑:起止精确到时间,天数按日历天、以中午 12:00 分半天(core/half-days.ts)
     { key: 'startDate', labelZh: '出发时间', labelEn: 'Departure', type: 'datetime', defaultTime: '09:00', required: true, section: 'basic', list: true },
@@ -204,13 +296,21 @@ export const overseasTrip: DocDef = {
   ],
   headerSchema: z.object({
     countries: reqStr(200), startDate: isoDateTime('09:00'), endDate: isoDateTime('18:00'), inviter: optStr(200), companions: optStr(300), purpose: reqStr(1000),
+    ...supplementSchema,
   }),
-  computeHeader: async (_db, h) => ({ tripDays: h.startDate instanceof Date && h.endDate instanceof Date ? halfDays(h.startDate, h.endDate) : 0 }),
-  title: (d) => `出访 ${d.countries}`,
-  validate: async (_db, d) => { if ((d.endDate as Date) <= (d.startDate as Date)) throw new BizException('oa.dateRange'); },
+  computeHeader: async (db, h) => ({
+    tripDays: h.startDate instanceof Date && h.endDate instanceof Date ? halfDays(h.startDate, h.endDate) : 0,
+    ...(await normalizeSupplement(db, 'overseas', h)),
+  }),
+  title: (d) => `${d.isSupplement ? '补充 ' : ''}出访 ${d.countries}`,
+  validate: async (db, d) => {
+    if ((d.endDate as Date) <= (d.startDate as Date)) throw new BizException('oa.dateRange');
+    await checkSupplement(db, 'overseas', d);
+  },
   conditionFields: [{ key: 'tripDays', nameZh: '在外天数', nameEn: 'Days abroad' }],
   stages: [TRIP_READY_STAGE, TRIP_BACK_STAGE], attachmentTypes: [ATT.invitation, ATT.travelDocs],
-  app: app('GlobalOutlined', '#eb2f96', 5),
+  pushTo: [toTravelClaim('overseas')],
+  app: app('GlobalOutlined', '#eb2f96', 6),
   launchGroup: HR,
 };
 
@@ -249,7 +349,7 @@ export const hiringRequest: DocDef = {
       lines: [],
     }),
   }],
-  app: app('TeamOutlined', '#fa541c', 6),
+  app: app('TeamOutlined', '#fa541c', 7),
   launchGroup: HR,
 };
 
@@ -375,4 +475,4 @@ export const poaRequest: DocDef = {
   launchGroup: LEGAL,
 };
 
-export const OA_DEFS = [sealRequest, suppliesRequest, assetRequest, leaveRequest, overseasTrip, hiringRequest, contractApproval, poaRequest];
+export const OA_DEFS = [sealRequest, suppliesRequest, assetRequest, leaveRequest, businessTrip, overseasTrip, hiringRequest, contractApproval, poaRequest];

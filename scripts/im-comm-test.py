@@ -76,8 +76,9 @@ test_users = []
 
 
 def new_user(tag):
-    name = f"ic{TAG}{tag}"
-    uid = ok(call("POST", "/iam/users", T["sysadmin"], {"username": name, "nameZh": f"通信{tag}", "nameEn": f"Comm {tag}", "deptId": orgs["ENG"]["id"], "password": PWD, "email": f"{name}@example.invalid"}))["id"]
+    mail = f"ic{TAG}{tag}"
+    r = ok(call("POST", "/iam/users", T["sysadmin"], {"nameZh": f"通信{tag}", "nameEn": f"Comm {tag}", "deptId": orgs["ENG"]["id"], "password": PWD, "email": f"{mail}@example.invalid"}))
+    uid, name = r["id"], r["username"]  # 账号由系统随机生成,邮箱仍用 mail 前缀
     sql(f"UPDATE \"User\" SET \"mustChangePwd\"=false WHERE id='{uid}'")
     ok(call("PUT", f"/iam/users/{uid}/roles", T["secadmin"], {"roleIds": [roles["employee"]["id"]]}))
     test_users.append(uid)
@@ -215,7 +216,7 @@ try:
     check("非文字消息不能翻译", call("POST", f"/im/messages/{fm}/translate", ta, {})[0] == 404)
 finally:
     for uid in test_users:
-        call("PUT", f"/iam/users/{uid}/active", T["sysadmin"], {"isActive": False})
+        call("PUT", f"/iam/users/{uid}/active", T["sysadmin"], {"isActive": False, "password": "Demo@123"})
 
 print(f"\n通过 {passed},失败 {failed}")
 sys.exit(1 if failed else 0)

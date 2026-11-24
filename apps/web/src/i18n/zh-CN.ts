@@ -13,7 +13,7 @@ const zhCN = {
   app: { workbench: '工作台', appCenter: '应用中心', globalSearch: '请输入单号或关键字搜索', notifications: '待办提醒' },
   login: {
     title: '登录', username: '用户名', password: '密码', submit: '登 录', welcome: '欢迎回来',
-    slogan: '工程 + 贸易一体化企业管理平台', demoAccounts: '演示账号(密码 Demo@123)',
+    slogan: '工程 + 贸易一体化企业管理平台',
     features: ['统一工作台与流程中心', '单据引擎 + 审批流', '中英文双语、主题可定制', 'AI 原生:智能填单 / 审批助手'],
   },
   menu: {

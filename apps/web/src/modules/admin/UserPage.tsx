@@ -1,9 +1,11 @@
-// 用户管理(系统管理员):新建 / 编辑 / 停用 / 重置密码 / 解锁
+// 用户管理(系统管理员):新建 / 编辑 / 启用停用(须输入管理员密码,可限时)/ 重置密码 / 解锁
+// 账号为 7 位数字编码:默认系统生成,VIP 员工可从 VIP 号段选号(规则见后端 iam/username.ts)
+// 限时账号到期自动封存(不能登录、不收待办),数据全部保留
 // 分配角色属于安全管理员职责(system:role:assign),没有该权限时按钮不显示
-import { PlusOutlined, ReloadOutlined, SearchOutlined, UploadOutlined } from '@ant-design/icons';
+import { DownOutlined, PlusOutlined, ReloadOutlined, SearchOutlined, UploadOutlined } from '@ant-design/icons';
 import { BulkImportModal } from './BulkImportModal';
 import {
-  Alert, App, Badge, Button, Card, Checkbox, Col, DatePicker, Drawer, Form, Input, Modal, Row, Select, Space, Table, Tag, Tooltip, Tree, TreeSelect, Typography,
+  Alert, App, Badge, Button, Card, Checkbox, Col, DatePicker, Drawer, Dropdown, Form, Input, Modal, Radio, Row, Select, Space, Table, Tag, Tooltip, Tree, TreeSelect, Typography,
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
@@ -19,6 +21,8 @@ import { BankCardsPanel } from '../../components/BankCards';
 interface UserRow extends Named {
   id: string; username: string; email: string | null; phone: string | null; bankName?: string | null; bankAccount?: string | null; position: string | null; deptId: string | null;
   locale: string; isActive: boolean; locked: boolean; lastLoginAt: string | null;
+  /** 限时启用的到期日(业务时区 YYYY-MM-DD);expired = 已过有效期(到期封存) */
+  activeUntilDate?: string | null; expired?: boolean;
   dept: (Named & { id: string }) | null; partTimeDepts: (Named & { id: string })[]; isPartTime?: boolean; roles: (Named & { id: string; code: string; source?: 'manual' | 'position' })[];
   positions?: (Named & { id: string; code: string; isPrimary: boolean; startDate?: string | null; endDate?: string | null })[];
 }
@@ -47,6 +51,11 @@ export default function UserPage() {
   const [otherPosIds, setOtherPosIds] = useState<string[]>([]);
   const [otherDates, setOtherDates] = useState<OtherDates>({});
   const [busy, setBusy] = useState(false);
+  // 启用 / 停用 / 设有效期:都要输入管理员密码
+  const [activeFor, setActiveFor] = useState<{ user: UserRow; action: 'enable' | 'disable' | 'expiry' } | null>(null);
+  const [activeForm] = Form.useForm();
+  const [vip, setVip] = useState<{ free: string[]; min: string; max: string } | null>(null);
+  const accountMode = Form.useWatch('accountMode', form);
 
   const orgs = useApi(() => api<OrgRow[]>('/iam/orgs'), []);
   const roles = useApi(() => api<RoleRow[]>('/iam/roles'), []);
@@ -57,10 +66,11 @@ export default function UserPage() {
   const deptNameOf = (id: string) => pickName(orgs.data?.find((o) => o.id === id));
   const posOptions = (positions.data ?? []).filter((p) => p.isActive).map((p) => ({ value: p.id, label: `${pickName(p)} · ${deptNameOf(p.deptId)}` }));
 
-  const showTempPassword = (pwd: string) => modal.info({
+  const showTempPassword = (pwd: string, username?: string) => modal.info({
     title: t('iam.tempPwdTitle'),
     content: (
       <div>
+        {username && <Typography.Paragraph copyable={{ text: username }} className="!mb-0 !mt-2">{t('usr.createdAccount', { u: username })}</Typography.Paragraph>}
         <Typography.Paragraph copyable={{ text: pwd }} style={{ fontSize: 20, fontFamily: 'monospace', margin: '12px 0' }}>{pwd}</Typography.Paragraph>
         <Typography.Text type="secondary">{t('iam.tempPwdTip')}</Typography.Text>
       </div>
@@ -81,7 +91,11 @@ export default function UserPage() {
     setEditing(u);
     form.resetFields();
     if (u !== 'new') form.setFieldsValue({ ...u, partTimeDeptIds: u.partTimeDepts.map((d) => d.id), email: u.email ?? '', phone: u.phone ?? '', position: u.position ?? '' });
-    else form.setFieldsValue({ locale: 'zh-CN', deptId: query.deptId || undefined });
+    else {
+      form.setFieldsValue({ locale: 'zh-CN', deptId: query.deptId || undefined, accountMode: 'auto' });
+      // VIP 空号(选号用)
+      api<{ free: string[] }>('/iam/users/vip-codes').then((r) => setVip({ free: r.free, min: '1000000', max: '1000099' })).catch(() => setVip(null));
+    }
   };
 
   const saveUser = async () => {
@@ -89,8 +103,12 @@ export default function UserPage() {
     setBusy(true);
     try {
       if (editing === 'new') {
-        const r = await api<{ id: string; tempPassword?: string }>('/iam/users', { body: { ...v, password: v.password || undefined } });
-        if (r.tempPassword) showTempPassword(r.tempPassword);
+        const { accountMode: mode, ...body } = v;
+        const r = await api<{ id: string; username: string; tempPassword?: string }>('/iam/users', {
+          body: { ...body, username: mode === 'vip' ? v.username : undefined, password: v.password || undefined },
+        });
+        if (r.tempPassword) showTempPassword(r.tempPassword, r.username);
+        else modal.success({ title: t('common.saved'), content: t('usr.createdAccount', { u: r.username }) });
       } else if (editing) {
         const { username: _u, password: _p, ...rest } = v;
         await api(`/iam/users/${editing.id}`, { method: 'PUT', body: rest });
@@ -105,59 +123,125 @@ export default function UserPage() {
     }
   };
 
-  const status = (u: UserRow) => !u.isActive
-    ? <Badge status="default" text={t('iam.inactive')} />
-    : u.locked ? <Badge status="error" text={t('iam.locked')} /> : <Badge status="success" text={t('iam.active')} />;
+  const status = (u: UserRow) => {
+    if (u.expired) return <Tooltip title={t('usr.untilShort', { d: u.activeUntilDate })}><Badge status="warning" text={t('usr.expired')} /></Tooltip>;
+    if (!u.isActive) return <Badge status="default" text={t('iam.inactive')} />;
+    if (u.locked) return <Badge status="error" text={t('iam.locked')} />;
+    return <><Badge status="success" text={t('iam.active')} />{u.activeUntilDate && sub(t('usr.untilShort', { d: u.activeUntilDate }))}</>;
+  };
 
+  /** 启用 / 停用 / 设有效期:校验管理员密码后提交 */
+  const submitActive = async () => {
+    if (!activeFor) return;
+    const v = await activeForm.validateFields();
+    const isActive = activeFor.action !== 'disable';
+    try {
+      const r = await api<{ leaderOf: string[] }>(`/iam/users/${activeFor.user.id}/active`, {
+        method: 'PUT',
+        body: { isActive, password: v.password, activeUntil: isActive && v.term === 'until' ? (v.until as dayjs.Dayjs).format(DATE_FMT) : null },
+      });
+      message.success(t(activeFor.action === 'disable' ? 'usr.disabledOk' : activeFor.action === 'expiry' ? 'usr.expirySaved' : 'usr.enabledOk'));
+      if (r.leaderOf?.length) modal.warning({ title: t('iam.disable'), content: `${t('iam.leaderOfWarn')} ${r.leaderOf.join('、')}` });
+      setActiveFor(null);
+      await list.reload();
+    } catch (e) {
+      message.error((e as ApiError).message);
+    }
+  };
+  const openActive = (user: UserRow, action: 'enable' | 'disable' | 'expiry') => {
+    activeForm.resetFields();
+    activeForm.setFieldsValue({ term: user.activeUntilDate && !user.expired ? 'until' : 'forever', until: user.activeUntilDate && !user.expired ? dayjs(user.activeUntilDate) : undefined });
+    setActiveFor({ user, action });
+  };
+
+  const openPositions = (u: UserRow) => {
+    setPosFor(u);
+    setPrimaryPosId(u.positions?.find((p) => p.isPrimary)?.id);
+    const others = (u.positions ?? []).filter((p) => !p.isPrimary);
+    setOtherPosIds(others.map((p) => p.id));
+    setOtherDates(Object.fromEntries(others.map((p) => [p.id, { startDate: toDay(p.startDate), endDate: toDay(p.endDate) }])));
+  };
+  const confirmReset = (u: UserRow) => modal.confirm({
+    title: t('iam.resetPwd'), content: t('iam.confirmReset'),
+    onOk: async () => { try { showTempPassword((await api<{ tempPassword: string }>(`/iam/users/${u.id}/reset-password`, { method: 'POST' })).tempPassword); } catch (e) { message.error((e as ApiError).message); } },
+  });
+  const sub = (text: string | null | undefined) => (text ? <div style={{ fontSize: 12, color: '#8c8c8c', lineHeight: '18px' }}>{text}</div> : null);
+
+  // 紧凑布局:姓名 / 账号、部门 / 兼职、岗位 / 职务各合成一列;操作只露常用的,其余收进「更多」
   const columns: ColumnsType<UserRow> = [
-    { title: t('iam.username'), dataIndex: 'username', width: 120 },
-    { title: t('iam.name'), width: 120, render: (_, u) => pickName(u) },
-    { title: t('iam.dept'), width: 140, render: (_, u) => <>{pickName(u.dept)}{u.isPartTime && <Tag className="ml-1">{t('iam.partTimeTagShort')}</Tag>}</> },
-    { title: t('iam.partTimeDepts'), width: 160, render: (_, u) => u.partTimeDepts.map((d) => <Tag key={d.id}>{pickName(d)}</Tag>) },
-    { title: t('iam.position'), dataIndex: 'position', width: 120 },
+    { title: t('usr.name'), width: 100, fixed: 'left', render: (_, u) => <span style={{ fontWeight: 500 }}>{pickName(u)}</span> },
+    { title: t('usr.account'), dataIndex: 'username', width: 96, render: (v: string) => <Typography.Text copyable={{ text: v, tooltips: false }} style={{ fontFamily: 'ui-monospace, Menlo, Consolas, monospace', fontSize: 13 }}>{v}</Typography.Text> },
+    { title: t('iam.status'), width: 92, render: (_, u) => status(u) },
     {
-      title: t('org2.userPositions'), width: 200,
-      render: (_, u) => (u.positions ?? []).map((p) => (p.isPrimary
-        ? <Tag key={p.id} color="processing"><b>{pickName(p)}</b></Tag>
-        : (
-          // 兼岗:有截止日期显示「至 日期」,已过期置灰
-          <Tag key={p.id} style={{ color: p.endDate && dayjs(p.endDate).endOf('day').isBefore(dayjs()) ? '#bfbfbf' : '#8c8c8c' }}>
-            {pickName(p)}{p.endDate ? ` ${t('org3.until')} ${toDay(p.endDate)}` : ''}
-          </Tag>
-        ))),
+      title: t('iam.dept'), width: 140,
+      render: (_, u) => (
+        <>
+          <div>{pickName(u.dept)}{u.isPartTime && <Tag className="!ml-1 !mr-0">{t('iam.partTimeTagShort')}</Tag>}</div>
+          {u.partTimeDepts.length > 0 && (
+            <Tooltip title={`${t('iam.partTimeDepts')}:${u.partTimeDepts.map((d) => pickName(d)).join('、')}`}>
+              {sub(`${t('iam.partTimeTagShort')}:${u.partTimeDepts.map((d) => pickName(d)).join('、')}`)}
+            </Tooltip>
+          )}
+        </>
+      ),
     },
     {
-      title: t('iam.roles'),
-      render: (_, u) => u.roles.map((r) => (r.source === 'position'
-        ? <Tooltip key={r.id} title={t('org2.roleFromPos')}><Tag color="purple">{pickName(r)}</Tag></Tooltip>
-        : <Tag key={r.id} color="blue">{pickName(r)}</Tag>)),
+      title: `${t('org2.userPositions')} / ${t('iam.position')}`, width: 150,
+      render: (_, u) => (
+        <>
+          <div className="flex flex-wrap gap-1">
+            {(u.positions ?? []).map((p) => (p.isPrimary
+              ? <Tag key={p.id} color="processing" className="!m-0"><b>{pickName(p)}</b></Tag>
+              : (
+                // 兼岗:有截止日期显示「至 日期」,已过期置灰
+                <Tag key={p.id} className="!m-0" style={{ color: p.endDate && dayjs(p.endDate).endOf('day').isBefore(dayjs()) ? '#bfbfbf' : '#8c8c8c' }}>
+                  {pickName(p)}{p.endDate ? ` ${t('org3.until')} ${toDay(p.endDate)}` : ''}
+                </Tag>
+              )))}
+          </div>
+          {sub(u.position)}
+        </>
+      ),
     },
-    { title: t('iam.status'), width: 100, render: (_, u) => status(u) },
-    { title: t('iam.lastLogin'), width: 160, render: (_, u) => dateTime(u.lastLoginAt) },
     {
-      title: t('common.actions'), width: 360, fixed: 'right', render: (_, u) => (
-        <Space size={0} wrap>
-          <Button type="link" size="small" onClick={() => openEdit(u)}>{t('common.edit')}</Button>
-          <Button type="link" size="small" onClick={() => setCardsFor(u)}>{t('bankcard.menu')}</Button>
-          <Button type="link" size="small" onClick={() => {
-            setPosFor(u);
-            setPrimaryPosId(u.positions?.find((p) => p.isPrimary)?.id);
-            const others = (u.positions ?? []).filter((p) => !p.isPrimary);
-            setOtherPosIds(others.map((p) => p.id));
-            setOtherDates(Object.fromEntries(others.map((p) => [p.id, { startDate: toDay(p.startDate), endDate: toDay(p.endDate) }])));
-          }}>{t('org2.assignPos')}</Button>
-          {canAssign && <Button type="link" size="small" onClick={() => { setAssigning(u); setRoleIds(u.roles.map((r) => r.id)); }}>{t('iam.assignRoles')}</Button>}
-          <Button type="link" size="small" onClick={() => modal.confirm({
-            title: t('iam.resetPwd'), content: t('iam.confirmReset'),
-            onOk: async () => { try { showTempPassword((await api<{ tempPassword: string }>(`/iam/users/${u.id}/reset-password`, { method: 'POST' })).tempPassword); } catch (e) { message.error((e as ApiError).message); } },
-          })}>{t('iam.resetPwd')}</Button>
-          {u.locked && <Button type="link" size="small" onClick={() => run(() => api(`/iam/users/${u.id}/unlock`, { method: 'POST' }))}>{t('iam.unlock')}</Button>}
-          {u.isActive
-            ? <Button type="link" size="small" danger onClick={() => modal.confirm({ title: t('iam.disable'), content: t('iam.confirmDisable'), okButtonProps: { danger: true }, onOk: () => run(async () => {
-              const r = await api<{ leaderOf: string[] }>(`/iam/users/${u.id}/active`, { method: 'PUT', body: { isActive: false } });
-              if (r.leaderOf?.length) modal.warning({ title: t('iam.disable'), content: `${t('iam.leaderOfWarn')} ${r.leaderOf.join('、')}` });
-            }) })}>{t('iam.disable')}</Button>
-            : <Button type="link" size="small" onClick={() => run(() => api(`/iam/users/${u.id}/active`, { method: 'PUT', body: { isActive: true } }))}>{t('iam.enable')}</Button>}
+      // 必须给宽度:横向滚动时没宽度的列会被挤成 0,标签溢出压到相邻列上
+      title: t('iam.roles'), width: 170,
+      render: (_, u) => (
+        <div className="flex flex-wrap gap-1">
+          {u.roles.map((r) => (r.source === 'position'
+            ? <Tooltip key={r.id} title={t('org2.roleFromPos')}><Tag color="purple" className="!m-0">{pickName(r)}</Tag></Tooltip>
+            : <Tag key={r.id} color="blue" className="!m-0">{pickName(r)}</Tag>))}
+        </div>
+      ),
+    },
+    {
+      // 只显示日期,具体时间悬停可见(列宽省出来,常见屏宽下表格不用横向滚动)
+      title: t('iam.lastLogin'), width: 104,
+      render: (_, u) => (u.lastLoginAt ? <Tooltip title={dateTime(u.lastLoginAt)}>{dayjs(u.lastLoginAt).format('YYYY-MM-DD')}</Tooltip> : <span style={{ color: '#bfbfbf' }}>-</span>),
+    },
+    {
+      title: t('common.actions'), width: 140, fixed: 'right', render: (_, u) => (
+        <Space size={0}>
+          <Button type="link" size="small" className="!px-1" onClick={() => openEdit(u)}>{t('common.edit')}</Button>
+          {/* 启用 / 停用提到外面(须输入管理员密码);到期封存的账号重新启用时可再设有效期 */}
+          {u.isActive && !u.expired
+            ? <Button type="link" size="small" danger className="!px-1" onClick={() => openActive(u, 'disable')}>{t('iam.disable')}</Button>
+            : <Button type="link" size="small" className="!px-1" onClick={() => openActive(u, 'enable')}>{t('iam.enable')}</Button>}
+          {u.locked && <Button type="link" size="small" className="!px-1" onClick={() => run(() => api(`/iam/users/${u.id}/unlock`, { method: 'POST' }))}>{t('iam.unlock')}</Button>}
+          <Dropdown
+            trigger={['click']}
+            menu={{
+              items: [
+                ...(canAssign ? [{ key: 'roles', label: t('iam.assignRoles'), onClick: () => { setAssigning(u); setRoleIds(u.roles.map((r) => r.id)); } }] : []),
+                ...(u.isActive && !u.expired ? [{ key: 'expiry', label: t('usr.setExpiry'), onClick: () => openActive(u, 'expiry') }] : []),
+                { key: 'pos', label: t('org2.assignPos'), onClick: () => openPositions(u) },
+                { key: 'card', label: t('bankcard.menu'), onClick: () => setCardsFor(u) },
+                { key: 'reset', label: t('iam.resetPwd'), onClick: () => confirmReset(u) },
+              ],
+            }}
+          >
+            <Button type="link" size="small" className="!px-1">{t('common.more')} <DownOutlined style={{ fontSize: 10 }} /></Button>
+          </Dropdown>
         </Space>
       ),
     },
@@ -188,25 +272,66 @@ export default function UserPage() {
               onChange={(e) => setKeyword(e.target.value)} onPressEnter={() => setQuery({ ...query, keyword, page: 1 })} />
             <Select allowClear placeholder={t('iam.status')} style={{ width: 120 }} value={query.status || undefined}
               onChange={(v) => setQuery({ ...query, status: v ?? '', page: 1 })}
-              options={[{ value: 'active', label: t('iam.active') }, { value: 'inactive', label: t('iam.inactive') }, { value: 'locked', label: t('iam.locked') }]} />
+              options={[{ value: 'active', label: t('iam.active') }, { value: 'inactive', label: t('iam.inactive') }, { value: 'expired', label: t('usr.expired') }, { value: 'locked', label: t('iam.locked') }]} />
             <Button type="primary" onClick={() => setQuery({ ...query, keyword, page: 1 })}>{t('common.search')}</Button>
             <Button icon={<ReloadOutlined />} onClick={() => list.reload()}>{t('common.refresh')}</Button>
           </Space>
           <Table<UserRow>
-            rowKey="id" size="middle" loading={list.loading} dataSource={list.data?.items} columns={columns} scroll={{ x: 1400 }}
+            rowKey="id" size="small" loading={list.loading} dataSource={list.data?.items} columns={columns} scroll={{ x: 'max-content' }}
             pagination={{ current: query.page, pageSize: query.pageSize, total: list.data?.total, showSizeChanger: true, onChange: (page, pageSize) => setQuery({ ...query, page, pageSize }), showTotal: (n) => `${t('common.total')} ${n}` }}
           />
         </Card>
       </Col>
+
+      <Modal
+        open={!!activeFor} onCancel={() => setActiveFor(null)} onOk={submitActive} destroyOnHidden
+        title={activeFor && `${t(activeFor.action === 'disable' ? 'usr.disableTitle' : activeFor.action === 'expiry' ? 'usr.expiryTitle' : 'usr.enableTitle')} · ${pickName(activeFor.user)}(${activeFor.user.username})`}
+        okText={activeFor?.action === 'disable' ? t('iam.disable') : t('common.ok')} okButtonProps={{ danger: activeFor?.action === 'disable' }}
+      >
+        <Form form={activeForm} layout="vertical" className="mt-3" onFinish={submitActive}>
+          {activeFor?.action === 'disable' ? (
+            <Alert type="warning" showIcon className="mb-4" title={t('usr.disableWarn')} />
+          ) : (
+            <>
+              <Form.Item name="term" label={t('usr.term')}>
+                <Radio.Group options={[{ value: 'forever', label: t('usr.forever') }, { value: 'until', label: t('usr.until') }]} />
+              </Form.Item>
+              <Form.Item noStyle shouldUpdate={(a, b) => a.term !== b.term}>
+                {({ getFieldValue }) => getFieldValue('term') === 'until' && (
+                  <Form.Item name="until" rules={[{ required: true, message: t('usr.pickDate') }]} extra={t('usr.untilHint')}>
+                    <DatePicker style={{ width: 200 }} disabledDate={(d) => d.isBefore(dayjs(), 'day')} />
+                  </Form.Item>
+                )}
+              </Form.Item>
+            </>
+          )}
+          <Form.Item name="password" label={t('usr.adminPwd')} extra={t('usr.adminPwdHint')} rules={[{ required: true, message: t('usr.adminPwdHint') }]}>
+            <Input.Password autoComplete="current-password" autoFocus />
+          </Form.Item>
+        </Form>
+      </Modal>
 
       <Drawer
         title={editing === 'new' ? t('iam.newUser') : t('iam.editUser')} open={!!editing} onClose={() => setEditing(null)} size={480}
         extra={<Button type="primary" loading={busy} onClick={saveUser}>{t('common.save')}</Button>}
       >
         <Form form={form} layout="vertical">
-          <Form.Item name="username" label={t('iam.username')} rules={[{ required: true, pattern: /^[A-Za-z0-9_.-]{2,40}$/, message: t('common.required') }]}>
-            <Input disabled={editing !== 'new'} autoComplete="off" />
-          </Form.Item>
+          {editing === 'new' ? (
+            <>
+              <Form.Item name="accountMode" label={t('usr.accountMode')} extra={accountMode === 'vip' ? (vip ? t('usr.vipHint', { min: vip.min, max: vip.max, n: vip.free.length }) : '') : t('usr.autoHint')}>
+                <Radio.Group options={[{ value: 'auto', label: t('usr.autoCode') }, { value: 'vip', label: t('usr.vipCode') }]} />
+              </Form.Item>
+              {accountMode === 'vip' && (
+                <Form.Item name="username" rules={[{ required: true, message: t('usr.vipPick') }]}>
+                  <Select showSearch placeholder={t('usr.vipPick')} options={(vip?.free ?? []).map((c) => ({ value: c, label: c }))} />
+                </Form.Item>
+              )}
+            </>
+          ) : (
+            <Form.Item name="username" label={t('usr.account')}>
+              <Input disabled />
+            </Form.Item>
+          )}
           <Row gutter={12}>
             <Col span={12}><Form.Item name="nameZh" label={t('iam.nameZh')} rules={[{ required: true }]}><Input maxLength={60} /></Form.Item></Col>
             <Col span={12}><Form.Item name="nameEn" label={t('iam.nameEn')} rules={[{ required: true }]}><Input maxLength={100} /></Form.Item></Col>

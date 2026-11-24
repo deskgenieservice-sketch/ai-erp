@@ -95,9 +95,9 @@ def cn_cum_tax(taxable):
 
 # ---------- 测试数据:员工与档案 ----------
 def new_user(tag):
-    username = f"pt{RUN}{tag}"
-    r = ok(call("POST", "/iam/users", T["sysadmin"], {"username": username, "nameZh": f"测{tag}{RUN}", "nameEn": f"Test {tag}{RUN}", "deptId": orgs["OFF"],
+    r = ok(call("POST", "/iam/users", T["sysadmin"], {"nameZh": f"测{tag}{RUN}", "nameEn": f"Test {tag}{RUN}", "deptId": orgs["OFF"],
                                                      "password": "Tmp@2026Test1"}))
+    username = r["username"]  # 账号由系统随机生成
     test_users.append(r["id"])
     # 收款卡由管理员后台代录(银行代发文件读 NGN 默认卡)
     ok(call("POST", f"/iam/users/{r['id']}/bank-cards", T["sysadmin"], {"currency": "NGN", "bankName": "测试银行", "accountName": f"Test {tag}{RUN}",
@@ -175,7 +175,7 @@ def voucher_lines(source_type, doc_no, wait=10):
 try:
     # ---- h 档案校验 ----
     print("档案校验")
-    F = ok(call("POST", "/iam/users", T["sysadmin"], {"username": f"pt{RUN}f", "nameZh": "测试f", "nameEn": "Test f", "deptId": orgs["OFF"]}))["id"]
+    F = ok(call("POST", "/iam/users", T["sysadmin"], {"nameZh": "测试f", "nameEn": "Test f", "deptId": orgs["OFF"]}))["id"]
     test_users.append(F)
     st, _ = profile(F, "F", taxScheme="CN_IIT", payCurrency="NGN")
     check("CN_IIT + NGN → 400", st == 400)
@@ -318,9 +318,9 @@ finally:
     for vid in vouchers_to_void:
         call("POST", f"/finance/vouchers/{vid}/void", T["wangwu"])
     for pid, body in test_profiles:
-        call("PUT", f"/payroll/profiles/{pid}", T["chenshisan"], {k: v for k, v in body.items() if k != "userId"} | {"isActive": False})
+        call("PUT", f"/payroll/profiles/{pid}", T["chenshisan"], {k: v for k, v in body.items() if k != "userId"} | {"isActive": False, "password": "Demo@123"})
     for uid in test_users:
-        call("PUT", f"/iam/users/{uid}/active", T["sysadmin"], {"isActive": False})
+        call("PUT", f"/iam/users/{uid}/active", T["sysadmin"], {"isActive": False, "password": "Demo@123"})
 
 print(f"\n通过 {passed} / {passed + failed}")
 sys.exit(1 if failed else 0)

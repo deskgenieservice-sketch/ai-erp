@@ -93,8 +93,8 @@ def ensure_org(code):
 
 
 def new_user(tag, dept):
-    name = f"st{TAG}{tag}"
-    uid = ok(call("POST", "/iam/users", T["sysadmin"], {"username": name, "nameZh": f"阶段测试{tag}", "nameEn": f"Stage {tag}", "deptId": dept, "password": PWD}))["id"]
+    r = ok(call("POST", "/iam/users", T["sysadmin"], {"nameZh": f"阶段测试{tag}", "nameEn": f"Stage {tag}", "deptId": dept, "password": PWD}))
+    uid, name = r["id"], r["username"]  # 账号由系统随机生成
     sql(f"UPDATE \"User\" SET \"mustChangePwd\"=false WHERE id='{uid}'")
     ok(call("PUT", f"/iam/users/{uid}/roles", T["secadmin"], {"roleIds": [roles["employee"]["id"]]}))
     test_users.append(uid)
@@ -268,7 +268,7 @@ finally:
     if saved_rules:
         call("PUT", "/reminders/rules", T["admin"], saved_rules)
     for uid in test_users:
-        call("PUT", f"/iam/users/{uid}/active", T["sysadmin"], {"isActive": False})
+        call("PUT", f"/iam/users/{uid}/active", T["sysadmin"], {"isActive": False, "password": "Demo@123"})
 
 print(f"\n通过 {passed},失败 {failed}")
 sys.exit(1 if failed else 0)

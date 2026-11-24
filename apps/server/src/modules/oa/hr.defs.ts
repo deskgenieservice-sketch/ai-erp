@@ -37,7 +37,8 @@ export function buildHrDefs(hr: HrService): DocDef[] {
     fields: [
       { key: 'nameZh', labelZh: '中文姓名', labelEn: 'Name (ZH)', type: 'text', required: true, section: 'basic', list: true },
       { key: 'nameEn', labelZh: '英文姓名', labelEn: 'Name (EN)', type: 'text', required: true, section: 'basic', list: true },
-      { key: 'username', labelZh: '登录账号', labelEn: 'Username', type: 'text', required: true, section: 'basic' },
+      // 留空 = 开通账号时系统生成 7 位编码;VIP 员工可填 VIP 号段(见 iam/username.ts)
+      { key: 'username', labelZh: '登录账号', labelEn: 'Account', type: 'text', section: 'basic', hintZh: '留空由系统生成 7 位编码;VIP 员工可填 1000000–1000099 内未用的号', hintEn: 'Leave blank to generate a 7-digit code; VIP staff may use 1000000–1000099' },
       { key: 'gender', labelZh: '性别', labelEn: 'Gender', type: 'select', options: GENDER, section: 'basic' },
       { key: 'nationality', labelZh: '人员属地', labelEn: 'Nationality', type: 'select', options: NATIONALITY, required: true, section: 'basic', list: true },
       { key: 'phone', labelZh: '电话', labelEn: 'Phone', type: 'text', section: 'basic' },
@@ -52,7 +53,7 @@ export function buildHrDefs(hr: HrService): DocDef[] {
     ],
     headerSchema: z.object({
       nameZh: reqStr(60), nameEn: reqStr(100),
-      username: z.string().trim().min(2).max(40).regex(/^[A-Za-z0-9_.-]+$/),
+      username: z.string().trim().max(40).regex(/^[A-Za-z0-9_.-]*$/).nullish().transform((v) => v || ''),
       gender: z.enum(['m', 'f']).nullish().transform((v) => v || null),
       nationality: enumOf(NATIONALITY), employmentType: enumOf(EMPLOYMENT),
       phone: optStr(30), email: z.union([z.email(), z.literal('')]).nullish().transform((v) => v || null),

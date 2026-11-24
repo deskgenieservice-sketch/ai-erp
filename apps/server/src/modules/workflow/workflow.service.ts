@@ -28,9 +28,11 @@ export interface WfStep {
    * 处理人:deptLeader 部门负责人 / role 角色 / user 指定人 / position 岗位(value = 岗位编码)/
    *         superior 发起人直属上级(主岗汇报岗位,空缺上溯;找不到时退回部门负责人)/ initiator 发起人本人 /
    *         deptLeaderOf 指定部门的负责人(value = 部门编码,如备案到综合办公室)/ sealKeeper 印章保管人(value = 印章类型,按印章台账的保管岗位)
+   * values:可多选的类型(指定人员 / 角色 / 岗位 / 指定部门负责人 / 印章保管人)可选多个对象,如同时由几个办事处的负责人审批;
+   *         旧数据只有 value(单个),读取一律经 assigneeValues()
    * mode:多人时 any = 或签(任一人通过即可),all = 会签(全部通过)
    */
-  assignee: { type: AssigneeType; value?: string; mode?: 'any' | 'all' };
+  assignee: { type: AssigneeType; value?: string; values?: string[]; mode?: 'any' | 'all' };
   /** 条件节点:不满足则跳过,如 { field: 'baseAmount', op: '>', value: 500000 } */
   condition?: { field: string; op: '>' | '>=' | '<' | '<=' | '==' | '!='; value: number | string } | null;
   /** 超时提醒小时数(空 = 用全局设置) */
@@ -47,9 +49,68 @@ export interface WfStep {
   actionEn?: string | null;
 }
 
+/** 条件:不满足则跳过 / 不选该分支,如 { field: 'baseAmount', op: '>', value: 500000 } */
+export type WfCondition = NonNullable<WfStep['condition']>;
+
+/**
+ * 条件分支(排他):按顺序取第一条条件全部满足的分支,把它的节点接到主线上;
+ * conditions 为空的分支 = 「其他情况」,须排在最后。只支持一层(分支里不能再套分支)。
+ * 分支在发起时选定并展开进实例快照,之后的流转、驳回续审、退回重办都按展开后的直线走。
+ */
+export interface WfBranchGroup {
+  kind: 'branch';
+  key: string;
+  nameZh: string;
+  nameEn: string;
+  branches: { key: string; nameZh: string; nameEn: string; conditions: WfCondition[]; steps: WfStep[] }[];
+}
+/** 流程定义里的一项:节点或条件分支 */
+export type WfNode = WfStep | WfBranchGroup;
+export const isBranch = (n: WfNode): n is WfBranchGroup => n.kind === 'branch';
+
+/** 按单据事实展开流程定义:选中分支、过滤条件节点;返回本单要走的节点与选中的分支(记录用) */
+export function flattenSteps(nodes: WfNode[], facts: Record<string, unknown>) {
+  const steps: WfStep[] = [];
+  const picked: { group: string; branch: string; nameZh: string }[] = [];
+  for (const n of nodes) {
+    if (isBranch(n)) {
+      const b = n.branches.find((br) => br.conditions.every((c) => matchCondition(c, facts)));
+      if (!b) continue;
+      picked.push({ group: n.key, branch: b.key, nameZh: `${n.nameZh}:${b.nameZh}` });
+      steps.push(...b.steps.filter((st) => matchCondition(st.condition, facts)));
+    } else if (matchCondition(n.condition, facts)) {
+      steps.push(n);
+    }
+  }
+  return { steps, picked };
+}
+
 export const STEP_KINDS = ['approve', 'handle', 'file'] as const;
 export type StepKind = (typeof STEP_KINDS)[number];
 export const kindOf = (s: WfStep | undefined): StepKind => s?.kind ?? 'approve';
+
+/** 节点的处理对象(多选);兼容旧数据只有 value 的情况 */
+export const assigneeValues = (a: WfStep['assignee']): string[] =>
+  [...new Set((a.values?.length ? a.values : a.value ? [a.value] : []).filter(Boolean))];
+
+/**
+ * 实例快照。carried:驳回后重新提交时沿用上一轮同意结果、本轮不再办理的节点下标
+ * (驳回节点之前已走完的节点;流转、判断批复、退回重办时都跳过它们)
+ */
+interface Snap { deptId: string; list: WfStep[]; carried?: number[] }
+const carriedOf = (snap: Snap) => new Set(snap.carried ?? []);
+/** 从 from(含)开始找下一个本轮要办理的节点下标;没有则返回 list.length */
+const nextOpen = (snap: Snap, from: number) => {
+  const carried = carriedOf(snap);
+  let i = from;
+  while (i < snap.list.length && carried.has(i)) i++;
+  return i;
+};
+/** 从 from(含)往后是否还有本轮要办理的审批节点 */
+const approveLeft = (snap: Snap, from: number) => {
+  const carried = carriedOf(snap);
+  return snap.list.some((st, i) => i >= from && !carried.has(i) && kindOf(st) === 'approve');
+};
 
 export const ASSIGNEE_TYPES = ['deptLeader', 'role', 'user', 'position', 'superior', 'initiator', 'deptLeaderOf', 'sealKeeper'] as const;
 export type AssigneeType = (typeof ASSIGNEE_TYPES)[number];
@@ -119,7 +180,7 @@ export class WorkflowService {
     if (!def || !def.enabled) throw new BizException('wf.noDefinition', 400, { docType: input.docType });
     // 发起时按条件筛出本单要走的节点,并冻结到实例快照
     const facts = { amount: Number(input.amount ?? 0), baseAmount: Number(input.amount ?? 0), ...input.facts };
-    const steps = (def.steps as unknown as WfStep[]).filter((st) => matchCondition(st.condition, facts));
+    const { steps, picked } = flattenSteps(def.steps as unknown as WfNode[], facts);
     if (!steps.length) throw new BizException('wf.noDefinition', 400, { docType: input.docType });
     // 签字版附件:提交时必传已签字版;或批复后(最后一个审批节点之后)退回申请人上传签字版
     if (def.signedCopy === 'onSubmit') {
@@ -134,6 +195,11 @@ export class WorkflowService {
       } as WfStep);
     }
 
+    // 驳回后重新提交:驳回节点之前已走完的节点沿用上一轮的同意记录,直接从驳回节点继续;撤回后再提交仍从头审批
+    const carry = await this.carryFromRejected(db, input.docType, input.docId, steps);
+    const snap: Snap = { deptId: input.deptId, list: steps, ...(carry.carried.length ? { carried: carry.carried } : {}) };
+    const resumeAt = nextOpen(snap, 0);
+
     const instance = await db.wfInstance.create({
       data: {
         docType: input.docType,
@@ -144,19 +210,24 @@ export class WorkflowService {
         currency: input.currency,
         initiatorId: input.initiator.id,
         status: 'running',
-        currentStep: 0,
-        steps: { deptId: input.deptId, list: steps } as unknown as Prisma.InputJsonValue,
+        currentStep: resumeAt,
+        steps: snap as unknown as Prisma.InputJsonValue,
       },
     });
+    // 沿用的同意记录复制到本轮(保留原处理人、意见与时间),意见栏 / 打印照常显示
+    if (carry.tasks.length) await db.wfTask.createMany({ data: carry.tasks.map((t) => ({ ...t, instanceId: instance.id })) });
     await this.docEvents.record(db, {
       docType: input.docType, docId: input.docId, docNo: input.docNo, event: 'submitted',
       baseAmount: input.amount ?? null, deptId: input.deptId, userId: input.initiator.id,
+      data: carry.carried.length || picked.length
+        ? { ...(picked.length ? { branches: picked } : {}), ...(carry.carried.length ? { resumeAt: steps[resumeAt].key, resumeAtName: steps[resumeAt].nameZh } : {}) }
+        : null,
     });
-    // 第一个节点就是经办 / 备案(没有审批节点)时,发起即视为批复
-    if (kindOf(steps[0]) !== 'approve') {
+    // 本轮已没有要办理的审批节点(第一个就是经办 / 备案)时,发起即视为批复
+    if (!approveLeft(snap, resumeAt)) {
       await this.markApproved(db, instance);
     }
-    await this.createTasks(db, instance.id, steps, 0, input.deptId, input.initiator.id);
+    await this.createTasks(db, instance.id, steps, resumeAt, input.deptId, input.initiator.id);
 
     const cc = (input.ccUserIds ?? []).filter((id) => id !== input.initiator.id);
     if (cc.length) {
@@ -171,7 +242,37 @@ export class WorkflowService {
     return db.wfInstance.findUniqueOrThrow({ where: { id: instance.id } });
   }
 
-  /** 解析节点处理人:部门负责人 / 指定人 / 角色 / 岗位 / 直属上级 / 发起人本人 */
+  /**
+   * 上一轮流程被驳回时,算出本轮可沿用的节点:驳回节点之前已走完的节点(按节点 key 对应,流程改过也能对上)。
+   * 条件变了(如改了金额)新命中的节点不在上一轮里,照常办理;驳回节点本身整个节点重新办理(会签时所有人重审)。
+   * 全部节点都能沿用(驳回节点已被删出流程)时没有可继续的地方,按从头审批处理。
+   */
+  private async carryFromRejected(db: Db, docType: string, docId: string, steps: WfStep[]) {
+    const none = { carried: [] as number[], tasks: [] as Omit<Prisma.WfTaskCreateManyInput, 'instanceId'>[] };
+    const prev = await db.wfInstance.findFirst({ where: { docType, docId }, orderBy: { createdAt: 'desc' }, include: { tasks: true } });
+    if (prev?.status !== 'rejected') return none;
+    const rejected = prev.tasks.find((t) => t.status === 'rejected');
+    if (!rejected) return none;
+    // 顺序流转:驳回节点之前的节点都已走完(含上一轮本身沿用来的)
+    const passed = new Map((prev.steps as unknown as Snap).list.slice(0, rejected.stepIndex).map((st, i) => [st.key, i]));
+    const out = { carried: [] as number[], tasks: [] as Omit<Prisma.WfTaskCreateManyInput, 'instanceId'>[] };
+    steps.forEach((st, i) => {
+      const from = passed.get(st.key);
+      if (from === undefined) return;
+      out.carried.push(i);
+      for (const t of prev.tasks) {
+        if (t.stepIndex !== from || t.status !== 'approved') continue;
+        out.tasks.push({
+          stepIndex: i, stepNameZh: t.stepNameZh, stepNameEn: t.stepNameEn, assigneeId: t.assigneeId, status: 'approved',
+          kind: t.kind, parentTaskId: null, delegatedFromId: t.delegatedFromId, comment: t.comment,
+          actedAt: t.actedAt, createdAt: t.createdAt, activatedAt: t.activatedAt,
+        });
+      }
+    });
+    return out.carried.length >= steps.length ? none : out;
+  }
+
+  /** 解析节点处理人:部门负责人 / 指定人 / 角色 / 岗位 / 直属上级 / 发起人本人;可多选的类型按每个对象分别解析后合并 */
   private async resolveAssignees(db: Db, step: WfStep, deptId: string, initiatorId: string): Promise<string[]> {
     let ids: string[] = [];
     const deptLeader = async () => {
@@ -189,32 +290,44 @@ export class WorkflowService {
       const others = list.filter((id) => id !== initiatorId);
       return others.length ? others : list;
     };
+    const values = assigneeValues(step.assignee);
+    // 多个对象逐个解析:会签时任一对象找不到人就报出是哪一个(如某办事处没设负责人);或签时跳过,最后整体无人再报错
+    const each = async (resolve: (value: string) => Promise<string[]>) => {
+      const out: string[] = [];
+      for (const v of values) {
+        const got = await resolve(v);
+        if (!got.length && step.assignee.mode === 'all') throw new BizException('wf.noAssignee', 400, { step: `${step.nameZh} · ${v}` });
+        out.push(...got);
+      }
+      return out;
+    };
+    const activeOnly = async (list: string[]) =>
+      list.length ? (await db.user.findMany({ where: { id: { in: list }, isActive: true }, select: { id: true } })).map((u) => u.id) : [];
     switch (step.assignee.type) {
       case 'user':
-        if (step.assignee.value) ids = [step.assignee.value];
+        ids = await each(async (v) => activeOnly([v]));
         break;
       case 'deptLeader':
         ids = await deptLeader();
         break;
       case 'role': {
-        const rows = await db.userRole.findMany({
-          where: { role: { code: step.assignee.value }, user: { isActive: true } },
-          orderBy: { userId: 'asc' },
-        });
-        let candidates = [...new Set(rows.map((r) => r.userId))];
         // 多公司:只取单据所在公司或其上级集团的人(如贸易公司的单据不派给工程公司的财务);一个都没有时不限
         const chain = await companyChainOf(db, deptId);
-        if (chain.length && candidates.length) {
-          const users = await db.user.findMany({ where: { id: { in: candidates } }, select: { id: true, deptId: true } });
-          const inScope: string[] = [];
-          for (const u of users) if (chain.includes((await companyOfDept(db, u.deptId)) ?? '')) inScope.push(u.id);
-          if (inScope.length) candidates = candidates.filter((x) => inScope.includes(x));
-        }
-        ids = notSelf(candidates);
+        ids = notSelf(await each(async (code) => {
+          const rows = await db.userRole.findMany({ where: { role: { code }, user: { isActive: true } }, orderBy: { userId: 'asc' } });
+          let candidates = [...new Set(rows.map((r) => r.userId))];
+          if (chain.length && candidates.length) {
+            const users = await db.user.findMany({ where: { id: { in: candidates } }, select: { id: true, deptId: true } });
+            const inScope: string[] = [];
+            for (const u of users) if (chain.includes((await companyOfDept(db, u.deptId)) ?? '')) inScope.push(u.id);
+            if (inScope.length) candidates = candidates.filter((x) => inScope.includes(x));
+          }
+          return candidates;
+        }));
         break;
       }
       case 'position':
-        ids = notSelf(step.assignee.value ? await this.org.holdersByCode(db, step.assignee.value) : []);
+        ids = notSelf(await each((code) => this.org.holdersByCode(db, code)));
         break;
       case 'superior':
         ids = await this.org.superiorsOf(db, initiatorId);
@@ -223,20 +336,24 @@ export class WorkflowService {
       case 'initiator':
         ids = [initiatorId];
         break;
-      case 'deptLeaderOf': {
-        const org = step.assignee.value ? await db.org.findUnique({ where: { code: step.assignee.value }, select: { leaderId: true } }) : null;
-        if (org?.leaderId && (await db.user.findFirst({ where: { id: org.leaderId, isActive: true }, select: { id: true } }))) ids = [org.leaderId];
+      case 'deptLeaderOf':
+        // 如多个办事处:每个部门取其负责人(在职)
+        ids = await each(async (code) => {
+          const org = await db.org.findUnique({ where: { code }, select: { leaderId: true } });
+          return activeOnly(org?.leaderId ? [org.leaderId] : []);
+        });
         break;
-      }
       case 'sealKeeper': {
         // 只取单据所在公司(及上级集团)或未指定公司的印章,不把 A 公司的用印派给 B 公司的保管人
         const sealChain = await companyChainOf(db, deptId);
-        const seals = await db.seal.findMany({
-          where: { kind: step.assignee.value, isActive: true, keeperPositionId: { not: null }, OR: [{ companyId: null }, { companyId: { in: sealChain } }] },
-          select: { keeperPositionId: true },
+        ids = await each(async (kind) => {
+          const seals = await db.seal.findMany({
+            where: { kind, isActive: true, keeperPositionId: { not: null }, OR: [{ companyId: null }, { companyId: { in: sealChain } }] },
+            select: { keeperPositionId: true },
+          });
+          const holders = await db.userPosition.findMany({ where: { positionId: { in: seals.map((x) => x.keeperPositionId!) }, user: { isActive: true } }, select: { userId: true } });
+          return holders.map((h) => h.userId);
         });
-        const holders = await db.userPosition.findMany({ where: { positionId: { in: seals.map((x) => x.keeperPositionId!) }, user: { isActive: true } }, select: { userId: true } });
-        ids = [...new Set(holders.map((h) => h.userId))];
         break;
       }
     }
@@ -279,7 +396,7 @@ export class WorkflowService {
     return tasks;
   }
 
-  /** 审批驳回 / 撤回:结束流程,回调单据,记录里程碑 */
+  /** 审批驳回 / 撤回:结束本轮流程,单据回到发起人手上(可修改后重新提交),记录里程碑 */
   private async finish(db: Db, instanceId: string, docType: string, docId: string, result: WfResult, comment?: string) {
     if (result === 'approved') {
       // 只有审批节点、最后一个审批通过:批复 + 完结
@@ -293,9 +410,11 @@ export class WorkflowService {
     await def?.onWorkflowFinished?.(db, docId, result);
     await this.docEvents.record(db, { docType, docId, docNo: inst.docNo, event: result, baseAmount: inst.amount, deptId: this.deptOf(inst), userId: inst.initiatorId, data: comment ? { comment } : null });
     if (result !== 'withdrawn') {
+      // 驳回退回发起人:修改后重新提交,已同意的节点沿用,直接回到驳回节点(见 carryFromRejected)
+      const rej = await db.wfTask.findFirst({ where: { instanceId, status: 'rejected' }, orderBy: { actedAt: 'desc' } });
       await this.notify.send({
         userIds: [inst.initiatorId], kind: 'result', docType, docId,
-        title: `【结果】您的${def?.nameZh ?? ''} ${inst.docNo} 被驳回`, content: comment,
+        title: `【退回】您的${def?.nameZh ?? ''} ${inst.docNo} 在「${rej?.stepNameZh ?? ''}」被驳回,请修改后重新提交,将直接回到该节点继续审批`, content: comment,
       });
     }
   }
@@ -339,7 +458,7 @@ export class WorkflowService {
     const out = await this.prisma.$transaction(async (tx) => {
       const task = await this.lockPendingTask(tx, taskId, user);
       const inst = task.instance;
-      const snap = inst.steps as unknown as { deptId: string; list: WfStep[] };
+      const snap = inst.steps as unknown as Snap;
       const stepDef = snap.list[task.stepIndex];
       const kind = kindOf(stepDef);
       if (kind !== 'approve' && task.kind === 'normal') {
@@ -403,13 +522,13 @@ export class WorkflowService {
   /** 本节点没有待处理 / 等待中的待办(含加签)时进入下一节点或结束流程;审批节点全部走完的那一刻为「批复」 */
   private async tryAdvance(
     tx: Prisma.TransactionClient, inst: { id: string; docType: string; docId: string; docNo: string; amount: Prisma.Decimal | null; initiatorId: string; steps: unknown; approvedAt: Date | null },
-    snap: { deptId: string; list: WfStep[] }, stepIndex: number, comment?: string,
+    snap: Snap, stepIndex: number, comment?: string,
   ) {
     const left = await tx.wfTask.count({ where: { instanceId: inst.id, stepIndex, status: { in: ACTIVE } } });
     if (left > 0) return { inst, finished: false, advanced: false, approvedNow: false };
-    const nextIndex = stepIndex + 1;
+    const nextIndex = nextOpen(snap, stepIndex + 1);
     let approvedNow = false;
-    if (!inst.approvedAt && !snap.list.slice(nextIndex).some((st) => kindOf(st) === 'approve')) {
+    if (!inst.approvedAt && !approveLeft(snap, nextIndex)) {
       await this.markApproved(tx, inst, comment);
       approvedNow = true;
     }
@@ -542,9 +661,10 @@ export class WorkflowService {
   async sendBack(taskId: string, user: AuthUser, comment: string) {
     const inst = await this.prisma.$transaction(async (tx) => {
       const task = await this.lockPendingTask(tx, taskId, user);
-      const snap = task.instance.steps as unknown as { deptId: string; list: WfStep[] };
+      const snap = task.instance.steps as unknown as Snap;
+      const carried = carriedOf(snap);
       let back = -1;
-      for (let i = task.stepIndex - 1; i >= 0; i--) if (kindOf(snap.list[i]) === 'handle') { back = i; break; }
+      for (let i = task.stepIndex - 1; i >= 0; i--) if (kindOf(snap.list[i]) === 'handle' && !carried.has(i)) { back = i; break; }
       if (back < 0) throw new BizException('wf.noHandleToReturn');
       await tx.wfTask.update({ where: { id: taskId }, data: { status: 'returned', comment, actedAt: new Date() } });
       await tx.wfTask.updateMany({ where: { instanceId: task.instanceId, status: { in: ACTIVE } }, data: { status: 'cancelled', actedAt: new Date() } });
@@ -732,9 +852,11 @@ export class WorkflowService {
     });
     if (!inst) return null;
     const users = await this.userMap([inst.initiatorId, ...inst.tasks.map((t) => t.assigneeId)]);
-    const snap = inst.steps as unknown as { list: WfStep[] };
+    const snap = inst.steps as unknown as Snap;
     return {
       instanceId: inst.id,
+      /** 驳回后重新提交时沿用上一轮结果的节点下标(意见栏标「沿用上轮」) */
+      carried: snap.carried ?? [],
       status: inst.status,
       createdAt: inst.createdAt,
       finishedAt: inst.finishedAt,
@@ -761,7 +883,9 @@ export class WorkflowService {
   async docProgress(docType: string, docId: string, userId: string) {
     const inst = await this.prisma.wfInstance.findFirst({ where: { docType, docId }, orderBy: { createdAt: 'desc' } });
     if (!inst) return null;
-    const list = (inst.steps as unknown as { list: WfStep[] }).list;
+    const snapP = inst.steps as unknown as Snap;
+    const list = snapP.list;
+    const carriedP = carriedOf(snapP);
     const cur = inst.status === 'running' ? list[inst.currentStep] : undefined;
     const task = inst.status === 'running'
       ? await this.prisma.wfTask.findFirst({ where: { instanceId: inst.id, assigneeId: userId, status: 'pending' } })
@@ -774,7 +898,7 @@ export class WorkflowService {
       myTask: task && taskStep ? {
         id: task.id, kind: task.kind === 'normal' ? kindOf(taskStep) : 'approve', stage: task.kind === 'normal' ? taskStep.stage ?? null : null,
         nameZh: taskStep.nameZh, nameEn: taskStep.nameEn, actionZh: taskStep.actionZh ?? null, actionEn: taskStep.actionEn ?? null,
-        canSendBack: Boolean(inst.approvedAt) && list.slice(0, task.stepIndex).some((st) => kindOf(st) === 'handle'),
+        canSendBack: Boolean(inst.approvedAt) && list.slice(0, task.stepIndex).some((st, i) => kindOf(st) === 'handle' && !carriedP.has(i)),
       } : null,
     };
   }

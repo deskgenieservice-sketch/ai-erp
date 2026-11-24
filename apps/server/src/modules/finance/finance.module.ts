@@ -11,6 +11,8 @@ import { companyBookWhere } from '../../core/request-context';
 import { AuditService } from '../../core/core.module';
 import { DomainEvents } from '../../core/events';
 import { Registry } from '../../core/registry';
+import { DocAccessService } from '../../core/doc-access';
+import { rootTripId, tripMatter } from './trip-matter';
 import { DocEngineService } from '../docengine/doc-engine.service';
 import { FINANCE_DEFS } from './finance.defs';
 import { assetChange } from './asset-change.defs';
@@ -119,7 +121,29 @@ class FinanceController {
     private readonly vouchers: VoucherService,
     private readonly audit: AuditService,
     private readonly registry: Registry,
+    private readonly access: DocAccessService,
   ) {}
+
+  /**
+   * 「一件事」的预算构成(差旅报销费用摊销区块显示用):原申请、补充申请(已批 / 待批)、已批预算合计、占用的报销。
+   * 须能查看该出差 / 出国申请;校验以报销提交时服务端为准(trip-matter.ts)
+   */
+  @Get('trip-matter')
+  async tripMatterInfo(@CurrentUser() u: AuthUser, @Query(new ZodPipe(z.object({ kind: z.enum(['domestic', 'overseas']), id: z.string().min(1).max(40) }))) q: { kind: 'domestic' | 'overseas'; id: string }) {
+    const docType = q.kind === 'overseas' ? 'overseas_trip' : 'business_trip';
+    const rootId = await rootTripId(this.prisma as unknown as Prisma.TransactionClient, q.kind, q.id);
+    if (!rootId) throw new BizException('common.notFound', 404);
+    await this.access.assertCanView(u, docType, rootId);
+    const m = await tripMatter(this.prisma as unknown as Prisma.TransactionClient, q.kind, rootId);
+    const row = (t: { id: string; docNo: string; status: string; currency: string; totalAmount: Prisma.Decimal; baseAmount: Prisma.Decimal; isSupplement: boolean }) =>
+      ({ id: t.id, docNo: t.docNo, status: t.status, currency: t.currency, totalAmount: t.totalAmount, baseAmount: t.baseAmount, isSupplement: t.isSupplement });
+    return {
+      docType, rootId,
+      trips: [m.root, ...m.supplements].filter((t): t is NonNullable<typeof t> => !!t).map(row),
+      currency: m.currency, budget: m.budget, budgetBase: m.budgetBase, pending: m.pending, closed: m.closed,
+      claims: m.claims,
+    };
+  }
 
   // ---------------- 设置 ----------------
 

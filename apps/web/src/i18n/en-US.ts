@@ -15,7 +15,7 @@ const enUS: Messages = {
   app: { workbench: 'Workbench', appCenter: 'App Center', globalSearch: 'Search by document no. or keyword', notifications: 'To-do' },
   login: {
     title: 'Sign in', username: 'Username', password: 'Password', submit: 'Sign in', welcome: 'Welcome back',
-    slogan: 'Integrated platform for engineering & trading enterprises', demoAccounts: 'Demo accounts (password Demo@123)',
+    slogan: 'Integrated platform for engineering & trading enterprises',
     features: ['Unified workbench & workflow center', 'Document engine + approval workflow', 'Bilingual UI, customizable theme', 'AI-native: smart fill & approval assistant'],
   },
   menu: {

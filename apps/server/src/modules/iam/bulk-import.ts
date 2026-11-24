@@ -1,7 +1,8 @@
 // ============================================================
 // 组织与人员批量导入(上线时一次导入全部部门和员工):
-//   模板两张表:「组织」(编码、名称、英文名、类型、上级编码、负责人用户名)与「人员」(用户名、姓名、英文名、部门编码、岗位、角色编码、邮箱、手机)
-//   组织按编码新增或更新(名称、上级);人员只新增,用户名已存在的跳过(不改已有账号);
+//   模板两张表:「组织」(编码、名称、英文名、类型、上级编码、负责人账号或姓名)与「人员」(账号、姓名、英文名、部门编码、岗位、角色编码、邮箱、手机)
+//   组织按编码新增或更新(名称、上级);人员只新增,不改已有账号:
+//     账号留空 = 系统生成 7 位编码(同部门已有同名的人视为已导入,跳过);填写只接受 VIP 号段(见 username.ts),已存在的跳过;
 //   岗位不存在时在该部门下自动建,并设为主岗;角色编码只有具备「分配角色」权限(安全管理员)时才生效(三员分立)。
 //   新账号生成临时密码,首次登录强制修改;导入结果返回一份「初始密码清单」Excel 供发给员工。
 // ============================================================
@@ -15,9 +16,10 @@ import { AuthUser, CurrentUser, hasPerm, RequirePerm } from '../../common/auth';
 import { BizException } from '../../common/http';
 import { PrismaService } from '../../common/prisma';
 import { AuditService } from '../../core/core.module';
+import { allocateUsername, VIP_MAX, VIP_MIN } from './username';
 
-const ORG_HEAD = ['编码*', '名称*', '英文名称', '类型*(公司/部门)', '上级编码', '负责人用户名'];
-const USER_HEAD = ['用户名*', '姓名*', '英文名', '部门编码*', '岗位', '角色编码(逗号分隔)', '邮箱', '手机'];
+const ORG_HEAD = ['编码*', '名称*', '英文名称', '类型*(公司/部门)', '上级编码', '负责人(账号或姓名)'];
+const USER_HEAD = ['账号(留空自动生成)', '姓名*', '英文名', '部门编码*', '岗位', '角色编码(逗号分隔)', '邮箱', '手机'];
 const MAX_ROWS = 3000;
 
 function tempPassword() {
@@ -56,17 +58,18 @@ export class BulkImportController {
       ws.views = [{ state: 'frozen', ySplit: 1 }];
     };
     add('组织', ORG_HEAD, [
-      ['ENG', '工程部', 'Engineering Dept.', '部门', 'CO', 'zhangsan'],
+      ['ENG', '工程部', 'Engineering Dept.', '部门', 'CO', '张三'],
       ['ENG-ABJ', '阿布贾项目部', 'Abuja Project Office', '部门', 'ENG', ''],
     ], [14, 24, 28, 16, 14, 16]);
     add('人员', USER_HEAD, [
-      ['zhangsan', '张三', 'Zhang San', 'ENG', '项目经理', 'employee,eng_staff', 'zhangsan@example.com', '+234 800 000 0000'],
+      ['', '张三', 'Zhang San', 'ENG', '项目经理', 'employee,eng_staff', 'zhangsan@example.com', '+234 800 000 0000'],
     ], [16, 12, 18, 14, 16, 26, 26, 18]);
     const help = wb.addWorksheet('填写说明');
     [
       '1. 灰色行是示例,导入前请删掉。带 * 的列必填。',
       '2. 「组织」:编码唯一,已存在的按编码更新名称与上级;上级编码填公司或上级部门的编码(初始化时公司编码为 CO);可先导组织、再导人员,也可两张表一起导。',
-      '3. 「人员」:用户名只能用字母、数字、点、横线、下划线;已存在的用户名会跳过。岗位不存在时自动在该部门下新建并设为主岗。',
+      `3. 「人员」:账号留空由系统生成 7 位数字编码(同部门已有同名人员视为已导入,跳过);VIP 员工可填 VIP 号段 ${VIP_MIN}–${VIP_MAX} 内未用的号,已存在的账号会跳过。岗位不存在时自动在该部门下新建并设为主岗。`,
+      '   「组织」的负责人可填账号,或填姓名(全公司唯一时才认)。',
       '4. 角色编码:employee 普通员工、dept_manager 部门经理、finance 财务、cashier 出纳、hr 人事、executive 公司领导、eng_staff 工程项目人员、trade_staff 贸易业务员、warehouse_keeper 库管员;只有安全管理员导入时才会分配角色。',
       '5. 新账号生成临时密码,导入后下载「初始密码清单」发给员工,首次登录须修改密码。',
     ].forEach((t) => help.addRow([t]));
@@ -138,13 +141,21 @@ export class BulkImportController {
     const passwords: { username: string; name: string; dept: string; password: string }[] = [];
     const roles = await this.prisma.role.findMany({ select: { id: true, code: true } });
     for (const { n, c } of userRows) {
-      const [username, nameZh, nameEn, deptCode, position, roleText, email, phone] = c;
-      if (!username || !nameZh || !deptCode) { err('人员', n, '用户名、姓名、部门编码必填'); continue; }
-      if (!/^[A-Za-z0-9_.-]{2,40}$/.test(username)) { err('人员', n, `用户名「${username}」只能用字母、数字、点、横线、下划线(2–40 位)`); continue; }
+      const [wanted, nameZh, nameEn, deptCode, position, roleText, email, phone] = c;
+      if (!nameZh || !deptCode) { err('人员', n, '姓名、部门编码必填'); continue; }
       if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { err('人员', n, `邮箱「${email}」格式不对`); continue; }
-      if (await this.prisma.user.findUnique({ where: { username } })) { userStat.skipped++; continue; }
+      if (wanted && (await this.prisma.user.findUnique({ where: { username: wanted } }))) { userStat.skipped++; continue; }
       const dept = await this.prisma.org.findUnique({ where: { code: deptCode } });
       if (!dept) { err('人员', n, `部门编码「${deptCode}」不存在`); continue; }
+      // 账号留空:同部门已有同名的人视为已导入(重复导入同一个文件不会建出两个人)
+      if (!wanted && (await this.prisma.user.findFirst({ where: { nameZh, deptId: dept.id }, select: { id: true } }))) { userStat.skipped++; continue; }
+      let username: string;
+      try {
+        username = await allocateUsername(this.prisma, wanted);
+      } catch (e) {
+        err('人员', n, e instanceof BizException ? `账号「${wanted}」不可用:只能填 VIP 号段 ${VIP_MIN}–${VIP_MAX} 内的号,普通员工请留空` : String(e));
+        continue;
+      }
       const roleCodes = roleText ? roleText.split(/[,,;;\s]+/).filter(Boolean) : [];
       const unknown = roleCodes.filter((r) => !roles.some((x) => x.code === r));
       if (unknown.length) { err('人员', n, `角色编码不存在:${unknown.join('、')}`); continue; }
@@ -176,8 +187,13 @@ export class BulkImportController {
     for (const { n, c } of orgRows) {
       const [code, , , , , leader] = c;
       if (!leader) continue;
-      const user = await this.prisma.user.findUnique({ where: { username: leader }, select: { id: true } });
-      if (!user) { err('组织', n, `负责人用户名「${leader}」不存在`); continue; }
+      // 负责人填账号,或填姓名(全公司唯一才认:新账号是导入时才生成的,填表时还不知道号)
+      let user = await this.prisma.user.findUnique({ where: { username: leader }, select: { id: true } });
+      if (!user) {
+        const byName = await this.prisma.user.findMany({ where: { nameZh: leader, isActive: true }, select: { id: true }, take: 2 });
+        if (byName.length === 1) user = byName[0];
+        else { err('组织', n, byName.length ? `负责人「${leader}」有重名,请改填账号` : `负责人「${leader}」不存在`); continue; }
+      }
       await this.prisma.org.updateMany({ where: { code }, data: { leaderId: user.id } });
     }
 
@@ -187,7 +203,7 @@ export class BulkImportController {
     if (passwords.length) {
       const out = new ExcelJS.Workbook();
       const ws = out.addWorksheet('初始密码');
-      ws.addRow(['用户名', '姓名', '部门', '初始密码(首次登录须修改)']).font = { bold: true };
+      ws.addRow(['账号', '姓名', '部门', '初始密码(首次登录须修改)']).font = { bold: true };
       passwords.forEach((p) => ws.addRow([p.username, p.name, p.dept, p.password]));
       [16, 12, 20, 26].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
       passwordsFile = Buffer.from(await out.xlsx.writeBuffer()).toString('base64');
