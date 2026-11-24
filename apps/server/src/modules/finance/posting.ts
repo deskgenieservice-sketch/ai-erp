@@ -166,6 +166,20 @@ export class PostingContext {
     if (!projectId || !this.settings.projectExpenseToContractCost) return false;
     return (await this.db.project.findUnique({ where: { id: projectId }, select: { kind: true } }))?.kind === 'engineering';
   }
+
+  /**
+   * 费用记账科目(报销、差旅摊销、业务支付):
+   *   明确选了合同履约成本下的明细(材料费、人工费……)→ 按所选记账;
+   *   否则工程项目上的费用转合同履约成本-其他直接费;都不是 → 所选科目(再没有用 fallback)
+   * 合同履约成本的上级按「科目设置」里的其他直接费科目推出,不写死编码
+   */
+  async expenseAccount(projectId: string | null | undefined, chosen: string | null | undefined, fallback?: string): Promise<string | null> {
+    const other = this.account('contractCostOther');
+    const root = other.includes('.') ? other.slice(0, other.lastIndexOf('.')) : other;
+    if (chosen && chosen.startsWith(`${root}.`)) return chosen;
+    if (await this.isEngProject(projectId)) return other;
+    return chosen ?? fallback ?? null;
+  }
 }
 
 export type PostingRule = (ctx: PostingContext, docId: string) => Promise<DraftVoucher | null>;
@@ -208,7 +222,7 @@ export const POSTING_RULES: Record<string, PostingRule> = {
     for (const l of c.lines) {
       const projectId = l.projectId ?? null;
       // 报销明细上就是会计科目;工程项目上的费用按会计政策转合同履约成本
-      const account = (await ctx.isEngProject(projectId)) ? ctx.account('contractCostOther') : l.accountCode;
+      const account = (await ctx.expenseAccount(projectId, l.accountCode))!;
       const lines = byProject.get(projectId) ?? [];
       lines.push(ctx.dr(`${c.reason}${l.description ? ` - ${l.description}` : ''}`.slice(0, 200), account, l.baseAmount, cur, { deptId: l.costDeptId ?? c.deptId, projectId, employeeId: c.claimantId }));
       byProject.set(projectId, lines);
@@ -235,7 +249,7 @@ export const POSTING_RULES: Record<string, PostingRule> = {
     const byProject = new Map<string | null, DraftLine[]>();
     for (const r of allocs) {
       const projectId = r.projectId ?? null;
-      const account = (await ctx.isEngProject(projectId)) ? ctx.account('contractCostOther') : (r.accountCode ?? ctx.account('travel'));
+      const account = (await ctx.expenseAccount(projectId, r.accountCode, ctx.account('travel')))!;
       const lines = byProject.get(projectId) ?? [];
       lines.push(ctx.dr(`差旅 ${t.tripReason}${r.remark ? ` - ${r.remark}` : ''}`.slice(0, 200), account, new Prisma.Decimal(r.amount ?? 0).toDecimalPlaces(2), cur, { projectId, employeeId: t.ownerId, deptId: t.deptId }));
       byProject.set(projectId, lines);
@@ -330,10 +344,10 @@ export const POSTING_RULES: Record<string, PostingRule> = {
     let account: string;
     if (p.payType === 'prepay') account = ctx.account('prepayment');
     else if (p.payType === 'tax') account = ctx.account('taxPayable');
-    else if (await ctx.isEngProject(p.projectId)) account = ctx.account('contractCostOther');
     else {
-      if (!p.accountCode) throw new BizException('finance.payreqSubject');
-      account = p.accountCode;
+      const a = await ctx.expenseAccount(p.projectId, p.accountCode);
+      if (!a) throw new BizException('finance.payreqSubject');
+      account = a;
     }
     const lines = [
       ctx.dr(`支付 ${p.purpose}`.slice(0, 200), account, p.totalAmount, cur, { deptId: p.deptId, projectId: p.projectId, partnerId: p.payeeId }),

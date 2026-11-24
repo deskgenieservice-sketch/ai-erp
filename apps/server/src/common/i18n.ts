@@ -148,6 +148,7 @@ const messages: Dict = {
   'finance.tripNotOwner': { zh: '只能关联报销人本人的出差单', en: 'The linked trip must belong to the claimant' },
   'finance.tripClaimed': { zh: '出差 {trip} 已有报销单 {claim}(一次出差只能报销一次;补充申请的费用请并入这张报销)', en: 'Trip {trip} is already claimed in {claim} (one claim per trip; add supplementary costs to that claim)' },
   'finance.overTripBudget': { zh: '报销金额 {claim} 超过出差 {trip} 已批预算 {budget}(预算构成:{detail}{pending}),不能提交;请先办理补充申请', en: 'Claim {claim} exceeds the approved budget {budget} of trip {trip} ({detail}{pending}); file a supplementary request first' },
+  'finance.accountNeedsProject': { zh: '{row}科目 {code} {name} 须选择项目(该科目按项目核算)', en: '{row}Account {code} {name} requires a project' },
   'finance.allocRequired': { zh: '请填写费用摊销(项目 / 核算科目 / 金额)', en: 'Fill in the cost allocation (project / account / amount)' },
   'finance.allocAmount': { zh: '费用摊销第 {row} 行金额须大于 0', en: 'Allocation row {row}: amount must be greater than 0' },
   'finance.allocProject': { zh: '费用摊销第 {row} 行的项目不存在', en: 'Allocation row {row}: project not found' },

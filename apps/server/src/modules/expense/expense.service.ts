@@ -4,6 +4,7 @@ import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { AuthUser, hasPerm } from '../../common/auth';
 import { BizException } from '../../common/http';
+import { assertAccountProject } from '../finance/reimburse-account';
 import { Db, PrismaService } from '../../common/prisma';
 import { AuditService, NumberingService } from '../../core/core.module';
 import { DataScopeService } from '../../core/datascope';
@@ -243,6 +244,8 @@ export class ExpenseService {
       if (c.createdById !== user.id) throw new BizException('doc.notOwner', 403);
       if (!EDITABLE.includes(c.status)) throw new BizException('doc.notEditable');
       if (!c.lines.length) throw new BizException('doc.noLines');
+      // 科目要求挂项目(如合同履约成本各明细)的行必须选项目,否则凭证审核时会因辅助核算不全退回
+      for (const [i, l] of c.lines.entries()) await assertAccountProject(tx, l.accountCode, l.projectId, i + 1);
       // 重复报销:同一发票号在本单出现多次,或已在其他审批中 / 已审批的报销单使用
       const seen = new Set<string>();
       for (const l of c.lines) {

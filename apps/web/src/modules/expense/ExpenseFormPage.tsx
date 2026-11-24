@@ -315,7 +315,10 @@ export default function ExpenseFormPage() {
     {
       title: t('expense.line.project'), width: 200, dataIndex: 'projectId',
       render: (v, r) => ro ? pickName(md.projects.find((p) => p.id === v))
-        : <CatalogPicker size="small" title={t('catalog.project')} items={projectItems(md)} value={v ?? null} onChange={(x) => patchLine(r.key, { projectId: x })} />,
+        // 科目按项目核算(如合同履约成本各明细)时项目必填:先标红提示,提交时由后端拦截(草稿可不填)
+        : <CatalogPicker size="small" title={t('catalog.project')} items={projectItems(md)} value={v ?? null}
+          status={!v && md.expenseAccounts.find((s) => s.code === r.accountCode)?.auxProject ? 'error' : undefined}
+          onChange={(x) => patchLine(r.key, { projectId: x })} />,
     },
     {
       title: t('expense.line.costDept'), width: 150, dataIndex: 'costDeptId',

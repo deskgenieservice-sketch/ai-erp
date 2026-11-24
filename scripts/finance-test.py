@@ -381,6 +381,31 @@ try:
     dl = next(l for l in ev["lines"] if float(l["debit"]) > 0)
     check("凭证借方直接用报销所选科目,摘要带具体内容", dl["accountCode"] == "6602.04" and "阿布贾工作午餐" in dl["summary"], dl)
 
+    print("②c 合同履约成本可直接报销:须挂项目,按所选明细记账(不再一律转其他直接费)")
+    eng = next(p["id"] for p in ok(call("GET", "/masterdata/projects", T["zhangsan"])) if p["code"] == "PJ20260001")
+    noproj = ok(call("POST", "/expense/claims", T["zhangsan"], {
+        "docDate": TODAY, "deptId": defaults["deptId"], "claimantId": defaults["claimantId"], "attachmentCount": 1, "reason": "工地材料零星采购",
+        "lines": [{"accountCode": "5401.03", "currency": "CNY", "amount": 500, "description": "水泥"}]}))
+    s_, r_ = call("POST", f"/expense/claims/{noproj['id']}/submit", T["zhangsan"], {})
+    check("选合同履约成本-材料费不挂项目 → 提交被拦截", s_ == 400 and "须选择项目" in str(r_.get("message")), r_.get("message"))
+    call("DELETE", f"/expense/claims/{noproj['id']}", T["zhangsan"])
+    mat = ok(call("POST", "/expense/claims", T["zhangsan"], {
+        "docDate": TODAY, "deptId": defaults["deptId"], "claimantId": defaults["claimantId"], "attachmentCount": 1, "reason": "工地材料零星采购",
+        "lines": [{"accountCode": "5401.03", "projectId": eng, "currency": "CNY", "amount": 500, "description": "水泥"}]}))
+    ok(call("POST", f"/expense/claims/{mat['id']}/submit", T["zhangsan"], {}))
+    approve_all("expense_claim", mat["id"], path_prefix="/expense")
+    acc = {}
+    for v in vouchers_of(mat["docNo"]):
+        for k, (dr, cr) in lines_by_account(voucher(v["id"])).items():
+            acc.setdefault(k, [0.0, 0.0]); acc[k][0] += dr; acc[k][1] += cr
+    check("工程项目上选材料费:凭证借 5401.03(不转 5401.02)", acc.get("5401.03", [0])[0] == 500 and "5401.02" not in acc, acc)
+    tc_np = create("travel_claim", "zhangsan", {"currency": "CNY", "tripReason": "人工费摊销测试", "tripType": "domestic", "businessTripId": new_trip(to="约拉"),
+                                                "lines": [line("阿布贾", "约拉", "2026-11-30", "2026-11-30", 300, 0, 0, 0)],
+                                                "allocations": [{"accountCode": "5401.05", "amount": 0}]})
+    s_, r_ = call("POST", f"/biz/travel_claim/{tc_np}/submit", T["zhangsan"], {})
+    check("差旅摊销选合同履约成本-人工费不挂项目 → 提交被拦截", s_ == 400 and "须选择项目" in str(r_.get("message")), r_.get("message"))
+    call("DELETE", f"/biz/travel_claim/{tc_np}", T["zhangsan"])
+
     print("③ 审核与推送(Webhook 模拟财务系统)")
     ok(call("PUT", "/finance/books/" + hq["id"], T["wangwu"], {**{k: hq[k] for k in ["code", "nameZh", "nameEn", "startPeriod"]}, "parentId": None, "externalCode": "KD-HQ", "closedPeriod": None, "isActive": True}))
     ok(call("PUT", "/finance/settings", T["wangwu"], {**orig_settings, "connector": "webhook", "webhookUrl": WEBHOOK}))

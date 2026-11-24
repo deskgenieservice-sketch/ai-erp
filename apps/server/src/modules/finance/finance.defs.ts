@@ -15,6 +15,7 @@ import { payeeCardFields, payeeCardHeader } from '../docengine/payee-card';
 import { assetChangePush } from './asset-change.defs';
 import { DEFAULT_ACCOUNT_KEYS } from './posting';
 import { checkClaimTrip, rootTripId } from './trip-matter';
+import { assertAccountProject } from './reimburse-account';
 
 /** 费用摊销:报销金额按项目 / 核算科目归集;合计须等于报销合计(只有一行时自动等于) */
 const ALLOC_SECTION = { key: 'alloc', titleZh: '费用摊销', titleEn: 'Cost Allocation', afterLines: true };
@@ -33,6 +34,7 @@ async function checkAllocations(db: Prisma.TransactionClient, d: DocRecord) {
   let sum = new Prisma.Decimal(0);
   for (const [i, r] of rows.entries()) {
     await checkExpenseAccount(db, r.accountCode, 'finance.travelSubject');
+    await assertAccountProject(db, r.accountCode, r.projectId, i + 1);
     if (!(Number(r.amount) > 0)) throw new BizException('finance.allocAmount', 400, { row: i + 1 });
     if (r.projectId && !(await db.project.findUnique({ where: { id: r.projectId }, select: { id: true } }))) throw new BizException('finance.allocProject', 400, { row: i + 1 });
     sum = sum.add(new Prisma.Decimal(r.amount).toDecimalPlaces(2));
@@ -242,7 +244,10 @@ export const paymentRequest: DocDef = {
   title: (d) => `支付 ${PAY_TYPES.find((t) => t.value === d.payType)?.labelZh ?? ''} ${String(d.purpose).slice(0, 30)}`,
   validate: async (db, d) => {
     await checkPayBank(db, d);
-    if (d.payType === 'expense') await checkExpenseAccount(db, d.accountCode, 'finance.payreqSubject');
+    if (d.payType === 'expense') {
+      await checkExpenseAccount(db, d.accountCode, 'finance.payreqSubject');
+      await assertAccountProject(db, d.accountCode as string | null, d.projectId as string | null);
+    }
   },
   conditionFields: [{ key: 'baseAmount', nameZh: '本位币金额', nameEn: 'Base amount' }, { key: 'payType', nameZh: '支付类型', nameEn: 'Payment type' }],
   stages: [PAY_STAGE], attachmentTypes: [...PAY_ATTACHMENTS, ATT.quotation], postOn: 'paid',
