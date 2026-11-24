@@ -119,6 +119,66 @@ export class LlmService {
     return (data.choices?.[0]?.message?.content ?? '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
   }
 
+  /**
+   * 流式对话(OpenAI 兼容 stream:true):每收到一段可见文本就回调 onDelta;signal 中止时(用户点「停止」/断开)立即停止上游请求。
+   * 推理模型的 <think>…</think> 思考段不输出(跨片段也能识别);返回完整可见文本
+   */
+  async chatStream(messages: ChatMessage[], onDelta: (text: string) => void, signal: AbortSignal): Promise<string> {
+    const c = await this.config();
+    if (!c.baseUrl || !c.model) throw new BizException('ai.notConfigured', 503);
+    let res: Response;
+    try {
+      res = await fetch(`${c.baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(c.apiKey ? { Authorization: `Bearer ${c.apiKey}` } : {}) },
+        body: JSON.stringify({ model: c.model, messages, temperature: c.temperature, stream: true, ...c.extraBody }),
+        signal: AbortSignal.any([signal, AbortSignal.timeout(Number(process.env.AI_TIMEOUT_MS) || 180_000)]),
+      });
+    } catch (e) {
+      if (signal.aborted) return '';
+      throw new BizException('ai.callFailed', 502, { reason: e instanceof Error ? e.message : String(e) });
+    }
+    if (!res.ok || !res.body) {
+      const text = (await res.text().catch(() => '')).slice(0, 300);
+      this.logger.warn(`LLM stream ${res.status}: ${text}`);
+      throw new BizException('ai.callFailed', 502, { reason: `HTTP ${res.status}` });
+    }
+    let raw = '';
+    let sent = 0;
+    let buf = '';
+    // 可见文本 = 去掉思考段;末尾若是半个「<think>」先不发,等下一段再定
+    const visible = () => {
+      const v = raw.replace(/<think>[\s\S]*?(<\/think>|$)/g, '');
+      const tail = v.lastIndexOf('<');
+      return tail >= 0 && '<think>'.startsWith(v.slice(tail)) ? v.slice(0, tail) : v;
+    };
+    const decoder = new TextDecoder();
+    try {
+      for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+        buf += decoder.decode(chunk, { stream: true });
+        let nl: number;
+        while ((nl = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, nl).trim();
+          buf = buf.slice(nl + 1);
+          if (!line.startsWith('data:')) continue;
+          const payload = line.slice(5).trim();
+          if (payload === '[DONE]') continue;
+          try {
+            const d = JSON.parse(payload) as { choices?: { delta?: { content?: string } }[] };
+            raw += d.choices?.[0]?.delta?.content ?? '';
+          } catch { /* 心跳或非 JSON 行 */ }
+        }
+        const v = visible();
+        if (v.length > sent) { onDelta(v.slice(sent)); sent = v.length; }
+      }
+    } catch (e) {
+      if (!signal.aborted) throw new BizException('ai.callFailed', 502, { reason: e instanceof Error ? e.message : String(e) });
+    }
+    const v = raw.replace(/<think>[\s\S]*?(<\/think>|$)/g, '');
+    if (v.length > sent) onDelta(v.slice(sent));
+    return v.trim();
+  }
+
   /** 让模型输出 JSON 并稳健解析(容忍 ```json 包裹) */
   async chatJson<T>(messages: ChatMessage[], opts: { json?: boolean } = {}): Promise<T> {
     // 带图片的请求部分本地模型不支持 response_format,可关掉(提示词里仍要求只输出 JSON)

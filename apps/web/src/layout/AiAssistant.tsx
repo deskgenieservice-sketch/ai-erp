@@ -1,18 +1,27 @@
 // 全局 AI 助手:屏幕右侧悬浮按钮调用 openAiAssistant() 打开侧边抽屉。
 // 跟随当前页面:顶部显示正在看的单据;单据在编辑时可上传照片 / 扫描件 / 文档或粘贴文字,由 AI 识别后填入当前表单,
 // 填完提醒还缺的必填项(表单上标红,人工补充);对话时把当前单据内容一并告诉 AI,回答对应这张单据。
-import { ClearOutlined, FileSearchOutlined, RightOutlined, RobotOutlined, SendOutlined, UploadOutlined } from '@ant-design/icons';
-import { Alert, Button, Card, Drawer, Input, Space, Spin, Tooltip, Typography, Upload } from 'antd';
-import { useEffect, useRef, useState } from 'react';
+// 问答走流式(/ai/chat/stream):边生成边显示,新字由浅到深显现;生成中发送键变「停止」,点了立即断开、模型随之停止。
+import { CheckOutlined, ClearOutlined, CopyOutlined, FileSearchOutlined, RightOutlined, RobotOutlined, SendOutlined, UploadOutlined } from '@ant-design/icons';
+import { Alert, Button, Card, Drawer, Input, Space, Tooltip, Typography, Upload } from 'antd';
+import { memo, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMobile } from '../utils/useMobile';
 import { useLocation, useNavigate } from 'react-router';
-import { api, ApiError } from '../api/client';
+import { api, ApiError, apiStream } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
+import { Markdown } from '../components/Markdown';
 import { usePageCtx } from './pageContext';
 import type { FillReport } from './pageContext';
 
-interface Msg { role: 'user' | 'assistant'; content: string }
+interface Msg {
+  role: 'user' | 'assistant';
+  content: string;
+  /** 正在流式生成 */
+  streaming?: boolean;
+  /** 用户点了「停止」 */
+  stopped?: boolean;
+}
 
 // 模块级订阅:组件挂载时注册 setOpen,外部(图标栏按钮)调用 openAiAssistant() 即打开抽屉
 let openHandler: (() => void) | null = null;
@@ -38,7 +47,10 @@ export function AiAssistant() {
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [configured, setConfigured] = useState<boolean | null>(null);
-  const endRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  // 每次提问一个编号:点「停止」或开始新的一问后,旧请求回来的结果一律丢弃
+  const runRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
   const ctx = usePageCtx();
   const navigate = useNavigate();
   const { me } = useAuth();
@@ -99,14 +111,38 @@ export function AiAssistant() {
     }
   }, [open, configured]);
 
-  useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [msgs, busy]);
+  // 跟随到底部:只在用户本来就看着底部时跟随,往上翻看历史时不强拉回来
+  const stick = useRef(true);
+  const onScroll = () => {
+    const el = listRef.current;
+    if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+  };
+  useEffect(() => {
+    const el = listRef.current;
+    if (el && stick.current) el.scrollTop = el.scrollHeight;
+  }, [msgs, busy]);
+
+  /** 停止本次问答:断开流式连接(服务端随之中止模型),已生成的内容保留并标「已停止」 */
+  const stop = () => {
+    runRef.current++;
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setBusy(false);
+    setMsgs((m) => {
+      const last = m[m.length - 1];
+      if (last?.role === 'assistant' && last.streaming) return [...m.slice(0, -1), { ...last, streaming: false, stopped: true }];
+      return [...m, { role: 'assistant', content: '', stopped: true }];
+    });
+  };
 
   const send = async () => {
     const text = input.trim();
     if (!text || busy) return;
     const next: Msg[] = [...msgs, { role: 'user', content: text }];
+    stick.current = true;
     setMsgs(next);
     setInput('');
+    const run = ++runRef.current;
     // 对话式填报:在可填写的单据上,说「帮我填」或给出具体内容就直接填进表单;
     // 填完追问还缺的项,之后的回答(只要不是提问)继续填,直到必填项齐全
     const inSession = !!fillSession && fillSession.title === ctx?.title;
@@ -126,26 +162,55 @@ export function AiAssistant() {
         // 明确说要改(改成 / 换成 / 不是 / 错了 / 更正)才覆盖已填内容,否则补充回答只填空着的项
         const correcting = /改成|改为|换成|不是|错了|填错|更正|修改/.test(text);
         const r = await ctx.autoFill(files, `${text}${extra ? `\n${extra}` : ''}${hint}`, { onlyEmpty: inSession && !correcting });
+        // ponytail: 填表识别接口不支持中途中断;点了「停止」只是丢弃结果(表单可能已被填入,用户可撤销修改)
+        if (run !== runRef.current) return;
         setFiles([]);
         setNote('');
         setMsgs([...next, { role: 'assistant', content: fillReply(r) }]);
         setFillSession(r.missing.length || r.ambiguous.length ? { title: ctx.title, missing: [...r.missing, ...r.ambiguous.map((a) => a.label)], said: [...said, text].slice(-10) } : null);
       } catch (e) {
-        setMsgs([...next, { role: 'assistant', content: `⚠️ ${(e as ApiError).message}` }]);
+        if (run === runRef.current) setMsgs([...next, { role: 'assistant', content: `⚠️ ${(e as ApiError).message}` }]);
       } finally {
-        setBusy(false);
+        if (run === runRef.current) setBusy(false);
       }
       return;
     }
+
+    // 问答:流式输出。增量先攒着,每帧最多刷新一次界面(连续到达的小片段合并渲染,动画更顺)
+    const ac = new AbortController();
+    abortRef.current = ac;
     setBusy(true);
+    setMsgs([...next, { role: 'assistant', content: '', streaming: true }]);
+    let acc = '';
+    let frame = 0;
+    const flush = () => {
+      frame = 0;
+      if (run !== runRef.current) return;
+      setMsgs((m) => {
+        const last = m[m.length - 1];
+        return last?.streaming ? [...m.slice(0, -1), { ...last, content: acc }] : m;
+      });
+    };
     try {
-      // 只带最近 20 条,控制上下文长度
-      const { reply } = await api<{ reply: string }>('/ai/chat', { body: { messages: next.slice(-20), page: loc.pathname, context: ctx?.summary?.() } });
-      setMsgs([...next, { role: 'assistant', content: reply }]);
+      // 只带最近 20 条有内容的消息,控制上下文长度
+      const history = next.filter((m) => m.content.trim()).slice(-20).map(({ role, content }) => ({ role, content }));
+      await apiStream('/ai/chat/stream', { messages: history, page: loc.pathname, context: ctx?.summary?.() }, (e) => {
+        if (typeof e.delta === 'string') acc += e.delta;
+        else if (typeof e.error === 'string') acc += `${acc ? '\n\n' : ''}⚠️ ${e.error}`;
+        if (!frame) frame = requestAnimationFrame(flush);
+      }, ac.signal);
     } catch (e) {
-      setMsgs([...next, { role: 'assistant', content: `⚠️ ${(e as ApiError).message}` }]);
+      acc += `${acc ? '\n\n' : ''}⚠️ ${(e as ApiError).message}`;
     } finally {
-      setBusy(false);
+      cancelAnimationFrame(frame);
+      if (run === runRef.current) {
+        abortRef.current = null;
+        setBusy(false);
+        setMsgs((m) => {
+          const last = m[m.length - 1];
+          return last?.streaming ? [...m.slice(0, -1), { role: 'assistant', content: acc }] : m;
+        });
+      }
     }
   };
 
@@ -157,10 +222,10 @@ export function AiAssistant() {
         onClose={() => setOpen(false)}
         size={420}
         mask={false}
-        extra={<Tooltip title={t('ai.clear')}><Button type="text" icon={<ClearOutlined />} onClick={() => setMsgs([])} /></Tooltip>}
+        extra={<Tooltip title={t('ai.clear')}><Button type="text" icon={<ClearOutlined />} aria-label={t('ai.clear')} onClick={() => { if (busy) stop(); setMsgs([]); }} /></Tooltip>}
         styles={{ body: { display: 'flex', flexDirection: 'column', padding: 0 } }}
       >
-        <div className="flex-1 overflow-auto p-4" style={{ background: '#f7f8fa' }}>
+        <div ref={listRef} onScroll={onScroll} className="flex-1 overflow-auto p-4" style={{ background: '#f7f8fa' }}>
           {configured === false && (
             <Alert type="warning" showIcon title={t('ai.notConfigured')} className="mb-3"
               action={me?.permissions?.some((p) => p === '*' || p === 'system:ai') ? <Button size="small" onClick={() => navigate('/admin/ai')}>{t('aia.configure')}</Button> : undefined} />
@@ -189,12 +254,12 @@ export function AiAssistant() {
               </Space>
             ))}
           </Card>
-          <Bubble role="assistant" content={t('ai.welcome')} />
-          {msgs.map((m, i) => <Bubble key={i} role={m.role} content={m.content} />)}
-          {busy && <div className="text-gray-400 text-sm"><Spin size="small" /> {t('ai.thinking')}</div>}
-          <div ref={endRef} />
+          <Bubble role="assistant" content={t('ai.welcome')} noActions />
+          {msgs.map((m, i) => <Bubble key={i} {...m} />)}
+          {/* 填表识别(非流式)进行中的等待提示;问答的等待提示在流式气泡里 */}
+          {busy && !msgs[msgs.length - 1]?.streaming && <Thinking />}
         </div>
-        <div className="p-3 border-t border-gray-200 flex gap-2">
+        <div className="p-3 border-t border-gray-200 flex gap-2 items-end">
           <Input.TextArea
             value={input}
             onChange={(e) => setInput(e.target.value)}
@@ -203,7 +268,13 @@ export function AiAssistant() {
             onPressEnter={(e) => { if (!e.shiftKey) { e.preventDefault(); void send(); } }}
             maxLength={4000}
           />
-          <Button type="primary" icon={<SendOutlined />} onClick={send} loading={busy} aria-label={t('ai.send')} />
+          {busy
+            ? (
+              <Tooltip title={t('ai.stop')}>
+                <button type="button" className="erp-ai-stop" onClick={stop} aria-label={t('ai.stop')}><span /></button>
+              </Tooltip>
+            )
+            : <Button type="primary" icon={<SendOutlined />} onClick={send} disabled={!input.trim()} aria-label={t('ai.send')} />}
         </div>
       </Drawer>
       {/* 左边缘收起把手:把助手收到右侧不挡页面,对话保留;右侧「AI助手」按钮再呼出 */}
@@ -226,19 +297,54 @@ export function AiAssistant() {
   );
 }
 
-function Bubble({ role, content }: Msg) {
-  const mine = role === 'user';
+/** 生成中 / 中途停止时,补齐没闭合的加粗与行内代码标记,避免露出原始的 ** 和 ` */
+const balanceMd = (s: string) => {
+  let out = s;
+  if (((out.match(/\*\*/g) ?? []).length) % 2) out += '**';
+  if (((out.replace(/```/g, '').match(/`/g) ?? []).length) % 2) out += '`';
+  return out;
+};
+
+/** 等待首字:三个跳动的点 */
+function Thinking() {
+  const { t } = useTranslation();
   return (
-    <div className={`flex mb-3 ${mine ? 'justify-end' : 'justify-start'}`}>
-      <div
-        style={{
-          maxWidth: '85%', padding: '8px 12px', borderRadius: 8, whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontSize: 13,
-          background: mine ? 'var(--erp-primary)' : '#fff', color: mine ? '#fff' : '#333',
-          boxShadow: mine ? 'none' : '0 1px 2px rgba(0,0,0,.06)',
-        }}
-      >
-        {content}
-      </div>
+    <div className="flex mb-3 justify-start" role="status" aria-label={t('ai.thinking')}>
+      <div className="erp-ai-bubble erp-ai-thinking"><i /><i /><i /></div>
     </div>
   );
 }
+
+/** 对话气泡:我说的原样显示;AI 的按 Markdown 排版,生成中新字由浅到深显现,结束后可复制 */
+const Bubble = memo(function Bubble({ role, content, streaming, stopped, noActions }: Msg & { noActions?: boolean }) {
+  const { t } = useTranslation();
+  const [copied, setCopied] = useState(false);
+  if (role === 'user') {
+    return (
+      <div className="flex mb-3 justify-end erp-ai-in">
+        <div className="erp-ai-bubble erp-ai-mine">{content}</div>
+      </div>
+    );
+  }
+  if (streaming && !content) return <Thinking />;
+  const copy = () => {
+    void navigator.clipboard?.writeText(content).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 1500); }).catch(() => {});
+  };
+  return (
+    <div className="flex mb-3 justify-start erp-ai-in">
+      <div className="erp-ai-bubble">
+        {content && <Markdown streaming={streaming}>{streaming || stopped ? balanceMd(content) : content}</Markdown>}
+        {!noActions && (stopped || (!streaming && content)) && (
+          <div className="erp-ai-meta">
+            {stopped && <span className="erp-ai-stopped">{t('ai.stopped')}</span>}
+            {!streaming && content && (
+              <button type="button" className="erp-ai-copy" onClick={copy} aria-label={t('ai.copy')}>
+                {copied ? <CheckOutlined /> : <CopyOutlined />} {copied ? t('ai.copied') : t('ai.copy')}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+});

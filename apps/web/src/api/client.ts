@@ -63,6 +63,52 @@ export async function api<T = unknown>(
   return json.data;
 }
 
+/**
+ * 流式接口(服务端 SSE:每条 data: {json}):逐条回调 onEvent。signal 中止即断开连接(服务端随之停止)。
+ * 流开始前的错误(未登录、参数校验)仍按普通接口的 JSON 返回,抛 ApiError
+ */
+export async function apiStream(path: string, body: unknown, onEvent: (e: Record<string, unknown>) => void, signal: AbortSignal): Promise<void> {
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, {
+      method: 'POST', signal,
+      headers: { 'Content-Type': 'application/json', 'Accept-Language': i18n.language, Accept: 'text/event-stream', ...authHeaders(tokenStore.get()) },
+      body: JSON.stringify(body),
+    });
+  } catch (e) {
+    if (signal.aborted) return;
+    throw new ApiError(i18n.t('common.networkError'), 0, e);
+  }
+  if (!res.ok || !res.body || !res.headers.get('content-type')?.includes('text/event-stream')) {
+    const json = (await res.json().catch(() => null)) as { code: number; message: string } | null;
+    if (res.status === 401) {
+      tokenStore.clear();
+      if (!location.pathname.startsWith('/login')) location.href = `/login?redirect=${encodeURIComponent(location.pathname + location.search)}`;
+    }
+    throw new ApiError(json?.message ?? `HTTP ${res.status}`, json?.code ?? res.status);
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = '';
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      let cut: number;
+      while ((cut = buf.indexOf('\n\n')) >= 0) {
+        const line = buf.slice(0, cut).trim();
+        buf = buf.slice(cut + 2);
+        if (line.startsWith('data:')) {
+          try { onEvent(JSON.parse(line.slice(5)) as Record<string, unknown>); } catch { /* 非 JSON 行忽略 */ }
+        }
+      }
+    }
+  } catch (e) {
+    if (!signal.aborted) throw new ApiError(i18n.t('common.networkError'), 0, e);
+  }
+}
+
 export interface Paged<T> {
   total: number;
   items: T[];

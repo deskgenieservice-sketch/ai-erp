@@ -104,7 +104,7 @@ check("条件值作为参数绑定,恶意字符串只是查不到", r["rows"][0]
 check("文本字段不能求和", run("admin", {"dataset": "sales_contract", "metrics": [{"field": "contractNo", "agg": "sum"}]})[0] == 400)
 check("引用字段不支持大小比较", run("admin", {"dataset": "sales_contract", "metrics": [{"field": "*", "agg": "count"}], "filters": [{"field": "customerId", "op": "gt", "value": 1}]})[0] == 400)
 check("日期条件格式校验", run("admin", {"dataset": "sales_contract", "metrics": [{"field": "*", "agg": "count"}], "filters": [{"field": "docDate", "op": "gte", "value": "yesterday"}]})[0] == 400)
-check("最多返回 200 行", run("admin", {"dataset": "sales_contract", "metrics": [{"field": "*", "agg": "count"}], "limit": 500})[0] == 400)
+check("最多返回 500 行(数据查询明细台账需要)", run("admin", {"dataset": "sales_contract", "metrics": [{"field": "*", "agg": "count"}], "limit": 501})[0] == 400)
 r = ok(run("admin", {"dataset": "sales_contract", "metrics": [{"field": "*", "agg": "count"}], "filters": [{"field": "customerId", "op": "contains", "value": "FCT"}]}))
 check("引用字段按名称筛选(客户名含 FCT)", r["rows"][0]["m0"] > 0, r["rows"])
 

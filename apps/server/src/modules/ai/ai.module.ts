@@ -4,11 +4,12 @@
 //  - 报销智能填单、审批助手、中英互译
 // 权限边界:AI 只能读到当前用户有权看到的数据(审批助手先校验单据查看权,知识库按可见范围过滤)
 // ============================================================
-import { Body, Controller, Get, Headers, Module, Post, Put, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Module, Post, Put, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import type { Response } from 'express';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, hasPerm, RequirePerm } from '../../common/auth';
-import { langFromHeader } from '../../common/i18n';
+import { langFromHeader, t } from '../../common/i18n';
 import { BizException, ZodPipe } from '../../common/http';
 import { PrismaService } from '../../common/prisma';
 import { DocAccessService } from '../../core/doc-access';
@@ -105,23 +106,57 @@ class AiController {
   /** 通用助手:带用户/页面/语言上下文,并自动检索知识库(有权限才检索) */
   @Post('chat')
   async chat(@CurrentUser() u: AuthUser, @Headers('accept-language') al: string, @Body(new ZodPipe(chatSchema)) dto: z.infer<typeof chatSchema>) {
+    const { system, useful } = await this.chatPrompt(u, al, dto);
+    const reply = await this.llm.chat([{ role: 'system', content: system }, ...dto.messages]);
+    return { reply, sources: useful };
+  }
+
+  /**
+   * 流式对话(SSE):逐段推送 data: {"delta":"…"},结束推 {"done":true},出错推 {"error":"…"}。
+   * 浏览器断开(用户点「停止」)即中止模型调用,不再占用模型
+   */
+  @Post('chat/stream')
+  async chatStream(
+    @CurrentUser() u: AuthUser, @Headers('accept-language') al: string, @Body(new ZodPipe(chatSchema)) dto: z.infer<typeof chatSchema>,
+    @Res() res: Response,
+  ) {
+    const abort = new AbortController();
+    // 只认响应流的关闭:请求体读完后 req 也会触发 close,不能用它判断用户中止
+    res.on('close', () => abort.abort());
+    res.set({ 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+    res.flushHeaders();
+    const send = (obj: object) => { if (!res.writableEnded) res.write(`data: ${JSON.stringify(obj)}\n\n`); };
+    try {
+      const { system } = await this.chatPrompt(u, al, dto);
+      await this.llm.chatStream([{ role: 'system', content: system }, ...dto.messages], (delta) => send({ delta }), abort.signal);
+      send({ done: true });
+    } catch (e) {
+      send({ error: e instanceof BizException ? t(e.key, langFromHeader(al), e.params) : t('ai.callFailed', langFromHeader(al), { reason: 'stream' }) });
+    } finally {
+      if (!res.writableEnded) res.end();
+    }
+  }
+
+  /** 对话的系统提示:用户 / 页面 / 语言上下文 + 当前单据 + 知识库检索(有权限才检索) */
+  private async chatPrompt(u: AuthUser, al: string, dto: z.infer<typeof chatSchema>) {
     const lang = langFromHeader(al);
     const question = dto.messages[dto.messages.length - 1].content;
     const sources = hasPerm(u, 'kb:view') ? await this.kb.retrieve(u, question, 4) : [];
     // 关键词兜底时分数偏低的结果不给模型,避免答非所问
     const useful = sources.filter((s) => s.score >= 0.15);
     const system = [
-      '你是企业内部 ERP 系统(工程 + 贸易行业)的 AI 助手,熟悉报销、合同、采购、工程计量、国际贸易、外汇与报关业务。',
+      // 不写死行业:系统可用于多领域集团或单一行业企业,具体业务以当前页面和知识库为准
+      '你是企业内部 ERP 系统的 AI 助手,熟悉组织与权限、审批流程、报销、合同、采购、库存、项目、财务与税务等业务。',
       `当前用户:${u.nameZh}(${u.nameEn});当前页面:${dto.page ?? '-'};今天:${bizToday()}。`,
       lang === 'en-US' ? 'Always answer in English.' : '请用简体中文回答。',
       '回答简洁、可执行;涉及公司制度或数据时,如无依据要明确说明"系统中暂无该信息",不要编造。',
+      '用 Markdown 排版:分点用列表,关键词加粗,步骤多时用小标题;段落短,不要堆长段。',
       ...(dto.context ? ['用户当前打开的页面内容如下,回答要结合这张单据(如还缺哪些字段、怎么填、下一步做什么):', dto.context] : []),
       ...(useful.length
         ? ['以下是从知识库检索到的资料,优先依据资料回答,并在引用处标注 [编号]:', ...useful.map((s) => `[${s.n}] ${s.heading}\n${s.snippet}`)]
         : []),
     ].join('\n');
-    const reply = await this.llm.chat([{ role: 'system', content: system }, ...dto.messages]);
-    return { reply, sources: useful };
+    return { system, useful };
   }
 
   /** 报销智能填单:一段口语/行程/发票文字 → 费用明细行 */
