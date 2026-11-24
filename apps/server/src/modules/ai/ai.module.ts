@@ -23,7 +23,7 @@ import { formatReviewComment, resultInputSchema, reviewContract } from './contra
 import { suggestHs } from './hs-suggest';
 import { INVOICE_MAX, recognizeInvoice } from './invoice';
 import { seal } from './secret-box';
-import { LlmService } from './llm.service';
+import { ChatMessage, LlmService } from './llm.service';
 import { AiAssistController } from './ai-assist';
 import { AiFillService } from './ai-fill';
 import { bizToday } from '../../core/biz-date';
@@ -120,21 +120,10 @@ class AiController {
     @CurrentUser() u: AuthUser, @Headers('accept-language') al: string, @Body(new ZodPipe(chatSchema)) dto: z.infer<typeof chatSchema>,
     @Res() res: Response,
   ) {
-    const abort = new AbortController();
-    // 只认响应流的关闭:请求体读完后 req 也会触发 close,不能用它判断用户中止
-    res.on('close', () => abort.abort());
-    res.set({ 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
-    res.flushHeaders();
-    const send = (obj: object) => { if (!res.writableEnded) res.write(`data: ${JSON.stringify(obj)}\n\n`); };
-    try {
+    await this.sse(res, al, async (send, signal) => {
       const { system } = await this.chatPrompt(u, al, dto);
-      await this.llm.chatStream([{ role: 'system', content: system }, ...dto.messages], (delta) => send({ delta }), abort.signal);
-      send({ done: true });
-    } catch (e) {
-      send({ error: e instanceof BizException ? t(e.key, langFromHeader(al), e.params) : t('ai.callFailed', langFromHeader(al), { reason: 'stream' }) });
-    } finally {
-      if (!res.writableEnded) res.end();
-    }
+      await this.llm.chatStream([{ role: 'system', content: system }, ...dto.messages], (delta) => send({ delta }), signal);
+    });
   }
 
   /** 对话的系统提示:用户 / 页面 / 语言上下文 + 当前单据 + 知识库检索(有权限才检索) */
@@ -206,24 +195,98 @@ class AiController {
     return recognizeInvoice(this.llm, this.prisma, file);
   }
 
-  /** 审批助手:摘要 + 风险提示 + 建议 */
+  /** 审批助手:摘要 + 风险点 + 建议(一次返回) */
   @Post('review')
   async review(@CurrentUser() u: AuthUser, @Headers('accept-language') al: string, @Body(new ZodPipe(reviewSchema)) dto: z.infer<typeof reviewSchema>) {
+    const messages = await this.reviewPrompt(u, al, dto);
+    return { reply: await this.llm.chat(messages, { temperature: 0.2 }) };
+  }
+
+  /** 审批助手(流式,可停止):协议同 chat/stream */
+  @Post('review/stream')
+  async reviewStream(@CurrentUser() u: AuthUser, @Headers('accept-language') al: string, @Body(new ZodPipe(reviewSchema)) dto: z.infer<typeof reviewSchema>, @Res() res: Response) {
+    await this.sse(res, al, async (send, signal) => {
+      const messages = await this.reviewPrompt(u, al, dto);
+      await this.llm.chatStream(messages, (delta) => send({ delta }), signal);
+    });
+  }
+
+  /**
+   * 审核提示:单据内容 + 系统里已有的事实(今天、实际附件与缺的必传分类、前面各级审批意见、知识库制度)。
+   * 规则类判断(超标准、重复报销、超预算)以系统校验为准,模型只做归纳和提醒,不臆测汇率、地理等它不知道的事
+   */
+  private async reviewPrompt(u: AuthUser, al: string, dto: z.infer<typeof reviewSchema>): Promise<ChatMessage[]> {
     const lang = langFromHeader(al);
     await this.access.assertCanView(u, dto.docType, dto.docId);
     const dt = this.registry.docType(dto.docType);
     if (!dt?.describeForAi) throw new BizException('common.notFound', 404);
     const doc = await dt.describeForAi(dto.docId, lang);
-    const reply = await this.llm.chat([
-      {
-        role: 'system',
-        content: (lang === 'en-US'
-          ? 'You are an approval assistant for an engineering & trading company. Given a document, output in Markdown: 1) one-line summary 2) risk points (amount anomalies, missing attachments, vague reason, date issues, duplicated lines) 3) suggestion: approve / ask for more info / reject, with reason. Be concise.'
-          : '你是工程与贸易企业的审批助手。根据单据内容用 Markdown 输出:1) 一句话摘要 2) 风险点(金额异常、附件不足、事由不清、日期异常、明细重复等)3) 建议:同意/补充材料/驳回,并给理由。简洁。'),
-      },
-      { role: 'user', content: doc },
-    ]);
-    return { reply };
+    if (!doc) throw new BizException('common.notFound', 404);
+
+    // 实际上传的附件(按分类)与提交时必传但缺的分类
+    const files = await this.prisma.attachment.findMany({ where: { docType: dto.docType, docId: dto.docId }, select: { category: true, fileName: true } });
+    let types: { key: string; labelZh: string; requiredOnSubmit?: boolean }[] = [];
+    try { types = this.engine.attachmentTypesOf(this.engine.def(dto.docType)); } catch { /* 非引擎单据(如通用报销单)没有分类定义 */ }
+    const label = (k: string | null) => (k ? types.find((x) => x.key === k)?.labelZh ?? k : '其他附件');
+    const byCat = new Map<string, string[]>();
+    for (const f of files) byCat.set(label(f.category), [...(byCat.get(label(f.category)) ?? []), f.fileName]);
+    const missingTypes = types.filter((x) => x.requiredOnSubmit && !files.some((f) => f.category === x.key)).map((x) => x.labelZh);
+    const attachText = files.length
+      ? [...byCat].map(([k, v]) => `${k}:${v.length} 个(${v.slice(0, 5).join('、')}${v.length > 5 ? '…' : ''})`).join(';')
+      : '系统中未上传任何附件文件';
+
+    // 前面各级的处理记录
+    const inst = await this.prisma.wfInstance.findFirst({
+      where: { docType: dto.docType, docId: dto.docId }, orderBy: { createdAt: 'desc' },
+      include: { tasks: { where: { actedAt: { not: null } }, orderBy: { actedAt: 'asc' } } },
+    });
+    const actors = inst ? await this.prisma.user.findMany({ where: { id: { in: inst.tasks.map((x) => x.assigneeId) } }, select: { id: true, nameZh: true } }) : [];
+    const ACT: Record<string, string> = { approved: '同意', rejected: '驳回', returned: '退回重办', transferred: '转办' };
+    const history = inst?.tasks.length
+      ? inst.tasks.map((x) => `${x.stepNameZh} ${actors.find((a) => a.id === x.assigneeId)?.nameZh ?? ''}:${ACT[x.status] ?? x.status}${x.comment ? `(${x.comment.slice(0, 80)})` : ''}`).join(';')
+      : '暂无(当前是第一个处理环节)';
+
+    // 公司制度:按单据类型检索知识库(有知识库查看权限才检索)
+    const policy = hasPerm(u, 'kb:view')
+      ? (await this.kb.retrieve(u, `${dt.nameZh} 审批 标准 制度 规定`, 3)).filter((s) => s.score >= 0.2)
+      : [];
+
+    const facts = [
+      `今天:${bizToday()}`,
+      `实际附件:${attachText}`,
+      ...(missingTypes.length ? [`按单据要求提交时必传但没有上传的附件分类:${missingTypes.join('、')}`] : []),
+      `前面的处理记录:${history}`,
+      ...(policy.length ? ['相关制度(知识库):', ...policy.map((s) => `[${s.n}] ${s.heading}\n${s.snippet}`)] : []),
+    ].join('\n');
+
+    const system = lang === 'en-US'
+      ? 'You are the approval assistant built into "AI Agent ERP". Review the document using ONLY the facts provided. Output Markdown: '
+        + '**Summary** (one line); **Points to check** (bullets, most important first; say "none found" if none); **Suggestion**: approve / request more info / reject, with one-line reason. '
+        + 'Rules: exchange rates come from the system rate table — do not question them; "domestic" means within the company\'s operating country — do not infer from city names; '
+        + 'base attachment judgement on the actual uploaded files; cite policy [n] when used; mark uncertain points as "to verify" instead of rejecting; do not invent facts. Keep it under 200 words.'
+      : '你是「AI 智能体 ERP」内置的审批助手。只依据下面给出的单据内容和系统事实审核,用 Markdown 输出:'
+        + '**摘要**(一句话);**需关注**(分点,按重要程度排序,没有就写「未发现明显问题」);**建议**:同意 / 补充材料 / 驳回,附一句理由。'
+        + '规则:汇率取自系统汇率表,不要质疑;「境内/国内」指公司经营所在国境内,不要凭城市名判断;附件是否齐全以「实际附件」为准;'
+        + '引用制度时标注 [编号];拿不准的写「需核实」而不是直接建议驳回;不要编造信息。总字数控制在 200 字以内。';
+    return [{ role: 'system', content: system }, { role: 'user', content: `${doc}\n\n【系统事实】\n${facts}` }];
+  }
+
+  /** SSE 输出:data: {"delta"} … {"done"},出错 {"error"};响应流关闭即中止(用户点「停止」) */
+  private async sse(res: Response, al: string, run: (send: (o: object) => void, signal: AbortSignal) => Promise<void>) {
+    const abort = new AbortController();
+    // 只认响应流的关闭:请求体读完后 req 也会触发 close,不能用它判断用户中止
+    res.on('close', () => abort.abort());
+    res.set({ 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+    res.flushHeaders();
+    const send = (obj: object) => { if (!res.writableEnded) res.write(`data: ${JSON.stringify(obj)}\n\n`); };
+    try {
+      await run(send, abort.signal);
+      send({ done: true });
+    } catch (e) {
+      send({ error: e instanceof BizException ? t(e.key, langFromHeader(al), e.params) : t('ai.callFailed', langFromHeader(al), { reason: 'stream' }) });
+    } finally {
+      if (!res.writableEnded) res.end();
+    }
   }
 
   /** 合同条款智能审查:单据查看权 + 该单据类型的查看权限;结果不落库 */

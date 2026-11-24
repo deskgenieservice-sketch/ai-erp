@@ -62,13 +62,14 @@ export function AiAssistant() {
   /** 把填写结果写成一段对话:填了什么 → 要你选的 → 还缺的(追问) */
   const fillReply = (r: FillReport) => {
     const parts: string[] = [];
+    const plain = r.highlighted === false;
     parts.push(r.filled.length || r.lines
-      ? t('aia.cfFilled', { list: [...r.filled, ...(r.lines ? [t('aia.cfLines', { n: r.lines })] : [])].join('\n· ') })
+      ? t(plain ? 'aia.cfFilledPlain' : 'aia.cfFilled', { list: [...r.filled, ...(r.lines ? [t('aia.cfLines', { n: r.lines })] : [])].join('\n· ') })
       : t('aia.cfNothing'));
     for (const a of r.ambiguous) parts.push(t('aia.cfAmbiguous', { label: a.label, options: a.options.join(' / ') }));
     if (r.skipped.length) parts.push(t('aia.cfSkipped', { fields: r.skipped.join('、') }));
     if (r.warnings.length) parts.push(r.warnings.join('\n'));
-    parts.push(r.missing.length ? t('aia.cfAsk', { fields: r.missing.join('、') }) : r.ambiguous.length ? '' : t('aia.cfDone'));
+    parts.push(r.missing.length ? t('aia.cfAsk', { fields: r.missing.join('、') }) : r.ambiguous.length ? '' : t(plain ? 'aia.cfDonePlain' : 'aia.cfDone'));
     return parts.filter(Boolean).join('\n\n');
   };
   // 窄屏(手机)助手占满全宽,没有左边缘可挂把手

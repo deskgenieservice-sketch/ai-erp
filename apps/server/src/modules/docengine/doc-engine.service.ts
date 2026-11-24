@@ -21,7 +21,7 @@ import { DocLinkService } from '../collab/collab.module';
 import { SearchService } from '../search/search.module';
 import { WorkflowService } from '../workflow/workflow.service';
 import { lockRow } from '../../core/row-lock';
-import { AttachmentType, DocDef, DocRecord, StageDef } from './doc-def';
+import { AttachmentType, DocDef, DocRecord, FieldMeta, StageDef } from './doc-def';
 import { DEFAULT_SUMMARY_HINT, FIELD_HINTS, SUMMARY_HINTS } from './doc-hints';
 import { GENERIC_ATTACHMENT_TYPES, GENERIC_STAGES } from './doc-stages';
 import { DocEventService } from '../../core/doc-events';
@@ -785,7 +785,15 @@ export class DocEngineService {
   /** 引用字段 id → 名称(导出、AI 描述用) */
   private async refNames(def: DocDef, rows: Record<string, unknown>[]) {
     const ids = new Set<string>();
-    for (const r of rows) for (const f of [...def.fields, ...(def.lineColumns ?? [])]) if (f.ref && r[f.key]) ids.add(String(r[f.key]));
+    for (const r of rows) {
+      for (const f of [...def.fields, ...(def.lineColumns ?? [])]) {
+        if (f.ref && r[f.key]) ids.add(String(r[f.key]));
+        // 结构化字段(如费用摊销)里的项目 id / 科目编码也一并解析成名称
+        if (f.type === 'json' && Array.isArray(r[f.key])) {
+          for (const row of r[f.key] as Record<string, unknown>[]) for (const v of Object.values(row ?? {})) if (typeof v === 'string' && v) ids.add(v);
+        }
+      }
+    }
     const list = [...ids];
     const [partners, items, projects, warehouses, orgs, users, accounts, banks, taxCodes, positions] = await Promise.all([
       this.prisma.partner.findMany({ where: { id: { in: list } }, select: { id: true, nameZh: true } }),
@@ -885,12 +893,27 @@ export class DocEngineService {
     };
   }
 
+  /** 单据转成给 AI 看的文字:引用显示名称、下拉显示选项名、日期按本地时间、结构化字段逐行展开 */
   private async describe(def: DocDef, id: string) {
     const doc = await this.load(def, id);
     if (!doc) return '';
     const names = await this.refNames(def, [doc, ...(doc.lines ?? [])]);
-    const show = (f: { key: string; labelZh: string; ref?: string }, r: Record<string, unknown>) =>
-      `${f.labelZh}: ${f.ref ? names.get(String(r[f.key])) ?? r[f.key] ?? '-' : r[f.key] ?? '-'}`;
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const fmtDate = (d: Date, withTime: boolean) =>
+      `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}${withTime ? ` ${pad(d.getHours())}:${pad(d.getMinutes())}` : ''}`;
+    const value = (f: FieldMeta, v: unknown): string => {
+      if (v === null || v === undefined || v === '') return '-';
+      if (v instanceof Date) return fmtDate(v, f.type === 'datetime');
+      if (f.type === 'boolean') return v ? '是' : '否';
+      if (f.options) return f.options.find((o) => o.value === v)?.labelZh ?? String(v);
+      if (f.type === 'json') {
+        const rows = Array.isArray(v) ? (v as Record<string, unknown>[]) : [v as Record<string, unknown>];
+        return rows.map((row, i) => `(${i + 1}) ${Object.values(row ?? {}).filter((x) => x !== null && x !== '').map((x) => names.get(String(x)) ?? String(x)).join(' / ')}`).join(';');
+      }
+      if (f.ref) return names.get(String(v)) ?? String(v);
+      return String(v);
+    };
+    const show = (f: FieldMeta, r: Record<string, unknown>) => `${f.labelZh}: ${value(f, r[f.key])}`;
     const header = def.fields.map((f) => show(f, doc)).join('\n');
     const lines = (doc.lines ?? []).map((l) => `#${l.seq} ${(def.lineColumns ?? []).map((c) => show(c, l)).join(' | ')} | 金额: ${l.amount}`).join('\n');
     return `单据: ${def.nameZh} ${doc.docNo}\n日期: ${String(this.serialize(doc).docDate)}\n币种: ${doc.currency} 汇率: ${doc.rate}\n合计: ${doc.totalAmount} (本位币 ${doc.baseAmount})\n${header}\n备注: ${doc.remark ?? '-'}\n明细:\n${lines}`;

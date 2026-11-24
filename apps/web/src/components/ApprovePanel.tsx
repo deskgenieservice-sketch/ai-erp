@@ -1,9 +1,9 @@
 // 审批面板(所有单据通用):同意 / 驳回 / 转办 / AI 审批助手
-import { CheckOutlined, CloseOutlined, RobotOutlined, SwapOutlined, UsergroupAddOutlined } from '@ant-design/icons';
+import { CheckOutlined, CloseOutlined, RobotOutlined, StopOutlined, SwapOutlined, UsergroupAddOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Input, Modal, Radio, Select, Space } from 'antd';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api, ApiError } from '../api/client';
+import { api, ApiError, apiStream } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { useMasterdata, userLabel } from '../utils/masterdata';
 import { Markdown } from './Markdown';
@@ -15,7 +15,7 @@ export function ApprovePanel({ taskId, docType, docId, onDone }: { taskId: strin
   const md = useMasterdata();
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
-  const [review, setReview] = useState<string | null>(null);
+  const [review, setReview] = useState<{ text: string; streaming: boolean; stopped?: boolean } | null>(null);
   const [transferOpen, setTransferOpen] = useState(false);
   const [toUserId, setToUserId] = useState<string>();
   const [signOpen, setSignOpen] = useState(false);
@@ -70,16 +70,43 @@ export function ApprovePanel({ taskId, docType, docId, onDone }: { taskId: strin
     }
   };
 
+  // AI 审核:流式输出,生成中按钮变「停止」;结果里的「建议」可一键填入审批意见
+  const reviewAbort = useRef<AbortController | null>(null);
+  useEffect(() => () => reviewAbort.current?.abort(), []);
   const aiReview = async () => {
-    setBusy('ai');
-    setReview(t('ai.reviewing'));
-    try {
-      setReview((await api<{ reply: string }>('/ai/review', { body: { docType, docId } })).reply);
-    } catch (e) {
-      setReview(`⚠️ ${(e as ApiError).message}`);
-    } finally {
-      setBusy(null);
+    if (reviewAbort.current) {
+      reviewAbort.current.abort();
+      reviewAbort.current = null;
+      setReview((r) => (r ? { ...r, streaming: false, stopped: true } : r));
+      return;
     }
+    const ac = new AbortController();
+    reviewAbort.current = ac;
+    let acc = '';
+    let frame = 0;
+    const flush = () => { frame = 0; if (reviewAbort.current === ac) setReview({ text: acc, streaming: true }); };
+    setReview({ text: '', streaming: true });
+    try {
+      await apiStream('/ai/review/stream', { docType, docId }, (e) => {
+        if (typeof e.delta === 'string') acc += e.delta;
+        else if (typeof e.error === 'string') acc += `${acc ? '\n\n' : ''}⚠️ ${e.error}`;
+        if (!frame) frame = requestAnimationFrame(flush);
+      }, ac.signal);
+    } catch (e) {
+      acc += `${acc ? '\n\n' : ''}⚠️ ${(e as ApiError).message}`;
+    } finally {
+      cancelAnimationFrame(frame);
+      if (reviewAbort.current === ac) {
+        reviewAbort.current = null;
+        setReview({ text: acc, streaming: false });
+      }
+    }
+  };
+  /** 取出「建议」那一段(去掉 Markdown 标记),填进审批意见 */
+  const applySuggestion = () => {
+    const m = review?.text.match(/\*{0,2}(建议|Suggestion)\*{0,2}\s*[:：]?\s*([\s\S]+)$/);
+    const s = (m ? m[2] : review?.text ?? '').replace(/\*\*|__|`|^#+\s*/gm, '').replace(/\s*\n+\s*/g, ' ').trim();
+    if (s) setComment((c) => (c.trim() ? `${c.trim()}\n${s}` : s).slice(0, 500));
   };
 
   return (
@@ -91,9 +118,25 @@ export function ApprovePanel({ taskId, docType, docId, onDone }: { taskId: strin
         <Button danger icon={<CloseOutlined />} loading={busy === 'reject'} onClick={() => act('reject')}>{t('flow.reject')}</Button>
         <Button icon={<SwapOutlined />} onClick={() => setTransferOpen(true)}>{t('biz.transfer')}</Button>
         <Button icon={<UsergroupAddOutlined />} onClick={() => setSignOpen(true)}>{t('wfx.addSign')}</Button>
-        <Button icon={<RobotOutlined />} loading={busy === 'ai'} onClick={aiReview}>{t('ai.review')}</Button>
+        {review?.streaming
+          ? <Button icon={<StopOutlined />} onClick={aiReview}>{t('ai.stop')}</Button>
+          : <Button icon={<RobotOutlined />} onClick={aiReview}>{t('ai.review')}</Button>}
       </Space>
-      {review && <Alert className="mt-3" type="info" title={<Markdown>{review}</Markdown>} />}
+      {review && (
+        <div className="erp-ai-review mt-3 erp-ai-in" role="region" aria-label={t('ai.review')} aria-busy={review.streaming}>
+          <div className="erp-ai-review-head"><RobotOutlined /> {t('ai.review')}</div>
+          {review.streaming && !review.text
+            ? <div className="erp-ai-thinking" role="status" aria-label={t('ai.reviewing')}><i /><i /><i /></div>
+            : <Markdown streaming={review.streaming}>{review.text}</Markdown>}
+          {!review.streaming && review.text && (
+            <div className="erp-ai-meta">
+              {review.stopped && <span className="erp-ai-stopped">{t('ai.stopped')}</span>}
+              {/* 放左侧:右侧边缘常驻 AI 助手悬浮钮,放右边会被挡住 */}
+              <Button size="small" type="link" style={{ padding: 0 }} onClick={applySuggestion}>{t('ai.useAsComment')}</Button>
+            </div>
+          )}
+        </div>
+      )}
       <Modal title={t('biz.transfer')} open={transferOpen} onCancel={() => setTransferOpen(false)} onOk={transfer} confirmLoading={busy === 'transfer'} okButtonProps={{ disabled: !toUserId }}>
         <div className="mb-1">{t('biz.transferTo')}</div>
         <Select

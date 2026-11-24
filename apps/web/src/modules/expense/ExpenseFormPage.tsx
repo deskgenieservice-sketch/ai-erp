@@ -28,6 +28,8 @@ import { CatalogPicker, CatalogItem } from '../../components/CatalogPicker';
 import { BankCard, BankCardSelect } from '../../components/BankCards';
 import { DocStatusTag } from '../../components/StatusTag';
 import { useLeaveGuard, useTabs, useTabTitle } from '../../layout/tabs';
+import { clearPageCtx, setPageCtx } from '../../layout/pageContext';
+import type { FillReport } from '../../layout/pageContext';
 import { useTheme } from '../../theme/ThemeProvider';
 import { money, pickName } from '../../utils/format';
 import { expenseAccountItems, projectItems } from '../../utils/catalog';
@@ -163,6 +165,84 @@ export default function ExpenseFormPage() {
     }
     return arr;
   });
+
+  // —— AI 助手:登记本页上下文,让助手能在报销单上对话式填单、检查缺项、回答时结合本单 ——
+  const [lastFill, setLastFill] = useState<{ at: number; filled: number; missing: string[] } | null>(null);
+  /** 必填但还空着的项(表头 + 明细),与保存 / 提交时的校验同口径 */
+  const missingOf = (ls: LineRow[]) => {
+    const v = form.getFieldsValue(true) as Record<string, unknown>;
+    const miss: string[] = [];
+    if (!v.deptId) miss.push(t('expense.dept'));
+    if (!v.claimantId) miss.push(t('expense.claimant'));
+    if (v.attachmentCount === null || v.attachmentCount === undefined) miss.push(t('expense.attachments'));
+    if (!String(v.reason ?? '').trim()) miss.push(t('expense.reason'));
+    if (!ls.length) miss.push(t('aia.expenseLines'));
+    ls.forEach((l, i) => {
+      if (!l.accountCode) miss.push(`${t('aia.lineN', { n: i + 1 })}${t('expense.line.subject')}`);
+      if (!(Number(l.amount) > 0)) miss.push(`${t('aia.lineN', { n: i + 1 })}${t('expense.line.amount')}`);
+      if (!l.projectId && accountNeedsProject(md, l.accountCode)) miss.push(`${t('aia.lineN', { n: i + 1 })}${t('expense.line.project')}`);
+    });
+    return miss;
+  };
+  /**
+   * 对话式填单:发票图片 / PDF 逐张识别成明细(重复报销会提示);文字交给报销解析,拆成明细并补事由。
+   * 只追加明细、不改已有明细;事由已填时不覆盖(onlyEmpty 或用户没说要改)
+   */
+  const autoFill = async (files: File[], text: string, opts: { onlyEmpty?: boolean } = {}): Promise<FillReport> => {
+    const report: FillReport = { filled: [], lines: 0, ambiguous: [], missing: [], skipped: [], warnings: [], highlighted: false };
+    const deptId = form.getFieldValue('deptId') as string | undefined;
+    const add: LineRow[] = [];
+    for (const f of files) {
+      if (!/^image\/|pdf$/.test(f.type) && !/\.(pdf|jpe?g|png|webp)$/i.test(f.name)) { report.warnings.push(t('aia.expenseOnlyInvoice', { name: f.name })); continue; }
+      const r = await upload<InvoiceResult>('/ai/invoice/recognize', f);
+      if (r.duplicate) report.warnings.push(t('aia.invoiceDup', { no: r.invoice.invoiceNo ?? f.name, doc: r.duplicate.docNo }));
+      if (r.line) add.push({ ...r.line, accountCode: r.line.accountCode ?? undefined, key: newKey(), costDeptId: deptId });
+    }
+    if (text.trim()) {
+      const r = await api<{ reason: string; lines: ParsedLine[] }>('/ai/expense/parse', { body: { text: text.slice(0, 4000) } });
+      add.push(...r.lines.map((l) => ({ ...l, key: newKey(), costDeptId: deptId })));
+      const cur = String(form.getFieldValue('reason') ?? '').trim();
+      if (r.reason && (!cur || !opts.onlyEmpty) && r.reason !== cur) {
+        form.setFieldValue('reason', r.reason.slice(0, 100));
+        dirtyRef.current = true;
+        report.filled.push(`${t('expense.reason')}:${r.reason}`);
+      }
+    }
+    const next = [...lines, ...add];
+    if (add.length) setLines(next);
+    report.lines = add.length;
+    report.missing = missingOf(next);
+    return report;
+  };
+  useEffect(() => {
+    if (!doc || !md) return;
+    const name = t('expense.title');
+    setPageCtx({
+      title: `${name}${doc.docNo ? ` ${doc.docNo}` : ''}${editing ? `(${isNew ? t('aia.ctxNew') : t('aia.ctxEditing')})` : ''}`,
+      docType: DOC_TYPE, fillable: editing,
+      // 助手面板里选了文件 / 写了说明再点「开始识别」:直接识别填入,结果回到助手里报告
+      openFill: (files, text) => {
+        void autoFill(files ?? [], text ?? '')
+          .then((r) => setLastFill({ at: Date.now(), filled: r.filled.length + r.lines, missing: r.missing }))
+          .catch((e: ApiError) => message.error(e.message));
+      },
+      autoFill,
+      missing: () => missingOf(lines),
+      lastFill: lastFill ?? undefined,
+      summary: () => {
+        const v = form.getFieldsValue(true) as Record<string, unknown>;
+        const acc = (code?: string) => (code ? `${code} ${pickName(md.expenseAccounts.find((a) => a.code === code))}` : '-');
+        return [
+          `单据:${name}${doc.docNo ? ` ${doc.docNo}` : ''};状态:${t(`doc.status.${doc.status}`, { defaultValue: doc.status })}${editing ? (isNew ? '(新建中)' : '(编辑中)') : ''}`,
+          `事由:${String(v.reason ?? '') || '-'};附件张数:${v.attachmentCount ?? '-'};合计(本位币):${total}`,
+          `明细 ${lines.length} 行:${lines.slice(0, 30).map((l, i) => `#${i + 1} ${acc(l.accountCode)} ${l.amount ?? '-'} ${l.currency} ${l.occurDate ?? ''} ${l.description ?? ''}`).join(';')}`,
+          (() => { const m = missingOf(lines); return m.length ? `必填未填:${m.join('、')}` : '必填项已填齐'; })(),
+        ].join('\n').slice(0, 5500);
+      },
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc, md, editing, lines, lastFill, total, version]);
+  useEffect(() => () => clearPageCtx(DOC_TYPE), []);
 
   // —— 保存 / 提交 / 撤回 / 删除 ——
   const buildPayload = async () => {

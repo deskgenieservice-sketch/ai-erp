@@ -72,7 +72,7 @@ const zhCN = {
     notConfigured: 'AI 大模型尚未配置。管理员可在「系统管理 → AI 配置」接入任意兼容 OpenAI 的模型。',
     fill: 'AI 填单', fillTitle: 'AI 智能填单', fillHint: '粘贴行程、发票文字,或直接描述费用,AI 会拆成明细行。例:11月10日到12日去阿布贾项目现场,机票 450 美元,酒店两晚每晚 85000 奈拉,打车 12000 奈拉',
     parse: '识别', appendLines: '追加到明细', parsed: '识别出 {{n}} 行', review: 'AI 审批助手', reviewing: 'AI 正在分析单据…',
-    thinking: '思考中…', stop: '停止', stopped: '已停止生成', copy: '复制', copied: '已复制', clear: '清空对话', welcome: '你好,我是 AI 助手。可以问我业务流程、帮你写事由、翻译中英文。',
+    thinking: '思考中…', stop: '停止', stopped: '已停止生成', useAsComment: '把建议填入审批意见', copy: '复制', copied: '已复制', clear: '清空对话', welcome: '你好,我是 AI 助手。可以问我业务流程、帮你写事由、翻译中英文。',
   },
   admin: {
     themeTitle: '主题与品牌定制', themeDesc: '修改后全员生效。左侧调整时整个系统实时预览,点「保存」才会生效到所有人。',

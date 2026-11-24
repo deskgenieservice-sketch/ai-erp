@@ -73,7 +73,7 @@ const enUS: Messages = {
     notConfigured: 'The AI model is not configured yet. An administrator can connect any OpenAI-compatible model in System → AI Settings.',
     fill: 'AI Fill', fillTitle: 'AI Smart Fill', fillHint: 'Paste an itinerary or invoice text, or just describe the expenses. AI will split them into lines. E.g.: Nov 10–12 site visit to the Abuja project, flight USD 450, hotel 2 nights NGN 85,000/night, taxi NGN 12,000',
     parse: 'Recognize', appendLines: 'Append to lines', parsed: '{{n}} line(s) recognized', review: 'AI Review', reviewing: 'AI is analyzing the document…',
-    thinking: 'Thinking…', stop: 'Stop', stopped: 'Generation stopped', copy: 'Copy', copied: 'Copied', clear: 'Clear', welcome: 'Hi, I am your AI assistant. Ask me about processes, let me draft a purpose, or translate between Chinese and English.',
+    thinking: 'Thinking…', stop: 'Stop', stopped: 'Generation stopped', useAsComment: 'Use suggestion as comment', copy: 'Copy', copied: 'Copied', clear: 'Clear', welcome: 'Hi, I am your AI assistant. Ask me about processes, let me draft a purpose, or translate between Chinese and English.',
   },
   admin: {
     themeTitle: 'Theme & Branding', themeDesc: 'Applies to everyone. Changes preview live across the whole system; click "Save" to apply for all users.',

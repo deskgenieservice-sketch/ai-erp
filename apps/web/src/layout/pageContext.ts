@@ -32,6 +32,8 @@ export interface FillReport {
   skipped: string[];
   /** 服务端提示(如内容和本单无关) */
   warnings: string[];
+  /** 填入的内容在页面上标黄待核对(默认是);没有标黄能力的页面传 false,助手的说法随之调整 */
+  highlighted?: boolean;
 }
 
 let current: PageCtx | null = null;
