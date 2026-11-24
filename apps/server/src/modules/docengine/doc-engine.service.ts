@@ -27,6 +27,7 @@ import { GENERIC_ATTACHMENT_TYPES, GENERIC_STAGES } from './doc-stages';
 import { DocEventService } from '../../core/doc-events';
 import { applyTax } from './doc-tax';
 import { bizToday } from '../../core/biz-date';
+import { currentCompanyId } from '../../core/request-context';
 
 const EDITABLE = ['draft', 'rejected', 'withdrawn'];
 const TIMESTAMP_FIELDS = new Set(['createdAt', 'updatedAt', 'actedAt', 'finishedAt', 'reviewedAt', 'pushedAt']);
@@ -220,6 +221,21 @@ export class DocEngineService {
   }
 
   /**
+   * 行业包:单据标了 industry(如 engineering / trade)时,当前公司须开通该行业才能新建、提交、下推生成。
+   * 公司没设行业 = 全部开通;管理员选「全部公司」(无当前公司)不限制;已有单据的查看与审批不受影响。
+   * 前端菜单已按同一规则隐藏(nav.tsx industryOn),这里防绕过界面直接调接口
+   */
+  private async assertIndustry(def: DocDef) {
+    if (!def.industry) return;
+    const companyId = currentCompanyId();
+    if (!companyId) return;
+    const org = await this.prisma.org.findUnique({ where: { id: companyId }, select: { industries: true, nameZh: true } });
+    if (org?.industries.length && !org.industries.includes(def.industry)) {
+      throw new BizException('doc.industryOff', 403, { doc: def.nameZh, company: org.nameZh });
+    }
+  }
+
+  /**
    * 审核用的系统核对结果(审批面板直接显示,AI 审核也带上)。调用方须已校验单据查看权。
    * 含金额的条目对看不到该单据金额的用户(字段权限隐藏 totalAmount)不返回;核对出错只记日志不影响审批
    */
@@ -322,6 +338,7 @@ export class DocEngineService {
 
   async defaults(def: DocDef, user: AuthUser) {
     this.assertPerm(user, def, 'create');
+    await this.assertIndustry(def);
     return {
       docDate: bizToday(), deptId: user.deptId, myDeptIds: user.deptIds, ownerId: user.id,
       currency: 'CNY', rate: 1, status: 'draft', totalAmount: 0, baseAmount: 0, lines: [],
@@ -550,6 +567,7 @@ export class DocEngineService {
 
   async create(def: DocDef, user: AuthUser, body: unknown) {
     this.assertPerm(user, def, 'create');
+    await this.assertIndustry(def);
     const ai = this.aiMark(def, body);
     const fp = await this.fieldPerms.forUser(user);
     // 由下推打开的新单据会带 _source;保存时重新校验来源并建立关联
@@ -634,6 +652,7 @@ export class DocEngineService {
 
   async submit(def: DocDef, user: AuthUser, id: string, ccUserIds: string[]) {
     this.assertPerm(user, def, 'create');
+    await this.assertIndustry(def);
     await this.prisma.$transaction(async (tx) => {
       // 锁单据行:双击 / 网关重试同时提交两次时,第二次会看到「审批中」而被拒绝,不会生成两个流程
       await lockRow(tx, def.model, id);
