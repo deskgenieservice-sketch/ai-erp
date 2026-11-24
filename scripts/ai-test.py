@@ -110,7 +110,7 @@ check("引用字段按名称筛选(客户名含 FCT)", r["rows"][0]["m0"] > 0, r
 
 print("④ 重复报销拦截")
 md = lambda p: ok(call("GET", f"/masterdata/{p}", T["zhangsan"]))
-subject = next(a["code"] for a in md("expense-accounts") if a["isLeaf"])
+subject = next(a["code"] for a in md("expense-accounts") if a["isLeaf"] and not a["auxProject"])
 dflt = ok(call("GET", "/expense/claims/defaults", T["zhangsan"]))
 
 

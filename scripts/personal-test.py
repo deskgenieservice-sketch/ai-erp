@@ -173,7 +173,7 @@ try:
     print("⑨ 通用报销单")
     dft = ok(call("GET", "/expense/claims/defaults", T["zhangsan"]))
     check("新建默认带出报销人 CNY 默认卡", dft.get("payeeCardId") == cny["id"] and dft.get("payeeAccount") == cny["accountNo"], {k: dft.get(k) for k in ("payeeCardId", "payeeAccount")})
-    acct = next(a for a in ok(call("GET", "/masterdata/expense-accounts", T["zhangsan"])) if a.get("isLeaf"))
+    acct = next(a for a in ok(call("GET", "/masterdata/expense-accounts", T["zhangsan"])) if a.get("isLeaf") and not a.get("auxProject"))
     body = {"docDate": dft["docDate"], "deptId": dft["deptId"], "claimantId": ZS, "attachmentCount": 1, "reason": f"个人设置测试 {TAG}",
             "payeeName": "手填", "payeeBank": "手填银行", "payeeAccount": "000", "payeeCardId": c2,
             "lines": [{"accountCode": acct["code"], "currency": "CNY", "amount": 100, "description": "test"}]}

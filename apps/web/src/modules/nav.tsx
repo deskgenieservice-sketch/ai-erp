@@ -341,13 +341,17 @@ function industryInside(root: MenuDef, leaf: MenuDef): string | undefined {
 }
 
 /** 按导航分组,组的顺序与左侧导航一致;归不了类的放最后「其他」;当前公司未开通的行业入口不列出 */
-export function groupByNav<T>(items: T[], pathOf: (x: T) => string | undefined, industries?: string[]): { section: NavSection; items: T[] }[] {
+export function groupByNav<T>(
+  items: T[], pathOf: (x: T) => string | undefined, industries?: string[],
+  /** keepOffIndustry:未开通行业的板块也保留(流程中心等「本人已有的数据」不能因当前公司的行业设置被藏掉,如兼职别的公司) */
+  opts?: { keepOffIndustry?: boolean },
+): { section: NavSection; items: T[] }[] {
   const other: NavSection = { key: 'other', titleKeys: ['nav.other'], order: 1e6 };
   const map = new Map<string, { section: NavSection; items: T[] }>();
   for (const x of items) {
     const path = pathOf(x);
     const section = (path && navSection(path)) || other;
-    if (!industryOn(section.industry, industries)) continue;
+    if (!opts?.keepOffIndustry && !industryOn(section.industry, industries)) continue;
     if (!map.has(section.key)) map.set(section.key, { section, items: [] });
     map.get(section.key)!.items.push(x);
   }

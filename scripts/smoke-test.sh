@@ -7,8 +7,8 @@ login() { curl -sf "$API/auth/login" -H 'content-type: application/json' -d "{\"
 call() { local tok=$1; shift; curl -s -H "Authorization: Bearer $tok" -H 'content-type: application/json' "$@"; }
 
 ZS=$(login zhangsan); LS=$(login lisi); WW=$(login wangwu)
-# 可报销科目列表末级在前、上级科目(目录节点)在后
-SUBJ=$(call "$ZS" "$API/masterdata/expense-accounts" | j "['data'][0]['code']")
+# 可报销科目:取不要求挂项目的末级科目(合同履约成本各明细须选项目,本测试不挂项目)
+SUBJ=$(call "$ZS" "$API/masterdata/expense-accounts" | python3 -c "import sys,json;print(next(a['code'] for a in json.load(sys.stdin)['data'] if a['isLeaf'] and not a['auxProject']))")
 DEPT=$(call "$ZS" "$API/expense/claims/defaults" | j "['data']['deptId']")
 ME=$(call "$ZS" "$API/expense/claims/defaults" | j "['data']['claimantId']")
 BODY=$(cat <<JSON
@@ -19,7 +19,8 @@ JSON
 )
 ID=$(call "$ZS" "$API/expense/claims" -d "$BODY" | j "['data']['id']")
 echo "1. 建单 OK  id=$ID  合计=$(call "$ZS" "$API/expense/claims/$ID" | j "['data']['totalAmount']") CNY (应为 855.55+230.00=1085.55)"
-call "$ZS" -X POST "$API/expense/claims/$ID/submit" >/dev/null && echo "2. 提交 OK  状态=$(call "$ZS" "$API/expense/claims/$ID" | j "['data']['status']")"
+call "$ZS" -X POST "$API/expense/claims/$ID/submit" | grep -q '"code":0' || { echo "❌ 提交失败"; exit 1; }
+echo "2. 提交 OK  状态=$(call "$ZS" "$API/expense/claims/$ID" | j "['data']['status']")"
 T1=$(call "$LS" "$API/expense/claims/$ID" | j "['data']['actions']['approveTaskId']")
 call "$LS" -X POST "$API/workflow/tasks/$T1/approve" -d '{"comment":"同意"}' | grep -q '"code":0' && echo "3. 部门负责人(李四)审批 OK"
 T2=$(call "$WW" "$API/expense/claims/$ID" | j "['data']['actions']['approveTaskId']")

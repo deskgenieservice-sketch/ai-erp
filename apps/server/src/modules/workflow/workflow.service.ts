@@ -18,6 +18,7 @@ import { DomainEvents } from '../../core/events';
 import { OrgService } from '../../core/org';
 import { DocEventService } from '../../core/doc-events';
 import { Registry, StageResult, WfResult } from '../../core/registry';
+import { allWhere, ccWhere, DONE_RESULTS, DONE_STATUSES, DoneResult, doneWhere, FlowFilter, FlowMode, FlowQuery, mineWhere, StepKindKey, todoWhere } from './flow-query';
 import { NotifyService } from '../collab/collab.module';
 
 export interface WfStep {
@@ -85,8 +86,9 @@ export function flattenSteps(nodes: WfNode[], facts: Record<string, unknown>) {
   return { steps, picked };
 }
 
-export const STEP_KINDS = ['approve', 'handle', 'file'] as const;
-export type StepKind = (typeof STEP_KINDS)[number];
+// 节点类型只在 flow-query.ts 定义一处(流程设计器、流转、流程中心筛选共用)
+export { STEP_KINDS } from './flow-query';
+export type StepKind = StepKindKey;
 export const kindOf = (s: WfStep | undefined): StepKind => s?.kind ?? 'approve';
 
 /** 节点的处理对象(多选);兼容旧数据只有 value 的情况 */
@@ -746,53 +748,67 @@ export class WorkflowService {
     return new Map(users.map((u) => [u.id, u]));
   }
 
-  async todo(userId: string, page: number, pageSize: number) {
-    const where = { assigneeId: userId, status: 'pending' };
+  // ——— 流程中心列表(筛选条件与数据范围见 flow-query.ts)———
+
+  async todo(userId: string, q: FlowQuery) {
+    const where = await todoWhere(this.prisma, userId, q);
     const [total, tasks] = await Promise.all([
       this.prisma.wfTask.count({ where }),
       this.prisma.wfTask.findMany({
         where, include: { instance: true }, orderBy: { createdAt: 'desc' },
-        skip: (page - 1) * pageSize, take: pageSize,
-      }),
-    ]);
-    const users = await this.userMap(tasks.map((t) => t.instance.initiatorId));
-    return {
-      total,
-      items: tasks.map((t) => {
-        const st = (t.instance.steps as unknown as { list: WfStep[] }).list[t.stepIndex];
-        return {
-          taskId: t.id, stepNameZh: t.stepNameZh, stepNameEn: t.stepNameEn, receivedAt: t.createdAt, stepKind: kindOf(st),
-          ...this.instanceView(t.instance, users),
-        };
-      }),
-    };
-  }
-
-  async done(userId: string, page: number, pageSize: number) {
-    const where = { assigneeId: userId, status: { in: ['approved', 'rejected'] } };
-    const [total, tasks] = await Promise.all([
-      this.prisma.wfTask.count({ where }),
-      this.prisma.wfTask.findMany({
-        where, include: { instance: true }, orderBy: { actedAt: 'desc' },
-        skip: (page - 1) * pageSize, take: pageSize,
+        skip: (q.page - 1) * q.pageSize, take: q.pageSize,
       }),
     ]);
     const users = await this.userMap(tasks.map((t) => t.instance.initiatorId));
     return {
       total,
       items: tasks.map((t) => ({
-        taskId: t.id, stepNameZh: t.stepNameZh, stepNameEn: t.stepNameEn, action: t.status, actedAt: t.actedAt,
+        taskId: t.id, stepNameZh: t.stepNameZh, stepNameEn: t.stepNameEn, receivedAt: t.createdAt, stepKind: this.stepKindOf(t),
         ...this.instanceView(t.instance, users),
       })),
     };
   }
 
-  async mine(userId: string, page: number, pageSize: number) {
-    const where = { initiatorId: userId };
+  async done(userId: string, q: FlowQuery) {
+    const where = await doneWhere(this.prisma, userId, q);
+    const [total, tasks] = await Promise.all([
+      this.prisma.wfTask.count({ where }),
+      this.prisma.wfTask.findMany({
+        where, include: { instance: true }, orderBy: { actedAt: 'desc' },
+        skip: (q.page - 1) * q.pageSize, take: q.pageSize,
+      }),
+    ]);
+    const users = await this.userMap(tasks.map((t) => t.instance.initiatorId));
+    return {
+      total,
+      items: tasks.map((t) => {
+        const stepKind = this.stepKindOf(t);
+        // 处理结果:经办 / 备案节点通过记为「办理」「备案」
+        const result = (Object.entries(DONE_RESULTS) as [DoneResult, { status: string; kind?: string }][])
+          .find(([, r]) => r.status === t.status && (!r.kind || r.kind === stepKind))?.[0] ?? t.status;
+        return {
+          taskId: t.id, stepNameZh: t.stepNameZh, stepNameEn: t.stepNameEn, stepKind, action: result, actedAt: t.actedAt,
+          ...this.instanceView(t.instance, users),
+        };
+      }),
+    };
+  }
+
+  async mine(userId: string, q: Pick<FlowQuery, 'page' | 'pageSize'> & FlowFilter) {
+    return this.instanceList(await mineWhere(this.prisma, userId, q), q);
+  }
+
+  /** 我的事务:本人发起、处理过或正在处理、抄送给本人的流程(按流程去重) */
+  async all(userId: string, q: FlowQuery) {
+    return this.instanceList(await allWhere(this.prisma, userId, q), q);
+  }
+
+  /** 流程实例列表(带当前环节与处理人) */
+  private async instanceList(where: Prisma.WfInstanceWhereInput, q: { page: number; pageSize: number }) {
     const [total, list] = await Promise.all([
       this.prisma.wfInstance.count({ where }),
       this.prisma.wfInstance.findMany({
-        where, orderBy: { createdAt: 'desc' }, skip: (page - 1) * pageSize, take: pageSize,
+        where, orderBy: { createdAt: 'desc' }, skip: (q.page - 1) * q.pageSize, take: q.pageSize,
         include: { tasks: { where: { status: { in: ['pending', 'waiting'] } } } },
       }),
     ]);
@@ -811,16 +827,14 @@ export class WorkflowService {
   }
 
   /** 我的待阅:抄送给我的单据 */
-  async toRead(userId: string, page: number, pageSize: number) {
-    const where = { userId, kind: 'cc' };
+  async toRead(userId: string, q: FlowQuery) {
+    const where = await ccWhere(this.prisma, userId, q);
     const [total, notes] = await Promise.all([
       this.prisma.notification.count({ where }),
-      this.prisma.notification.findMany({ where, orderBy: { createdAt: 'desc' }, skip: (page - 1) * pageSize, take: pageSize }),
+      this.prisma.notification.findMany({ where, orderBy: { createdAt: 'desc' }, skip: (q.page - 1) * q.pageSize, take: q.pageSize }),
     ]);
-    const insts = await this.prisma.wfInstance.findMany({
-      where: { OR: notes.filter((n) => n.docType && n.docId).map((n) => ({ docType: n.docType!, docId: n.docId! })) },
-      orderBy: { createdAt: 'desc' },
-    });
+    const keys = notes.filter((n) => n.docType && n.docId).map((n) => ({ docType: n.docType!, docId: n.docId! }));
+    const insts = keys.length ? await this.prisma.wfInstance.findMany({ where: { OR: keys }, orderBy: { createdAt: 'desc' } }) : [];
     const users = await this.userMap(insts.map((i) => i.initiatorId));
     return {
       total,
@@ -833,15 +847,48 @@ export class WorkflowService {
     };
   }
 
+  /**
+   * 各单据类型的条数(流程中心按板块分类的页签角标用;板块归类在前端按导航 + 行业做)。
+   * 筛选条件同列表,但不按单据类型过滤。
+   * ponytail: 待办 / 已办按任务逐条取单据类型再计数,一个人的已办上万条时可改 SQL GROUP BY
+   */
+  async typeCounts(userId: string, mode: FlowMode, f: FlowFilter) {
+    const filter = { ...f, docTypes: undefined };
+    let counts: Map<string, number>;
+    if (mode === 'todo' || mode === 'done') {
+      const where = mode === 'todo' ? await todoWhere(this.prisma, userId, filter) : await doneWhere(this.prisma, userId, filter);
+      const rows = await this.prisma.wfTask.findMany({ where, select: { instance: { select: { docType: true } } } });
+      counts = new Map();
+      for (const r of rows) counts.set(r.instance.docType, (counts.get(r.instance.docType) ?? 0) + 1);
+    } else if (mode === 'cc') {
+      const rows = await this.prisma.notification.groupBy({ by: ['docType'], where: await ccWhere(this.prisma, userId, filter), _count: { _all: true } });
+      counts = new Map(rows.filter((r) => r.docType).map((r) => [r.docType!, r._count._all]));
+    } else {
+      const where = mode === 'mine' ? await mineWhere(this.prisma, userId, filter) : await allWhere(this.prisma, userId, filter);
+      const rows = await this.prisma.wfInstance.groupBy({ by: ['docType'], where, _count: { _all: true } });
+      counts = new Map(rows.map((r) => [r.docType, r._count._all]));
+    }
+    return [...counts].map(([docType, count]) => {
+      const dt = this.registry.docType(docType);
+      return { docType, nameZh: dt?.nameZh ?? docType, nameEn: dt?.nameEn ?? docType, count };
+    });
+  }
+
   async counts(userId: string) {
-    const [todo, done, mine, running, toRead] = await Promise.all([
+    const [todo, done, mine, running, toRead, all] = await Promise.all([
       this.prisma.wfTask.count({ where: { assigneeId: userId, status: 'pending' } }),
-      this.prisma.wfTask.count({ where: { assigneeId: userId, status: { in: ['approved', 'rejected'] } } }),
+      this.prisma.wfTask.count({ where: { assigneeId: userId, status: { in: DONE_STATUSES } } }),
       this.prisma.wfInstance.count({ where: { initiatorId: userId } }),
       this.prisma.wfInstance.count({ where: { initiatorId: userId, status: 'running' } }),
       this.prisma.notification.count({ where: { userId, kind: 'cc', isRead: false } }),
+      allWhere(this.prisma, userId, {}).then((where) => this.prisma.wfInstance.count({ where })),
     ]);
-    return { todo, done, mine, running, toRead };
+    return { todo, done, mine, running, toRead, all };
+  }
+
+  /** 任务所在节点的类型(取发起时冻结的流程定义快照) */
+  private stepKindOf(t: { stepIndex: number; instance: { steps: Prisma.JsonValue } }) {
+    return kindOf((t.instance.steps as unknown as { list: WfStep[] }).list[t.stepIndex]);
   }
 
   /** 单据的审批轨迹:已处理节点 + 当前节点 + 未到达节点 */

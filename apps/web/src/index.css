@@ -135,3 +135,14 @@ body {
   background: var(--erp-header-bg); color: var(--erp-header-fg); box-shadow: -2px 2px 8px rgba(0, 0, 0, .18); cursor: pointer; touch-action: none; user-select: none; opacity: .85; }
 .erp-ai-tab:hover { opacity: 1; width: 20px !important; }
 .erp-ai-float:focus-visible, .erp-ai-tab:focus-visible, .erp-ai-hide:focus-visible { outline: 2px solid var(--erp-primary); outline-offset: 1px; }
+
+/* —— 流程中心左侧状态栏(宽屏;窄屏改为顶部页签)—— */
+.erp-flow-nav { width: 168px; flex-shrink: 0; border-right: 1px solid #e8ecf2; padding: 8px 0; background: #fafbfc; }
+.erp-flow-nav-item { display: block; width: 100%; text-align: left; padding: 14px 20px; font-size: 15px; font-weight: 500; color: var(--erp-primary); background: none; border: 0; border-bottom: 1px solid #eef1f5; cursor: pointer; }
+.erp-flow-nav-item:hover { background: #f0f5ff; }
+.erp-flow-nav-item.active { background: var(--erp-primary); color: #fff; }
+.erp-flow-nav-item.gap { margin-top: 16px; border-top: 1px solid #eef1f5; }
+.erp-flow-nav-item:focus-visible { outline: 2px solid var(--erp-primary); outline-offset: -2px; }
+.erp-flow-nav-red { color: #f5222d; }
+.erp-flow-nav-item.active .erp-flow-nav-red, .erp-flow-nav-item.active .erp-flow-nav-num { color: #fff; }
+.erp-flow-nav-num { color: #8c8c8c; font-weight: 400; }

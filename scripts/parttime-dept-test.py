@@ -187,7 +187,7 @@ try:
     check("X 把草稿改成兼职部门 TRD → 成功", call("PUT", f"/biz/seal_request/{xdoc}", TX, seal_body(TX, TRD, "x-upd2"))[0] in (200, 201))
     # 报销单
     d = ok(call("GET", "/expense/claims/defaults", TX))
-    acct = next(a["code"] for a in ok(call("GET", "/masterdata/expense-accounts", TX)) if a["isLeaf"])
+    acct = next(a["code"] for a in ok(call("GET", "/masterdata/expense-accounts", TX)) if a["isLeaf"] and not a["auxProject"])
     claim = lambda dept: {"docDate": d["docDate"], "deptId": dept, "claimantId": d["claimantId"], "attachmentCount": 0, "reason": "兼职测试", "lines": [{"accountCode": acct, "currency": "CNY", "amount": 10, "description": "pt"}]}
     r = call("POST", "/expense/claims", TX, claim(FIN))
     check("报销:X 以 FIN 建单 → 403", r[0] == 403, r)

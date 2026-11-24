@@ -55,7 +55,7 @@ class WorkbenchController {
 
   @Get('summary')
   async summary(@CurrentUser() u: AuthUser) {
-    const [counts, recent] = await Promise.all([this.wf.counts(u.id), this.wf.mine(u.id, 1, 6)]);
+    const [counts, recent] = await Promise.all([this.wf.counts(u.id), this.wf.mine(u.id, { page: 1, pageSize: 6 })]);
     return { counts, recent: recent.items };
   }
 }

@@ -3,10 +3,11 @@ import { Body, Controller, Delete, Get, Logger, Module, OnModuleDestroy, OnModul
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, hasPerm, RequirePerm } from '../../common/auth';
-import { BizException, pageQuery, ZodPipe } from '../../common/http';
+import { BizException, ZodPipe } from '../../common/http';
 import { PrismaService } from '../../common/prisma';
 import { AuditService } from '../../core/core.module';
 import { Registry } from '../../core/registry';
+import { FLOW_MODES, FlowMode, flowQuery, FlowQuery } from './flow-query';
 import { ASSIGNEE_TYPES, DEFAULT_REMINDER, STEP_KINDS, ReminderSettings, WorkflowService } from './workflow.service';
 
 const actSchema = z.object({
@@ -231,24 +232,37 @@ class WorkflowController {
     return this.wf.counts(u.id);
   }
 
+  // 流程中心列表:筛选参数见 flow-query.ts(单据类型 / 关键词 / 时间 / 节点类型 / 处理结果 / 单据状态 / 已读)
   @Get('todo')
-  todo(@CurrentUser() u: AuthUser, @Query(new ZodPipe(pageQuery)) q: z.infer<typeof pageQuery>) {
-    return this.wf.todo(u.id, q.page, q.pageSize);
+  todo(@CurrentUser() u: AuthUser, @Query(new ZodPipe(flowQuery)) q: FlowQuery) {
+    return this.wf.todo(u.id, q);
   }
 
   @Get('done')
-  done(@CurrentUser() u: AuthUser, @Query(new ZodPipe(pageQuery)) q: z.infer<typeof pageQuery>) {
-    return this.wf.done(u.id, q.page, q.pageSize);
+  done(@CurrentUser() u: AuthUser, @Query(new ZodPipe(flowQuery)) q: FlowQuery) {
+    return this.wf.done(u.id, q);
   }
 
   @Get('mine')
-  mine(@CurrentUser() u: AuthUser, @Query(new ZodPipe(pageQuery)) q: z.infer<typeof pageQuery>) {
-    return this.wf.mine(u.id, q.page, q.pageSize);
+  mine(@CurrentUser() u: AuthUser, @Query(new ZodPipe(flowQuery)) q: FlowQuery) {
+    return this.wf.mine(u.id, q);
   }
 
   @Get('cc')
-  toRead(@CurrentUser() u: AuthUser, @Query(new ZodPipe(pageQuery)) q: z.infer<typeof pageQuery>) {
-    return this.wf.toRead(u.id, q.page, q.pageSize);
+  toRead(@CurrentUser() u: AuthUser, @Query(new ZodPipe(flowQuery)) q: FlowQuery) {
+    return this.wf.toRead(u.id, q);
+  }
+
+  /** 我的事务:本人发起、处理过或正在处理、抄送给本人的流程 */
+  @Get('all')
+  all(@CurrentUser() u: AuthUser, @Query(new ZodPipe(flowQuery)) q: FlowQuery) {
+    return this.wf.all(u.id, q);
+  }
+
+  /** 各单据类型条数(流程中心板块页签角标);mode 同列表 */
+  @Get('type-counts')
+  typeCounts(@CurrentUser() u: AuthUser, @Query(new ZodPipe(flowQuery.extend({ mode: z.enum(FLOW_MODES) }))) q: FlowQuery & { mode: FlowMode }) {
+    return this.wf.typeCounts(u.id, q.mode, q);
   }
 
   /** 业务发起:按本人可新建的单据分组(规划中的占位项不再列出,入口统一在左侧导航) */

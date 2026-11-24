@@ -88,6 +88,7 @@ const workbench: FrontModule = {
 const flow: FrontModule = {
   code: 'flow',
   routes: [
+    { path: '/flow/all', element: <FlowListPage mode="all" />, titleKey: 'workbench.flowStats' },
     { path: '/flow/todo', element: <FlowListPage mode="todo" />, titleKey: 'menu.todo' },
     { path: '/flow/done', element: <FlowListPage mode="done" />, titleKey: 'menu.done' },
     { path: '/flow/mine', element: <FlowListPage mode="mine" />, titleKey: 'menu.mine' },
