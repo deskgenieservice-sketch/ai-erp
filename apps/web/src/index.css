@@ -274,6 +274,16 @@ html.erp-nav-open .erp-ai-dock { opacity: 0; pointer-events: none; }
 .erp-ai-review .erp-markdown li::marker { color: var(--erp-primary); }
 .erp-ai-review .erp-markdown strong { color: #111827; }
 .erp-ai-review .erp-ai-thinking { padding: 8px 2px; }
+/* 审批面板「系统核对」:系统按数据算出的核对结果(红 = 风险、黄 = 关注、绿 = 正常) */
+.erp-review-facts { padding: 8px 12px; border-radius: 10px; background: #fff; border: 1px solid #e3e8f2; font-size: 13px; line-height: 1.6; }
+.erp-review-facts-head { display: flex; align-items: center; gap: 6px; font-weight: 600; color: #2b2f36; margin-bottom: 4px; }
+.erp-review-facts-hint { font-weight: 400; color: #8a919c; font-size: 12px; margin-left: 4px; }
+.erp-review-facts ul { margin: 0; padding: 0; list-style: none; }
+.erp-review-facts li { display: flex; gap: 8px; align-items: flex-start; padding: 2px 0; }
+.erp-review-facts li > .anticon { margin-top: 4px; flex: none; }
+.erp-review-facts li.erp-rf-risk { color: #a8071a; }
+.erp-review-facts li.erp-rf-warn { color: #874d00; }
+.erp-review-facts li.erp-rf-ok { color: #5c6470; }
 .erp-ai-meta { display: flex; align-items: center; gap: 10px; margin-top: 8px; padding-top: 6px; border-top: 1px dashed #edf0f4; font-size: 12px; }
 .erp-ai-stopped { color: #d46b08; }
 .erp-ai-copy { margin-left: auto; padding: 0; border: 0; background: none; color: #8a8f99; font-size: 12px; cursor: pointer; }

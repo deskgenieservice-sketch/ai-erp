@@ -15,7 +15,7 @@ import { BizException, ZodPipe } from '../../common/http';
 import { PrismaService } from '../../common/prisma';
 import { AuditService } from '../../core/core.module';
 import { AiFillService, FILL_MAX_FILES, FILL_MAX_SIZE } from './ai-fill';
-import { LlmService } from './llm.service';
+import { LlmService, setAiTag } from './llm.service';
 
 const fillSchema = z.object({
   docType: z.string().min(1).max(64),
@@ -54,6 +54,7 @@ export class AiAssistController {
     const dto = fillSchema.parse(body);
     // multer 默认按 latin1 解析文件名,中文名转回 utf8
     const list = files.map((f) => ({ buffer: f.buffer, mimetype: f.mimetype, originalname: Buffer.from(f.originalname, 'latin1').toString('utf8') }));
+    setAiTag({ kind: 'fill', docType: dto.docType });
     return this.fillSvc.fill(u, dto.docType, { text: dto.text, files: list });
   }
 
@@ -62,6 +63,7 @@ export class AiAssistController {
     // 只有该单据上本阶段待办的处理人可以识别(需要能看单据)
     const files = await this.fillSvc.attachmentFiles(u, dto.docType, dto.docId, dto.attachmentIds);
     if (!files.length) throw new BizException('ai.fillEmpty', 400);
+    setAiTag({ kind: 'fill', docType: dto.docType, docId: dto.docId });
     return this.fillSvc.fill(u, dto.docType, { text: dto.text, files, stage: dto.stage });
   }
 
@@ -76,6 +78,7 @@ export class AiAssistController {
       '规则:只用下面列出的末级科目;借贷必须相等;金额不确定就写 0 并在 note 里说明;不要编造科目。',
       `可用科目(编码=名称):${accounts.map((a) => `${a.code}=${a.nameZh}`).join(';')}`,
     ].join('\n');
+    setAiTag({ kind: 'voucher' });
     const raw = await this.llm.chatJson<{ summary?: string; lines?: { accountCode?: string; summary?: string; debit?: unknown; credit?: unknown }[]; note?: string }>([
       { role: 'system', content: prompt }, { role: 'user', content: dto.text },
     ]);

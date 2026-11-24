@@ -334,6 +334,8 @@ export default function BizFormPage() {
     for (const h of p.header) { if (okHeader.has(h.key)) hv[h.key] = h.value; else skipped.push(labelOf(h.key)); }
     form.setFieldsValue(hv);
     dirtyRef.current = true;
+    // 采纳统计:用户确认把 AI 识别结果填进表单(只计数,不影响填单)
+    if (Object.keys(hv).length || p.lines.length) void api('/ai/adopt', { body: { kind: 'fill', docType, ...(id ? { docId: id } : {}) } }).catch(() => undefined);
     // 空白行(只有默认数量 / 单价)被替换,有内容的行保留,识别出的行追加在后
     const isBlank = (l: DocLine) => Object.entries(l).every(([k, v]) => k === 'key' || (k === 'qty' && v === 1) || (k === 'price' && v === 0) || v === undefined || v === null || v === '');
     const added: DocLine[] = [];

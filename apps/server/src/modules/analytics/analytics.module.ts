@@ -13,7 +13,7 @@ import { PrismaService } from '../../common/prisma';
 import { DataScopeService } from '../../core/datascope';
 import { rateOn } from '../../core/fx';
 import { Registry } from '../../core/registry';
-import { LlmService } from '../ai/llm.service';
+import { LlmService, setAiTag } from '../ai/llm.service';
 import { bizToday } from '../../core/biz-date';
 
 const filterSchema = z.object({
@@ -238,6 +238,7 @@ class AnalyticsController {
       byProject: data.byProject.slice(0, 8).map(pick),
       workflow: data.workflow,
     };
+    setAiTag({ kind: 'analytics' });
     const reply = await this.llm.chat([
       {
         role: 'system',

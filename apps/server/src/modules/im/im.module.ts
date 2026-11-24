@@ -17,7 +17,7 @@ import { DomainEvents } from '../../core/events';
 import { Registry } from '../../core/registry';
 import { NotifyService } from '../collab/collab.module';
 import { ImCommController } from './im-comm';
-import { LlmService } from '../ai/llm.service';
+import { LlmService, setAiTag } from '../ai/llm.service';
 import { uploadDir } from '../collab/collab.module';
 import { randomUUID } from 'node:crypto';
 import { copyFile } from 'node:fs/promises';
@@ -433,6 +433,7 @@ class ImController {
     const cache = (msg.translations ?? {}) as Record<string, string>;
     if (cache[target]) return { target, text: cache[target] };
     if (!(await this.llm.status()).configured) throw new BizException('im.aiNotConfigured');
+    setAiTag({ kind: 'im' });
     const text = (await this.llm.chat([
       { role: 'system', content: `You are a professional translator for a company's internal chat. Translate the user's message into ${target === 'zh' ? 'Simplified Chinese' : 'English'}. Keep names, numbers, document numbers and emoji unchanged. Output only the translation.` },
       { role: 'user', content: msg.content.slice(0, 4000) },

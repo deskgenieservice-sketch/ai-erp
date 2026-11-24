@@ -11,7 +11,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { AuthUser } from '../../common/auth';
 import { PrismaService } from '../../common/prisma';
-import { LlmService } from '../ai/llm.service';
+import { LlmService, setAiTag } from '../ai/llm.service';
 
 export interface KbSource {
   n: number;
@@ -220,6 +220,7 @@ export class KbService {
     const status = await this.llm.status();
     if (!status.configured || !sources.length) return { answer: null, sources };
     const context = sources.map((s) => `[${s.n}] ${s.heading}\n${s.snippet}`).join('\n\n');
+    setAiTag({ kind: 'kb' });
     const answer = await this.llm.chat([
       {
         role: 'system',

@@ -8,7 +8,7 @@
 import ExcelJS from 'exceljs';
 import { z } from 'zod';
 import { BizException } from '../../common/http';
-import type { LlmService } from '../ai/llm.service';
+import { setAiTag, type LlmService } from '../ai/llm.service';
 import type { DocDef, FieldMeta } from './doc-def';
 
 export type TemplateStyle = 'cn' | 'intl';
@@ -150,6 +150,7 @@ function headerOk(used: Set<string>, cols: FieldMeta[]) {
 async function aiMapping(llm: LlmService, grid: Grid, cols: FieldMeta[]) {
   const sample = grid.rows.slice(0, 20).map((r, i) => `${i + 1}\t${r.slice(0, 20).map((v, j) => `${colLetter(j + 1)}=${cellText(v).slice(0, 40)}`).join(' | ')}`).join('\n');
   const fields = cols.map((c) => `${c.key}:${c.labelZh}/${c.labelEn}`).join(', ');
+  setAiTag({ kind: 'import' });
   const raw = await llm.chat([
     { role: 'system', content: '你是工程量清单表格识别助手。只根据表头判断每一列对应哪个字段,不要计算、不要编造数字。只输出 JSON。' },
     { role: 'user', content: `可用字段:${fields}\n下面是表格前 20 行(行号\\t列字母=内容):\n${sample}\n\n请输出 JSON:{"headerRow": 表头所在行号, "columns": {"列字母": "字段key"}},认不出的列不要写。` },

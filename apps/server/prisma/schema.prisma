@@ -563,6 +563,9 @@ model Partner {
   riskLevel           String    @default("normal")
   qualificationExpiry DateTime? @db.Date
   creditNote          String?
+  /// 客户信用额度(本位币,为空 = 不控制)与账期天数;发货前按在途应收校验,见 trade/credit.ts
+  creditLimit         Decimal?  @db.Decimal(18, 2)
+  creditDays          Int?
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
 
@@ -3335,4 +3338,27 @@ model BusinessPlanLine {
   remark  String?
 
   @@index([docId])
+}
+
+// ============ AI 调用记录 ============
+
+/// 每次大模型调用一条(用途、单据、耗时、成败、走主模型还是备用模型);不存提示词与回复正文。
+/// kind:chat / review / fill / invoice / contract / translate / hs / import / ask …;用户采纳 AI 结果另记 kind = review.adopt / fill.adopt(endpoint = user)
+model AiCallLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  kind      String
+  docType   String?
+  docId     String?
+  model     String
+  endpoint  String   @default("primary") // primary / fallback / user
+  ok        Boolean
+  error     String?
+  ms        Int      @default(0)
+  inChars   Int      @default(0)
+  outChars  Int      @default(0)
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([kind, createdAt])
 }

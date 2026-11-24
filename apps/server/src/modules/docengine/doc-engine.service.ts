@@ -3,7 +3,7 @@
 // 状态:draft(制单)→ approving(审批中)→ approved(已完成)/ rejected(已驳回)/ withdrawn(已撤回)
 // 只有制单/驳回/撤回状态可修改;只有已完成的单据可下推
 // ============================================================
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import ExcelJS from 'exceljs';
 import { z } from 'zod';
@@ -21,7 +21,7 @@ import { DocLinkService } from '../collab/collab.module';
 import { SearchService } from '../search/search.module';
 import { WorkflowService } from '../workflow/workflow.service';
 import { lockRow } from '../../core/row-lock';
-import { AttachmentType, DocDef, DocRecord, FieldMeta, StageDef } from './doc-def';
+import { AttachmentType, DocDef, DocRecord, FieldMeta, ReviewFact, StageDef } from './doc-def';
 import { DEFAULT_SUMMARY_HINT, FIELD_HINTS, SUMMARY_HINTS } from './doc-hints';
 import { GENERIC_ATTACHMENT_TYPES, GENERIC_STAGES } from './doc-stages';
 import { DocEventService } from '../../core/doc-events';
@@ -90,6 +90,7 @@ interface Delegate {
 @Injectable()
 export class DocEngineService {
   private readonly defs = new Map<string, DocDef>();
+  private readonly logger = new Logger('DocEngine');
 
   constructor(
     private readonly prisma: PrismaService,
@@ -216,6 +217,28 @@ export class DocEngineService {
 
   listDefs() {
     return [...this.defs.values()];
+  }
+
+  /**
+   * 审核用的系统核对结果(审批面板直接显示,AI 审核也带上)。调用方须已校验单据查看权。
+   * 含金额的条目对看不到该单据金额的用户(字段权限隐藏 totalAmount)不返回;核对出错只记日志不影响审批
+   */
+  async reviewFacts(user: AuthUser, docType: string, docId: string): Promise<ReviewFact[]> {
+    const def = this.defs.get(docType);
+    if (!def?.reviewFacts) return [];
+    const doc = await this.load(def, docId);
+    if (!doc) return [];
+    let facts: ReviewFact[];
+    try {
+      facts = await def.reviewFacts(this.prisma, doc);
+    } catch (e) {
+      this.logger.warn(`reviewFacts ${docType} ${docId}: ${e instanceof Error ? e.message : String(e)}`);
+      return [];
+    }
+    const fp = await this.fieldPerms.forUser(user);
+    const hideMoney = fp.isHidden(docType, 'totalAmount') || fp.isHidden(docType, 'amount');
+    const order = { risk: 0, warn: 1, ok: 2 };
+    return facts.filter((f) => !(hideMoney && f.money)).sort((a, b) => order[a.level] - order[b.level]);
   }
 
   private delegate(def: DocDef, db: Db = this.prisma): Delegate {

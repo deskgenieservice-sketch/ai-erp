@@ -1,12 +1,21 @@
 // 审批面板(所有单据通用):同意 / 驳回 / 转办 / AI 审批助手
-import { CheckOutlined, CloseOutlined, RobotOutlined, StopOutlined, SwapOutlined, UsergroupAddOutlined } from '@ant-design/icons';
+import { CheckCircleFilled, CheckOutlined, CloseCircleFilled, CloseOutlined, ExclamationCircleFilled, RobotOutlined, SafetyCertificateOutlined, StopOutlined, SwapOutlined, UsergroupAddOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Input, Modal, Radio, Select, Space } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, ApiError, apiStream } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { useMasterdata, userLabel } from '../utils/masterdata';
+import { pickName } from '../utils/format';
 import { Markdown } from './Markdown';
+
+/** 系统核对结果(后端按单据数据计算,见 server docengine/review-kit.ts) */
+interface ReviewFact { level: 'risk' | 'warn' | 'ok'; zh: string; en: string }
+const FACT_ICON = {
+  risk: <CloseCircleFilled style={{ color: 'var(--ant-color-error, #ff4d4f)' }} aria-hidden />,
+  warn: <ExclamationCircleFilled style={{ color: 'var(--ant-color-warning, #faad14)' }} aria-hidden />,
+  ok: <CheckCircleFilled style={{ color: 'var(--ant-color-success, #52c41a)' }} aria-hidden />,
+};
 
 export function ApprovePanel({ taskId, docType, docId, onDone }: { taskId: string; docType: string; docId: string; onDone: () => Promise<void> | void }) {
   const { t } = useTranslation();
@@ -22,6 +31,13 @@ export function ApprovePanel({ taskId, docType, docId, onDone }: { taskId: strin
   const [signMode, setSignMode] = useState<'before' | 'after'>('before');
   const [signUserIds, setSignUserIds] = useState<string[]>([]);
   const [signComment, setSignComment] = useState('');
+  // 系统核对:打开审批面板就算,不依赖大模型(模型不可用时审批人照样能看到)
+  const [facts, setFacts] = useState<ReviewFact[] | null>(null);
+  useEffect(() => {
+    let alive = true;
+    api<ReviewFact[]>('/ai/review-facts', { body: { docType, docId } }).then((f) => { if (alive) setFacts(f); }).catch(() => { if (alive) setFacts([]); });
+    return () => { alive = false; };
+  }, [docType, docId]);
 
   const act = async (kind: 'approve' | 'reject') => {
     if (kind === 'reject' && !comment.trim()) { message.warning(t('flow.commentPlaceholder')); return; }
@@ -106,12 +122,29 @@ export function ApprovePanel({ taskId, docType, docId, onDone }: { taskId: strin
   const applySuggestion = () => {
     const m = review?.text.match(/\*{0,2}(建议|Suggestion)\*{0,2}\s*[:：]?\s*([\s\S]+)$/);
     const s = (m ? m[2] : review?.text ?? '').replace(/\*\*|__|`|^#+\s*/gm, '').replace(/\s*\n+\s*/g, ' ').trim();
-    if (s) setComment((c) => (c.trim() ? `${c.trim()}\n${s}` : s).slice(0, 500));
+    if (!s) return;
+    setComment((c) => (c.trim() ? `${c.trim()}\n${s}` : s).slice(0, 500));
+    // 采纳统计
+    void api('/ai/adopt', { body: { kind: 'review', docType, docId } }).catch(() => undefined);
   };
 
   return (
     <div className="my-3 p-3 erp-no-print" style={{ border: '1px solid var(--erp-primary)', borderRadius: 'var(--erp-radius)', background: 'var(--erp-section-bg)' }}>
       <div className="font-medium mb-2">{t('flow.approveTitle')}</div>
+      {!!facts?.length && (
+        <div className="erp-review-facts mb-2" role="region" aria-label={t('rf.title')}>
+          <div className="erp-review-facts-head"><SafetyCertificateOutlined aria-hidden /> {t('rf.title')}<span className="erp-review-facts-hint">{t('rf.hint')}</span></div>
+          <ul>
+            {facts.map((f, i) => (
+              <li key={i} className={`erp-rf-${f.level}`}>
+                {FACT_ICON[f.level]}
+                <span className="sr-only">{t(`rf.${f.level}`)}</span>
+                <span>{pickName({ nameZh: f.zh, nameEn: f.en })}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <Input.TextArea value={comment} onChange={(e) => setComment(e.target.value)} placeholder={t('flow.commentPlaceholder')} maxLength={500} autoSize={{ minRows: 2, maxRows: 4 }} />
       <Space className="mt-2" wrap>
         <Button type="primary" icon={<CheckOutlined />} loading={busy === 'approve'} onClick={() => act('approve')}>{t('flow.approve')}</Button>

@@ -117,6 +117,21 @@ export interface AttachmentType {
   stage?: string;
 }
 
+/**
+ * 审核用的系统核对结果(AI 审核与审批面板共用):由代码按库里数据算出,模型只负责归纳,不负责判断。
+ * level:risk 红(超合同 / 超限额等硬风险)、warn 黄(需关注)、ok 绿(核对通过,给审批人吃定心丸)
+ * money:含金额,对该单据金额字段被隐藏的用户(如库管员)不显示
+ */
+export interface ReviewFact {
+  level: 'risk' | 'warn' | 'ok';
+  zh: string;
+  en: string;
+  money?: boolean;
+}
+
+/** 按单据算系统核对结果;只读,不得写库。查不到上游数据时返回空数组,不要抛错 */
+export type ReviewFactsFn = (db: Prisma.TransactionClient, doc: DocRecord) => Promise<ReviewFact[]>;
+
 export interface ProgressItem {
   labelZh: string;
   labelEn: string;
@@ -200,6 +215,10 @@ export interface DocDef {
   customColumns?: boolean;
   /** 支持合同条款智能审查,取值决定使用哪份审查清单 */
   aiReview?: 'construction' | 'subcontract' | 'trade_sale' | 'trade_purchase';
+  /** 审核时的系统核对(累计占合同比例、超计划、比历史价等),见 ReviewFact;由各业务模块的 *.review.ts 提供 */
+  reviewFacts?: ReviewFactsFn;
+  /** 所属行业包(engineering / trade …);不填 = 各行业通用。公司开通的行业里没有它时不能新建,见 industry-packs.ts */
+  industry?: string;
 }
 
 /** 引擎内置的表头字段(所有单据都有) */

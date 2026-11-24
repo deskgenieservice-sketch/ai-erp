@@ -16,7 +16,7 @@ import { PrismaService } from '../../common/prisma';
 import { AuditService } from '../../core/core.module';
 import { DataScopeService } from '../../core/datascope';
 import { FieldPermsService } from '../../core/field-perms';
-import { LlmService } from '../ai/llm.service';
+import { LlmService, setAiTag } from '../ai/llm.service';
 import { DocEngineService } from '../docengine/doc-engine.service';
 import { bizToday } from '../../core/biz-date';
 
@@ -444,6 +444,7 @@ export class AskService {
       '可用数据集(编码:字段[类型]=名称):',
       ...lines,
     ].join('\n');
+    setAiTag({ kind: 'ask' });
     const spec = await this.llm.chatJson<unknown>([{ role: 'system', content: system }, { role: 'user', content: question }]);
     const parsed = specSchema.safeParse(spec);
     if (!parsed.success) throw new BizException('ask.understand', 400);

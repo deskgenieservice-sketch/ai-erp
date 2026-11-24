@@ -14,6 +14,7 @@ import { AuditService } from '../../core/core.module';
 import { DocAccessService } from '../../core/doc-access';
 import { Registry } from '../../core/registry';
 import { DocEngineService } from '../docengine/doc-engine.service';
+import { ENG_REVIEW } from './eng.review';
 import { ENG_DEFS, plannedPct } from './eng.defs';
 
 const membersSchema = z.object({
@@ -424,7 +425,7 @@ export class EngineeringModule implements OnModuleInit {
   constructor(private readonly engine: DocEngineService, private readonly registry: Registry) {}
 
   onModuleInit() {
-    ENG_DEFS.forEach((d) => this.engine.register(d));
+    ENG_DEFS.forEach((d) => this.engine.register({ ...d, industry: d.industry ?? 'engineering', reviewFacts: d.reviewFacts ?? ENG_REVIEW[d.code] }));
     this.registry.registerModule({
       code: 'engineering',
       nameZh: '工程项目',

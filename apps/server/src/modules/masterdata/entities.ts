@@ -137,6 +137,9 @@ export const ENTITIES: EntityDef[] = [
       { key: 'regNo', type: 'text', labelZh: '注册号(CAC 等)', labelEn: 'Registration No. (CAC)' },
       { key: 'riskLevel', type: 'select', labelZh: '风险等级', labelEn: 'Risk Level', list: true, width: 100, options: RISK_OPTIONS },
       { key: 'qualificationExpiry', type: 'date', labelZh: '资质到期日', labelEn: 'Qualification Expiry' },
+      // 客户信用控制:在途应收(已发货未收 + 已签合同未收,本位币)+ 本单超过额度时发货单不能提交;账期用于逾期提醒
+      { key: 'creditLimit', type: 'number', labelZh: '信用额度(本位币,空=不控制)', labelEn: 'Credit Limit (base, blank = none)', width: 140 },
+      { key: 'creditDays', type: 'number', labelZh: '账期(天)', labelEn: 'Credit Days' },
       { key: 'creditNote', type: 'textarea', labelZh: '资信说明', labelEn: 'Credit Notes' },
       { key: 'remark', type: 'textarea', labelZh: '备注', labelEn: 'Remark' },
     ],
@@ -145,6 +148,8 @@ export const ENTITIES: EntityDef[] = [
       kinds: z.array(z.enum(['customer', 'supplier', 'subcontractor'])).min(1),
       regNo: opt(60), riskLevel: z.enum(['normal', 'watch', 'high', 'blacklist']).default('normal'),
       qualificationExpiry: dateField.nullish().transform((v) => v ?? null), creditNote: opt(1000),
+      creditLimit: z.coerce.number().min(0).max(1e13).nullish().transform((v) => (v === undefined || v === null ? null : v)),
+      creditDays: z.coerce.number().int().min(0).max(3650).nullish().transform((v) => (v === undefined || v === null ? null : v)),
       country: opt(60), taxNo: opt(60), contact: opt(60), phone: opt(40),
       email: z.union([z.email(), z.literal('')]).nullish().transform((v) => v || null),
       address: opt(300), bankName: opt(100), bankAccount: opt(64), remark: opt(500),

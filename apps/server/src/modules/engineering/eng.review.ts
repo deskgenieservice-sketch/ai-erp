@@ -1,0 +1,133 @@
+// ============================================================
+// 工程单据的审核核对(ReviewFact):业主计量、对下结算、工程领料
+// 只读;数字以库里已审批数据为准,审批中的单据单独提示(会占用额度)
+// ============================================================
+import { Prisma } from '@prisma/client';
+import type { DocRecord, ReviewFact, ReviewFactsFn } from '../docengine/doc-def';
+import { D, LIVE, money, ok, partnerFacts, pct, ratioFact, risk, warn } from '../docengine/review-kit';
+
+type Db = Prisma.TransactionClient;
+const sum = (rows: { _sum: Record<string, Prisma.Decimal | null> }, k: string) => rows._sum[k] ?? D(0);
+
+/** 同合同同期间的其他有效单据(重复计量 / 重复结算) */
+function duplicateFact(others: { docNo: string }[], period: unknown): ReviewFact[] {
+  if (!others.length) return [];
+  const nos = others.map((x) => x.docNo).join('、');
+  return [risk(`同一合同 ${period} 期已有 ${nos},可能重复`, `Period ${period} of this contract already has ${nos} — possible duplicate`)];
+}
+
+/** 审批中的同类单据也会占额度 */
+function pendingFact(n: number, nameZh: string, nameEn: string): ReviewFact[] {
+  return n ? [warn(`同一合同另有 ${n} 张${nameZh}在审批中,未计入上面的累计`, `${n} other ${nameEn} of this contract are pending approval and not counted above`)] : [];
+}
+
+/**
+ * 业主计量:累计计量占合同额、同期重复、计量进度对比工程实际进度、前期未签认、前期未收款
+ */
+const ownerMeasurement: ReviewFactsFn = async (db: Db, d: DocRecord) => {
+  const mc = await db.mainContract.findUnique({ where: { id: String(d.contractId) }, select: { totalAmount: true, currency: true, projectId: true } });
+  if (!mc) return [];
+  const facts: ReviewFact[] = [];
+  const others = { contractId: String(d.contractId), id: { not: d.id } };
+  const prior = await db.ownerMeasurement.aggregate({ where: { ...others, status: 'approved' }, _sum: { totalAmount: true, netAmount: true, receivedAmount: true } });
+  const cum = sum(prior, 'totalAmount').add(D(d.totalAmount));
+  const r = ratioFact(cum, mc.totalAmount, mc.currency, { zh: '累计计量(含本期)', en: 'Cumulative measured (incl. this)' }, { zh: '合同额(含已批变更)', en: 'contract value (incl. approved variations)' });
+  if (r) facts.push(r);
+  facts.push(...pendingFact(await db.ownerMeasurement.count({ where: { ...others, status: 'approving' } }), '计量单', 'measurements'));
+  facts.push(...duplicateFact(await db.ownerMeasurement.findMany({ where: { ...others, period: String(d.period), status: { in: LIVE } }, select: { docNo: true } }), d.period));
+
+  // 计量进度 vs 工程实际进度(项目当前执行的进度计划)
+  const plan = await db.schedulePlan.findFirst({ where: { projectId: mc.projectId, isActive: true }, select: { actualPct: true, docNo: true } });
+  const measuredPct = pct(cum, mc.totalAmount);
+  if (plan && measuredPct !== null) {
+    const actual = Number(plan.actualPct);
+    if (measuredPct > actual + 10) {
+      facts.push(warn(`累计计量进度 ${measuredPct}% 高于工程实际完成 ${actual}%(进度计划 ${plan.docNo}),注意超前计量`,
+        `Measured progress ${measuredPct}% is ahead of actual progress ${actual}% (schedule ${plan.docNo}) — possible over-measurement`));
+    } else {
+      facts.push(ok(`累计计量进度 ${measuredPct}% 未超前于工程实际完成 ${actual}%`, `Measured progress ${measuredPct}% is not ahead of actual progress ${actual}%`));
+    }
+  } else if (!plan) {
+    facts.push(warn('项目没有执行中的进度计划,无法核对计量是否超前', 'No active schedule plan — cannot check measurement against actual progress'));
+  }
+
+  const unconfirmed = await db.ownerMeasurement.count({ where: { ...others, status: 'approved', confirmedAmount: null } });
+  if (unconfirmed) facts.push(warn(`前面有 ${unconfirmed} 期计量业主尚未签认`, `${unconfirmed} earlier measurements have not been confirmed by the client`));
+  const unpaid = sum(prior, 'netAmount').sub(sum(prior, 'receivedAmount'));
+  if (unpaid.gt(0)) facts.push(warn(`前期计量应收未收 ${money(unpaid, mc.currency)}`, `Earlier measurements still uncollected: ${money(unpaid, mc.currency)}`, true));
+  return facts;
+};
+
+/**
+ * 对下结算:累计结算占分包合同额、同期重复、对下累计是否超对上累计(背靠背)、分包商风险
+ */
+const subSettlement: ReviewFactsFn = async (db: Db, d: DocRecord) => {
+  const sc = await db.subContract.findUnique({ where: { id: String(d.contractId) }, select: { totalAmount: true, currency: true, projectId: true, subcontractorId: true } });
+  if (!sc) return [];
+  const facts: ReviewFact[] = [];
+  const others = { contractId: String(d.contractId), id: { not: d.id } };
+  const prior = await db.subSettlement.aggregate({ where: { ...others, status: 'approved' }, _sum: { totalAmount: true } });
+  const cum = sum(prior, 'totalAmount').add(D(d.totalAmount));
+  const r = ratioFact(cum, sc.totalAmount, sc.currency, { zh: '累计结算(含本期)', en: 'Cumulative settled (incl. this)' }, { zh: '分包合同额(含已批变更)', en: 'subcontract value (incl. approved variations)' });
+  if (r) facts.push(r);
+  facts.push(...pendingFact(await db.subSettlement.count({ where: { ...others, status: 'approving' } }), '结算单', 'settlements'));
+  facts.push(...duplicateFact(await db.subSettlement.findMany({ where: { ...others, period: String(d.period), status: { in: LIVE } }, select: { docNo: true } }), d.period));
+
+  // 背靠背:本项目对下累计结算(本位币)不应超过对上累计计量(本位币)
+  const [down, up] = await Promise.all([
+    db.subSettlement.aggregate({ where: { projectId: sc.projectId, status: 'approved', id: { not: d.id } }, _sum: { baseAmount: true } }),
+    db.ownerMeasurement.aggregate({ where: { projectId: sc.projectId, status: 'approved' }, _sum: { baseAmount: true } }),
+  ]);
+  const downCum = sum(down, 'baseAmount').add(D(d.totalAmount).mul(D(d.rate)));
+  const upCum = sum(up, 'baseAmount');
+  if (downCum.gt(upCum)) {
+    facts.push(warn(`本项目对下累计结算 ${money(downCum)}(本位币)已超过对上累计计量 ${money(upCum)},资金可能倒挂`,
+      `Project subcontract settlements ${money(downCum)} (base) exceed client measurements ${money(upCum)} — cash flow may turn negative`, true));
+  } else if (upCum.gt(0)) {
+    facts.push(ok(`对下累计结算 ${money(downCum)} 未超过对上累计计量 ${money(upCum)}(本位币)`, `Subcontract settlements ${money(downCum)} within client measurements ${money(upCum)} (base)`, true));
+  }
+  facts.push(...(await partnerFacts(db, sc.subcontractorId, { zh: '分包商', en: 'Subcontractor' })));
+  return facts;
+};
+
+/**
+ * 工程领料:按物料核对本项目材料需用计划(已审批)的累计领用比例;不在计划内的物料提示
+ * 只用数量,不涉及金额(库管员也能看)
+ */
+const materialIssue: ReviewFactsFn = async (db: Db, d: DocRecord) => {
+  const lines = d.lines ?? [];
+  if (!lines.length) return [];
+  const itemIds = [...new Set(lines.map((l) => String(l.itemId)))];
+  const [planned, issued, items] = await Promise.all([
+    db.materialPlanLine.groupBy({ by: ['itemId'], where: { itemId: { in: itemIds }, doc: { projectId: String(d.projectId), status: 'approved' } }, _sum: { qty: true } }),
+    db.materialIssueLine.groupBy({ by: ['itemId'], where: { itemId: { in: itemIds }, doc: { projectId: String(d.projectId), status: 'approved', id: { not: d.id } } }, _sum: { qty: true, returnedQty: true } }),
+    db.item.findMany({ where: { id: { in: itemIds } }, select: { id: true, nameZh: true, nameEn: true } }),
+  ]);
+  const facts: ReviewFact[] = [];
+  let fine = 0;
+  for (const itemId of itemIds) {
+    const it = items.find((x) => x.id === itemId);
+    const nameZh = it?.nameZh ?? itemId;
+    const nameEn = it?.nameEn ?? itemId;
+    const plan = planned.find((x) => x.itemId === itemId)?._sum.qty ?? D(0);
+    const prev = issued.find((x) => x.itemId === itemId);
+    const thisQty = lines.filter((l) => String(l.itemId) === itemId).reduce((s, l) => s.add(D(l.qty)), D(0));
+    const cum = (prev?._sum.qty ?? D(0)).sub(prev?._sum.returnedQty ?? D(0)).add(thisQty);
+    if (plan.lte(0)) {
+      facts.push(warn(`「${nameZh}」不在本项目已审批的材料需用计划内`, `"${nameEn}" is not in any approved material plan of this project`));
+      continue;
+    }
+    const p = pct(cum, plan)!;
+    if (p > 100) facts.push(risk(`「${nameZh}」累计领用 ${cum} 已达计划 ${plan} 的 ${p}%,超计划`, `"${nameEn}" cumulative issue ${cum} = ${p}% of planned ${plan} — over plan`));
+    else if (p > 90) facts.push(warn(`「${nameZh}」累计领用 ${cum} 已达计划 ${plan} 的 ${p}%`, `"${nameEn}" cumulative issue ${cum} = ${p}% of planned ${plan}`));
+    else fine++;
+  }
+  if (fine) facts.push(ok(`${fine} 种物料累计领用在材料需用计划以内`, `${fine} item(s) within the material plan`));
+  return facts;
+};
+
+export const ENG_REVIEW: Record<string, ReviewFactsFn> = {
+  owner_measurement: ownerMeasurement,
+  sub_settlement: subSettlement,
+  material_issue: materialIssue,
+};

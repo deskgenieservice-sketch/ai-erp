@@ -4,7 +4,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { NextFunction, Request, Response } from 'express';
 
-interface Ctx { companyId: string | null; scope: string[] }
+interface Ctx { companyId: string | null; scope: string[]; userId?: string }
 
 const als = new AsyncLocalStorage<Ctx>();
 
@@ -20,6 +20,17 @@ export function setCurrentCompany(companyId: string | null, scope: string[] = co
     store.companyId = companyId;
     store.scope = scope;
   }
+}
+
+/** 鉴权通过后记下当前用户(AI 调用记录等不经参数传递的地方要用) */
+export function setCurrentUser(userId: string) {
+  const store = als.getStore();
+  if (store) store.userId = userId;
+}
+
+/** 当前请求的用户;无请求上下文(定时任务)时为 null */
+export function currentUserId(): string | null {
+  return als.getStore()?.userId ?? null;
 }
 
 /** 当前请求的公司;无请求上下文时为 null */

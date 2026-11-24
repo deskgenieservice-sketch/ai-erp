@@ -223,7 +223,11 @@ export default function ExpenseFormPage() {
       // 助手面板里选了文件 / 写了说明再点「开始识别」:直接识别填入,结果回到助手里报告
       openFill: (files, text) => {
         void autoFill(files ?? [], text ?? '')
-          .then((r) => setLastFill({ at: Date.now(), filled: r.filled.length + r.lines, missing: r.missing }))
+          .then((r) => {
+            setLastFill({ at: Date.now(), filled: r.filled.length + r.lines, missing: r.missing });
+            // 采纳统计:识别结果已填入报销单
+            if (r.filled.length || r.lines) void api('/ai/adopt', { body: { kind: 'fill', docType: DOC_TYPE } }).catch(() => undefined);
+          })
           .catch((e: ApiError) => message.error(e.message));
       },
       autoFill,

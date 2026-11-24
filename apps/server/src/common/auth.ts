@@ -13,7 +13,7 @@ import type { Request } from 'express';
 import { BizException } from './http';
 import { DataScopeService } from '../core/datascope';
 import { bizToday } from '../core/biz-date';
-import { setCurrentCompany } from '../core/request-context';
+import { setCurrentCompany, setCurrentUser } from '../core/request-context';
 import { PrismaService } from './prisma';
 
 export type DataScope = 'self' | 'dept' | 'deptTree' | 'company' | 'all' | 'custom' | 'project';
@@ -141,6 +141,7 @@ export class AuthGuard implements CanActivate {
     }
 
     setCurrentCompany(companyId, companyId ? await this.dataScope.companiesUnder(companyId) : []);
+    setCurrentUser(user.id);
     req.user = {
       id: user.id,
       username: user.username,

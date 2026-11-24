@@ -13,6 +13,10 @@ import { FieldPermsService } from '../../core/field-perms';
 import { Registry } from '../../core/registry';
 import { DocEngineService } from '../docengine/doc-engine.service';
 import { STOCK_FIELD_RESOURCE, unitCostOf } from './stock-cost';
+import { TRADE_REVIEW } from './trade.review';
+
+/** 贸易行业专属单据(与前端 nav.tsx 的「国际贸易」板块、市场运营里的报价一致);采购与库存是各行业共用的供应链,收付款属财务 */
+const TRADE_ONLY = ['quotation', 'sales_contract', 'delivery_note'];
 import { TRADE_DEFS } from './trade.defs';
 
 const stockQuery = z.object({
@@ -161,7 +165,7 @@ export class TradeModule implements OnModuleInit {
   constructor(private readonly engine: DocEngineService, private readonly registry: Registry) {}
 
   onModuleInit() {
-    TRADE_DEFS.forEach((d) => this.engine.register(d));
+    TRADE_DEFS.forEach((d) => this.engine.register({ ...d, industry: d.industry ?? (TRADE_ONLY.includes(d.code) ? 'trade' : undefined), reviewFacts: d.reviewFacts ?? TRADE_REVIEW[d.code] }));
     this.registry.registerModule({
       code: 'trade',
       nameZh: '贸易业务',

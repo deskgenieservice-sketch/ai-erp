@@ -1,6 +1,6 @@
 // AI 大模型配置 + AI 能力规划
 import { ApiOutlined, CheckCircleFilled, ClockCircleOutlined, SaveOutlined } from '@ant-design/icons';
-import { Alert, App, AutoComplete, Badge, Button, Card, Checkbox, Col, Descriptions, Form, Input, InputNumber, Row, Select, Space, Switch, Tag } from 'antd';
+import { Alert, App, AutoComplete, Badge, Button, Card, Checkbox, Col, Descriptions, Form, Input, InputNumber, Row, Select, Space, Switch, Table, Tag } from 'antd';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, ApiError } from '../../api/client';
@@ -10,6 +10,12 @@ import { useApi } from '../../utils/useApi';
 interface Status {
   configured: boolean; baseUrl: string; model: string; temperature: number; hasKey: boolean; disableThinking?: boolean;
   provider?: string; keySource?: 'ui' | 'env' | ''; keyMask?: string;
+  fallback?: { enabled: boolean; baseUrl: string; model: string; provider: string; disableThinking: boolean; hasKey: boolean; keyMask: string };
+}
+interface Usage {
+  days: number;
+  kinds: { kind: string; calls: number; ok: number; fallback: number; avgMs: number; adopted: number }[];
+  docs: { docType: string; name: string; review: number; reviewAdopted: number; fill: number; fillAdopted: number }[];
 }
 
 /**
@@ -38,7 +44,7 @@ const providerName = (key?: string, baseUrl?: string) => pickName(providerOf(key
 const CAPABILITIES = [
   { done: true, nameZh: '通用 AI 助手(全局悬浮)', nameEn: 'Global AI assistant', descZh: '业务问答、写事由、解释流程', descEn: 'Q&A, drafting, process help' },
   { done: true, nameZh: '报销智能填单', nameEn: 'Smart expense fill', descZh: '口述/行程/发票文字 → 明细行(科目、币种白名单校验)', descEn: 'Text → expense lines, validated against master data' },
-  { done: true, nameZh: '审批助手', nameEn: 'Approval assistant', descZh: '单据摘要 + 风险点 + 审批建议', descEn: 'Summary, risks, recommendation' },
+  { done: true, nameZh: '审批助手', nameEn: 'Approval assistant', descZh: '系统核对(累计占合同、超计划、比历史价、先货后款等,按数据计算)+ 单据摘要 + 风险点 + 审批建议', descEn: 'System checks (contract usage, plan overruns, price history, shipping on credit — computed from data) + summary, risks, recommendation' },
   { done: true, nameZh: '中英互译接口', nameEn: 'Translation API', descZh: '主数据双语字段、单据事由一键翻译', descEn: 'Bilingual master data & text' },
   { done: true, nameZh: '发票/单据 OCR(多模态)', nameEn: 'Invoice OCR (multimodal)', descZh: '拍照识别发票、行程单、海关单据', descEn: 'Photo → invoice / customs data', phase: 'P4' },
   { done: true, nameZh: '自然语言查数', nameEn: 'Ask your data', descZh: '"本月尼日利亚项目差旅费多少" → 只读视图 Text-to-SQL', descEn: 'NL → read-only SQL over views', phase: 'P2' },
@@ -51,12 +57,22 @@ export default function AiSettingsPage() {
   const { t } = useTranslation();
   const { message } = App.useApp();
   const { data, reload } = useApi(() => api<Status>('/ai/status'), []);
+  const usage = useApi(() => api<Usage>('/ai/usage'), []);
   const [form] = Form.useForm();
+  const [fbForm] = Form.useForm();
   const [busy, setBusy] = useState<string | null>(null);
 
   useEffect(() => {
     if (data) form.setFieldsValue({ provider: providerOf(data.provider, data.baseUrl).key, baseUrl: data.baseUrl, model: data.model, temperature: data.temperature, disableThinking: !!data.disableThinking, apiKey: '', clearKey: false });
-  }, [data, form]);
+    const f = data?.fallback;
+    if (f) fbForm.setFieldsValue({ enabled: f.enabled, provider: f.baseUrl ? providerOf(f.provider, f.baseUrl).key : 'deepseek', baseUrl: f.baseUrl || PROVIDERS[1].baseUrl, model: f.model || PROVIDERS[1].models[0], disableThinking: f.disableThinking, apiKey: '', clearKey: false });
+  }, [data, form, fbForm]);
+  const fbProviderKey = Form.useWatch('provider', fbForm) as string | undefined;
+  const fbProvider = PROVIDERS.find((p) => p.key === fbProviderKey);
+  const onFbProvider = (key: string) => {
+    const p = PROVIDERS.find((x) => x.key === key);
+    if (p) fbForm.setFieldsValue({ ...(p.baseUrl ? { baseUrl: p.baseUrl } : {}), model: p.models[0] ?? '', disableThinking: !!p.noThink, apiKey: '' });
+  };
   const providerKey = Form.useWatch('provider', form) as string | undefined;
   const provider = PROVIDERS.find((p) => p.key === providerKey);
   const [fetched, setFetched] = useState<string[]>([]);
@@ -89,7 +105,10 @@ export default function AiSettingsPage() {
     try {
       const v = await form.validateFields();
       if (!v.apiKey) delete v.apiKey;
-      await api('/ai/settings', { method: 'PUT', body: v });
+      // 主模型与备用模型一起保存(后端按整份设置覆盖)
+      const fb = await fbForm.validateFields();
+      if (!fb.apiKey) delete fb.apiKey;
+      await api('/ai/settings', { method: 'PUT', body: { ...v, fallback: fb } });
       message.success(t('common.saved'));
       await reload();
     } catch (e) {
@@ -159,8 +178,56 @@ export default function AiSettingsPage() {
             </Space>
           </Form>
         </Card>
+        <Card size="small" title={t('aiu.fbTitle')} className="mb-3">
+          <Alert type="info" showIcon title={t('aiu.fbDesc')} className="mb-3" />
+          <Form form={fbForm} layout="vertical">
+            <Form.Item name="enabled" label={t('aiu.fbEnabled')} valuePropName="checked"><Switch /></Form.Item>
+            <Form.Item name="provider" label={t('aiset.provider')}>
+              <Select options={PROVIDERS.map((p) => ({ value: p.key, label: `${pickName(p)}${p.cloud ? `(${t('aiset.cloud')})` : ''}` }))} onChange={onFbProvider} />
+            </Form.Item>
+            <Form.Item name="baseUrl" label={t('admin.baseUrl')} rules={[{ type: 'url' }]}><Input /></Form.Item>
+            <Form.Item name="model" label={t('admin.model')}>
+              <AutoComplete options={(fbProvider?.models ?? []).map((m) => ({ value: m }))} />
+            </Form.Item>
+            <Form.Item name="apiKey" label="API Key" extra={data?.fallback?.hasKey ? t('aiset.keyKeep', { mask: data.fallback.keyMask }) : t('aiset.keyHint')}>
+              <Input.Password autoComplete="new-password" placeholder={data?.fallback?.hasKey ? data.fallback.keyMask : 'sk-...'} />
+            </Form.Item>
+            {data?.fallback?.hasKey && <Form.Item name="clearKey" valuePropName="checked"><Checkbox>{t('aiset.clearKey')}</Checkbox></Form.Item>}
+            <Form.Item name="disableThinking" label={t('aiset.noThink')} valuePropName="checked"><Switch /></Form.Item>
+            <Button type="primary" icon={<SaveOutlined />} loading={busy === 'save'} onClick={save}>{t('common.save')}</Button>
+          </Form>
+        </Card>
       </Col>
       <Col xs={24} xl={12}>
+        <Card size="small" title={t('aiu.usageTitle')} className="mb-3">
+          <div className="text-xs text-gray-500 mb-2">{t('aiu.usageDesc')}</div>
+          {usage.data && !usage.data.kinds.length ? <div className="text-gray-500">{t('aiu.none')}</div> : (
+            <>
+              <Table
+                size="small" rowKey="kind" pagination={false} loading={usage.loading} dataSource={usage.data?.kinds ?? []} scroll={{ x: 'max-content' }}
+                columns={[
+                  { title: t('aiu.kind'), dataIndex: 'kind', render: (k: string) => t(`aiu.kinds.${k}`, { defaultValue: k }) },
+                  { title: t('aiu.calls'), dataIndex: 'calls', align: 'right' },
+                  { title: t('aiu.okRate'), align: 'right', render: (_, r) => (r.calls ? `${Math.round((r.ok / r.calls) * 100)}%` : '-') },
+                  { title: t('aiu.avgMs'), dataIndex: 'avgMs', align: 'right', render: (v: number) => (v ? `${(v / 1000).toFixed(1)}s` : '-') },
+                  { title: t('aiu.fallbackN'), dataIndex: 'fallback', align: 'right' },
+                  { title: t('aiu.adopted'), dataIndex: 'adopted', align: 'right' },
+                ]}
+              />
+              {!!usage.data?.docs.length && (
+                <Table
+                  className="mt-3" size="small" rowKey="docType" pagination={false} dataSource={usage.data.docs} scroll={{ x: 'max-content' }}
+                  title={() => t('aiu.byDoc')}
+                  columns={[
+                    { title: t('aiu.doc'), dataIndex: 'name' },
+                    { title: t('aiu.review'), align: 'right', render: (_, r) => `${r.review} / ${t('aiu.adopted')} ${r.reviewAdopted}` },
+                    { title: t('aiu.fill'), align: 'right', render: (_, r) => `${r.fill} / ${t('aiu.adopted')} ${r.fillAdopted}` },
+                  ]}
+                />
+              )}
+            </>
+          )}
+        </Card>
         <Card size="small" title={t('admin.capabilities')}>
           {CAPABILITIES.map((c) => (
             <div key={c.nameZh} className="flex items-start gap-3 py-2 border-b border-gray-100 last:border-0">

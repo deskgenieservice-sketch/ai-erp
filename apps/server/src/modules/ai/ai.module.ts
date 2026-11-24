@@ -23,7 +23,7 @@ import { formatReviewComment, resultInputSchema, reviewContract } from './contra
 import { suggestHs } from './hs-suggest';
 import { INVOICE_MAX, recognizeInvoice } from './invoice';
 import { seal } from './secret-box';
-import { ChatMessage, LlmService } from './llm.service';
+import { AiOverride, ChatMessage, LlmService, withAiTag } from './llm.service';
 import { AiAssistController } from './ai-assist';
 import { AiFillService } from './ai-fill';
 import { bizToday } from '../../core/biz-date';
@@ -54,7 +54,18 @@ const overrideSchema = z.object({
   /** 新填的 API Key;不传 = 保留原来的;clearKey = 清除界面保存的 Key */
   apiKey: z.string().trim().max(500).optional(),
   clearKey: z.boolean().optional(),
+  /** 备用模型:主模型连不上时自动切换;apiKey / clearKey 同上 */
+  fallback: z.object({
+    enabled: z.boolean().optional(),
+    baseUrl: z.union([z.url(), z.literal('')]).optional(),
+    model: z.string().max(100).optional(),
+    disableThinking: z.boolean().optional(),
+    provider: z.string().max(40).optional(),
+    apiKey: z.string().trim().max(500).optional(),
+    clearKey: z.boolean().optional(),
+  }).optional(),
 });
+const adoptSchema = z.object({ kind: z.enum(['review', 'fill']), docType: z.string().max(64), docId: z.string().max(64).optional() });
 
 @Controller('ai')
 class AiController {
@@ -78,13 +89,21 @@ class AiController {
   @Put('settings')
   @RequirePerm('system:ai')
   async saveSettings(@CurrentUser() u: AuthUser, @Body(new ZodPipe(overrideSchema)) dto: z.infer<typeof overrideSchema>) {
-    const prev = await this.settings.get<{ apiKeySealed?: string; baseUrl?: string }>('ai', {});
-    const { apiKey, clearKey, ...rest } = dto;
+    const prev = await this.settings.get<AiOverride>('ai', {});
+    const { apiKey, clearKey, fallback, ...rest } = dto;
     // Key 只加密存库,审计日志与返回值里都不出现明文;换了接口地址(换厂商)而没填新 Key 时,不沿用旧 Key
     const origin = (x?: string) => { try { return x ? new URL(x).origin : ''; } catch { return ''; } };
-    const sameHost = origin(prev.baseUrl) === origin(rest.baseUrl);
-    const apiKeySealed = clearKey ? undefined : apiKey ? seal(apiKey) : sameHost ? prev.apiKeySealed : undefined;
-    await this.settings.set('ai', { ...rest, ...(apiKeySealed ? { apiKeySealed } : {}) }, u.id);
+    const keyOf = (p: { apiKeySealed?: string; baseUrl?: string } | undefined, baseUrl: string | undefined, key?: string, clear?: boolean) =>
+      clear ? undefined : key ? seal(key) : origin(p?.baseUrl) === origin(baseUrl) ? p?.apiKeySealed : undefined;
+    const apiKeySealed = keyOf(prev, rest.baseUrl, apiKey, clearKey);
+    // 备用模型:不传 = 保留原设置
+    let fb = prev.fallback;
+    if (fallback) {
+      const { apiKey: fk, clearKey: fc, ...frest } = fallback;
+      const fSealed = keyOf(prev.fallback, frest.baseUrl, fk, fc);
+      fb = { ...frest, ...(fSealed ? { apiKeySealed: fSealed } : {}) };
+    }
+    await this.settings.set('ai', { ...rest, ...(apiKeySealed ? { apiKeySealed } : {}), ...(fb ? { fallback: fb } : {}) }, u.id);
     return this.llm.status();
   }
 
@@ -99,7 +118,7 @@ class AiController {
   @RequirePerm('system:ai')
   async test() {
     const started = Date.now();
-    const reply = await this.llm.chat([{ role: 'user', content: 'Reply with exactly: OK' }], { temperature: 0 });
+    const reply = await withAiTag({ kind: 'test' }, () => this.llm.chat([{ role: 'user', content: 'Reply with exactly: OK' }], { temperature: 0 }));
     return { reply: reply.slice(0, 100), ms: Date.now() - started };
   }
 
@@ -107,7 +126,7 @@ class AiController {
   @Post('chat')
   async chat(@CurrentUser() u: AuthUser, @Headers('accept-language') al: string, @Body(new ZodPipe(chatSchema)) dto: z.infer<typeof chatSchema>) {
     const { system, useful } = await this.chatPrompt(u, al, dto);
-    const reply = await this.llm.chat([{ role: 'system', content: system }, ...dto.messages]);
+    const reply = await withAiTag({ kind: 'chat' }, () => this.llm.chat([{ role: 'system', content: system }, ...dto.messages]));
     return { reply, sources: useful };
   }
 
@@ -122,7 +141,7 @@ class AiController {
   ) {
     await this.sse(res, al, async (send, signal) => {
       const { system } = await this.chatPrompt(u, al, dto);
-      await this.llm.chatStream([{ role: 'system', content: system }, ...dto.messages], (delta) => send({ delta }), signal);
+      await withAiTag({ kind: 'chat' }, () => this.llm.chatStream([{ role: 'system', content: system }, ...dto.messages], (delta) => send({ delta }), signal));
     });
   }
 
@@ -168,10 +187,10 @@ class AiController {
       `可选项目(code=名称):${projects.map((p) => `${p.code}=${p.nameZh}`).join(';')}`,
       `今天是 ${bizToday()}。金额不确定时不要编造,跳过该行。`,
     ].join('\n');
-    const out = await this.llm.chatJson<{ reason?: string; lines?: { accountCode?: string; projectCode?: string | null; occurDate?: string | null; currency?: string; amount?: number; description?: string }[] }>([
+    const out = await withAiTag({ kind: 'fill', docType: 'expense_claim' }, () => this.llm.chatJson<{ reason?: string; lines?: { accountCode?: string; projectCode?: string | null; occurDate?: string | null; currency?: string; amount?: number; description?: string }[] }>([
       { role: 'system', content: prompt },
       { role: 'user', content: dto.text },
-    ]);
+    ]));
     // 模型输出一律按白名单回填,不认识的科目/币种丢弃,避免脏数据进单据
     const lines = (out.lines ?? [])
       .map((l) => ({
@@ -192,14 +211,70 @@ class AiController {
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: INVOICE_MAX } }))
   async recognizeInvoice(@UploadedFile() file?: Express.Multer.File) {
     if (!file) throw new BizException('ai.invoiceFile', 400);
-    return recognizeInvoice(this.llm, this.prisma, file);
+    return withAiTag({ kind: 'invoice' }, () => recognizeInvoice(this.llm, this.prisma, file));
+  }
+
+  /** 审核用的系统核对结果(不调模型,审批面板直接显示;模型不可用时也能用) */
+  @Post('review-facts')
+  async reviewFacts(@CurrentUser() u: AuthUser, @Body(new ZodPipe(reviewSchema)) dto: z.infer<typeof reviewSchema>) {
+    await this.access.assertCanView(u, dto.docType, dto.docId);
+    return this.engine.reviewFacts(u, dto.docType, dto.docId);
+  }
+
+  /** 用户采纳了 AI 结果(审核建议填入意见 / 填单结果确认保存),计入使用统计 */
+  @Post('adopt')
+  async adopt(@CurrentUser() u: AuthUser, @Body(new ZodPipe(adoptSchema)) dto: z.infer<typeof adoptSchema>) {
+    if (dto.docId) await this.access.assertCanView(u, dto.docType, dto.docId);
+    await this.prisma.aiCallLog.create({ data: { userId: u.id, kind: `${dto.kind}.adopt`, docType: dto.docType, docId: dto.docId ?? null, model: '', endpoint: 'user', ok: true } });
+    return { ok: true };
+  }
+
+  /**
+   * AI 使用统计(AI 配置管理员):按用途汇总调用次数、成功率、平均耗时、走备用模型次数、采纳次数;再按单据类型列出审核与填单
+   */
+  @Get('usage')
+  @RequirePerm('system:ai')
+  async usage(@Headers('accept-language') al: string) {
+    const since = new Date(Date.now() - 30 * 864e5);
+    const rows = await this.prisma.aiCallLog.groupBy({
+      by: ['kind', 'ok', 'endpoint'], where: { createdAt: { gte: since } }, _count: { _all: true }, _avg: { ms: true },
+    });
+    const byKind = new Map<string, { kind: string; calls: number; ok: number; fallback: number; msSum: number; adopted: number }>();
+    for (const r of rows) {
+      const adopt = r.kind.endsWith('.adopt');
+      const kind = adopt ? r.kind.slice(0, -6) : r.kind;
+      const k = byKind.get(kind) ?? { kind, calls: 0, ok: 0, fallback: 0, msSum: 0, adopted: 0 };
+      if (adopt) k.adopted += r._count._all;
+      else {
+        k.calls += r._count._all;
+        if (r.ok) k.ok += r._count._all;
+        if (r.endpoint === 'fallback') k.fallback += r._count._all;
+        k.msSum += (r._avg.ms ?? 0) * r._count._all;
+      }
+      byKind.set(kind, k);
+    }
+    const kinds = [...byKind.values()].map(({ msSum, ...k }) => ({ ...k, avgMs: k.calls ? Math.round(msSum / k.calls) : 0 })).sort((a, b) => b.calls - a.calls);
+    const docs = await this.prisma.aiCallLog.groupBy({
+      by: ['docType', 'kind'], where: { createdAt: { gte: since }, docType: { not: null }, kind: { in: ['review', 'fill', 'review.adopt', 'fill.adopt'] } }, _count: { _all: true },
+    });
+    const lang = langFromHeader(al);
+    const byDoc = new Map<string, { docType: string; name: string; review: number; reviewAdopted: number; fill: number; fillAdopted: number }>();
+    for (const r of docs) {
+      const dt = r.docType!;
+      const meta = this.registry.docType(dt);
+      const row = byDoc.get(dt) ?? { docType: dt, name: meta ? (lang === 'en-US' ? meta.nameEn : meta.nameZh) : dt, review: 0, reviewAdopted: 0, fill: 0, fillAdopted: 0 };
+      const key = ({ review: 'review', fill: 'fill', 'review.adopt': 'reviewAdopted', 'fill.adopt': 'fillAdopted' } as const)[r.kind as 'review'];
+      row[key] += r._count._all;
+      byDoc.set(dt, row);
+    }
+    return { days: 30, kinds, docs: [...byDoc.values()].sort((a, b) => b.review + b.fill - a.review - a.fill) };
   }
 
   /** 审批助手:摘要 + 风险点 + 建议(一次返回) */
   @Post('review')
   async review(@CurrentUser() u: AuthUser, @Headers('accept-language') al: string, @Body(new ZodPipe(reviewSchema)) dto: z.infer<typeof reviewSchema>) {
     const messages = await this.reviewPrompt(u, al, dto);
-    return { reply: await this.llm.chat(messages, { temperature: 0.2 }) };
+    return { reply: await withAiTag({ kind: 'review', ...dto }, () => this.llm.chat(messages, { temperature: 0.2 })) };
   }
 
   /** 审批助手(流式,可停止):协议同 chat/stream */
@@ -207,7 +282,7 @@ class AiController {
   async reviewStream(@CurrentUser() u: AuthUser, @Headers('accept-language') al: string, @Body(new ZodPipe(reviewSchema)) dto: z.infer<typeof reviewSchema>, @Res() res: Response) {
     await this.sse(res, al, async (send, signal) => {
       const messages = await this.reviewPrompt(u, al, dto);
-      await this.llm.chatStream(messages, (delta) => send({ delta }), signal);
+      await withAiTag({ kind: 'review', ...dto }, () => this.llm.chatStream(messages, (delta) => send({ delta }), signal));
     });
   }
 
@@ -251,8 +326,12 @@ class AiController {
       ? (await this.kb.retrieve(u, `${dt.nameZh} 审批 标准 制度 规定`, 3)).filter((s) => s.score >= 0.2)
       : [];
 
+    // 系统按数据算出的核对结果(累计占合同、超计划、比历史价等):以此为准,模型只归纳
+    const checks = await this.engine.reviewFacts(u, dto.docType, dto.docId);
+    const MARK = { risk: '【风险】', warn: '【关注】', ok: '【正常】' };
     const facts = [
       `今天:${bizToday()}`,
+      ...(checks.length ? ['系统核对(由系统按已入账数据计算,结论以此为准,不要重新计算或质疑):', ...checks.map((c) => `${MARK[c.level]}${lang === 'en-US' ? c.en : c.zh}`)] : []),
       `实际附件:${attachText}`,
       ...(missingTypes.length ? [`按单据要求提交时必传但没有上传的附件分类:${missingTypes.join('、')}`] : []),
       `前面的处理记录:${history}`,
@@ -263,10 +342,12 @@ class AiController {
       ? 'You are the approval assistant built into "AI Agent ERP". Review the document using ONLY the facts provided. Output Markdown: '
         + '**Summary** (one line); **Points to check** (bullets, most important first; say "none found" if none); **Suggestion**: approve / request more info / reject, with one-line reason. '
         + 'Rules: exchange rates come from the system rate table — do not question them; "domestic" means within the company\'s operating country — do not infer from city names; '
+        + 'every 【风险】(risk) item under "system checks" must be listed and drive the suggestion; do not repeat 【正常】(ok) items; '
         + 'base attachment judgement on the actual uploaded files; cite policy [n] when used; mark uncertain points as "to verify" instead of rejecting; do not invent facts. Keep it under 200 words.'
       : '你是「AI 智能体 ERP」内置的审批助手。只依据下面给出的单据内容和系统事实审核,用 Markdown 输出:'
         + '**摘要**(一句话);**需关注**(分点,按重要程度排序,没有就写「未发现明显问题」);**建议**:同意 / 补充材料 / 驳回,附一句理由。'
         + '规则:汇率取自系统汇率表,不要质疑;「境内/国内」指公司经营所在国境内,不要凭城市名判断;附件是否齐全以「实际附件」为准;'
+        + '「系统核对」里的【风险】必须写进需关注并据此给建议,【正常】项不用复述;'
         + '引用制度时标注 [编号];拿不准的写「需核实」而不是直接建议驳回;不要编造信息。总字数控制在 200 字以内。';
     return [{ role: 'system', content: system }, { role: 'user', content: `${doc}\n\n【系统事实】\n${facts}` }];
   }
@@ -298,7 +379,7 @@ class AiController {
     if (!dt?.describeForAi) throw new BizException('common.notFound', 404);
     const describe = await dt.describeForAi(dto.docId, 'zh-CN');
     if (!describe) throw new BizException('common.notFound', 404);
-    return reviewContract(this.llm, this.prisma, uploadDir(), { kind: def.aiReview!, docType: dto.docType, docId: dto.docId, describe });
+    return withAiTag({ kind: 'contract', ...dto }, () => reviewContract(this.llm, this.prisma, uploadDir(), { kind: def.aiReview!, docType: dto.docType, docId: dto.docId, describe }));
   }
 
   /** 把审查结果存为该单据的一条讨论记录(留痕) */
@@ -315,7 +396,7 @@ class AiController {
   @Post('hs-suggest')
   @RequirePerm('masterdata:view')
   hsSuggest(@Body(new ZodPipe(hsSchema)) dto: z.infer<typeof hsSchema>) {
-    return suggestHs(this.llm, dto);
+    return withAiTag({ kind: 'hs' }, () => suggestHs(this.llm, dto));
   }
 
   /** 校验单据类型支持智能审查,且用户有该类单据的查看权限 */
@@ -333,10 +414,10 @@ class AiController {
     const style = dto.short
       ? ` The text is a short UI label (a workflow or step name, or a button caption): reply with a concise ${dto.to === 'en-US' ? 'Title Case ' : ''}label only, no quotes, no trailing punctuation, no explanation.`
       : '';
-    const reply = await this.llm.chat([
+    const reply = await withAiTag({ kind: 'translate' }, () => this.llm.chat([
       { role: 'system', content: `Translate the user text into ${target}. Use formal business terminology for engineering & international trade.${style} Output the translation only.` },
       { role: 'user', content: dto.text },
-    ], { temperature: 0 });
+    ], { temperature: 0 }));
     if (!dto.short) return { text: reply };
     // 短标签:只取第一行,去掉模型偶尔带的引号与句末标点
     const line = reply.split('\n').map((x) => x.trim()).find(Boolean) ?? '';

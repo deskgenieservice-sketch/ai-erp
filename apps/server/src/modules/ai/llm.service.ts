@@ -1,11 +1,16 @@
 // ============================================================
 // 大模型调用层(全局)
 // 统一走「兼容 OpenAI 的 /chat/completions」协议:OpenAI / DeepSeek / 通义 / 智谱 / Moonshot / 本地 Ollama 都能接
-// API Key 只放环境变量(AI_API_KEY),不进数据库、不回传前端;地址和模型可在后台覆盖
+// API Key 加密存库(secret-box)或放环境变量 AI_API_KEY,不回传前端;地址和模型可在后台覆盖
+// 备用模型:主模型连不上 / 报错时自动改用备用模型(流式只在还没输出任何内容时切换)
+// 调用记录:每次调用写 AiCallLog(用途、单据、耗时、成败、走的主/备),不存提示词与回复正文
 // ============================================================
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { Global, Injectable, Logger, Module } from '@nestjs/common';
 import { maskKey, unseal } from './secret-box';
 import { BizException } from '../../common/http';
+import { PrismaService } from '../../common/prisma';
+import { currentUserId } from '../../core/request-context';
 import { SettingsService, SystemModule } from '../system/system.module';
 
 /** 多模态内容(兼容 OpenAI 协议):文本 + 图片(data URL) */
@@ -16,7 +21,16 @@ export interface ChatMessage {
   content: string | ContentPart[];
 }
 
-interface AiOverride {
+interface FallbackOverride {
+  enabled?: boolean;
+  baseUrl?: string;
+  model?: string;
+  disableThinking?: boolean;
+  provider?: string;
+  apiKeySealed?: string;
+}
+
+export interface AiOverride {
   baseUrl?: string;
   model?: string;
   temperature?: number;
@@ -26,6 +40,22 @@ interface AiOverride {
   provider?: string;
   /** 云端模型 API Key(加密存储,见 secret-box.ts);为空时用环境变量 AI_API_KEY */
   apiKeySealed?: string;
+  /** 备用模型(主模型不可用时自动切换) */
+  fallback?: FallbackOverride;
+}
+
+/** 一个可调用的模型端点 */
+interface Endpoint { baseUrl: string; model: string; apiKey: string; extraBody: Record<string, unknown>; temperature: number; which: 'primary' | 'fallback' }
+
+/** 调用用途标签:由业务入口用 withAiTag 包住调用,记录到 AiCallLog */
+export interface AiTag { kind: string; docType?: string; docId?: string }
+const tagStore = new AsyncLocalStorage<AiTag>();
+export function withAiTag<T>(tag: AiTag, fn: () => Promise<T>): Promise<T> {
+  return tagStore.run(tag, fn);
+}
+/** 在当前异步链路里设置用途标签(方法开头调用一次即可,作用到本次请求后续的模型调用) */
+export function setAiTag(tag: AiTag) {
+  tagStore.enterWith(tag);
 }
 
 /** 厂商特有参数,如关闭思考:AI_EXTRA_BODY={"reasoning_effort":"none"} */
@@ -40,13 +70,17 @@ function parseExtraBody(raw?: string): Record<string, unknown> {
   }
 }
 
+const textLen = (messages: ChatMessage[]) => messages.reduce((n, m) => n + (typeof m.content === 'string' ? m.content.length : m.content.reduce((k, p) => k + (p.type === 'text' ? p.text.length : 0), 0)), 0);
+const timeoutMs = () => Number(process.env.AI_TIMEOUT_MS) || 180_000;
+
 @Injectable()
 export class LlmService {
   private readonly logger = new Logger('LLM');
-  constructor(private readonly settings: SettingsService) {}
+  constructor(private readonly settings: SettingsService, private readonly prisma: PrismaService) {}
 
   async config() {
     const o = await this.settings.get<AiOverride>('ai', {});
+    const fb = o.fallback ?? {};
     return {
       baseUrl: (o.baseUrl || process.env.AI_BASE_URL || '').replace(/\/+$/, ''),
       model: o.model || process.env.AI_MODEL || '',
@@ -56,7 +90,26 @@ export class LlmService {
       provider: o.provider || '',
       extraBody: { ...parseExtraBody(process.env.AI_EXTRA_BODY), ...(o.disableThinking ? { reasoning_effort: 'none' } : {}) },
       disableThinking: !!o.disableThinking,
+      fallback: {
+        enabled: !!fb.enabled && !!fb.baseUrl && !!fb.model,
+        baseUrl: (fb.baseUrl || '').replace(/\/+$/, ''),
+        model: fb.model || '',
+        apiKey: unseal(fb.apiKeySealed) || '',
+        provider: fb.provider || '',
+        disableThinking: !!fb.disableThinking,
+      },
     };
+  }
+
+  /** 主模型 + (启用时)备用模型,按顺序尝试 */
+  private async endpoints(): Promise<Endpoint[]> {
+    const c = await this.config();
+    const list: Endpoint[] = [];
+    if (c.baseUrl && c.model) list.push({ baseUrl: c.baseUrl, model: c.model, apiKey: c.apiKey, extraBody: c.extraBody, temperature: c.temperature, which: 'primary' });
+    const f = c.fallback;
+    if (f.enabled) list.push({ baseUrl: f.baseUrl, model: f.model, apiKey: f.apiKey, extraBody: f.disableThinking ? { reasoning_effort: 'none' } : {}, temperature: c.temperature, which: 'fallback' });
+    if (!list.length) throw new BizException('ai.notConfigured', 503);
+    return list;
   }
 
   async status() {
@@ -64,15 +117,17 @@ export class LlmService {
     return {
       configured: Boolean(c.baseUrl && c.model), baseUrl: c.baseUrl, model: c.model, temperature: c.temperature, disableThinking: c.disableThinking,
       provider: c.provider, hasKey: Boolean(c.apiKey), keySource: c.keySource, keyMask: maskKey(c.apiKey),
+      fallback: { enabled: c.fallback.enabled, baseUrl: c.fallback.baseUrl, model: c.fallback.model, provider: c.fallback.provider, disableThinking: c.fallback.disableThinking, hasKey: !!c.fallback.apiKey, keyMask: maskKey(c.fallback.apiKey) },
     };
   }
 
-  /** 列出某接口地址可用的模型(调用 OpenAI 兼容的 GET /models);Key 不传时用已保存的 */
+  /** 列出某接口地址可用的模型(调用 OpenAI 兼容的 GET /models);Key 不传时用已保存的(主或备,按地址匹配) */
   async listModels(baseUrl: string, apiKey?: string): Promise<string[]> {
     // 已保存的 Key 只发往保存时的同一地址(换了厂商必须重新填 Key,防止把 A 厂商的 Key 发给 B)
     const c = await this.config();
     const origin = (u: string) => { try { return new URL(u).origin; } catch { return ''; } };
-    const key = apiKey || (c.baseUrl && origin(c.baseUrl) === origin(baseUrl) ? c.apiKey : '');
+    const saved = [c, c.fallback].find((x) => x.baseUrl && origin(x.baseUrl) === origin(baseUrl))?.apiKey ?? '';
+    const key = apiKey || saved;
     let res: Response;
     try {
       res = await fetch(`${baseUrl.replace(/\/+$/, '')}/models`, {
@@ -88,60 +143,93 @@ export class LlmService {
     return [...new Set(ids)].sort();
   }
 
-  async chat(messages: ChatMessage[], opts: { json?: boolean; temperature?: number } = {}): Promise<string> {
-    const c = await this.config();
-    if (!c.baseUrl || !c.model) throw new BizException('ai.notConfigured', 503);
-    let res: Response;
-    try {
-      res = await fetch(`${c.baseUrl}/chat/completions`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...(c.apiKey ? { Authorization: `Bearer ${c.apiKey}` } : {}) },
-        body: JSON.stringify({
-          model: c.model,
-          messages,
-          temperature: opts.temperature ?? c.temperature,
-          stream: false,
-          ...(opts.json ? { response_format: { type: 'json_object' } } : {}),
-          ...c.extraBody,
-        }),
-        signal: AbortSignal.timeout(Number(process.env.AI_TIMEOUT_MS) || 180_000),
-      });
-    } catch (e) {
-      throw new BizException('ai.callFailed', 502, { reason: e instanceof Error ? e.message : String(e) });
-    }
-    if (!res.ok) {
-      const text = (await res.text()).slice(0, 300);
-      this.logger.warn(`LLM ${res.status}: ${text}`);
-      throw new BizException('ai.callFailed', 502, { reason: `HTTP ${res.status}` });
-    }
-    const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
-    // 部分推理模型会输出 <think>…</think>,这里去掉
-    return (data.choices?.[0]?.message?.content ?? '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+  /** 写调用记录(失败只记日志,不影响业务) */
+  private log(ep: Endpoint | null, started: number, messages: ChatMessage[], out: string, error?: string) {
+    const tag = tagStore.getStore();
+    this.prisma.aiCallLog.create({
+      data: {
+        userId: currentUserId(), kind: tag?.kind ?? 'other', docType: tag?.docType ?? null, docId: tag?.docId ?? null,
+        model: ep?.model ?? '', endpoint: ep?.which ?? 'primary', ok: !error, error: error?.slice(0, 300) ?? null,
+        ms: Date.now() - started, inChars: textLen(messages), outChars: out.length,
+      },
+    }).catch((e: unknown) => this.logger.warn(`AiCallLog: ${e instanceof Error ? e.message : String(e)}`));
   }
 
-  /**
-   * 流式对话(OpenAI 兼容 stream:true):每收到一段可见文本就回调 onDelta;signal 中止时(用户点「停止」/断开)立即停止上游请求。
-   * 推理模型的 <think>…</think> 思考段不输出(跨片段也能识别);返回完整可见文本
-   */
-  async chatStream(messages: ChatMessage[], onDelta: (text: string) => void, signal: AbortSignal): Promise<string> {
-    const c = await this.config();
-    if (!c.baseUrl || !c.model) throw new BizException('ai.notConfigured', 503);
+  private async post(ep: Endpoint, body: object, signal: AbortSignal): Promise<Response> {
     let res: Response;
     try {
-      res = await fetch(`${c.baseUrl}/chat/completions`, {
+      res = await fetch(`${ep.baseUrl}/chat/completions`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...(c.apiKey ? { Authorization: `Bearer ${c.apiKey}` } : {}) },
-        body: JSON.stringify({ model: c.model, messages, temperature: c.temperature, stream: true, ...c.extraBody }),
-        signal: AbortSignal.any([signal, AbortSignal.timeout(Number(process.env.AI_TIMEOUT_MS) || 180_000)]),
+        headers: { 'Content-Type': 'application/json', ...(ep.apiKey ? { Authorization: `Bearer ${ep.apiKey}` } : {}) },
+        body: JSON.stringify({ model: ep.model, ...body, ...ep.extraBody }),
+        signal,
       });
     } catch (e) {
-      if (signal.aborted) return '';
       throw new BizException('ai.callFailed', 502, { reason: e instanceof Error ? e.message : String(e) });
     }
     if (!res.ok || !res.body) {
       const text = (await res.text().catch(() => '')).slice(0, 300);
-      this.logger.warn(`LLM stream ${res.status}: ${text}`);
+      this.logger.warn(`LLM[${ep.which}] ${res.status}: ${text}`);
       throw new BizException('ai.callFailed', 502, { reason: `HTTP ${res.status}` });
+    }
+    return res;
+  }
+
+  async chat(messages: ChatMessage[], opts: { json?: boolean; temperature?: number } = {}): Promise<string> {
+    const eps = await this.endpoints();
+    let lastErr: unknown;
+    for (const ep of eps) {
+      const started = Date.now();
+      try {
+        const res = await this.post(ep, {
+          messages, temperature: opts.temperature ?? ep.temperature, stream: false,
+          ...(opts.json ? { response_format: { type: 'json_object' } } : {}),
+        }, AbortSignal.timeout(timeoutMs()));
+        const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+        // 部分推理模型会输出 <think>…</think>,这里去掉
+        const out = (data.choices?.[0]?.message?.content ?? '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+        this.log(ep, started, messages, out);
+        return out;
+      } catch (e) {
+        lastErr = e;
+        this.log(ep, started, messages, '', e instanceof BizException ? String(e.params?.reason ?? e.key) : String(e));
+        if (ep !== eps[eps.length - 1]) this.logger.warn(`主模型调用失败,改用备用模型 ${eps[eps.length - 1].model}`);
+      }
+    }
+    throw lastErr;
+  }
+
+  /**
+   * 流式对话(OpenAI 兼容 stream:true):每收到一段可见文本就回调 onDelta;signal 中止时(用户点「停止」/断开)立即停止上游请求。
+   * 推理模型的 <think>…</think> 思考段不输出(跨片段也能识别);返回完整可见文本。
+   * 主模型在输出任何内容之前失败时改用备用模型;已经输出了一部分再断开就直接报错(避免两段拼接)
+   */
+  async chatStream(messages: ChatMessage[], onDelta: (text: string) => void, signal: AbortSignal): Promise<string> {
+    const eps = await this.endpoints();
+    let lastErr: unknown;
+    for (const ep of eps) {
+      const started = Date.now();
+      let sentAny = false;
+      try {
+        const out = await this.streamOnce(ep, messages, (t) => { sentAny = true; onDelta(t); }, signal);
+        this.log(ep, started, messages, out, signal.aborted ? 'aborted' : undefined);
+        return out;
+      } catch (e) {
+        lastErr = e;
+        this.log(ep, started, messages, '', e instanceof BizException ? String(e.params?.reason ?? e.key) : String(e));
+        if (sentAny || signal.aborted) break;
+      }
+    }
+    throw lastErr;
+  }
+
+  private async streamOnce(ep: Endpoint, messages: ChatMessage[], onDelta: (text: string) => void, signal: AbortSignal): Promise<string> {
+    let res: Response;
+    try {
+      res = await this.post(ep, { messages, temperature: ep.temperature, stream: true }, AbortSignal.any([signal, AbortSignal.timeout(timeoutMs())]));
+    } catch (e) {
+      if (signal.aborted) return '';
+      throw e;
     }
     let raw = '';
     let sent = 0;
