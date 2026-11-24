@@ -258,15 +258,6 @@ html.erp-nav-open .erp-ai-dock { opacity: 0; pointer-events: none; }
   45% { opacity: .55; filter: blur(0); }
   100% { opacity: 1; }
 }
-/* 生成中的光标:跟在最后一段文字后面闪 */
-.erp-streaming > :last-child:not(ul):not(ol)::after,
-.erp-streaming > ul:last-child > li:last-child::after,
-.erp-streaming > ol:last-child > li:last-child::after {
-  content: ''; display: inline-block; width: 7px; height: 1.05em; margin-left: 3px; vertical-align: -2px; border-radius: 2px;
-  background: var(--erp-primary); animation: erp-caret 1s steps(2, start) infinite;
-}
-@keyframes erp-caret { to { visibility: hidden; } }
-
 /* 等待首字:三个依次跳动的点 */
 .erp-ai-thinking { display: inline-flex; gap: 5px; align-items: center; padding: 14px 16px; }
 .erp-ai-thinking i { width: 7px; height: 7px; border-radius: 50%; background: var(--erp-primary); opacity: .35; animation: erp-dot 1.1s ease-in-out infinite; }
