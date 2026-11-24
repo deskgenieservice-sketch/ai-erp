@@ -300,7 +300,7 @@ export class DocEngineService {
       sections: def.sections,
       fields: def.fields.map((f) => { const x = FIELD_HINTS[def.code]?.[f.key]; return x ? { ...f, hintZh: x.zh, hintEn: x.en } : f; }),
       summaryHint: SUMMARY_HINTS[def.code] ?? DEFAULT_SUMMARY_HINT,
-      lineColumns: def.lineColumns ?? [], amountFromHeader: !!def.amountFromHeader,
+      lineColumns: def.lineColumns ?? [], amountFromHeader: !!def.amountFromHeader, amountLabel: def.amountLabel ?? null,
       plainLines: !!def.plainLines, aiReview: def.aiReview ?? null, totalFlag: def.totalFlag ?? null, tax: def.tax ?? null,
       stages: this.stagesOf(def).map(({ schema: _s, onDone: _d, ...st }) => st),
       attachmentTypes: this.attachmentTypesOf(def),

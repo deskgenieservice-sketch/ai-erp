@@ -16,12 +16,31 @@ import { Registry } from '../../core/registry';
 import { DocEngineService } from '../docengine/doc-engine.service';
 import { ENG_REVIEW } from './eng.review';
 import { ENG_DEFS, plannedPct } from './eng.defs';
+import { CLOSE_KINDS, CloseKind, COST_ITEMS, partnerOf, retentionPositions } from './closeout.defs';
+import { bizTodayDate } from '../../core/biz-date';
+import { ReminderService } from '../collab/reminders';
+import { POSTED } from '../finance/pl-closing';
 
 const membersSchema = z.object({
   members: z.array(z.object({ userId: z.string().min(1).max(40), role: z.enum(['manager', 'member']).default('member') })).max(500),
 });
 
 const num = (v: unknown) => Number(v ?? 0);
+
+/** 质保金状态:cleared 已退清 / none 质保期未确定(合同未竣工结算)/ notDue 未到期 / soon 30 天内到期 / overdue 已到期未退 */
+export type WarrantyStatus = 'cleared' | 'none' | 'notDue' | 'soon' | 'overdue';
+export function warrantyStatus(balance: Prisma.Decimal, end: Date | null, today: Date): { status: WarrantyStatus; daysLeft: number | null } {
+  if (balance.lte(0)) return { status: 'cleared', daysLeft: end ? Math.round((end.getTime() - today.getTime()) / 864e5) : null };
+  if (!end) return { status: 'none', daysLeft: null };
+  const daysLeft = Math.round((end.getTime() - today.getTime()) / 864e5);
+  return { status: daysLeft < 0 ? 'overdue' : daysLeft <= 30 ? 'soon' : 'notDue', daysLeft };
+}
+
+interface LedgerContract {
+  id: string; docNo: string; contractCode: string | null; contractNo: string | null; projectId: string; currency: string; rate: Prisma.Decimal;
+  retentionRate: Prisma.Decimal; retentionReleased: Prisma.Decimal; warrantyEndDate: Date | null; finalSettledAt: Date | null; ownerId: string; createdById: string;
+  clientId?: string; subcontractorId?: string;
+}
 
 @Controller('eng')
 class EngController {
@@ -391,6 +410,74 @@ class EngController {
     };
   }
 
+  // ---------------- 质保金台账 / 成本预算执行 ----------------
+
+  /**
+   * 质保金台账:按合同列出对上 / 对下的 累计扣留、结算调整、已退还、余额、质保期满日与状态;只列当前用户能看到的合同
+   * ponytail: 按合同逐个校验数据范围(canView),合同上千后改为按范围一次过滤
+   */
+  @Get('retention-ledger')
+  async retentionLedger(@CurrentUser() u: AuthUser) {
+    if (!['eng:dashboard:view', 'eng:rr:view', 'eng:srr:view'].some((p) => hasPerm(u, p))) throw new BizException('common.forbidden', 403);
+    const today = bizTodayDate();
+    const db = this.prisma as unknown as Prisma.TransactionClient;
+    const items = [];
+    for (const kind of ['main', 'sub'] as CloseKind[]) {
+      const k = CLOSE_KINDS[kind];
+      const rows = await (this.prisma[k.model] as unknown as { findMany(a: object): Promise<LedgerContract[]> }).findMany({ where: { status: 'approved', contractNature: 'business' }, orderBy: { docNo: 'asc' } });
+      const pos = await retentionPositions(db, kind, rows);
+      for (const c of rows) {
+        const p = pos.get(c.id)!;
+        // 没有任何质保金发生过的合同不列
+        if (p.held.isZero() && p.adjust.isZero() && p.released.isZero()) continue;
+        if (!(await this.access.canView(u, k.docType, c.id))) continue;
+        const w = warrantyStatus(p.balance, c.warrantyEndDate, today);
+        items.push({
+          kind, contractId: c.id, docNo: c.docNo, contractCode: c.contractCode, contractNo: c.contractNo, projectId: c.projectId, partnerId: partnerOf(kind, c as never),
+          currency: c.currency, retentionRate: num(c.retentionRate), held: num(p.held), adjust: num(p.adjust), released: num(p.released), balance: num(p.balance),
+          warrantyEndDate: c.warrantyEndDate?.toISOString().slice(0, 10) ?? null, finalSettled: !!c.finalSettledAt, status: w.status, daysLeft: w.daysLeft,
+        });
+      }
+    }
+    return items;
+  }
+
+  /**
+   * 成本预算执行:项目当前预算(已审批、isActive)按成本项对比总账实际(项目维度,已审核 / 已过账凭证,借 − 贷,本位币)
+   * 「已承诺未发生」参考列只对 5401.01 分包成本:已审批分包合同额 − 已审批对下结算(本位币,不小于 0)
+   */
+  @Get('projects/:id/cost-budget')
+  async costBudgetExecution(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    if (!hasPerm(u, 'eng:cb:view') && !hasPerm(u, 'eng:dashboard:view')) throw new BizException('common.forbidden', 403);
+    const project = await this.prisma.project.findUnique({ where: { id } });
+    if (!project) throw new BizException('common.notFound', 404);
+    const budget = await this.prisma.costBudget.findFirst({ where: { projectId: id, isActive: true, status: 'approved' }, include: { lines: { orderBy: { seq: 'asc' } } } });
+    if (budget && !(await this.access.canView(u, 'cost_budget', budget.id))) throw new BizException('common.forbidden', 403);
+    const [ledger, sc, ss] = await Promise.all([
+      this.prisma.voucherLine.groupBy({
+        by: ['accountCode'], where: { projectId: id, accountCode: { startsWith: '5401' }, voucher: { status: { in: POSTED } } }, _sum: { debit: true, credit: true },
+      }),
+      this.prisma.subContract.aggregate({ where: { projectId: id, status: 'approved', contractNature: 'business' }, _sum: { baseAmount: true } }),
+      this.prisma.subSettlement.aggregate({ where: { projectId: id, status: 'approved' }, _sum: { baseAmount: true } }),
+    ]);
+    const rate = num(budget?.rate ?? 1);
+    const actualOf = (item: string) => ledger.filter((r) => r.accountCode === item || r.accountCode.startsWith(`${item}.`)).reduce((s, r) => s + num(r._sum.debit) - num(r._sum.credit), 0);
+    const committed = Math.max(0, num(sc._sum.baseAmount) - num(ss._sum.baseAmount));
+    const rows = COST_ITEMS.map((c) => {
+      const line = budget?.lines.find((l) => l.costItem === c.code);
+      const planned = line ? Math.round(num(line.budgetAmount) * rate * 100) / 100 : 0;
+      const actual = Math.round(actualOf(c.code) * 100) / 100;
+      return {
+        costItem: c.code, nameZh: c.zh, nameEn: c.en, budget: planned, actual, diff: Math.round((planned - actual) * 100) / 100,
+        rate: planned > 0 ? Math.round((actual / planned) * 1000) / 10 : null, over: actual > planned, hasBudget: !!line,
+        committed: c.code === '5401.01' ? committed : null,
+      };
+    }).filter((r) => r.hasBudget || r.actual !== 0 || (r.committed ?? 0) > 0);
+    const sum = (k: 'budget' | 'actual') => Math.round(rows.reduce((s, r) => s + r[k], 0) * 100) / 100;
+    const totals = { budget: sum('budget'), actual: sum('actual'), diff: Math.round((sum('budget') - sum('actual')) * 100) / 100, rate: sum('budget') > 0 ? Math.round((sum('actual') / sum('budget')) * 1000) / 10 : null, committed };
+    return { budget: budget ? { id: budget.id, docNo: budget.docNo, version: budget.version, currency: budget.currency, rate } : null, rows, totals };
+  }
+
   /** 单个项目:月度产值与成本趋势 */
   @Get('projects/:id/trend')
   @RequirePerm('eng:dashboard:view')
@@ -422,10 +509,41 @@ class EngController {
 
 @Module({ controllers: [EngController] })
 export class EngineeringModule implements OnModuleInit {
-  constructor(private readonly engine: DocEngineService, private readonly registry: Registry) {}
+  constructor(
+    private readonly engine: DocEngineService, private readonly registry: Registry, private readonly reminders: ReminderService, private readonly prisma: PrismaService,
+  ) {}
 
   onModuleInit() {
     ENG_DEFS.forEach((d) => this.engine.register({ ...d, industry: d.industry ?? 'engineering', reviewFacts: d.reviewFacts ?? ENG_REVIEW[d.code] }));
+    // 质保期到期提醒:质保期满前 N 天内及已到期、质保金余额 > 0 的合同,每天提醒合同经办人一次(去重键含日期)
+    this.reminders.register({
+      code: 'retention_due', nameZh: '质保金到期提醒', nameEn: 'Retention due',
+      defaults: { enabled: true, days: 30, repeatDays: 1, maxTimes: 1 },
+      collect: async (st, now) => {
+        const today = bizTodayDate(now);
+        const until = new Date(today.getTime() + st.days * 864e5);
+        const db = this.prisma as unknown as Prisma.TransactionClient;
+        const items = [];
+        for (const kind of ['main', 'sub'] as CloseKind[]) {
+          const k = CLOSE_KINDS[kind];
+          const rows = await (this.prisma[k.model] as unknown as { findMany(a: object): Promise<LedgerContract[]> }).findMany({
+            where: { status: 'approved', finalSettledAt: { not: null }, warrantyEndDate: { not: null, lte: until } }, take: 2000,
+          });
+          const pos = await retentionPositions(db, kind, rows);
+          for (const c of rows) {
+            const p = pos.get(c.id)!;
+            if (!p.balance.gt(0) || !c.warrantyEndDate) continue;
+            const left = Math.round((c.warrantyEndDate.getTime() - today.getTime()) / 864e5);
+            const end = c.warrantyEndDate.toISOString().slice(0, 10);
+            items.push({
+              key: `${k.docType}:${c.id}:${today.toISOString().slice(0, 10)}`, userIds: [...new Set([c.ownerId, c.createdById])], docType: k.docType, docId: c.id,
+              title: `【质保金到期】${kind === 'main' ? '主合同' : '分包合同'} ${c.docNo} 质保期${left >= 0 ? `将于 ${left} 天后` : `已于 ${-left} 天前`}(${end}),质保金余额 ${p.balance.toString()} ${c.currency},请办理${kind === 'main' ? '收回' : '退还'}`,
+            });
+          }
+        }
+        return items;
+      },
+    });
     this.registry.registerModule({
       code: 'engineering',
       nameZh: '工程项目',

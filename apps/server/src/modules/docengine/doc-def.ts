@@ -162,6 +162,8 @@ export interface DocDef {
   lineSchema?: z.ZodObject<z.ZodRawShape>;
   /** 无明细的单据(如收付款)金额直接取表头 totalAmount */
   amountFromHeader?: boolean;
+  /** 表头「金额」栏的名称(默认「金额」),如竣工结算的「审定结算金额」、质保金退还的「本次退还金额」 */
+  amountLabel?: { zh: string; en: string };
   /** 明细派生计算:返回要覆盖的字段(须含 qty 与 price,金额 = qty × price),如差旅行合计 = 各项费用之和 */
   computeLine?: (line: Record<string, unknown>) => Record<string, unknown>;
   /** 自动带税(销售 / 采购):明细按税码算税额,单据金额 = 价税合计;表头需有 taxInclusive / netAmount / taxAmount,明细需有 taxCode / taxRate / taxAmount / netAmount(见 doc-tax.ts) */

@@ -25,6 +25,7 @@ import { withContractNature } from '../docengine/contract-kit';
 import { assertProjectActive, assignContractCode, CONTRACT_CODE_FIELD } from './contract-code';
 import { SITE_DEFS } from './site.defs';
 import { businessPlan } from './bizplan.defs';
+import { assertNotSettled, CLOSEOUT_DEFS, CloseKind } from './closeout.defs';
 import { parsePreds, summaryCodes } from './gantt-io';
 
 const D = (v: unknown) => new Prisma.Decimal(String(v ?? 0));
@@ -306,7 +307,14 @@ export const mainContract: DocDef = withContractNature({
   pushTo: [{
     target: 'owner_measurement', labelZh: '生成业主计量单', labelEn: 'Create Owner Measurement',
     map: (d) => ({ header: { contractId: d.id, projectId: d.projectId, period: new Date().toISOString().slice(0, 7) }, lines: periodLines(d.lines, 'measuredQty') }),
-  }, pushVariation('variation_order', '生成变更签证', 'Create Variation Order')],
+  }, pushVariation('variation_order', '生成变更签证', 'Create Variation Order'),
+  {
+    target: 'final_settlement', labelZh: '生成竣工结算单', labelEn: 'Create Final Settlement',
+    map: (d) => ({ header: { contractId: d.id, projectId: d.projectId }, lines: [] }),
+  }, {
+    target: 'retention_release', labelZh: '收回质保金', labelEn: 'Recover Retention',
+    map: (d) => ({ header: { contractId: d.id, projectId: d.projectId }, lines: [] }),
+  }],
   stages: [SIGN_STAGE], attachmentTypes: contractAttachments(false), pushRequires: 'signed',
   app: app('AuditOutlined', '#1677ff', 3),
   launchGroup: ENG_GROUP,
@@ -333,7 +341,10 @@ export const ownerMeasurement: DocDef = {
   lineSchema: measureLineSchema,
   computeHeader: (db, h, total) => retention(db, 'mainContract', h.contractId, total),
   title: (d) => `业主计量 ${d.period}`,
-  validate: (db, d) => checkCumulative(db, d, 'mainContractLine', 'measuredQty'),
+  validate: async (db, d) => {
+    await assertNotSettled(db, 'main', d.contractId);
+    await checkCumulative(db, d, 'mainContractLine', 'measuredQty');
+  },
   onApproved: async (db, d) => {
     for (const l of d.lines ?? []) {
       if (l.sourceLine) await db.mainContractLine.update({ where: { id: String(l.sourceLine) }, data: { measuredQty: { increment: D(l.qty) } } });
@@ -398,6 +409,7 @@ async function checkVariation(db: Prisma.TransactionClient, d: DocRecord, kind: 
   const c = await contract.findUnique({ where: { id: String(d.contractId) } });
   if (!c || c.status !== 'approved' || c.projectId !== d.projectId) throw new BizException('eng.voContract');
   if (c.currency !== d.currency) throw new BizException('eng.voCurrency', 400, { currency: c.currency });
+  await assertNotSettled(db, kind as CloseKind, c.id);
   const doneField = VO_KINDS[kind].done;
   for (const l of d.lines ?? []) {
     if (!l.sourceLine) {
@@ -529,7 +541,14 @@ export const subContract: DocDef = withContractNature({
       header: { contractId: d.id, projectId: d.projectId, subcontractorId: d.subcontractorId, period: new Date().toISOString().slice(0, 7) },
       lines: periodLines(d.lines, 'settledQty'),
     }),
-  }, pushVariation('sub_variation', '生成分包变更签证', 'Create Subcontract Variation')],
+  }, pushVariation('sub_variation', '生成分包变更签证', 'Create Subcontract Variation'),
+  {
+    target: 'sub_final_settlement', labelZh: '生成竣工结算单', labelEn: 'Create Final Settlement',
+    map: (d) => ({ header: { contractId: d.id, projectId: d.projectId }, lines: [] }),
+  }, {
+    target: 'sub_retention_release', labelZh: '退还质保金', labelEn: 'Release Retention',
+    map: (d) => ({ header: { contractId: d.id, projectId: d.projectId }, lines: [] }),
+  }],
   stages: [SIGN_STAGE], attachmentTypes: contractAttachments(false), pushRequires: 'signed',
   app: app('ReconciliationOutlined', '#13c2c2', 4),
   launchGroup: ENG_GROUP,
@@ -559,7 +578,10 @@ export const subSettlement: DocDef = {
   lineSchema: measureLineSchema,
   computeHeader: (db, h, total) => retention(db, 'subContract', h.contractId, total),
   title: (d) => `对下结算 ${d.period}`,
-  validate: (db, d) => checkCumulative(db, d, 'subContractLine', 'settledQty'),
+  validate: async (db, d) => {
+    await assertNotSettled(db, 'sub', d.contractId);
+    await checkCumulative(db, d, 'subContractLine', 'settledQty');
+  },
   onApproved: async (db, d) => {
     for (const l of d.lines ?? []) {
       if (l.sourceLine) await db.subContractLine.update({ where: { id: String(l.sourceLine) }, data: { settledQty: { increment: D(l.qty) } } });
@@ -978,4 +1000,4 @@ export const progressReport: DocDef = {
   launchGroup: ENG_GROUP,
 };
 
-export const ENG_DEFS = [projectSetup, bid, mainContract, variationOrder, ownerMeasurement, subContract, subVariation, subSettlement, materialPlan, materialIssue, materialReturn, schedulePlan, progressReport, businessPlan, ...SITE_DEFS];
+export const ENG_DEFS = [projectSetup, bid, mainContract, variationOrder, ownerMeasurement, subContract, subVariation, subSettlement, materialPlan, materialIssue, materialReturn, schedulePlan, progressReport, businessPlan, ...SITE_DEFS, ...CLOSEOUT_DEFS];

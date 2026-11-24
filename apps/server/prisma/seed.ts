@@ -33,8 +33,8 @@ const INVOICE_ALL = ['finance:invoice:view', 'finance:invoice:create'];
 const TRADE_DOCS = ['qt', 'sc', 'pq', 'rq', 'po', 'gr', 'dn', 'sr', 'pt', 'pd', 'tr', 'lc', 'receipt', 'payment'];
 const TRADE_VIEW = [...TRADE_DOCS.map((d) => `trade:${d}:view`), 'trade:stock:view'];
 const TRADE_ALL = [...TRADE_VIEW, ...TRADE_DOCS.map((d) => `trade:${d}:create`)];
-const ENG_DOCS = ['ps', 'bid', 'mc', 'vo', 'om', 'sub', 'svo', 'ss', 'mp', 'mi', 'mr', 'sp', 'pr', 'cl', 'qi', 'si', 'bp'];
-const ENG_DOC_TYPES = ['project_setup', 'bid', 'main_contract', 'variation_order', 'owner_measurement', 'sub_contract', 'sub_variation', 'sub_settlement', 'material_plan', 'material_issue', 'material_return', 'schedule_plan', 'progress_report', 'construction_log', 'quality_inspection', 'safety_inspection', 'business_plan'];
+const ENG_DOCS = ['ps', 'bid', 'mc', 'vo', 'om', 'sub', 'svo', 'ss', 'mp', 'mi', 'mr', 'sp', 'pr', 'cl', 'qi', 'si', 'bp', 'fs', 'sfs', 'rr', 'srr', 'cb'];
+const ENG_DOC_TYPES = ['project_setup', 'bid', 'main_contract', 'variation_order', 'owner_measurement', 'sub_contract', 'sub_variation', 'sub_settlement', 'material_plan', 'material_issue', 'material_return', 'schedule_plan', 'progress_report', 'construction_log', 'quality_inspection', 'safety_inspection', 'business_plan', 'final_settlement', 'sub_final_settlement', 'retention_release', 'sub_retention_release', 'cost_budget'];
 const ENG_VIEW = [...ENG_DOCS.map((d) => `eng:${d}:view`), 'eng:dashboard:view'];
 // 项目人员不含项目看板(含毛利等经营数据,只给部门经理、财务、领导)
 const ENG_ALL = [...ENG_DOCS.map((d) => `eng:${d}:view`), ...ENG_DOCS.map((d) => `eng:${d}:create`)];
@@ -284,6 +284,11 @@ async function seedRest(org: Record<string, string>, uid: Record<string, string>
     ['schedule_plan', '进度计划审批', 'Schedule Plan Approval', [leader]],
     ['progress_report', '进度填报审批', 'Progress Report Approval', [leader]],
     ['business_plan', '项目经营计划审批', 'Business Plan Approval', [leader, fin]],
+    ['final_settlement', '竣工结算审批', 'Final Settlement Approval', [leader, fin, ceo(0)]],
+    ['sub_final_settlement', '分包竣工结算审批', 'Subcontract Final Settlement Approval', [leader, fin, ceo(0)]],
+    ['retention_release', '收回业主质保金审批', 'Retention Recovery Approval', [leader, fin]],
+    ['sub_retention_release', '退还分包质保金审批', 'Subcontract Retention Release Approval', [leader, fin]],
+    ['cost_budget', '成本预算审批', 'Cost Budget Approval', [leader, fin, ceo(0)]],
     ['construction_log', '施工日志审阅', 'Construction Log Review', [{ ...leader, nameZh: '项目负责人审阅', nameEn: 'Project Lead Review' }]],
     ['quality_inspection', '质量检查', 'Quality Inspection', inspectFlow(false)],
     ['safety_inspection', '安全检查', 'Safety Inspection', inspectFlow(true)],

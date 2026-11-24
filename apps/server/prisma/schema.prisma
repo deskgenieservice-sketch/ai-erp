@@ -1080,6 +1080,12 @@ model MainContract {
   remark                String?
   /// 签订日期(签订经办节点填写;签署版附件分类 signed)
   signedDate            DateTime?          @db.Date
+  /// 竣工结算(竣工结算单审批通过后写入):结算时间、质保期满日、审定结算金额;结算后合同不能再计量 / 结算 / 变更
+  finalSettledAt        DateTime?
+  warrantyEndDate       DateTime?          @db.Date
+  finalAmount           Decimal?           @db.Decimal(18, 2)
+  /// 已退还质保金(质保金退还单审批通过后累加)
+  retentionReleased     Decimal            @default(0) @db.Decimal(18, 2)
   createdAt             DateTime           @default(now())
   updatedAt             DateTime           @updatedAt
   lines                 MainContractLine[]
@@ -1240,6 +1246,12 @@ model SubContract {
   signedDate            DateTime?         @db.Date
   /// 合同到期日(到期提醒)
   endDate               DateTime?         @db.Date
+  /// 竣工结算(竣工结算单审批通过后写入):结算时间、质保期满日、审定结算金额;结算后合同不能再计量 / 结算 / 变更
+  finalSettledAt        DateTime?
+  warrantyEndDate       DateTime?         @db.Date
+  finalAmount           Decimal?          @db.Decimal(18, 2)
+  /// 已退还质保金(质保金退还单审批通过后累加)
+  retentionReleased     Decimal           @default(0) @db.Decimal(18, 2)
   createdAt             DateTime          @default(now())
   updatedAt             DateTime          @updatedAt
   lines                 SubContractLine[]
@@ -3338,6 +3350,110 @@ model BusinessPlanLine {
   receipt Decimal      @default(0) @db.Decimal(18, 2) // 计划收款
   payment Decimal      @default(0) @db.Decimal(18, 2) // 计划付款
   remark  String?
+
+  @@index([docId])
+}
+
+// ============ 工程收尾闭环:竣工结算 / 质保金退还 / 成本预算 ============
+
+/// 竣工结算单:对业主(main)与对分包(sub)共用一张表;审批通过后锁合同并写入质保期满日
+model FinalSettlement {
+  id              String   @id @default(cuid())
+  docNo           String   @unique
+  docDate         DateTime @db.Date
+  status          String   @default("draft")
+  deptId          String
+  ownerId         String
+  createdById     String
+  wfInstanceId    String?
+  contractKind    String   @default("main") // main 主合同(对业主) / sub 分包合同(对分包商)
+  contractId      String
+  projectId       String
+  partnerId       String // 业主或分包商
+  contractAmount  Decimal  @default(0) @db.Decimal(18, 2) // 合同现额(含已批变更)
+  measuredAmount  Decimal  @default(0) @db.Decimal(18, 2) // 已审批计量 / 结算累计
+  finalAmount     Decimal  @default(0) @db.Decimal(18, 2) // 审定结算金额
+  adjustAmount    Decimal  @default(0) @db.Decimal(18, 2) // 结算调整 = 审定 − 已计量(可为负)
+  retentionRate   Decimal  @default(0) @db.Decimal(5, 2)
+  retentionTotal  Decimal  @default(0) @db.Decimal(18, 2) // 审定结算金额应扣质保金
+  retentionHeld   Decimal  @default(0) @db.Decimal(18, 2) // 已扣留质保金
+  retentionAdjust Decimal  @default(0) @db.Decimal(18, 2) // 质保金调整(可为负)
+  warrantyEndDate DateTime @db.Date
+  currency        String
+  rate            Decimal  @db.Decimal(18, 6)
+  totalAmount     Decimal  @default(0) @db.Decimal(18, 2)
+  baseAmount      Decimal  @default(0) @db.Decimal(18, 2)
+  remark          String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([contractId])
+  @@index([projectId])
+}
+
+/// 质保金退还单:对业主收回(main)与对分包退还(sub)共用一张表
+model RetentionRelease {
+  id               String    @id @default(cuid())
+  docNo            String    @unique
+  docDate          DateTime  @db.Date
+  status           String    @default("draft")
+  deptId           String
+  ownerId          String
+  createdById      String
+  wfInstanceId     String?
+  contractKind     String    @default("main")
+  contractId       String
+  projectId        String
+  partnerId        String
+  retentionBalance Decimal   @default(0) @db.Decimal(18, 2) // 保存时的质保金余额
+  warrantyEndDate  DateTime? @db.Date
+  reason           String
+  settledAmount    Decimal   @default(0) @db.Decimal(18, 2) // 已收 / 已付(收付款单回写)
+  currency         String
+  rate             Decimal   @db.Decimal(18, 6)
+  totalAmount      Decimal   @default(0) @db.Decimal(18, 2) // 本次退还金额
+  baseAmount       Decimal   @default(0) @db.Decimal(18, 2)
+  remark           String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([contractId])
+  @@index([projectId])
+}
+
+/// 成本预算:按成本项编制,审批通过后成为项目当前预算并更新项目目标成本
+model CostBudget {
+  id           String           @id @default(cuid())
+  docNo        String           @unique
+  docDate      DateTime         @db.Date
+  status       String           @default("draft")
+  deptId       String
+  ownerId      String
+  createdById  String
+  wfInstanceId String?
+  projectId    String
+  version      String?
+  isActive     Boolean          @default(false)
+  currency     String
+  rate         Decimal          @db.Decimal(18, 6)
+  totalAmount  Decimal          @default(0) @db.Decimal(18, 2)
+  baseAmount   Decimal          @default(0) @db.Decimal(18, 2)
+  remark       String?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+  lines        CostBudgetLine[]
+
+  @@index([projectId])
+}
+
+model CostBudgetLine {
+  id           String     @id @default(cuid())
+  docId        String
+  doc          CostBudget @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq          Int
+  costItem     String // 成本科目编码(5401.0x)
+  budgetAmount Decimal    @default(0) @db.Decimal(18, 2)
+  remark       String?
 
   @@index([docId])
 }

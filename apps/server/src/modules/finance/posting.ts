@@ -80,7 +80,7 @@ export interface FinanceSettings {
 export const DEFAULT_FINANCE_SETTINGS: FinanceSettings = {
   accounts: Object.fromEntries(Object.entries(DEFAULT_ACCOUNT_KEYS).map(([k, v]) => [k, v.code])),
   projectExpenseToContractCost: true,
-  enabledDocTypes: ['expense_claim', 'travel_claim', 'loan_bill', 'goods_receipt', 'delivery_note', 'receipt', 'payment', 'owner_measurement', 'sub_settlement', 'material_issue', 'material_return', 'sales_return', 'purchase_return', 'stock_count', 'landed_cost', 'payment_request', 'deposit_payment', 'fixed_asset', 'asset_change', 'payroll'],
+  enabledDocTypes: ['expense_claim', 'travel_claim', 'loan_bill', 'goods_receipt', 'delivery_note', 'receipt', 'payment', 'owner_measurement', 'sub_settlement', 'final_settlement', 'sub_final_settlement', 'retention_release', 'sub_retention_release', 'material_issue', 'material_return', 'sales_return', 'purchase_return', 'stock_count', 'landed_cost', 'payment_request', 'deposit_payment', 'fixed_asset', 'asset_change', 'payroll'],
   autoApprove: false,
   autoPush: false,
   connector: 'manual',
@@ -513,7 +513,78 @@ export const POSTING_RULES: Record<string, PostingRule> = {
     if (s.retentionAmount.gt(0)) lines.push(ctx.cr(`对下结算 ${s.period} - 质保金`, ctx.account('retentionPayable'), s.retentionAmount, cur, { ...aux, partnerId: s.subcontractorId }));
     return { date: s.docDate, summary: `对下结算 ${s.period}`, sourceNo: s.docNo, attachments: 0, groups: [{ projectId: s.projectId, lines }] };
   },
+
+  /**
+   * 竣工结算(对上):按「审定结算金额 − 已计量」的差额调整收入与质保金。
+   * 用带符号的借方金额一次算出各行(借方为正、贷方为负):应收 = 调整 − 质保金调整,合同资产-质保金 = 质保金调整,收入 = −调整;
+   * 差额为负则整体反向,某一行为负时自动挪到对方方向,保证每行金额为正、借贷平衡;差额为 0 不出凭证
+   */
+  final_settlement: async (ctx, id) => {
+    const f = await ctx.db.finalSettlement.findUnique({ where: { id } });
+    if (!f) return null;
+    const mc = await ctOf(ctx.db, 'mainContract', f.contractId);
+    const cur = { currency: f.currency, rate: f.rate };
+    const aux = { projectId: f.projectId, contractCode: mc?.contractCode ?? null, partnerId: f.partnerId };
+    const s = `竣工结算 ${f.docNo}`;
+    const rows: [string, string, Prisma.Decimal, Partial<DraftLine>][] = [
+      [`${s} - 应收工程款`, ctx.account('ar'), f.adjustAmount.sub(f.retentionAdjust), aux],
+      [`${s} - 质保金调整`, ctx.account('retentionReceivable'), f.retentionAdjust, aux],
+      [`${s} - 工程收入调整`, ctx.account('revenueEng'), f.adjustAmount.neg(), { projectId: f.projectId, contractCode: aux.contractCode }],
+    ];
+    return signedVoucher(ctx, f, s, cur, rows);
+  },
+
+  /** 竣工结算(对下):借 合同履约成本-分包(调整)  贷 应付账款(调整 − 质保金调整)+ 应付账款-质保金;负则反向,同上带符号算法 */
+  sub_final_settlement: async (ctx, id) => {
+    const f = await ctx.db.finalSettlement.findUnique({ where: { id } });
+    if (!f) return null;
+    const sb = await ctOf(ctx.db, 'subContract', f.contractId);
+    const cur = { currency: f.currency, rate: f.rate };
+    const aux = { projectId: f.projectId, contractCode: sb?.contractCode ?? null };
+    const s = `分包竣工结算 ${f.docNo}`;
+    const rows: [string, string, Prisma.Decimal, Partial<DraftLine>][] = [
+      [`${s} - 分包成本调整`, ctx.account('contractCost'), f.adjustAmount, aux],
+      [`${s} - 应付分包款`, ctx.account('ap'), f.adjustAmount.sub(f.retentionAdjust).neg(), { ...aux, partnerId: f.partnerId }],
+      [`${s} - 质保金调整`, ctx.account('retentionPayable'), f.retentionAdjust.neg(), { ...aux, partnerId: f.partnerId }],
+    ];
+    return signedVoucher(ctx, f, s, cur, rows);
+  },
+
+  /** 收回业主质保金(转为应收):借 应收账款  贷 合同资产-质保金;实际收款由收款单(来源 = 本单)冲应收 */
+  retention_release: async (ctx, id) => {
+    const r = await ctx.db.retentionRelease.findUnique({ where: { id } });
+    if (!r) return null;
+    const mc = await ctOf(ctx.db, 'mainContract', r.contractId);
+    const cur = { currency: r.currency, rate: r.rate };
+    const aux = { projectId: r.projectId, contractCode: mc?.contractCode ?? null, partnerId: r.partnerId };
+    const lines = [ctx.dr('质保金到期 - 转应收', ctx.account('ar'), r.totalAmount, cur, aux), ctx.cr('质保金到期 - 转应收', ctx.account('retentionReceivable'), r.totalAmount, cur, aux)];
+    return { date: r.docDate, summary: `收回业主质保金 ${r.docNo}`, sourceNo: r.docNo, attachments: 0, groups: [{ projectId: r.projectId, lines }] };
+  },
+
+  /** 退还分包质保金(转为应付):借 应付账款-质保金  贷 应付账款;实际付款由付款单(来源 = 本单)冲应付 */
+  sub_retention_release: async (ctx, id) => {
+    const r = await ctx.db.retentionRelease.findUnique({ where: { id } });
+    if (!r) return null;
+    const sb = await ctOf(ctx.db, 'subContract', r.contractId);
+    const cur = { currency: r.currency, rate: r.rate };
+    const aux = { projectId: r.projectId, contractCode: sb?.contractCode ?? null, partnerId: r.partnerId };
+    const lines = [ctx.dr('质保金到期 - 转应付', ctx.account('retentionPayable'), r.totalAmount, cur, aux), ctx.cr('质保金到期 - 转应付', ctx.account('ap'), r.totalAmount, cur, aux)];
+    return { date: r.docDate, summary: `退还分包质保金 ${r.docNo}`, sourceNo: r.docNo, attachments: 0, groups: [{ projectId: r.projectId, lines }] };
+  },
 };
+
+/**
+ * 竣工结算凭证:rows 为 [摘要, 科目, 带符号借方金额, 辅助核算],金额为正记借方、为负记贷方(取绝对值),为 0 的行不出;全为 0 不出凭证
+ * 带符号金额之和必为 0,因此无论正负差额、哪一行变号,借贷都平衡且每行金额为正
+ */
+function signedVoucher(
+  ctx: PostingContext, f: { docDate: Date; docNo: string; projectId: string }, summary: string,
+  cur: { currency: string; rate: unknown }, rows: [string, string, Prisma.Decimal, Partial<DraftLine>][],
+): DraftVoucher | null {
+  const lines = rows.filter(([, , v]) => !v.isZero()).map(([text, account, v, aux]) => (v.gt(0) ? ctx.dr(text, account, v, cur, aux) : ctx.cr(text, account, v.abs(), cur, aux)));
+  if (!lines.length) return null;
+  return { date: f.docDate, summary, sourceNo: f.docNo, attachments: 0, groups: [{ projectId: f.projectId, lines }] };
+}
 
 /** 明细税额按税码汇总成税费分录(科目取税码的总账科目,计税依据 = 该税码明细不含税金额折本位币) */
 async function taxLines(
@@ -567,6 +638,11 @@ async function fundRule(ctx: PostingContext, id: string, kind: 'receipt' | 'paym
     const s = f.sourceId ? await ctx.db.subSettlement.findUnique({ where: { id: f.sourceId } }) : null;
     projectId = s?.projectId ?? null;
     contractCode = (await ctOf(ctx.db, 'subContract', s?.contractId))?.contractCode ?? null;
+  } else if (f.sourceType === 'retention_release' || f.sourceType === 'sub_retention_release') {
+    // 质保金退还:按退还单的项目与合同归属
+    const r = f.sourceId ? await ctx.db.retentionRelease.findUnique({ where: { id: f.sourceId } }) : null;
+    projectId = r?.projectId ?? null;
+    contractCode = (await ctOf(ctx.db, f.sourceType === 'retention_release' ? 'mainContract' : 'subContract', r?.contractId))?.contractCode ?? null;
   }
   const cur = { currency: f.currency, rate: f.rate };
   const aux = { projectId, contractCode, partnerId: f.partnerId };

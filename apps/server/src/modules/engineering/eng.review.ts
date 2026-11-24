@@ -1,10 +1,14 @@
 // ============================================================
-// 工程单据的审核核对(ReviewFact):业主计量、对下结算、工程领料
+// 工程单据的审核核对(ReviewFact):业主计量、对下结算、工程领料、竣工结算、质保金退还、成本预算
 // 只读;数字以库里已审批数据为准,审批中的单据单独提示(会占用额度)
 // ============================================================
 import { Prisma } from '@prisma/client';
+import { bizTodayDate } from '../../core/biz-date';
 import type { DocRecord, ReviewFact, ReviewFactsFn } from '../docengine/doc-def';
 import { D, LIVE, money, ok, partnerFacts, pct, ratioFact, risk, warn } from '../docengine/review-kit';
+import { POSTED } from '../finance/pl-closing';
+import { CLOSE_KINDS, CloseKind, COST_ITEMS, retentionPositions } from './closeout.defs';
+import { issueCost } from '../trade/stock-cost';
 
 type Db = Prisma.TransactionClient;
 const sum = (rows: { _sum: Record<string, Prisma.Decimal | null> }, k: string) => rows._sum[k] ?? D(0);
@@ -59,6 +63,24 @@ const ownerMeasurement: ReviewFactsFn = async (db: Db, d: DocRecord) => {
 };
 
 /**
+ * 成本预算执行核对:项目当前预算里某成本项的「已发生(总账,已审核 / 已过账)+ 本单」占预算比例,>90% 黄、>100% 红
+ * 项目没有当前预算(或预算里没有该成本项)时不出这条;已审批的单据凭证已入账,不再重复加本单
+ */
+async function budgetFact(db: Db, projectId: string, costItem: string, thisBase: () => Promise<Prisma.Decimal>): Promise<ReviewFact | null> {
+  const budget = await db.costBudget.findFirst({ where: { projectId, isActive: true, status: 'approved' }, include: { lines: { where: { costItem } } } });
+  const line = budget?.lines[0];
+  if (!budget || !line) return null;
+  const cap = line.budgetAmount.mul(budget.rate).toDecimalPlaces(2);
+  const agg = await db.voucherLine.aggregate({
+    where: { projectId, OR: [{ accountCode: costItem }, { accountCode: { startsWith: `${costItem}.` } }], voucher: { status: { in: POSTED } } },
+    _sum: { debit: true, credit: true },
+  });
+  const actual = (agg._sum.debit ?? D(0)).sub(agg._sum.credit ?? D(0));
+  const name = COST_ITEMS.find((c) => c.code === costItem);
+  return ratioFact(actual.add(await thisBase()), cap, null, { zh: `「${name?.zh ?? costItem}」已发生(含本单)`, en: `"${name?.en ?? costItem}" incurred (incl. this)` }, { zh: `当前成本预算 ${budget.docNo}`, en: `current cost budget ${budget.docNo}` });
+}
+
+/**
  * 对下结算:累计结算占分包合同额、同期重复、对下累计是否超对上累计(背靠背)、分包商风险
  */
 const subSettlement: ReviewFactsFn = async (db: Db, d: DocRecord) => {
@@ -86,6 +108,8 @@ const subSettlement: ReviewFactsFn = async (db: Db, d: DocRecord) => {
   } else if (upCum.gt(0)) {
     facts.push(ok(`对下累计结算 ${money(downCum)} 未超过对上累计计量 ${money(upCum)}(本位币)`, `Subcontract settlements ${money(downCum)} within client measurements ${money(upCum)} (base)`, true));
   }
+  const bf = await budgetFact(db, sc.projectId, '5401.01', async () => (d.status === 'approved' ? D(0) : D(d.baseAmount)));
+  if (bf) facts.push(bf);
   facts.push(...(await partnerFacts(db, sc.subcontractorId, { zh: '分包商', en: 'Subcontractor' })));
   return facts;
 };
@@ -123,11 +147,111 @@ const materialIssue: ReviewFactsFn = async (db: Db, d: DocRecord) => {
     else fine++;
   }
   if (fine) facts.push(ok(`${fine} 种物料累计领用在材料需用计划以内`, `${fine} item(s) within the material plan`));
+  // 材料费预算:草稿 / 审批中的领料单还没有成本,按当前移动加权平均估算本单成本
+  const est = async () => {
+    if (d.status === 'approved') return D(0);
+    let sum = D(0);
+    for (const l of lines) sum = sum.add(await issueCost(db, String(l.itemId), String(d.warehouseId), D(l.qty)));
+    return sum;
+  };
+  const bf = await budgetFact(db, String(d.projectId), '5401.03', est);
+  if (bf) facts.push(bf);
   return facts;
+};
+
+/**
+ * 竣工结算:结算价对比合同现额的偏差(±10% 黄、±20% 红)、与已计量累计的差额、质保金调整、未收回 / 未付清的计量款
+ */
+const finalSettlement = (kind: CloseKind): ReviewFactsFn => async (db: Db, d: DocRecord) => {
+  const facts: ReviewFact[] = [];
+  const isMain = kind === 'main';
+  const c = await (db[CLOSE_KINDS[kind].model] as unknown as { findUnique(a: object): Promise<{ totalAmount: Prisma.Decimal; currency: string } | null> }).findUnique({ where: { id: String(d.contractId) } });
+  if (!c) return [];
+  const cur = c.currency;
+  const final = D(d.totalAmount);
+  const dev = c.totalAmount.gt(0) ? Math.round(final.sub(c.totalAmount).div(c.totalAmount).mul(1000).toNumber()) / 10 : null;
+  if (dev !== null) {
+    const zh = `审定结算金额 ${money(final, cur)} 对比合同现额 ${money(c.totalAmount, cur)} 偏差 ${dev > 0 ? '+' : ''}${dev}%`;
+    const en = `Final amount ${money(final, cur)} vs contract value ${money(c.totalAmount, cur)}: ${dev > 0 ? '+' : ''}${dev}%`;
+    if (Math.abs(dev) >= 20) facts.push(risk(`${zh},偏差过大`, `${en} — large deviation`, true));
+    else if (Math.abs(dev) >= 10) facts.push(warn(`${zh},请核实依据`, `${en} — verify the basis`, true));
+    else facts.push(ok(zh, en, true));
+  }
+  const adjust = D(d.adjustAmount);
+  const measured = D(d.measuredAmount);
+  if (adjust.isZero()) facts.push(ok(`审定结算金额与已${isMain ? '计量' : '结算'}累计 ${money(measured, cur)} 一致`, `Final amount equals ${isMain ? 'measured' : 'settled'} to date ${money(measured, cur)}`, true));
+  else {
+    const p = pct(adjust.abs(), measured);
+    facts.push(warn(
+      `审定结算金额比已${isMain ? '计量' : '结算'}累计 ${money(measured, cur)} ${adjust.gt(0) ? '多' : '少'} ${money(adjust.abs(), cur)}${p !== null ? `(${p}%)` : ''},将一次性${adjust.gt(0) ? '补记' : '冲减'}${isMain ? '收入' : '分包成本'}`,
+      `Final amount is ${money(adjust.abs(), cur)} ${adjust.gt(0) ? 'above' : 'below'} the ${isMain ? 'measured' : 'settled'} total ${money(measured, cur)}${p !== null ? ` (${p}%)` : ''}; ${isMain ? 'revenue' : 'subcontract cost'} will be ${adjust.gt(0) ? 'topped up' : 'reduced'}`, true));
+  }
+  const ra = D(d.retentionAdjust);
+  facts.push(ra.isZero()
+    ? ok(`质保金按审定金额应扣 ${money(D(d.retentionTotal), cur)},与已扣留一致`, `Retention on the final amount ${money(D(d.retentionTotal), cur)} equals the amount held`, true)
+    : warn(`质保金按审定金额应扣 ${money(D(d.retentionTotal), cur)},已扣留 ${money(D(d.retentionHeld), cur)},调整 ${money(ra, cur)}`,
+      `Retention on the final amount ${money(D(d.retentionTotal), cur)}, held ${money(D(d.retentionHeld), cur)}, adjustment ${money(ra, cur)}`, true));
+  // 未收回 / 未付清的计量款
+  const rows = isMain
+    ? await db.ownerMeasurement.aggregate({ where: { contractId: String(d.contractId), status: 'approved' }, _sum: { netAmount: true, receivedAmount: true } })
+    : await db.subSettlement.aggregate({ where: { contractId: String(d.contractId), status: 'approved' }, _sum: { netAmount: true, paidAmount: true } });
+  const sumRow = rows._sum as Record<string, Prisma.Decimal | null>;
+  const left = (sumRow.netAmount ?? D(0)).sub(sumRow[isMain ? 'receivedAmount' : 'paidAmount'] ?? D(0));
+  if (left.gt(0)) facts.push(warn(`${isMain ? '计量款尚有 ' : '结算款尚有 '}${money(left, cur)} ${isMain ? '未收回' : '未付清'}`, `${money(left, cur)} of ${isMain ? 'measured receivables are still uncollected' : 'settlements are still unpaid'}`, true));
+  else if (sumRow.netAmount) facts.push(ok(isMain ? '已计量的应收款均已收回' : '已结算的应付款均已付清', isMain ? 'All measured receivables are collected' : 'All settlements are paid', true));
+  if (!isMain) facts.push(...(await partnerFacts(db, d.partnerId, { zh: '分包商', en: 'Subcontractor' })));
+  return facts;
+};
+
+/**
+ * 质保金退还:本次占余额比例;质保期未满 → 黄(提前退还);分包商风险
+ */
+const retentionRelease = (kind: CloseKind): ReviewFactsFn => async (db: Db, d: DocRecord) => {
+  const facts: ReviewFact[] = [];
+  const c = await (db[CLOSE_KINDS[kind].model] as unknown as { findUnique(a: object): Promise<{ id: string; currency: string; retentionReleased: Prisma.Decimal; warrantyEndDate: Date | null } | null> }).findUnique({ where: { id: String(d.contractId) } });
+  if (!c) return [];
+  const pos = (await retentionPositions(db, kind, [c])).get(c.id)!;
+  // 已审批的单据其退还额已计入合同已退还,余额还原后再比
+  const balance = d.status === 'approved' ? pos.balance.add(D(d.totalAmount)) : pos.balance;
+  const p = pct(D(d.totalAmount), balance);
+  if (p !== null) {
+    const zh = `本次退还 ${money(D(d.totalAmount), c.currency)},占质保金余额 ${money(balance, c.currency)} 的 ${p}%`;
+    const en = `This release ${money(D(d.totalAmount), c.currency)} = ${p}% of the retention balance ${money(balance, c.currency)}`;
+    facts.push(p > 100 ? risk(`${zh},超出余额`, `${en} — exceeds the balance`, true) : ok(zh, en, true));
+  }
+  if (!c.warrantyEndDate) facts.push(warn('合同尚未竣工结算,质保期未确定,提前退还', 'No final settlement yet — the warranty period is not fixed; early release'));
+  else {
+    const end = c.warrantyEndDate.toISOString().slice(0, 10);
+    if (c.warrantyEndDate > bizTodayDate()) facts.push(warn(`质保期 ${end} 才到期,提前退还`, `The warranty ends on ${end} — early release`));
+    else facts.push(ok(`质保期已于 ${end} 届满`, `The warranty ended on ${end}`));
+  }
+  if (kind === 'sub') facts.push(...(await partnerFacts(db, d.partnerId, { zh: '分包商', en: 'Subcontractor' })));
+  return facts;
+};
+
+/**
+ * 成本预算:预算合计对比项目合同额(经营主合同,本位币),预计毛利率 < 5% 黄、< 0 红
+ */
+const costBudget: ReviewFactsFn = async (db: Db, d: DocRecord) => {
+  const agg = await db.mainContract.aggregate({ where: { projectId: String(d.projectId), status: 'approved', contractNature: 'business' }, _sum: { baseAmount: true } });
+  const contract = agg._sum.baseAmount ?? D(0);
+  if (contract.lte(0)) return [warn('项目还没有已审批的主合同,无法核对预算与合同额', 'No approved main contract for this project — cannot compare the budget with contract value')];
+  const budget = D(d.baseAmount);
+  const margin = Math.round(contract.sub(budget).div(contract).mul(1000).toNumber()) / 10;
+  const zh = `预算合计 ${money(budget)} 对比合同额 ${money(contract)}(本位币),预计毛利率 ${margin}%`;
+  const en = `Budget ${money(budget)} vs contract value ${money(contract)} (base): expected gross margin ${margin}%`;
+  if (margin < 0) return [risk(`${zh},预算超过合同额`, `${en} — budget exceeds contract value`, true)];
+  if (margin < 5) return [warn(`${zh},低于 5%`, `${en} — below 5%`, true)];
+  return [ok(zh, en, true)];
 };
 
 export const ENG_REVIEW: Record<string, ReviewFactsFn> = {
   owner_measurement: ownerMeasurement,
   sub_settlement: subSettlement,
   material_issue: materialIssue,
+  final_settlement: finalSettlement('main'),
+  sub_final_settlement: finalSettlement('sub'),
+  retention_release: retentionRelease('main'),
+  sub_retention_release: retentionRelease('sub'),
+  cost_budget: costBudget,
 };

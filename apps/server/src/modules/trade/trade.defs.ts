@@ -582,13 +582,16 @@ export const deliveryNote: DocDef = {
  * 收付款单可关联的来源单据:金额上限字段 / 已执行字段
  * 销售合同按合同额收款;业主计量单、对下结算单按扣质保金后的净额收付
  */
-const FUND_SOURCES: Record<string, { model: 'salesContract' | 'purchaseOrder' | 'ownerMeasurement' | 'subSettlement' | 'depositPayment'; cap: string; done: string; kind?: 'receipt' | 'payment' }> = {
+const FUND_SOURCES: Record<string, { model: 'salesContract' | 'purchaseOrder' | 'ownerMeasurement' | 'subSettlement' | 'depositPayment' | 'retentionRelease'; cap: string; done: string; kind?: 'receipt' | 'payment'; needApproved?: boolean; fixed?: Record<string, string> }> = {
   sales_contract: { model: 'salesContract', cap: 'totalAmount', done: 'receivedAmount' },
   owner_measurement: { model: 'ownerMeasurement', cap: 'netAmount', done: 'receivedAmount' },
   purchase_order: { model: 'purchaseOrder', cap: 'totalAmount', done: 'paidAmount' },
   sub_settlement: { model: 'subSettlement', cap: 'netAmount', done: 'paidAmount' },
   // 保证金退回:只能做收款
   deposit_payment: { model: 'depositPayment', cap: 'totalAmount', done: 'refundedAmount', kind: 'receipt' },
+  // 质保金退还单(工程收尾):对上收回业主质保金只能做收款,对下退还分包质保金只能做付款;退还单须已审批
+  retention_release: { model: 'retentionRelease', cap: 'totalAmount', done: 'settledAmount', kind: 'receipt', needApproved: true, fixed: { contractKind: 'main' } },
+  sub_retention_release: { model: 'retentionRelease', cap: 'totalAmount', done: 'settledAmount', kind: 'payment', needApproved: true, fixed: { contractKind: 'sub' } },
 };
 
 type Finder = { findUnique(a: object): Promise<Record<string, unknown> | null>; update(a: object): Promise<unknown> };
@@ -638,6 +641,8 @@ function fundBill(kind: 'receipt' | 'payment'): DocDef {
       await lockRow(db, cfg.model, String(d.sourceId));
       const src = await (db[cfg.model] as unknown as Finder).findUnique({ where: { id: String(d.sourceId) } });
       if (!src) return;
+      if (cfg.needApproved && src.status !== 'approved') throw new BizException('trade.fundSourceNotApproved');
+      if (Object.entries(cfg.fixed ?? {}).some(([k, v]) => src[k] !== v)) throw new BizException('trade.fundSourceKind');
       if (src.currency !== d.currency) throw new BizException('trade.currencyMismatch', 400, { currency: src.currency });
       const left = D(src[cfg.cap]).sub(D(src[cfg.done]));
       if (D(d.totalAmount).gt(left)) throw new BizException('trade.overAmount', 400, { left: left.toString() });

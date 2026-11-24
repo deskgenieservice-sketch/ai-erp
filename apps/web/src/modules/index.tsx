@@ -39,6 +39,8 @@ const EngDashboard = lazy(() => import('./engineering/EngDashboard'));
 const ProjectRelationsPage = lazy(() => import('./engineering/ProjectRelationsPage'));
 const GanttPage = lazy(() => import('./engineering/GanttPage'));
 const PlanExecutionPage = lazy(() => import('./engineering/PlanExecutionPage'));
+const RetentionLedgerPage = lazy(() => import('./engineering/RetentionLedgerPage'));
+const CostBudgetPage = lazy(() => import('./engineering/CostBudgetPage'));
 const VoucherPage = lazy(() => import('./finance/VoucherPage'));
 const TrialBalancePage = lazy(() => import('./finance/TrialBalancePage'));
 const FxRevaluationPage = lazy(() => import('./finance/FxRevaluationPage'));
@@ -185,6 +187,11 @@ const ENG_DOCS = [
   { code: 'construction_log', perm: 'eng:cl' },
   { code: 'quality_inspection', perm: 'eng:qi' },
   { code: 'safety_inspection', perm: 'eng:si' },
+  { code: 'final_settlement', perm: 'eng:fs' },
+  { code: 'sub_final_settlement', perm: 'eng:sfs' },
+  { code: 'retention_release', perm: 'eng:rr' },
+  { code: 'sub_retention_release', perm: 'eng:srr' },
+  { code: 'cost_budget', perm: 'eng:cb' },
 ];
 
 // 市场运营(各行业共用):商机、市场活动、客服工单
@@ -200,6 +207,8 @@ const engineering: FrontModule = {
     { path: '/eng/relations', element: <ProjectRelationsPage />, titleKey: 'menu.projectRelations' },
     { path: '/eng/gantt', element: <GanttPage />, titleKey: 'menu.gantt', perm: 'eng:sp:view' },
     { path: '/eng/plan-execution', element: <PlanExecutionPage />, titleKey: 'nav.planExecution', perm: 'eng:bp:view' },
+    { path: '/eng/retention', element: <RetentionLedgerPage />, titleKey: 'nav.retentionLedger', perm: 'eng:rr:view' },
+    { path: '/eng/cost-budget', element: <CostBudgetPage />, titleKey: 'nav.costBudget', perm: 'eng:cb:view' },
   ],
   docRoutes: Object.fromEntries(ENG_DOCS.map((d) => [d.code, (id: string) => `/biz/${d.code}/${id}`])),
 };

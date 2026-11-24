@@ -76,6 +76,8 @@ export interface DocMeta extends Named {
   /** 「内容简介」的灰色提示语 */
   summaryHint?: { zh: string; en: string };
   amountFromHeader: boolean;
+  /** 表头金额栏名称(不填用「金额」) */
+  amountLabel?: { zh: string; en: string } | null;
   /** 明细无数量金额(如进度计划) */
   plainLines: boolean;
   /** 只有该布尔列为真的明细计入金额(如询价单的中标行) */

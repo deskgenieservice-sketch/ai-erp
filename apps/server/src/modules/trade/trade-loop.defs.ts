@@ -388,6 +388,7 @@ const ALLOC_BY = [
 export const landedCost: DocDef = {
   code: 'landed_cost', nameZh: '到岸费用分摊单', nameEn: 'Landed Cost Allocation', prefix: 'LC', perm: 'trade:lc',
   model: 'landedCost', lineModel: 'landedCostLine', sections: SECTIONS, amountFromHeader: true, plainLines: true,
+  amountLabel: { zh: '费用金额', en: 'Cost Amount' },
   fields: [
     { key: 'partnerId', labelZh: '费用方', labelEn: 'Cost Payee', type: 'ref', ref: 'partner', required: true, section: 'basic', list: true },
     { key: 'costType', labelZh: '费用类型', labelEn: 'Cost Type', type: 'select', options: COST_TYPES, required: true, section: 'basic', list: true },

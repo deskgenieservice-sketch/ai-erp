@@ -61,7 +61,7 @@ const isBlankLine = (l: DocLine) => Object.entries(l).every(([k, v]) => k === 'k
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /** 引擎内置的表头字段(所有单据都有) */
-function builtinFields(t: (k: string) => string, amountFromHeader: boolean): FieldMeta[] {
+function builtinFields(t: (k: string) => string, amountFromHeader: boolean, amountLabel?: { zh: string; en: string } | null): FieldMeta[] {
   const f = (key: string, labelKey: string, rest: Partial<FieldMeta>): FieldMeta => ({ key, labelZh: t(labelKey), labelEn: t(labelKey), type: 'text', ...rest });
   return [
     f('docNo', 'biz.docNo', { readonly: true, section: 'basic' }),
@@ -70,7 +70,7 @@ function builtinFields(t: (k: string) => string, amountFromHeader: boolean): Fie
     f('ownerId', 'biz.owner', { type: 'ref', ref: 'user', required: true, section: 'basic' }),
     f('currency', 'biz.currency', { type: 'ref', ref: 'currency', required: true, section: 'biz' }),
     f('rate', 'biz.rate', { type: 'number', readonly: true, precision: 6, section: 'biz' }),
-    f('totalAmount', 'biz.totalAmount', { type: 'money', readonly: !amountFromHeader, required: amountFromHeader, section: 'biz' }),
+    f('totalAmount', 'biz.totalAmount', { type: 'money', readonly: !amountFromHeader, required: amountFromHeader, section: 'biz', ...(amountLabel ? { labelZh: amountLabel.zh, labelEn: amountLabel.en } : {}) }),
     f('baseAmount', 'biz.baseAmount', { type: 'money', readonly: true, section: 'biz' }),
   ];
 }
@@ -224,7 +224,8 @@ export default function BizFormPage() {
   const extraColumns = (Form.useWatch('extraColumns', { form, preserve: true }) ?? []) as ExtraColumn[];
   const linesOn = !meta?.linesWhen || meta.linesWhen.in.includes(String(linesWhenVal ?? doc?.[meta.linesWhen.field] ?? ''));
   const allFields = useMemo(
-    () => (meta ? [...builtinFields(t, meta.amountFromHeader || !linesOn).filter((f) => !meta.plainLines || !AMOUNT_KEYS.includes(f.key)), ...meta.fields] : []),
+    // 无数量单价明细的单据不显示金额栏;但金额取表头的(如到岸费用分摊填费用金额)仍要显示币种与金额
+    () => (meta ? [...builtinFields(t, meta.amountFromHeader || !linesOn, meta.amountLabel).filter((f) => !meta.plainLines || meta.amountFromHeader || !AMOUNT_KEYS.includes(f.key)), ...meta.fields] : []),
     [meta, t, linesOn], // eslint-disable-line react-hooks/exhaustive-deps
   );
   // 序号按整张明细算(明细多时分页显示)

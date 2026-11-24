@@ -99,15 +99,21 @@ export const NAV: SpaceDef[] = [
           doc('main_contract', 'eng:mc'),
           doc('variation_order', 'eng:vo'),
           doc('owner_measurement', 'eng:om'),
+          doc('final_settlement', 'eng:fs'),
+          doc('retention_release', 'eng:rr'),
+          page('/eng/retention', 'nav.retentionLedger', 'eng:rr:view'),
         ]),
         group('eng-sub', 'nav.engSub', [
           doc('sub_contract', 'eng:sub'),
           doc('sub_variation', 'eng:svo'),
           doc('sub_settlement', 'eng:ss'),
+          doc('sub_final_settlement', 'eng:sfs'),
+          doc('sub_retention_release', 'eng:srr'),
         ]),
         group('eng-plan', 'nav.engPlan', [
           doc('business_plan', 'eng:bp'),
           page('/eng/plan-execution', 'nav.planExecution', 'eng:bp:view'),
+          doc('cost_budget', 'eng:cb'),
         ]),
         group('eng-schedule', 'nav.engSchedule', [
           doc('schedule_plan', 'eng:sp'),
@@ -130,6 +136,7 @@ export const NAV: SpaceDef[] = [
         group('eng-analysis', 'nav.engAnalysis', [
           page('/eng/dashboard', 'menu.engDashboard', 'eng:dashboard:view'),
           page('/eng/relations', 'menu.projectRelations', 'eng:dashboard:view'),
+          page('/eng/cost-budget', 'nav.costBudget', 'eng:cb:view'),
           md('project', 'menu.mdProject'),
         ]),
       ], 'engineering'),

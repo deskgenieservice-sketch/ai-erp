@@ -5,7 +5,7 @@ order: 13
 
 # Engineering Projects
 
-The engineering module covers "Project Initiation → Bid → Main Contract → Owner Measurement → Receipt" and "Subcontract → Subcontractor Settlement → Payment", plus a project dashboard that summarises revenue, cost and gross profit. Open it from the "Business" space in the left icon bar, under the Engineering section, in three groups: Commercial (Project Initiation, Main Contract, Variation Order, Owner Measurement, Subcontract, Subcontract Variation, Subcontractor Settlement), Site Management (Schedule, Progress Report, Schedule Gantt, Material Plan, Material Issue, Material Return) and Analysis (Project Dashboard, Project Overview, Projects); Bid Quotation is under "Business → Marketing". All engineering documents work like trading documents: add, save, submit, generate, print, export, attachments, discussion and related documents.
+The engineering module covers "Project Initiation → Bid → Main Contract → Owner Measurement → Receipt" and "Subcontract → Subcontractor Settlement → Payment", plus a project dashboard that summarises revenue, cost and gross profit. Open it from the "Business" space in the left icon bar, under the Engineering section, grouped as: Contract & Measurement (Project Initiation, Main Contract, Variation Order, Owner Measurement, Final Settlement, Retention Collection, Retention Ledger), Subcontracting (Subcontract, Subcontract Variation, Subcontractor Settlement, Subcontract Final Settlement, Retention Release), Business Plan (Project Business Plan, Plan Execution, Cost Budget), Schedule (Schedule, Progress Report, Schedule Gantt, Construction Log), Materials (Material Plan, Material Receipt, Material Issue, Material Return, Stock), Quality & Safety (Quality Inspection, Safety Inspection) and Analysis (Project Dashboard, Project Overview, Cost Budget Execution, Projects); Bid Quotation is under "Business → Marketing". All engineering documents work like trading documents: add, save, submit, generate, print, export, attachments, discussion and related documents.
 
 ## Document chain and "Generate"
 
@@ -228,3 +228,31 @@ Each line of an approved receipt is a **batch**. A material issue draws from bat
 ## Business Plan and Plan vs Actual
 
 **Project Business Plan**: monthly planned output, revenue, receipts and payments; once approved it becomes the project's current plan. **Plan vs Actual** compares it month by month with actuals (output = owner measurements, revenue = sales invoices, receipts / payments = fund bills linked to the project), flags deviations over 10% and shows cumulative curves.
+
+## Final Settlement
+
+**Final Settlement** (client side, prefix JS) and **Subcontract Final Settlement** (prefix FJ) close a contract once the final account is agreed. Push it from an approved main contract (subcontract) with "Create Final Settlement".
+
+- Header: contract, project and client (subcontractor) come from the contract and are read-only. Enter the **Final Settlement Amount** and the **warranty end date** (both required). The system works out the contract value (incl. approved variations), measured (for subcontracts: settled) to date — confirmed amounts for client-confirmed measurements, the **adjustment = final − measured** (may be negative), the retention due on the final amount at the contract rate, the retention held to date (scaled to the confirmed amount where confirmed) and the **retention adjustment** (may be negative).
+- Checks before submitting: the contract must be approved; only one live (pending / approved) final settlement per contract; no pending measurements / settlements; if measurements or settlements change after saving you must save the document again to refresh the figures.
+- Approval: department head → finance → general manager. On approval the contract records the final settlement time, amount and warranty end date and is **locked**: no further owner measurements, subcontract settlements or variation orders.
+- Voucher (by the difference, direction follows the sign): client side — positive: Dr Accounts receivable (adjustment − retention adjustment), Dr Contract asset - retention (retention adjustment), Cr Revenue - construction (adjustment); reversed when negative. Subcontract side — Dr Contract cost - subcontract (adjustment), Cr Accounts payable and AP - retention; reversed when negative. If the adjustment and the retention adjustment have different signs, the negative line moves to the opposite side so every line is positive and the voucher balances. Project, contract code and counterparty are carried on the lines. No voucher when both are zero.
+- Review checks: deviation of the final amount from the contract value (yellow beyond ±10%, red beyond ±20%), difference from the measured total, retention adjustment, outstanding receivables / payables from measurements; subcontractor risk.
+
+## Retention Release and Ledger
+
+**Retention Recovery** (client, prefix ZB) and **Retention Release** (subcontractor, prefix ZF): push from the contract with "Recover Retention" / "Release Retention" once the warranty period has ended.
+
+- **Retention balance = retention held to date + final-settlement retention adjustment − already released.** Enter the **Amount Released** (must be positive and not exceed the balance; it is checked again on approval against the latest balance). Releasing before the warranty ends is allowed but the review shows a yellow note "warranty ends on YYYY-MM-DD — early release".
+- Approval: department head → finance. On approval the contract's released total increases and a voucher is posted: client side Dr Accounts receivable / Cr Contract asset - retention; subcontract side Dr AP - retention / Cr Accounts payable.
+- Cash: push "Create Receipt" (client) or "Create Payment" (subcontractor) from the approved release, or pick the release as the source of a receipt / payment. The amount cannot exceed the release amount; settled amounts are written back on approval.
+- **Retention Ledger** (Business → Engineering → Contracts & Measurement): per contract — client / subcontractor, project, contract, counterparty, retention rate, held, final adjustment, released, balance, warranty end date and status (not due, due within 30 days, overdue, cleared, warranty not fixed). Filter by side, show only contracts with a balance; overdue in red, due within 30 days in orange; only contracts you may view are listed.
+- **Due reminder**: for contracts whose warranty ends within 30 days or has ended and still have a balance, the contract handler is reminded once a day (rule "Retention due", configurable in Reminder Rules).
+
+## Cost Budget
+
+**Cost Budget** (prefix YS) sets the project budget by cost item — subcontract, other direct costs, materials, depreciation & plant, labour (accounts 5401.01–5401.05, no duplicates in one document); the document amount is the sum. Approval: department head → finance → general manager.
+
+- On approval the version becomes the project's **current cost budget** (other versions are deactivated) and the **project target cost** is set to its base-currency total, so the project dashboard uses the same figure.
+- **Cost Budget vs Actual** (Business → Engineering → Analysis): pick a project to see budget, actual, variance and utilisation per cost item. Actual = debits minus credits of the project on that cost account in approved / posted vouchers (base currency). "Committed, not incurred" (subcontract only) = approved subcontract value − approved settlements, for reference. Over-budget items are in red.
+- Review checks: budget total against contract value — expected gross margin below 5% yellow, below 0 red; subcontract settlements and material issues show "incurred (incl. this) vs current budget" for their cost item (above 90% yellow, above 100% red), omitted when the project has no current budget.
