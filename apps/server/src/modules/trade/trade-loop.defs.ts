@@ -395,8 +395,9 @@ export const landedCost: DocDef = {
     { key: 'allocBy', labelZh: '分摊方式', labelEn: 'Allocation Basis', type: 'select', options: ALLOC_BY, required: true, section: 'biz', list: true },
   ],
   lineColumns: [
-    { key: 'receiptNo', labelZh: '入库单', labelEn: 'Goods Receipt', type: 'text', readonly: true, width: 170 },
-    { key: 'itemId', labelZh: '物料', labelEn: 'Item', type: 'ref', ref: 'item', readonly: true, width: 220 },
+    // 下推时自动带出;手工加行时填入库单号(如 GR202611240001)并选物料,服务端据此定位入库行
+    { key: 'receiptNo', labelZh: '入库单号', labelEn: 'Goods Receipt No.', type: 'text', required: true, width: 170 },
+    { key: 'itemId', labelZh: '物料', labelEn: 'Item', type: 'ref', ref: 'item', required: true, width: 220 },
     { key: 'warehouseId', labelZh: '仓库', labelEn: 'Warehouse', type: 'ref', ref: 'warehouse', readonly: true, width: 140 },
     { key: 'qty', labelZh: '入库数量', labelEn: 'Qty', type: 'number', readonly: true, width: 110, precision: 3 },
     { key: 'goodsValue', labelZh: '货值(不含税,本位币)', labelEn: 'Goods Value (base)', type: 'money', readonly: true, width: 150 },
@@ -412,10 +413,11 @@ export const landedCost: DocDef = {
   // 明细只需指明入库单行(下推带出 sourceLine;手工加行可只给入库单 + 物料),其余列由服务端按入库单行带出,不信任前端
   lineSchema: z.object({
     sourceLine: optId,
-    receiptId: z.string().min(1).max(40),
+    receiptId: optId,
+    receiptNo: z.string().trim().max(40).nullish().transform((v) => v || null),
     itemId: z.string().min(1).max(40),
     remark: optStr(200),
-  }),
+  }).refine((l) => l.receiptId || l.receiptNo, { message: 'receiptNo required', path: ['receiptNo'] }),
   title: (d) => `到岸费用 ${COST_TYPES.find((c) => c.value === d.costType)?.labelZh ?? ''}`.trim(),
   defaults: () => ({ costType: 'freight', allocBy: 'amount' }),
   /**
@@ -426,7 +428,10 @@ export const landedCost: DocDef = {
     const resolved: Record<string, unknown>[] = [];
     const used = new Set<string>();
     for (const l of lines) {
-      const gr = await db.goodsReceipt.findUnique({ where: { id: String(l.receiptId) }, include: { lines: { orderBy: { seq: 'asc' } } } });
+      // 下推的行带入库单 id;手工加的行只有入库单号
+      const gr = l.receiptId
+        ? await db.goodsReceipt.findUnique({ where: { id: String(l.receiptId) }, include: { lines: { orderBy: { seq: 'asc' } } } })
+        : await db.goodsReceipt.findUnique({ where: { docNo: String(l.receiptNo) }, include: { lines: { orderBy: { seq: 'asc' } } } });
       const cand = gr?.lines.filter((x) => x.itemId === l.itemId && !used.has(x.id)) ?? [];
       const src = (l.sourceLine ? cand.find((x) => x.id === l.sourceLine) : undefined) ?? cand[0];
       if (!gr || !src) throw new BizException('trade.lcSource');
