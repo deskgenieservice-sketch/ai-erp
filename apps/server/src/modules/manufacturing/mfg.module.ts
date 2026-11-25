@@ -9,7 +9,12 @@ import { DocAccessService } from '../../core/doc-access';
 import { FieldPermsService } from '../../core/field-perms';
 import { Registry } from '../../core/registry';
 import { DocEngineService } from '../docengine/doc-engine.service';
+import type { ReviewFactsFn } from '../docengine/doc-def';
 import { MFG_DEFS, MFG_REVIEW } from './mfg.defs';
+import { allocationFacts, MFG_COST_DEFS } from './mfg-cost.defs';
+
+const ALL_DEFS = [...MFG_DEFS, ...MFG_COST_DEFS];
+const REVIEW: Record<string, ReviewFactsFn> = { ...MFG_REVIEW, cost_allocation: allocationFacts };
 
 const D = (v: unknown) => new Prisma.Decimal(String(v ?? 0));
 const ZERO = new Prisma.Decimal(0);
@@ -189,17 +194,17 @@ export class MfgModule implements OnModuleInit {
   constructor(private readonly engine: DocEngineService, private readonly registry: Registry) {}
 
   onModuleInit() {
-    MFG_DEFS.forEach((d) => this.engine.register({ ...d, reviewFacts: d.reviewFacts ?? MFG_REVIEW[d.code] }));
+    ALL_DEFS.forEach((d) => this.engine.register({ ...d, reviewFacts: d.reviewFacts ?? REVIEW[d.code] }));
     this.registry.registerModule({
       code: 'manufacturing',
       nameZh: '生产制造',
       nameEn: 'Manufacturing',
-      permissions: MFG_DEFS.flatMap((d) => [
+      permissions: ALL_DEFS.flatMap((d) => [
         { code: `${d.perm}:view`, nameZh: `${d.nameZh}-查看`, nameEn: `${d.nameEn} - view` },
         { code: `${d.perm}:create`, nameZh: `${d.nameZh}-新建/提交`, nameEn: `${d.nameEn} - create & submit` },
       ]),
       apps: [
-        ...MFG_DEFS.map((d) => ({
+        ...ALL_DEFS.map((d) => ({
           code: d.code, category: d.app.category, nameZh: d.nameZh, nameEn: d.nameEn, icon: d.app.icon, color: d.app.color,
           route: `/biz/${d.code}`, status: 'ready' as const, perm: `${d.perm}:view`, sort: d.app.sort,
         })),

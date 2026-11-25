@@ -34,6 +34,7 @@ TODAY = date.today()
 passed, failed = 0, 0
 created_docs = []      # 本次生成凭证的单据号,结束时作废凭证
 created_masters = []   # (实体, id),结束时停用
+manual_vouchers = []   # 测试造的手工凭证,结束时作废
 
 
 def call(method, path, token=None, body=None, company=None):
@@ -271,32 +272,68 @@ try:
     check("凭证:借 生产成本-直接材料 1100 贷 库存商品 1100(挂项目)", amt(v, "5001.01", 0) == 1100 and amt(v, "1405", 1) == 1100 and all(l[3] == PJ for l in v), v)
     check("缺料分析:已领部分不再计入需求", float(mrp_item(B)["need"]) == 5 and float(mrp_item(A)["need"]) == 6.5)
 
+    # ---------------- ⑤b 报工与成本分摊 ----------------
+    print("⑤b 报工与成本分摊:人工按项目、制造费用按车间,按工时分到工单")
+    WS = ok(call("POST", "/iam/orgs", T["sysadmin"], {"code": f"WS{TAG}", "nameZh": f"测试车间{TAG}", "nameEn": f"Test Workshop {TAG}", "type": "dept", "industries": [],
+                                                     "parentId": MFG, "leaderId": users["chushiliu"]["id"], "sort": 90}))["id"]
+    book = sql("select b.id from \"AccountBook\" b join \"Org\" o on o.id = b.\"companyId\" where o.code = 'CTMFG' and b.\"isDefault\" and b.type = 'company'")
+    # 当月人工(工资表挂制造项目即记 5001.02)与车间费用(报销记 5101),这里用手工凭证代替
+    mv = ok(call("POST", "/finance/vouchers/manual", T["weishiqi"], {"bookId": book, "date": str(TODAY), "summary": f"测试人工与车间费用{TAG}", "lines": [
+        {"summary": "生产工人工资", "accountCode": "5001.02", "side": "debit", "amount": 200, "projectId": PJ},
+        {"summary": "车间水电", "accountCode": "5101", "side": "debit", "amount": 100, "deptId": WS},
+        {"summary": "应付工资及费用", "accountCode": "2211", "side": "credit", "amount": 300, "deptId": WS}]}))
+    manual_vouchers.append(mv["id"])
+    wr = ok(push("production_order", mo_id, "work_report"))
+    check("下推报工:带一行空白工序", wr["orderId"] == mo_id and len(wr["lines"]) == 1, wr)
+    wr_id = ok(call("POST", "/biz/work_report", T[P], {**wr, "lines": [
+        {"operation": "下料", "workerId": users["fengshiwu"]["id"], "hours": 6}, {"operation": "装配", "workerId": None, "hours": 4, "doneQty": 4}]}))["id"]
+    who, wr_d = approved("work_report", wr_id)
+    created_docs.pop()
+    check("报工合计工时 10,经理审批", float(wr_d["hours"]) == 10 and who == ["chushiliu"], (wr_d["hours"], who))
+    PERIOD = TODAY.strftime("%Y-%m")
+    ca = ok(call("POST", "/biz/cost_allocation", T["weishiqi"], {**ok(call("GET", "/biz/cost_allocation/defaults", T["weishiqi"])), "period": PERIOD, "workshopId": WS, "overheadAmount": None, "lines": []}))["id"]
+    ca_d = get("cost_allocation", ca, "weishiqi")
+    line = next((l for l in ca_d["lines"] if l["orderId"] == mo_id), None)
+    check("分摊明细带出本工单 10 工时", line and float(line["hours"]) == 10, ca_d["lines"])
+    check("制造费用留空 = 车间余额 100;人工 = 项目当月 5001.02 的 200", float(ca_d["overheadAmount"]) == 100 and line and float(line["overheadAmount"]) == 100 and float(line["labourAmount"]) == 200, (ca_d["overheadAmount"], line))
+    check("分摊合计 300", float(ca_d["totalAmount"]) == 300, ca_d["totalAmount"])
+    f = facts("cost_allocation", ca, "weishiqi")
+    check("审核核对:参与分摊的工单与工时", any("10 工时" in x["zh"] or "工时参与分摊" in x["zh"] for x in f), f)
+    who, ca_d = approved("cost_allocation", ca, user="weishiqi")
+    check("成本分摊审批(会计发起 → 上溯到制造公司负责人)", ca_d["status"] == "approved" and who == ["chushiliu"], who)
+    mo = get("production_order", mo_id)
+    check("工单已分摊人工 200、制造费用 100", float(mo["labourCost"]) == 200 and float(mo["overheadCost"]) == 100, (mo["labourCost"], mo["overheadCost"]))
+    v = vlines(ca_d["docNo"])
+    check("凭证:借 生产成本-制造费用 100(项目)贷 制造费用 100(车间);人工不出凭证", amt(v, "5001.03", 0) == 100 and amt(v, "5101", 1) == 100
+          and all(l[4] == WS for l in v if l[0] == "5101") and all(l[3] == PJ for l in v if l[0] == "5001.03") and amt(v, "5001.02", 0) == 0, v)
+    ca2 = ok(call("POST", "/biz/cost_allocation", T["weishiqi"], {**ok(call("GET", "/biz/cost_allocation/defaults", T["weishiqi"])), "period": PERIOD, "workshopId": WS, "overheadAmount": 50, "lines": []}))["id"]
+    rejected("同期同车间不能重复分摊", submit("cost_allocation", ca2, "weishiqi"), "已有成本分摊单")
+
     # ---------------- ⑥ 完工入库(部分) ----------------
     print("⑥ 完工入库(部分)")
     r = ok(push("production_order", mo_id, "production_receipt"))
     check("下推完工入库:产品、未完工数量 10、入库仓库", len(r["lines"]) == 1 and r["lines"][0]["itemId"] == PROD and float(r["lines"][0]["qty"]) == 10 and r["warehouseId"] == WH, r["lines"])
 
-    def receipt(qty, labour=0, overhead=0):
-        return ok(call("POST", "/biz/production_receipt", T[P], {**r, "labourCost": labour, "overheadCost": overhead, "lines": [{"itemId": PROD, "qty": qty}]}))["id"]
+    def receipt(qty):
+        return ok(call("POST", "/biz/production_receipt", T[P], {**r, "lines": [{"itemId": PROD, "qty": qty}]}))["id"]
 
     rejected("完工数量超过未完工数量被拒", submit("production_receipt", receipt(11)), "超过生产工单")
     bad_line = ok(call("POST", "/biz/production_receipt", T[P], {**r, "lines": [{"itemId": A, "qty": 1}]}))["id"]
     rejected("完工产品必须是工单产品", submit("production_receipt", bad_line), "工单的产品")
-    rc1 = receipt(4, 200, 100)
+    rc1 = ok(call("POST", "/biz/production_receipt", T[P], {**r, "labourCost": 999, "overheadCost": 999, "lines": [{"itemId": PROD, "qty": 4}]}))["id"]
     f = facts("production_receipt", rc1)
-    check("审核核对:预计结转材料 440", any("440" in x["zh"] for x in f), f)
+    check("审核核对:预计结转材料 440、人工 80、制造费用 40", any("440" in x["zh"] and "人工 80" in x["zh"] and "制造费用 40" in x["zh"] for x in f), f)
     who, rc1_d = approved("production_receipt", rc1)
     check("两级审批:生产部经理 → 制造公司会计", who == ["chushiliu", "weishiqi"], who)
-    check("材料按剩余在制品比例结转 1100×4÷10 = 440,完工成本 440+200+100 = 740", float(rc1_d["materialCost"]) == 440 and float(rc1_d["totalAmount"]) == 740, (rc1_d["materialCost"], rc1_d["totalAmount"]))
-    check("单位成本 185", float(rc1_d["lines"][0]["price"]) == 185, rc1_d["lines"][0])
-    check("产品入库 4 套 740", stock(PROD, WH) == (4, 740), stock(PROD, WH))
+    check("人工 / 制造费用不能手填(传 999 被忽略),都按剩余在制品 × 4÷10 结转:440 + 80 + 40 = 560",
+          (float(rc1_d["materialCost"]), float(rc1_d["labourCost"]), float(rc1_d["overheadCost"]), float(rc1_d["totalAmount"])) == (440, 80, 40, 560), rc1_d)
+    check("单位成本 140", float(rc1_d["lines"][0]["price"]) == 140, rc1_d["lines"][0])
+    check("产品入库 4 套 560", stock(PROD, WH) == (4, 560), stock(PROD, WH))
     mo = get("production_order", mo_id)
-    check("回写工单已完工 4、已结转材料 440", float(mo["completedQty"]) == 4 and float(mo["transferredCost"]) == 440, (mo["completedQty"], mo["transferredCost"]))
+    check("回写工单已完工 4、已结转材料 440 / 人工 80 / 制造费用 40", (float(mo["completedQty"]), float(mo["transferredCost"]), float(mo["transferredLabour"]), float(mo["transferredOverhead"])) == (4, 440, 80, 40), mo)
     v = vlines(rc1_d["docNo"])
-    prd_dept = orgs["CTMFG-PRD"]["id"]
-    check("凭证:借 生产成本-制造费用 100 贷 制造费用 100(按部门)", amt(v, "5001.03", 0) == 100 and amt(v, "5101", 1) == 100 and all(l[4] == prd_dept for l in v if l[0] == "5101"), v)
-    check("凭证:借 库存商品 740 贷 直接材料 440 / 直接人工 200 / 制造费用 100", amt(v, "1405", 0) == 740 and amt(v, "5001.01", 1) == 440 and amt(v, "5001.02", 1) == 200 and amt(v, "5001.03", 1) == 100, v)
-    check("凭证借贷平衡", round(sum(l[1] for l in v), 2) == round(sum(l[2] for l in v), 2) == 840)
+    check("凭证:借 库存商品 560 贷 直接材料 440 / 直接人工 80 / 制造费用 40", amt(v, "1405", 0) == 560 and amt(v, "5001.01", 1) == 440 and amt(v, "5001.02", 1) == 80 and amt(v, "5001.03", 1) == 40, v)
+    check("凭证借贷平衡、不再动制造费用 5101", round(sum(l[1] for l in v), 2) == round(sum(l[2] for l in v), 2) == 560 and amt(v, "5101", 1) == 0)
 
     # ---------------- ⑥b 超领 ----------------
     print("⑥b 超领:超出需用量须填原因")
@@ -345,9 +382,11 @@ try:
     check("下推完工入库带出剩余 6", float(r["lines"][0]["qty"]) == 6, r["lines"])
     rc2 = ok(call("POST", "/biz/production_receipt", T[P], r))["id"]
     _, rc2_d = approved("production_receipt", rc2)
-    check("最后一批取剩余全部在制品:1100 + 80 − 20 + 1105 − 440 = 1825", float(rc2_d["materialCost"]) == 1825 and float(rc2_d["totalAmount"]) == 1825, rc2_d["materialCost"])
+    check("最后一批取剩余全部在制品:材料 1100 + 80 − 20 + 1105 − 440 = 1825、人工 120、制造费用 60",
+          (float(rc2_d["materialCost"]), float(rc2_d["labourCost"]), float(rc2_d["overheadCost"]), float(rc2_d["totalAmount"])) == (1825, 120, 60, 2005), rc2_d)
     mo = get("production_order", mo_id)
-    check("工单全部完工、在制品结清", float(mo["completedQty"]) == 10 and float(mo["materialCost"]) == float(mo["transferredCost"]) == 2265, (mo["completedQty"], mo["materialCost"], mo["transferredCost"]))
+    check("工单全部完工、在制品结清", float(mo["completedQty"]) == 10 and float(mo["materialCost"]) == float(mo["transferredCost"]) == 2265
+          and float(mo["labourCost"]) == float(mo["transferredLabour"]) == 200 and float(mo["overheadCost"]) == float(mo["transferredOverhead"]) == 100, mo)
     check("产品库存 10 套 2565", stock(PROD, WH) == (10, 2565), stock(PROD, WH))
     check("工单进度:完工 10/10", any(p["labelZh"] == "完工入库" and p["done"] == 10 and p["total"] == 10 for p in mo["progress"]), mo["progress"])
     rejected("全部完工后不能再下推完工入库", push("production_order", mo_id, "production_receipt"), "")
@@ -389,11 +428,45 @@ try:
     check("采购申请只含外购的型材 30", [(l["itemId"], float(l["qty"])) for l in pr["lines"]] == [(C, 30)], pr["lines"])
     rejected("外购件不能生成工单", call("GET", f"/mfg/mrp/order?projectId={PJ}&itemId={C}", T[P]), "不是自制件")
 
+    # ---------------- ⑩ 委外加工 ----------------
+    print("⑩ 委外加工:发料记委托加工物资,完工入库加加工费")
+    SUP = next(p["id"] for p in ok(call("GET", "/masterdata/partners", T["admin"])) if p["code"] == "S-CN-001")
+    wmo_body = {"projectId": PJ, "productId": PROD, "qty": 2, "warehouseId": WH, "mode": "subcontract", "planStart": str(TODAY), "lines": []}
+    bad_w = create("production_order", {**wmo_body, "supplierId": None, "processPrice": 0})
+    rejected("委外没选加工商 / 没填加工单价被拒", submit("production_order", bad_w), "委外加工须")
+    wmo = create("production_order", {**wmo_body, "supplierId": SUP, "processPrice": 50})
+    _, wmo_d = approved("production_order", wmo)
+    created_docs.pop()
+    check("委外工单:加工商、加工单价、用料照样按 BOM 展开", wmo_d["mode"] == "subcontract" and wmo_d["supplierId"] == SUP and float(wmo_d["processPrice"]) == 50
+          and {l["itemId"]: float(l["qty"]) for l in wmo_d["lines"]} == {A: 3.3, B: 2}, wmo_d)
+    wr2 = ok(push("production_order", wmo, "work_report"))
+    wr2_id = ok(call("POST", "/biz/work_report", T[P], {**wr2, "lines": [{"operation": "外协", "hours": 1}]}))["id"]
+    rejected("委外工单不报工", submit("work_report", wr2_id), "委外工单不报工")
+    opening(B, WH, 2, 200, 5)
+    d = ok(push("production_order", wmo, "production_issue"))
+    wi = ok(call("POST", "/biz/production_issue", T[P], {**d, "warehouseId": WH}))["id"]
+    _, wi_d = approved("production_issue", wi)
+    check("委外发料成本 3.3×10 + 2×200 = 433", float(wi_d["totalAmount"]) == 433, wi_d["totalAmount"])
+    v = vlines(wi_d["docNo"])
+    check("委外发料凭证:借 委托加工物资 433(挂加工商)贷 库存商品", amt(v, "1408", 0) == 433 and amt(v, "1405", 1) == 433 and amt(v, "5001.01", 0) == 0, v)
+    check("委托加工物资挂加工商", sql(f"select l.\"partnerId\" from \"VoucherLine\" l join \"Voucher\" v on v.id = l.\"voucherId\" where v.\"sourceNo\" = '{wi_d['docNo']}' and l.\"accountCode\" = '1408' and v.status <> 'void'") == SUP)
+    r = ok(push("production_order", wmo, "production_receipt"))
+    wr_rc = ok(call("POST", "/biz/production_receipt", T[P], r))["id"]
+    f = facts("production_receipt", wr_rc)
+    check("审核核对含委外加工费 100", any("委外加工费 100" in x["zh"] for x in f), f)
+    _, wrc_d = approved("production_receipt", wr_rc)
+    check("委外完工成本 = 材料 433 + 加工费 2×50 = 533,无人工制造费用", (float(wrc_d["materialCost"]), float(wrc_d["processFee"]), float(wrc_d["labourCost"]), float(wrc_d["totalAmount"])) == (433, 100, 0, 533), wrc_d)
+    v = vlines(wrc_d["docNo"])
+    check("委外入库凭证:借 库存商品 533 贷 委托加工物资 433 / 应付账款 100", amt(v, "1405", 0) == 533 and amt(v, "1408", 1) == 433 and amt(v, "2202.01", 1) == 100, v)
+    check("应付加工费挂加工商、合同码 = 委外工单号", sql(f"select l.\"partnerId\" || ',' || l.\"contractCode\" from \"VoucherLine\" l join \"Voucher\" v on v.id = l.\"voucherId\" where v.\"sourceNo\" = '{wrc_d['docNo']}' and l.\"accountCode\" = '2202.01' and v.status <> 'void'") == f"{SUP},{wmo_d['docNo']}")
+
     # ---------------- ⑧ 权限 ----------------
     print("⑧ 跨公司隔离")
     check("集团总经理(别家公司)看不到制造单据", call("GET", f"/biz/production_order/{mo_id}", T["zhoushi"])[0] in (403, 404))
     check("制造公司会计能看工单(财务全公司范围)", call("GET", f"/biz/production_order/{mo_id}", T["weishiqi"])[0] == 200)
 finally:
+    for vid in manual_vouchers:
+        call("POST", f"/finance/vouchers/{vid}/void", T["admin"])
     for no in created_docs:
         for vid in sql(f"select id from \"Voucher\" where \"sourceNo\" = '{no}' and status <> 'void'").splitlines():
             call("POST", f"/finance/vouchers/{vid}/void", T["admin"])

@@ -39,8 +39,8 @@ const ENG_VIEW = [...ENG_DOCS.map((d) => `eng:${d}:view`), 'eng:dashboard:view']
 // 项目人员不含项目看板(含毛利等经营数据,只给部门经理、财务、领导)
 const ENG_ALL = [...ENG_DOCS.map((d) => `eng:${d}:view`), ...ENG_DOCS.map((d) => `eng:${d}:create`)];
 // 制造:BOM、生产工单、生产领料、完工入库(缺料分析随生产工单查看权限)
-const MFG_DOCS = ['bom', 'mo', 'll', 'tl', 'wg'];
-const MFG_DOC_TYPES = ['bom', 'production_order', 'production_issue', 'production_return', 'production_receipt'];
+const MFG_DOCS = ['bom', 'mo', 'll', 'tl', 'wg', 'bg', 'ft'];
+const MFG_DOC_TYPES = ['bom', 'production_order', 'production_issue', 'production_return', 'production_receipt', 'work_report', 'cost_allocation'];
 const MFG_VIEW = MFG_DOCS.map((d) => `mfg:${d}:view`);
 const MFG_ALL = [...MFG_VIEW, ...MFG_DOCS.map((d) => `mfg:${d}:create`)];
 // 市场运营:商机、市场活动、客服工单(工程 / 贸易业务人员都可发起,部门经理与领导查看)
@@ -63,7 +63,7 @@ const ROLES = [
   { code: 'auditor', nameZh: '审计管理员', nameEn: 'Auditor', description: '三员之一:只读审计日志', permissions: ['system:audit'], dataScope: 'self', sort: 3 },
   { code: 'employee', nameZh: '普通员工', nameEn: 'Employee', description: '填报本人单据', permissions: EMP, dataScope: 'self', sort: 10 },
   { code: 'dept_manager', nameZh: '部门经理', nameEn: 'Department Manager', description: '审批并查看本部门及下级数据', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, ...MFG_VIEW, ...MARKET_VIEW, 'eng:member:manage'], dataScope: 'deptTree', sort: 11 },
-  { code: 'finance', nameZh: '财务人员', nameEn: 'Finance Staff', description: '财务审核,收付款,查看全部报销,维护基础数据与知识库', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, ...MFG_VIEW, 'trade:receipt:create', 'trade:payment:create', 'trade:yj:create', 'trade:ts:create', ...FIN_ALL, ...INVOICE_ALL, 'masterdata:view', 'masterdata:manage', 'kb:manage', 'hr:payroll:view', 'payroll:manage'], dataScope: 'company', dataScopes: { expense_claim: 'all', travel_claim: 'all', loan_bill: 'all', payment_request: 'all', deposit_payment: 'all' }, sort: 12 },
+  { code: 'finance', nameZh: '财务人员', nameEn: 'Finance Staff', description: '财务审核,收付款,查看全部报销,维护基础数据与知识库', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, ...MFG_VIEW, 'trade:receipt:create', 'trade:payment:create', 'trade:yj:create', 'trade:ts:create', 'mfg:ft:create', ...FIN_ALL, ...INVOICE_ALL, 'masterdata:view', 'masterdata:manage', 'kb:manage', 'hr:payroll:view', 'payroll:manage'], dataScope: 'company', dataScopes: { expense_claim: 'all', travel_claim: 'all', loan_bill: 'all', payment_request: 'all', deposit_payment: 'all' }, sort: 12 },
   // 出纳:管钱不管账——日记账、银行对账、收付款,能看凭证但不能审核(不相容岗位分离)
   { code: 'cashier', nameZh: '出纳', nameEn: 'Cashier', description: '资金日报、日记账、银行流水导入与对账、收付款;不能审核凭证', permissions: [...EMP, 'trade:receipt:view', 'trade:receipt:create', 'trade:payment:view', 'trade:payment:create', 'finance:cashier', 'finance:voucher:view', 'masterdata:view'], dataScope: 'company', sort: 12 },
   { code: 'hr', nameZh: '人事专员', nameEn: 'HR Officer', description: '维护员工工资档案、生成并提交工资表、标记发放、导出银行文件;入职/调岗/离职、岗位任职、员工证件、印章台账', permissions: [...EMP, ...HR_DOCS_ALL, 'hr:employee:manage', 'office:seal:manage', 'hr:payroll:view', 'hr:payroll:create', 'payroll:manage', 'masterdata:view'], dataScope: 'self', dataScopes: Object.fromEntries(['payroll', 'hiring_request', 'leave_request', 'business_trip', 'overseas_trip', 'hr_onboard', 'hr_transfer', 'hr_resign'].map((d) => [d, 'all'])), sort: 15 },
@@ -337,6 +337,8 @@ async function seedRest(org: Record<string, string>, uid: Record<string, string>
     ['production_order', '生产工单审批', 'Production Order Approval', [leader]],
     ['production_issue', '生产领料审批', 'Production Issue Approval', [leader]],
     ['production_return', '生产退料审批', 'Production Return Approval', [leader]],
+    ['work_report', '报工审批', 'Work Report Approval', [leader]],
+    ['cost_allocation', '成本分摊审批', 'Cost Allocation Approval', [leader]],
     ['production_receipt', '完工入库审批', 'Production Receipt Approval', [leader, fin]],
     ['receipt', '收款确认', 'Receipt Confirmation', [fin]],
     ['payment', '付款审批', 'Payment Approval', [leader, fin, ceo(200_000)]],
@@ -500,6 +502,7 @@ async function seedFinance() {
     ['5001.02', '生产成本-直接人工', 'Production cost - direct labour', 'cost', 'debit', true, 'p'],
     ['5001.03', '生产成本-制造费用', 'Production cost - overhead applied', 'cost', 'debit', true, 'p'],
     ['5101', '制造费用', 'Manufacturing overhead', 'cost', 'debit', true, 'd'],
+    ['1408', '委托加工物资', 'Materials at subcontractors', 'asset', 'debit', true, 'pb'],
     ['5401', '合同履约成本', 'Contract fulfilment cost', 'cost', 'debit', false, ''],
     ['5401.01', '合同履约成本-分包成本', 'Contract cost - subcontract', 'cost', 'debit', true, 'pc'],
     ['5401.02', '合同履约成本-其他直接费', 'Contract cost - other direct', 'cost', 'debit', true, 'p'],

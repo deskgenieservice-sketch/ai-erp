@@ -26,12 +26,11 @@ const num = (v: unknown) => Number(v ?? 0);
 const optStr = (max: number) => z.string().trim().max(max).nullish().transform((v) => v || null);
 const optDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish().transform((v) => v || null);
 const optId = z.string().max(40).nullish().transform((v) => v || null);
-const money = z.coerce.number().min(0).max(1e12).nullish().transform((v) => v ?? 0);
 
 export const MFG_INDUSTRY = 'manufacturing';
-const MFG_GROUP = { code: 'manufacturing', nameZh: '生产制造部', nameEn: 'Manufacturing', color: '#2f54eb' };
-const app = (icon: string, sort: number) => ({ category: 'manufacturing', icon, color: '#2f54eb', sort });
-const SECTIONS: SectionMeta[] = [
+export const MFG_GROUP = { code: 'manufacturing', nameZh: '生产制造部', nameEn: 'Manufacturing', color: '#2f54eb' };
+export const mfgApp = (icon: string, sort: number) => ({ category: 'manufacturing', icon, color: '#2f54eb', sort });
+export const MFG_SECTIONS: SectionMeta[] = [
   { key: 'basic', titleZh: '基本信息', titleEn: 'Basic Information' },
   { key: 'biz', titleZh: '数量与成本', titleEn: 'Quantity & Cost' },
 ];
@@ -59,7 +58,7 @@ function unitQtyOf(line: { qty: Prisma.Decimal; lossRate: Prisma.Decimal }, base
 }
 
 /** 加锁读工单并校验:已审批、属于本单项目 */
-async function lockOrder(db: Prisma.TransactionClient, d: DocRecord) {
+export async function lockOrder(db: Prisma.TransactionClient, d: DocRecord) {
   if (!d.orderId) throw new BizException('mfg.moRequired');
   await lockRow(db, 'productionOrder', String(d.orderId));
   const mo = await db.productionOrder.findUnique({ where: { id: String(d.orderId) }, include: { lines: true } });
@@ -72,7 +71,7 @@ async function lockOrder(db: Prisma.TransactionClient, d: DocRecord) {
 
 export const bom: DocDef = {
   code: 'bom', nameZh: '物料清单', nameEn: 'Bill of Materials', prefix: 'BM', perm: 'mfg:bom',
-  model: 'bom', lineModel: 'bomLine', sections: SECTIONS, industry: MFG_INDUSTRY,
+  model: 'bom', lineModel: 'bomLine', sections: MFG_SECTIONS, industry: MFG_INDUSTRY,
   amountLabel: { zh: '参考材料成本', en: 'Reference Material Cost' },
   linesTitle: { titleZh: '用料明细(用量 = 生产「基准数量」个产品所需)', titleEn: 'Components (qty per base quantity of product)' },
   fields: [
@@ -111,7 +110,7 @@ export const bom: DocDef = {
     });
     if (dup) throw new BizException('mfg.bomDupVersion', 400, { version: String(d.version), docNo: dup.docNo });
   },
-  app: app('PartitionOutlined', 1),
+  app: mfgApp('PartitionOutlined', 1),
   launchGroup: MFG_GROUP,
 };
 
@@ -119,13 +118,19 @@ export const bom: DocDef = {
 
 export const productionOrder: DocDef = {
   code: 'production_order', nameZh: '生产工单', nameEn: 'Production Order', prefix: 'MO', perm: 'mfg:mo',
-  model: 'productionOrder', lineModel: 'productionOrderLine', sections: SECTIONS, industry: MFG_INDUSTRY, linesOptional: true, lineEdit: 'none',
+  model: 'productionOrder', lineModel: 'productionOrderLine', sections: MFG_SECTIONS, industry: MFG_INDUSTRY, linesOptional: true, lineEdit: 'none',
   amountLabel: { zh: '预计材料成本', en: 'Estimated Material Cost' },
   linesTitle: { titleZh: '用料(保存时按产品当前生效的 BOM 自动展开)', titleEn: 'Materials (expanded from the current BOM on save)' },
   fields: [
     { key: 'projectId', labelZh: '所属项目(PJ)', labelEn: 'Project (PJ)', type: 'ref', ref: 'project', required: true, section: 'basic', list: true },
     { key: 'productId', labelZh: '产品', labelEn: 'Product', type: 'ref', ref: 'item', required: true, section: 'basic', span: 12, list: true },
     { key: 'qty', labelZh: '计划产量', labelEn: 'Planned Qty', type: 'number', required: true, section: 'basic', precision: 3, list: true },
+    {
+      key: 'mode', labelZh: '生产方式', labelEn: 'Production Mode', type: 'select', required: true, section: 'basic', list: true,
+      options: [{ value: 'make', labelZh: '自制', labelEn: 'In-house' }, { value: 'subcontract', labelZh: '委外加工', labelEn: 'Subcontract' }],
+    },
+    { key: 'supplierId', labelZh: '加工商', labelEn: 'Subcontractor', type: 'ref', ref: 'partner', refFilter: { kind: 'supplier' }, section: 'basic', span: 12, showWhen: { field: 'mode', equals: 'subcontract' }, requiredWhenShown: true },
+    { key: 'processPrice', labelZh: '加工单价(不含材料)', labelEn: 'Processing Price (excl. materials)', type: 'number', section: 'basic', precision: 4, showWhen: { field: 'mode', equals: 'subcontract' }, requiredWhenShown: true },
     { key: 'warehouseId', labelZh: '完工入库仓库', labelEn: 'Finished Goods Warehouse', type: 'ref', ref: 'warehouse', required: true, section: 'basic' },
     { key: 'planStart', labelZh: '计划开工', labelEn: 'Planned Start', type: 'date', section: 'basic', list: true },
     { key: 'planEnd', labelZh: '计划完工', labelEn: 'Planned Finish', type: 'date', section: 'basic' },
@@ -133,6 +138,8 @@ export const productionOrder: DocDef = {
     { key: 'completedQty', labelZh: '已完工入库', labelEn: 'Completed Qty', type: 'number', readonly: true, section: 'biz', precision: 3, list: true },
     { key: 'materialCost', labelZh: '累计领料成本', labelEn: 'Material Issued', type: 'money', readonly: true, section: 'biz' },
     { key: 'transferredCost', labelZh: '已结转完工(材料)', labelEn: 'Transferred to FG (materials)', type: 'money', readonly: true, section: 'biz' },
+    { key: 'labourCost', labelZh: '已分摊人工', labelEn: 'Labour Allocated', type: 'money', readonly: true, section: 'biz' },
+    { key: 'overheadCost', labelZh: '已分摊制造费用', labelEn: 'Overhead Allocated', type: 'money', readonly: true, section: 'biz' },
   ],
   lineColumns: [
     { key: 'itemId', labelZh: '物料', labelEn: 'Material', type: 'ref', ref: 'item', readonly: true, width: 220 },
@@ -145,6 +152,7 @@ export const productionOrder: DocDef = {
   headerSchema: z.object({
     projectId: z.string().min(1).max(40), productId: z.string().min(1).max(40), qty: z.coerce.number().positive().max(1e9),
     warehouseId: z.string().min(1).max(40), planStart: optDate, planEnd: optDate,
+    mode: z.enum(['make', 'subcontract']).default('make'), supplierId: optId, processPrice: z.coerce.number().min(0).max(1e9).nullish().transform((v) => v ?? 0),
   }),
   // 用料只由 BOM 展开,不接受前端传入的用量;这里只是让明细能通过校验,computeLines 会整体重算
   lineSchema: z.object({ itemId: z.string().max(40).optional() }).passthrough(),
@@ -161,13 +169,18 @@ export const productionOrder: DocDef = {
   },
   computeHeader: async (db, h) => {
     const b = h.productId ? await currentBom(db, String(h.productId)) : null;
-    return { bomId: b?.id ?? null };
+    // 自制工单不留加工商与加工单价
+    return { bomId: b?.id ?? null, ...(h.mode === 'subcontract' ? {} : { supplierId: null, processPrice: 0 }) };
   },
   title: (d) => `生产工单 ${d.docNo ?? ''}`.trim(),
   validate: async (db, d) => {
     await assertProjectActive(db, d.projectId);
     await assertBaseCurrency(db, d);
     if (!d.bomId) throw new BizException('mfg.noBom', 400, { item: await itemName(db, String(d.productId)) });
+    if (d.mode === 'subcontract') {
+      const sup = d.supplierId ? await db.partner.findUnique({ where: { id: String(d.supplierId) }, select: { isActive: true, kinds: true } }) : null;
+      if (!sup || !sup.isActive || !sup.kinds.includes('supplier') || !D(d.processPrice).gt(0)) throw new BizException('mfg.subcontractInfo');
+    }
     // 读库后是 Date、保存时是字符串,统一按时间戳比较
     if (d.planStart && d.planEnd && new Date(d.planEnd as string).getTime() < new Date(d.planStart as string).getTime()) throw new BizException('mfg.badPlanDate');
   },
@@ -190,18 +203,23 @@ export const productionOrder: DocDef = {
       }),
     },
     {
+      // 报工:带一行空白工序,填工序 / 人员 / 工时
+      target: 'work_report', labelZh: '报工', labelEn: 'Report Hours',
+      map: (d) => ({ header: { orderId: d.id, projectId: d.projectId }, lines: [{ operation: '', workerId: null, hours: null, doneQty: null }] }),
+    },
+    {
       target: 'production_receipt', labelZh: '完工入库', labelEn: 'Receive Finished Goods',
       map: (d) => {
         const left = Number((num(d.qty) - num(d.completedQty)).toFixed(3));
         return {
-          header: { orderId: d.id, projectId: d.projectId, warehouseId: d.warehouseId, labourCost: 0, overheadCost: 0 },
+          header: { orderId: d.id, projectId: d.projectId, warehouseId: d.warehouseId },
           lines: left > 0 ? [{ itemId: d.productId, qty: left, price: 0 }] : [],
         };
       },
     },
   ],
-  defaults: () => ({ qty: 1 }),
-  app: app('ToolOutlined', 2),
+  defaults: () => ({ qty: 1, mode: 'make' }),
+  app: mfgApp('ToolOutlined', 2),
   launchGroup: MFG_GROUP,
 };
 
@@ -248,7 +266,7 @@ async function checkIssue(db: Prisma.TransactionClient, d: DocRecord) {
 
 export const productionIssue: DocDef = {
   code: 'production_issue', nameZh: '生产领料单', nameEn: 'Production Issue', prefix: 'LL', perm: 'mfg:ll',
-  model: 'productionIssue', lineModel: 'productionIssueLine', sections: SECTIONS, industry: MFG_INDUSTRY, lineEdit: 'removeOnly',
+  model: 'productionIssue', lineModel: 'productionIssueLine', sections: MFG_SECTIONS, industry: MFG_INDUSTRY, lineEdit: 'removeOnly',
   amountLabel: { zh: '出库成本(审批后)', en: 'Issue Cost (on approval)' },
   fields: [
     { key: 'orderId', labelZh: '生产工单', labelEn: 'Production Order', type: 'ref', ref: 'doc:production_order', required: true, readonly: true, section: 'basic', list: true },
@@ -313,7 +331,7 @@ export const productionIssue: DocDef = {
         .filter((l) => l.qty > 0),
     }),
   }],
-  app: app('ExportOutlined', 3),
+  app: mfgApp('ExportOutlined', 3),
   launchGroup: MFG_GROUP,
 };
 
@@ -351,7 +369,7 @@ async function checkReturn(db: Prisma.TransactionClient, d: DocRecord) {
 
 export const productionReturn: DocDef = {
   code: 'production_return', nameZh: '生产退料单', nameEn: 'Production Return', prefix: 'TL', perm: 'mfg:tl',
-  model: 'productionReturn', lineModel: 'productionReturnLine', sections: SECTIONS, industry: MFG_INDUSTRY, lineEdit: 'removeOnly',
+  model: 'productionReturn', lineModel: 'productionReturnLine', sections: MFG_SECTIONS, industry: MFG_INDUSTRY, lineEdit: 'removeOnly',
   amountLabel: { zh: '冲减在制品成本', en: 'WIP Cost Reversed' },
   fields: [
     { key: 'issueId', labelZh: '来源领料单', labelEn: 'Source Issue', type: 'ref', ref: 'doc:production_issue', required: true, readonly: true, section: 'basic', list: true },
@@ -401,19 +419,37 @@ export const productionReturn: DocDef = {
     }
     await db.productionOrder.update({ where: { id: mo.id }, data: { materialCost: { decrement: total } } });
   },
-  app: app('RollbackOutlined', 4),
+  app: mfgApp('RollbackOutlined', 4),
   launchGroup: MFG_GROUP,
 };
 
 // ---------------- 完工入库单 ----------------
 
-/** 本次完工应结转的材料成本:剩余在制品 × 本次 ÷ 剩余数量;本次 = 剩余时取剩余全部 */
-export function completionMaterialCost(mo: { qty: Prisma.Decimal; completedQty: Prisma.Decimal; materialCost: Prisma.Decimal; transferredCost: Prisma.Decimal }, qty: Prisma.Decimal) {
-  const leftQty = mo.qty.sub(mo.completedQty);
-  const wip = mo.materialCost.sub(mo.transferredCost);
+type MoCost = {
+  qty: Prisma.Decimal; completedQty: Prisma.Decimal; materialCost: Prisma.Decimal; transferredCost: Prisma.Decimal;
+  labourCost: Prisma.Decimal; transferredLabour: Prisma.Decimal; overheadCost: Prisma.Decimal; transferredOverhead: Prisma.Decimal;
+  mode: string; processPrice: Prisma.Decimal;
+};
+
+/** 剩余在制品按数量比例结转:剩余 × 本次 ÷ 剩余数量;本次 = 剩余时取剩余全部,不留尾差 */
+function prorate(total: Prisma.Decimal, done: Prisma.Decimal, leftQty: Prisma.Decimal, qty: Prisma.Decimal) {
+  const wip = total.sub(done);
   if (leftQty.lte(0) || wip.lte(0)) return D(0);
   if (qty.gte(leftQty)) return wip;
   return wip.mul(qty).div(leftQty).toDecimalPlaces(2);
+}
+
+/**
+ * 本次完工成本:材料、人工、制造费用都按工单剩余在制品比例结转;委外工单另加加工费 = 数量 × 加工单价
+ * (委外工单不报工、不参与分摊,人工与制造费用为 0)
+ */
+export function completionCost(mo: MoCost, qty: Prisma.Decimal) {
+  const leftQty = mo.qty.sub(mo.completedQty);
+  const material = prorate(mo.materialCost, mo.transferredCost, leftQty, qty);
+  const labour = prorate(mo.labourCost, mo.transferredLabour, leftQty, qty);
+  const overhead = prorate(mo.overheadCost, mo.transferredOverhead, leftQty, qty);
+  const fee = mo.mode === 'subcontract' ? qty.mul(mo.processPrice).toDecimalPlaces(2) : D(0);
+  return { material, labour, overhead, fee, total: material.add(labour).add(overhead).add(fee) };
 }
 
 async function checkReceipt(db: Prisma.TransactionClient, d: DocRecord) {
@@ -427,16 +463,17 @@ async function checkReceipt(db: Prisma.TransactionClient, d: DocRecord) {
 
 export const productionReceipt: DocDef = {
   code: 'production_receipt', nameZh: '完工入库单', nameEn: 'Production Receipt', prefix: 'WG', perm: 'mfg:wg',
-  model: 'productionReceipt', lineModel: 'productionReceiptLine', sections: SECTIONS, industry: MFG_INDUSTRY, lineEdit: 'none',
+  model: 'productionReceipt', lineModel: 'productionReceiptLine', sections: MFG_SECTIONS, industry: MFG_INDUSTRY, lineEdit: 'none',
   amountLabel: { zh: '完工成本(审批后)', en: 'Finished Goods Cost (on approval)' },
   linesTitle: { titleZh: '完工产品', titleEn: 'Finished Product' },
   fields: [
     { key: 'orderId', labelZh: '生产工单', labelEn: 'Production Order', type: 'ref', ref: 'doc:production_order', required: true, readonly: true, section: 'basic', list: true },
     { key: 'projectId', labelZh: '所属项目(PJ)', labelEn: 'Project (PJ)', type: 'ref', ref: 'project', required: true, readonly: true, section: 'basic', list: true },
     { key: 'warehouseId', labelZh: '入库仓库', labelEn: 'Warehouse', type: 'ref', ref: 'warehouse', required: true, section: 'basic', list: true },
-    { key: 'labourCost', labelZh: '本次结转直接人工', labelEn: 'Direct Labour Transferred', type: 'money', section: 'biz' },
-    { key: 'overheadCost', labelZh: '本次分配制造费用', labelEn: 'Overhead Applied', type: 'money', section: 'biz' },
-    { key: 'materialCost', labelZh: '本次结转材料(审批后)', labelEn: 'Materials Transferred (on approval)', type: 'money', readonly: true, section: 'biz' },
+    { key: 'materialCost', labelZh: '结转材料(审批后)', labelEn: 'Materials (on approval)', type: 'money', readonly: true, section: 'biz' },
+    { key: 'labourCost', labelZh: '结转直接人工(审批后)', labelEn: 'Direct Labour (on approval)', type: 'money', readonly: true, section: 'biz' },
+    { key: 'overheadCost', labelZh: '结转制造费用(审批后)', labelEn: 'Overhead (on approval)', type: 'money', readonly: true, section: 'biz' },
+    { key: 'processFee', labelZh: '委外加工费(审批后)', labelEn: 'Processing Fee (on approval)', type: 'money', readonly: true, section: 'biz' },
   ],
   lineColumns: [
     { key: 'itemId', labelZh: '产品', labelEn: 'Product', type: 'ref', ref: 'item', required: true, readonly: true, width: 220 },
@@ -447,7 +484,6 @@ export const productionReceipt: DocDef = {
   ],
   headerSchema: z.object({
     orderId: z.string().min(1).max(40), projectId: z.string().min(1).max(40), warehouseId: z.string().min(1).max(40),
-    labourCost: money, overheadCost: money,
   }),
   lineSchema: z.object({
     itemId: z.string().min(1).max(40), qty: z.coerce.number().positive().max(1e9), price: z.unknown().optional().transform(() => 0), remark: optStr(200),
@@ -458,15 +494,15 @@ export const productionReceipt: DocDef = {
     await checkReceipt(db, d);
   },
   /**
-   * 审批通过:材料成本按剩余在制品比例结转,加本次人工与制造费用 = 完工成本;产品按完工成本入库(移动加权平均);
-   * 回写工单已完工数量与已结转材料成本
+   * 审批通过:材料 / 人工 / 制造费用按剩余在制品比例结转(委外另加加工费)= 完工成本;产品按完工成本入库(移动加权平均);
+   * 回写工单已完工数量与各项已结转成本
    */
   onApproved: async (db, d) => {
     const mo = await checkReceipt(db, d);
     const line = d.lines![0];
     const qty = D(line.qty);
-    const material = completionMaterialCost(mo, qty);
-    const total = material.add(D(d.labourCost)).add(D(d.overheadCost));
+    const c = completionCost(mo, qty);
+    const total = c.total;
     const unit = unitCostOf(total, qty);
     const warehouseId = String(d.warehouseId);
     await lockStock(db, [{ itemId: mo.productId, warehouseId }]);
@@ -477,10 +513,16 @@ export const productionReceipt: DocDef = {
       },
     });
     await db.productionReceiptLine.update({ where: { id: line.id }, data: { price: unit, amount: total } });
-    await db.productionReceipt.update({ where: { id: d.id }, data: { materialCost: material, totalAmount: total, baseAmount: total } });
-    await db.productionOrder.update({ where: { id: mo.id }, data: { completedQty: { increment: qty }, transferredCost: { increment: material } } });
+    await db.productionReceipt.update({
+      where: { id: d.id },
+      data: { materialCost: c.material, labourCost: c.labour, overheadCost: c.overhead, processFee: c.fee, totalAmount: total, baseAmount: total },
+    });
+    await db.productionOrder.update({
+      where: { id: mo.id },
+      data: { completedQty: { increment: qty }, transferredCost: { increment: c.material }, transferredLabour: { increment: c.labour }, transferredOverhead: { increment: c.overhead } },
+    });
   },
-  app: app('ImportOutlined', 4),
+  app: mfgApp('ImportOutlined', 4),
   launchGroup: MFG_GROUP,
 };
 
@@ -530,8 +572,13 @@ export const MFG_REVIEW: Record<string, (db: Prisma.TransactionClient, d: DocRec
       out.push({ level: 'warn', zh: `累计完工 ${fmt(doneAfter)} 所需的用料尚未领足:${names.join('、')}`, en: `Materials for ${fmt(doneAfter)} completed units are not fully issued: ${names.join(', ')}` });
     }
     if (d.status !== 'approved') {
-      const material = completionMaterialCost(mo, qty);
-      out.push({ level: 'ok', zh: `本次预计结转材料成本 ${fmt(material)}(剩余在制品按数量比例)`, en: `Estimated materials transferred: ${fmt(material)} (remaining WIP pro rata)`, money: true });
+      const c = completionCost(mo, qty);
+      const fee = c.fee.gt(0) ? `、委外加工费 ${fmt(c.fee)}` : '';
+      out.push({
+        level: 'ok', money: true,
+        zh: `本次预计结转材料 ${fmt(c.material)}、人工 ${fmt(c.labour)}、制造费用 ${fmt(c.overhead)}${fee},合计 ${fmt(c.total)}(剩余在制品按数量比例)`,
+        en: `Estimated transfer: materials ${fmt(c.material)}, labour ${fmt(c.labour)}, overhead ${fmt(c.overhead)}${c.fee.gt(0) ? `, processing fee ${fmt(c.fee)}` : ''}, total ${fmt(c.total)}`,
+      });
     }
     return out;
   },

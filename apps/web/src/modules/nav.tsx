@@ -163,6 +163,8 @@ export const NAV: SpaceDef[] = [
         doc('production_issue', 'mfg:ll'),
         doc('production_return', 'mfg:tl'),
         doc('production_receipt', 'mfg:wg'),
+        doc('work_report', 'mfg:bg'),
+        doc('cost_allocation', 'mfg:ft'),
         page('/mfg/mrp', 'nav.mrp', 'mfg:mo:view'),
       ], 'manufacturing'),
       // 各行业共用:采购与库存

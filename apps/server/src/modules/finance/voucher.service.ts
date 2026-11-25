@@ -334,6 +334,7 @@ export class VoucherService {
       export_refund: () => this.prisma.exportRefund.findMany({ where: { status: 'approved' }, select: { id: true } }),
       production_issue: () => this.prisma.productionIssue.findMany({ where: { status: 'approved' }, select: { id: true } }),
       production_return: () => this.prisma.productionReturn.findMany({ where: { status: 'approved' }, select: { id: true } }),
+      cost_allocation: () => this.prisma.costAllocation.findMany({ where: { status: 'approved' }, select: { id: true } }),
       production_receipt: () => this.prisma.productionReceipt.findMany({ where: { status: 'approved' }, select: { id: true } }),
       payment_request: () => this.prisma.paymentRequest.findMany({ where: { status: 'approved' }, select: { id: true } }),
       deposit_payment: () => this.prisma.depositPayment.findMany({ where: { status: 'approved' }, select: { id: true } }),
