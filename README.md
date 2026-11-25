@@ -47,6 +47,7 @@ python3 scripts/cashflow-test.py     # 现金流量表:各项目归类、退款�
 python3 scripts/tax-test.py          # 税务:税码、凭证带税码、增值税 / VAT 申报与结转(含留抵)、WHT 代扣 / 缴纳 / 被扣缴、收款单预提税过账、红冲冲减 27 项
 python3 scripts/mfg-test.py          # 制造:BOM、工单按 BOM 展开、缺料分析生成采购申请、生产领料限额、超领 / 退料、多级 BOM、委外加工、报工与成本分摊、完工入库按剩余在制品结转、凭证 100 项
 python3 scripts/store-test.py        # 门店运营底座:门店 / 渠道 / 会员、储值、销售日结(扣库存 / 按配方 / 会员消费)、门店日报、凭证 35 项
+python3 scripts/retail-test.py       # 零售:调价 / 价格表、促销、门店上下限、要货 → 调拨、日结取价与让利、商品毛利 35 项
 ```
 
 ## 备份与恢复

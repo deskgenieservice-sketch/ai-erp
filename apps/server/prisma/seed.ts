@@ -47,6 +47,10 @@ const MFG_ALL = [...MFG_VIEW, ...MFG_DOCS.map((d) => `mfg:${d}:create`)];
 const STORE_DOCS = ['rj', 'cz'];
 const STORE_VIEW = [...STORE_DOCS.map((d) => `store:${d}:view`), 'store:report:view'];
 const STORE_ALL = [...STORE_VIEW, ...STORE_DOCS.map((d) => `store:${d}:create`), 'store:member:manage'];
+// 零售(零售 / 餐饮):调价单、促销单、门店要货单;商品毛利
+const RETAIL_DOCS = ['tj', 'cx', 'yh'];
+const RETAIL_VIEW = [...RETAIL_DOCS.map((d) => `retail:${d}:view`), 'retail:report:view'];
+const RETAIL_ALL = [...RETAIL_VIEW, ...RETAIL_DOCS.map((d) => `retail:${d}:create`)];
 // 市场运营:商机、市场活动、客服工单(工程 / 贸易业务人员都可发起,部门经理与领导查看)
 const MARKET_DOCS = ['opp', 'act', 'svc'];
 const MARKET_VIEW = MARKET_DOCS.map((d) => `market:${d}:view`);
@@ -66,12 +70,12 @@ const ROLES = [
   { code: 'secadmin', nameZh: '安全管理员', nameEn: 'Security Administrator', description: '三员之一:定义角色、为用户分配角色', permissions: ['system:role:manage', 'system:role:assign'], dataScope: 'self', sort: 2 },
   { code: 'auditor', nameZh: '审计管理员', nameEn: 'Auditor', description: '三员之一:只读审计日志', permissions: ['system:audit'], dataScope: 'self', sort: 3 },
   { code: 'employee', nameZh: '普通员工', nameEn: 'Employee', description: '填报本人单据', permissions: EMP, dataScope: 'self', sort: 10 },
-  { code: 'dept_manager', nameZh: '部门经理', nameEn: 'Department Manager', description: '审批并查看本部门及下级数据', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, ...MFG_VIEW, ...STORE_VIEW, ...MARKET_VIEW, 'eng:member:manage'], dataScope: 'deptTree', sort: 11 },
-  { code: 'finance', nameZh: '财务人员', nameEn: 'Finance Staff', description: '财务审核,收付款,查看全部报销,维护基础数据与知识库', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, ...MFG_VIEW, ...STORE_VIEW, 'store:member:manage', 'trade:receipt:create', 'trade:payment:create', 'trade:yj:create', 'trade:ts:create', 'mfg:ft:create', ...FIN_ALL, ...INVOICE_ALL, 'masterdata:view', 'masterdata:manage', 'kb:manage', 'hr:payroll:view', 'payroll:manage'], dataScope: 'company', dataScopes: { expense_claim: 'all', travel_claim: 'all', loan_bill: 'all', payment_request: 'all', deposit_payment: 'all' }, sort: 12 },
+  { code: 'dept_manager', nameZh: '部门经理', nameEn: 'Department Manager', description: '审批并查看本部门及下级数据', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, ...MFG_VIEW, ...STORE_VIEW, ...RETAIL_VIEW, ...MARKET_VIEW, 'eng:member:manage'], dataScope: 'deptTree', sort: 11 },
+  { code: 'finance', nameZh: '财务人员', nameEn: 'Finance Staff', description: '财务审核,收付款,查看全部报销,维护基础数据与知识库', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, ...MFG_VIEW, ...STORE_VIEW, ...RETAIL_VIEW, 'store:member:manage', 'trade:receipt:create', 'trade:payment:create', 'trade:yj:create', 'trade:ts:create', 'mfg:ft:create', ...FIN_ALL, ...INVOICE_ALL, 'masterdata:view', 'masterdata:manage', 'kb:manage', 'hr:payroll:view', 'payroll:manage'], dataScope: 'company', dataScopes: { expense_claim: 'all', travel_claim: 'all', loan_bill: 'all', payment_request: 'all', deposit_payment: 'all' }, sort: 12 },
   // 出纳:管钱不管账——日记账、银行对账、收付款,能看凭证但不能审核(不相容岗位分离)
   { code: 'cashier', nameZh: '出纳', nameEn: 'Cashier', description: '资金日报、日记账、银行流水导入与对账、收付款;不能审核凭证', permissions: [...EMP, 'trade:receipt:view', 'trade:receipt:create', 'trade:payment:view', 'trade:payment:create', 'finance:cashier', 'finance:voucher:view', 'masterdata:view'], dataScope: 'company', sort: 12 },
   { code: 'hr', nameZh: '人事专员', nameEn: 'HR Officer', description: '维护员工工资档案、生成并提交工资表、标记发放、导出银行文件;入职/调岗/离职、岗位任职、员工证件、印章台账', permissions: [...EMP, ...HR_DOCS_ALL, 'hr:employee:manage', 'office:seal:manage', 'hr:payroll:view', 'hr:payroll:create', 'payroll:manage', 'masterdata:view'], dataScope: 'self', dataScopes: Object.fromEntries(['payroll', 'hiring_request', 'leave_request', 'business_trip', 'overseas_trip', 'hr_onboard', 'hr_transfer', 'hr_resign'].map((d) => [d, 'all'])), sort: 15 },
-  { code: 'executive', nameZh: '公司领导', nameEn: 'Executive', description: '查看全公司数据与分析', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, ...MFG_VIEW, ...STORE_VIEW, ...MARKET_VIEW, 'finance:voucher:view', 'finance:invoice:view'], dataScope: 'all', sort: 13 },
+  { code: 'executive', nameZh: '公司领导', nameEn: 'Executive', description: '查看全公司数据与分析', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, ...MFG_VIEW, ...STORE_VIEW, ...RETAIL_VIEW, ...MARKET_VIEW, 'finance:voucher:view', 'finance:invoice:view'], dataScope: 'all', sort: 13 },
   // 工程单据按「参与项目」共享(项目成员互相可见,不论所在部门);其他单据(如报销)仍只看本人
   {
     code: 'eng_staff', nameZh: '工程项目人员', nameEn: 'Project Staff', description: '立项、投标、合同、计量、变更签证、分包结算、领料与进度;工程单据在项目成员间共享',
@@ -86,8 +90,8 @@ const ROLES = [
   },
   // 门店店员:做日结、收储值、维护会员、看门店日报与库存;日结 / 储值单在本部门共享
   {
-    code: 'store_staff', nameZh: '门店店员', nameEn: 'Store Staff', description: '销售日结、会员储值与会员档案、门店日报、库存查询',
-    permissions: [...STORE_ALL, 'trade:stock:view', 'trade:tr:view', 'trade:tr:create', 'trade:pd:view', 'trade:pd:create', 'masterdata:view'], dataScope: 'dept', sort: 18,
+    code: 'store_staff', nameZh: '门店店员', nameEn: 'Store Staff', description: '销售日结、会员储值与会员档案、门店日报、库存查询;调价、促销、门店要货与调拨、商品毛利',
+    permissions: [...STORE_ALL, ...RETAIL_ALL, 'trade:stock:view', 'trade:tr:view', 'trade:tr:create', 'trade:pd:view', 'trade:pd:create', 'masterdata:view'], dataScope: 'dept', sort: 18,
   },
   { code: 'trade_staff', nameZh: '贸易业务员', nameEn: 'Trade Staff', description: '报价、销售合同、采购、出入库、收付款全流程', permissions: [...TRADE_ALL, ...MARKET_ALL, ...INVOICE_ALL, 'masterdata:view'], dataScope: 'self', sort: 14 },
   { code: 'warehouse_keeper', nameZh: '库管员', nameEn: 'Warehouse Keeper', description: '出入库、工程领料发料确认与库存查询;看不到价格金额(字段权限)', permissions: ['trade:gr:view', 'trade:gr:create', 'trade:dn:view', 'trade:dn:create', 'trade:sr:view', 'trade:pt:view', 'trade:pd:view', 'trade:pd:create', 'trade:tr:view', 'trade:tr:create', 'trade:stock:view', 'eng:mi:view', 'eng:mr:view', 'mfg:ll:view', 'mfg:tl:view', 'mfg:wg:view'], dataScope: 'dept', dataScopes: { material_issue: 'all', material_return: 'all', production_issue: 'all', production_return: 'all', production_receipt: 'all' }, fieldPerms: KEEPER_FIELDS, sort: 15 },
@@ -118,6 +122,7 @@ const USERS = [
   { username: 'yanshiba', nameZh: '严十八', nameEn: 'Yan Shiba', dept: 'CTSVC-STORE', position: '店长', roles: ['dept_manager', 'store_staff'] },
   { username: 'huashijiu', nameZh: '华十九', nameEn: 'Hua Shijiu', dept: 'CTSVC-STORE', position: '店员', roles: ['employee', 'store_staff'] },
   { username: 'jinershi', nameZh: '金二十', nameEn: 'Jin Ershi', dept: 'CTSVC-FIN', position: '会计', roles: ['finance'] },
+  { username: 'wuershiyi', nameZh: '吴二十一', nameEn: 'Wu Ershiyi', dept: 'CTSVC-STORE', position: '配送中心库管', roles: ['employee', 'warehouse_keeper'] },
 ];
 
 async function main() {
@@ -292,6 +297,7 @@ async function seedRest(org: Record<string, string>, uid: Record<string, string>
     { code: 'WH-TJ', nameZh: '天津港保税仓', nameEn: 'Tianjin Port Bonded Warehouse', location: '天津市滨海新区' },
     { code: 'WH-LOS', nameZh: '拉各斯仓库', nameEn: 'Lagos Warehouse', location: 'Apapa, Lagos, Nigeria' },
     { code: 'WH-ABJ-S1', nameZh: '阿布贾一号店仓', nameEn: 'Abuja Store 1 Stockroom', location: 'Wuse 2, Abuja, Nigeria' },
+    { code: 'WH-ABJ-DC', nameZh: '阿布贾配送中心', nameEn: 'Abuja Distribution Centre', location: 'Idu Industrial Area, Abuja, Nigeria' },
   ];
   for (const w of warehouses) await prisma.warehouse.upsert({ where: { code: w.code }, update: {}, create: w });
 
@@ -385,6 +391,9 @@ async function seedRest(org: Record<string, string>, uid: Record<string, string>
     ['production_return', '生产退料审批', 'Production Return Approval', [leader]],
     ['daily_settlement', '销售日结审批', 'Daily Settlement Approval', [leader, fin]],
     ['member_topup', '会员储值审批', 'Member Top-up Approval', [leader]],
+    ['price_change', '调价审批', 'Price Change Approval', [leader, fin]],
+    ['promotion', '促销审批', 'Promotion Approval', [leader]],
+    ['store_requisition', '门店要货审批', 'Store Requisition Approval', [leader]],
     ['work_report', '报工审批', 'Work Report Approval', [leader]],
     ['cost_allocation', '成本分摊审批', 'Cost Allocation Approval', [leader]],
     ['production_receipt', '完工入库审批', 'Production Receipt Approval', [leader, fin]],

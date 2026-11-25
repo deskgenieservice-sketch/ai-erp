@@ -237,6 +237,7 @@ class MasterdataAdminController {
   private async assertRefs(e: EntityDef, data: Record<string, unknown>) {
     // 会员英文名可不填,取中文名
     if (e.model === 'member' && 'nameZh' in data && !data.nameEn) data.nameEn = data.nameZh;
+    if (e.model === 'storeStockLevel' && data.minQty !== undefined && data.maxQty !== undefined && Number(data.minQty) > Number(data.maxQty)) throw new BizException('masterdata.minMax');
     for (const f of e.fields) {
       if (f.account && data[f.key]) {
         const acc = await this.prisma.account.findUnique({ where: { code: String(data[f.key]) }, select: { isLeaf: true, isActive: true } });
@@ -251,6 +252,7 @@ class MasterdataAdminController {
             : f.ref === 'dept' ? await this.prisma.org.count({ where: { id, type: 'dept' } })
               : f.ref === 'warehouse' ? await this.prisma.warehouse.count({ where: { id } })
                 : f.ref === 'store' ? await this.prisma.store.count({ where: { id } })
+                  : f.ref === 'item' ? await this.prisma.item.count({ where: { id } })
                   : await this.prisma.fixedAsset.count({ where: { id } });
       if (!n) throw new BizException('masterdata.invalidRef');
     }
@@ -259,7 +261,7 @@ class MasterdataAdminController {
   /** 导出用:ref 字段的 id 换成「编码 名称」 */
   private async refTexts(fields: FieldDef[], rows: Record<string, unknown>[]) {
     const out = new Map<string, string>();
-    for (const kind of ['project', 'partner', 'fixedAsset', 'dept', 'warehouse', 'store'] as const) {
+    for (const kind of ['project', 'partner', 'fixedAsset', 'dept', 'warehouse', 'store', 'item'] as const) {
       const ids = [...new Set(rows.flatMap((r) => fields.filter((f) => f.ref === kind).map((f) => r[f.key]).filter((v): v is string => typeof v === 'string' && !!v)))];
       if (!ids.length) continue;
       const list = kind === 'project' ? await this.prisma.project.findMany({ where: { id: { in: ids } }, select: { id: true, code: true, nameZh: true } })
@@ -267,6 +269,7 @@ class MasterdataAdminController {
           : kind === 'dept' ? await this.prisma.org.findMany({ where: { id: { in: ids } }, select: { id: true, code: true, nameZh: true } })
             : kind === 'warehouse' ? await this.prisma.warehouse.findMany({ where: { id: { in: ids } }, select: { id: true, code: true, nameZh: true } })
               : kind === 'store' ? await this.prisma.store.findMany({ where: { id: { in: ids } }, select: { id: true, code: true, nameZh: true } })
+                : kind === 'item' ? await this.prisma.item.findMany({ where: { id: { in: ids } }, select: { id: true, code: true, nameZh: true } })
                 : (await this.prisma.fixedAsset.findMany({ where: { id: { in: ids } }, select: { id: true, docNo: true, assetName: true } })).map((x) => ({ id: x.id, code: x.docNo, nameZh: x.assetName }));
       for (const x of list) out.set(`${kind}:${x.id}`, `${x.code} ${x.nameZh}`);
     }
@@ -469,7 +472,7 @@ class MasterdataAdminController {
   async list(@CurrentUser() u: AuthUser, @Param('entity') key: string, @Query(new ZodPipe(adminQuery)) q: z.infer<typeof adminQuery>) {
     const e = this.entity(key);
     const where: Record<string, unknown> = {
-      ...(q.keyword ? { OR: e.searchFields.map((f) => ({ [f]: { contains: q.keyword, mode: 'insensitive' } })) } : {}),
+      ...(q.keyword && e.searchFields.length ? { OR: e.searchFields.map((f) => ({ [f]: { contains: q.keyword, mode: 'insensitive' } })) } : {}),
       ...(q.status ? { [e.activeField.key]: q.status === 'active' ? e.activeField.activeValue : e.activeField.inactiveValue } : {}),
     };
     const d = this.delegate(e);

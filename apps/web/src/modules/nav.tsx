@@ -13,7 +13,7 @@ import {
   CheckSquareOutlined, ControlOutlined, DatabaseOutlined, FileDoneOutlined, GlobalOutlined, HddOutlined,
   HomeOutlined, InboxOutlined, KeyOutlined, LineChartOutlined, MessageOutlined, PayCircleOutlined, ProfileOutlined,
   ReadOutlined, RiseOutlined, SafetyCertificateOutlined, SendOutlined,
-  SettingOutlined, ShopOutlined, ShoppingCartOutlined, TeamOutlined, ToolOutlined, UserOutlined, WalletOutlined,
+  SettingOutlined, ShopOutlined, TagsOutlined, ShoppingCartOutlined, TeamOutlined, ToolOutlined, UserOutlined, WalletOutlined,
 } from '@ant-design/icons';
 import { ReactNode } from 'react';
 
@@ -169,6 +169,15 @@ export const NAV: SpaceDef[] = [
         doc('cost_allocation', 'mfg:ft'),
         page('/mfg/mrp', 'nav.mrp', 'mfg:mo:view'),
       ], 'manufacturing'),
+      // 零售(零售 / 餐饮):价格与促销、门店要货、商品毛利
+      board('retail', 'nav.retail', <TagsOutlined />, [
+        doc('price_change', 'retail:tj'),
+        doc('promotion', 'retail:cx'),
+        doc('store_requisition', 'retail:yh'),
+        { ...doc('stock_transfer', 'trade:tr'), key: 'retail-transfer' },
+        page('/retail/margin', 'nav.itemMargin', 'retail:report:view'),
+        md('store-stock-level', 'nav.mdStockLevel'),
+      ], ['retail', 'catering']),
       // 门店运营底座:零售 / 餐饮 / 酒店 / 运输共用(日结、会员储值、门店日报;门店 / 收款渠道 / 会员档案)
       board('store', 'nav.store', <ShopOutlined />, [
         doc('daily_settlement', 'store:rj'),

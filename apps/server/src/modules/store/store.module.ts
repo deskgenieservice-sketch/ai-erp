@@ -13,15 +13,15 @@ import { PaymentRow, STORE_DEFS, STORE_REVIEW } from './store.defs';
 
 const D = (v: unknown) => new Prisma.Decimal(String(v ?? 0));
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
-const dailyQuery = z.object({ from: isoDate, to: isoDate, storeId: z.string().max(40).optional() });
+const dailyQuery = z.object({ from: isoDate, to: isoDate, storeId: z.string().max(40).optional(), all: z.enum(['0', '1']).optional() });
 
 @Controller('store')
 class StoreController {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** 当前公司的门店(管理员「全部公司」时为全部):按门店部门所属公司判断 */
-  private async storesInScope() {
-    const stores = await this.prisma.store.findMany({ orderBy: { code: 'asc' } });
+  /** 当前公司的门店(管理员「全部公司」时为全部):按门店部门所属公司判断;默认只取在用门店,withInactive 时含已停用(查历史) */
+  private async storesInScope(withInactive = false) {
+    const stores = await this.prisma.store.findMany({ where: withInactive ? {} : { isActive: true }, orderBy: { code: 'asc' } });
     const company = currentCompanyId();
     if (!company) return stores;
     const out = [];
@@ -36,7 +36,7 @@ class StoreController {
   @Get('daily')
   @RequirePerm('store:report:view')
   async daily(@CurrentUser() _u: AuthUser, @Query(new ZodPipe(dailyQuery)) q: z.infer<typeof dailyQuery>) {
-    const stores = (await this.storesInScope()).filter((s) => !q.storeId || s.id === q.storeId);
+    const stores = (await this.storesInScope(q.all === '1')).filter((s) => !q.storeId || s.id === q.storeId);
     const ids = stores.map((s) => s.id);
     const range = { gte: new Date(`${q.from}T00:00:00.000Z`), lte: new Date(`${q.to}T00:00:00.000Z`) };
     const [rows, topups, channels] = await Promise.all([

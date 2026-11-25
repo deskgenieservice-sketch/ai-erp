@@ -1,5 +1,5 @@
 // 门店日报:已审批的销售日结单与会员储值单,按门店 × 营业日汇总(本位币):营业额、不含税收入、税额、成本、毛利、各收款渠道、储值实收
-import { DatePicker, Card, Select, Space, Table, Typography } from 'antd';
+import { DatePicker, Card, Select, Space, Switch, Table, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useState } from 'react';
@@ -19,9 +19,11 @@ export default function StoreDailyPage() {
   const { t } = useTranslation();
   const [range, setRange] = useState<[Dayjs, Dayjs]>([dayjs().startOf('month'), dayjs()]);
   const [storeId, setStoreId] = useState<string>();
+  // 默认只看在用门店;打开后含已停用门店(查历史)
+  const [all, setAll] = useState(false);
   const from = range[0].format('YYYY-MM-DD');
   const to = range[1].format('YYYY-MM-DD');
-  const { data, loading } = useApi(() => api<Daily>('/store/daily', { query: { from, to, storeId } }), [from, to, storeId]);
+  const { data, loading } = useApi(() => api<Daily>('/store/daily', { query: { from, to, storeId, all: all ? '1' : undefined } }), [from, to, storeId, all]);
 
   // 只显示期间内出现过的收款渠道
   const used = (data?.channels ?? []).filter((c) => data?.rows.some((r) => r.channels[c.id]));
@@ -49,6 +51,7 @@ export default function StoreDailyPage() {
       size="small" title={t('nav.storeDaily')}
       extra={(
         <Space wrap>
+          <Switch size="small" checked={all} onChange={setAll} /> <span>{t('store.withInactive')}</span>
           <Select allowClear size="small" style={{ width: 200 }} placeholder={t('store.allStores')} value={storeId} onChange={setStoreId}
             options={(data?.stores ?? []).map((s) => ({ value: s.id, label: `${s.code} ${pickName(s)}` }))} />
           <DatePicker.RangePicker size="small" value={range} allowClear={false} onChange={(v) => v?.[0] && v[1] && setRange([v[0], v[1]])} />

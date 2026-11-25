@@ -7,6 +7,7 @@
 //   调拨单:调出仓按移动加权成本出库,调入仓同金额入库
 //   到岸费用分摊单:费用分摊到入库货物成本(库存有结存抬高单价,货已卖完直接进销售成本)
 // ============================================================
+import { applyRequisitionTransfer } from '../retail/retail.defs';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { BizException } from '../../common/http';
@@ -310,6 +311,7 @@ export const stockTransfer: DocDef = {
   fields: [
     { key: 'fromWarehouseId', labelZh: '调出仓库', labelEn: 'From Warehouse', type: 'ref', ref: 'warehouse', required: true, section: 'basic', list: true },
     { key: 'toWarehouseId', labelZh: '调入仓库', labelEn: 'To Warehouse', type: 'ref', ref: 'warehouse', required: true, section: 'basic', list: true },
+    { key: 'requisitionId', labelZh: '来源门店要货单', labelEn: 'Source Store Requisition', type: 'ref', ref: 'doc:store_requisition', readonly: true, section: 'basic' },
   ],
   lineColumns: [
     { key: 'itemId', labelZh: '物料', labelEn: 'Item', type: 'ref', ref: 'item', required: true, width: 220 },
@@ -318,8 +320,9 @@ export const stockTransfer: DocDef = {
     { key: 'amount', labelZh: '金额', labelEn: 'Amount', type: 'money', readonly: true, width: 130 },
     { key: 'remark', labelZh: '说明', labelEn: 'Remark', type: 'text', width: 200 },
   ],
-  headerSchema: z.object({ fromWarehouseId: z.string().min(1).max(40), toWarehouseId: z.string().min(1).max(40) }),
+  headerSchema: z.object({ fromWarehouseId: z.string().min(1).max(40), toWarehouseId: z.string().min(1).max(40), requisitionId: optId }),
   lineSchema: z.object({
+    sourceLine: optId,
     itemId: z.string().min(1).max(40),
     qty: z.coerce.number().positive().max(1e9),
     price: z.coerce.number().min(0).max(1e9).default(0),
@@ -338,6 +341,8 @@ export const stockTransfer: DocDef = {
   },
   validate: async (db, d) => {
     if (d.fromWarehouseId === d.toWarehouseId) throw new BizException('trade.transferSame');
+    // 由门店要货单下推的:来源行与累计配送量校验
+    await applyRequisitionTransfer(db, d, false);
     const from = String(d.fromWarehouseId);
     await lockStock(db, (d.lines ?? []).flatMap((l) => [{ itemId: String(l.itemId), warehouseId: from }, { itemId: String(l.itemId), warehouseId: String(d.toWarehouseId) }]));
     const need = new Map<string, Prisma.Decimal>();
@@ -353,6 +358,7 @@ export const stockTransfer: DocDef = {
    *           调入仓不新建批次(批次只来自入库单行),调出仓按先进先出扣批次
    */
   onApproved: async (db, d) => {
+    await applyRequisitionTransfer(db, d, true);
     const from = String(d.fromWarehouseId);
     const to = String(d.toWarehouseId);
     await lockStock(db, (d.lines ?? []).flatMap((l) => [{ itemId: String(l.itemId), warehouseId: from }, { itemId: String(l.itemId), warehouseId: to }]));

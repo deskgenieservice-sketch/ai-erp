@@ -45,6 +45,7 @@ const CostBudgetPage = lazy(() => import('./engineering/CostBudgetPage'));
 const EquipmentLedgerPage = lazy(() => import('./engineering/EquipmentLedgerPage'));
 const MrpPage = lazy(() => import('./manufacturing/MrpPage'));
 const StoreDailyPage = lazy(() => import('./store/StoreDailyPage'));
+const ItemMarginPage = lazy(() => import('./retail/ItemMarginPage'));
 const VoucherPage = lazy(() => import('./finance/VoucherPage'));
 const TrialBalancePage = lazy(() => import('./finance/TrialBalancePage'));
 const FxRevaluationPage = lazy(() => import('./finance/FxRevaluationPage'));
@@ -234,8 +235,11 @@ const manufacturing: FrontModule = {
 // 门店运营底座:销售日结、会员储值 + 门店日报
 const store: FrontModule = {
   code: 'store',
-  routes: [{ path: '/store/daily', element: <StoreDailyPage />, titleKey: 'nav.storeDaily', perm: 'store:report:view' }],
-  docRoutes: Object.fromEntries(['daily_settlement', 'member_topup'].map((c) => [c, (id: string) => `/biz/${c}/${id}`])),
+  routes: [
+    { path: '/store/daily', element: <StoreDailyPage />, titleKey: 'nav.storeDaily', perm: 'store:report:view' },
+    { path: '/retail/margin', element: <ItemMarginPage />, titleKey: 'nav.itemMargin', perm: 'retail:report:view' },
+  ],
+  docRoutes: Object.fromEntries(['daily_settlement', 'member_topup', 'price_change', 'promotion', 'store_requisition'].map((c) => [c, (id: string) => `/biz/${c}/${id}`])),
 };
 
 /** 行政 / 人事 / 法务申请(通用单据引擎驱动) */

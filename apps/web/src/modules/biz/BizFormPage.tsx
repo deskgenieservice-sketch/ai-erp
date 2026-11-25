@@ -269,6 +269,20 @@ export default function BizFormPage() {
     if (baseLines.current && lines !== baseLines.current) dirtyRef.current = true;
   }, [lines]);
 
+  /** 日结单选了商品:按门店与营业日取价格表(含促销价)预填单价(单价还没填时);服务端保存时同样按价格表补,以服务端为准 */
+  const prefillPrice = async (key: string, itemId: string) => {
+    if (docType !== 'daily_settlement') return;
+    const storeId = form.getFieldValue('storeId') as string | undefined;
+    const date = form.getFieldValue('docDate') as { format?: (f: string) => string } | string | undefined;
+    const day = date && typeof date === 'object' && date.format ? date.format('YYYY-MM-DD') : String(date ?? '').slice(0, 10);
+    if (!storeId || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return;
+    try {
+      const r = await api<Record<string, { price: string | null }>>('/retail/prices', { query: { storeId, date: day, itemIds: itemId } });
+      const p = r[itemId]?.price;
+      if (p !== null && p !== undefined) setLines((ls) => ls.map((l) => (l.key === key && !Number(l.price) ? { ...l, price: Number(p) } : l)));
+    } catch { /* 取价失败不影响填写 */ }
+  };
+
   // —— 明细操作 ——
   const patchLine = (key: string, patch: Record<string, unknown>) => {
     setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
@@ -752,7 +766,7 @@ export default function BizFormPage() {
         if (ro || c.readonly || fp[c.key] === 'readonly') return <><FieldText f={c} value={value} md={md} />{partnerNote}</>;
         return (
           <>
-            <FieldInput f={c} md={md} size="small" placeholder={taxHint} value={value} onChange={(v) => patchLine(r.key, { [c.key]: v })} status={c.required && (value === null || value === undefined || value === '') ? 'error' : undefined} />
+            <FieldInput f={c} md={md} size="small" placeholder={taxHint} value={value} onChange={(v) => { patchLine(r.key, { [c.key]: v }); if (c.key === 'itemId' && v) void prefillPrice(r.key, String(v)); }} status={c.required && (value === null || value === undefined || value === '') ? 'error' : undefined} />
             {partnerNote}
           </>
         );

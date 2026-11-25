@@ -16,6 +16,7 @@ import { currentBom, unitQtyOf } from '../manufacturing/mfg.defs';
 import { allocate } from '../trade/stock-batches';
 import { issueCost, lockStock, stockBalance, unitCostOf } from '../trade/stock-cost';
 import { TAX_HEADER_FIELDS, taxLineColumns } from '../trade/trade.defs';
+import { priceOf, settlementPriceFacts } from '../retail/retail.defs';
 
 const D = (v: unknown) => new Prisma.Decimal(String(v ?? 0));
 const ZERO = new Prisma.Decimal(0);
@@ -168,6 +169,7 @@ export const dailySettlement: DocDef = {
     { key: 'price', labelZh: '单价', labelEn: 'Price', type: 'number', required: true, width: 110, precision: 4, aliases: ['售价', '单价', 'Price'] },
     { key: 'amount', labelZh: '金额', labelEn: 'Amount', type: 'money', readonly: true, width: 120 },
     ...taxLineColumns('sales'),
+    { key: 'listPrice', labelZh: '标价(价格表)', labelEn: 'List Price', type: 'number', readonly: true, width: 110, precision: 4 },
     { key: 'costAmount', labelZh: '成本(审批后)', labelEn: 'Cost', type: 'money', readonly: true, width: 110 },
     { key: 'remark', labelZh: '说明', labelEn: 'Remark', type: 'text', width: 160 },
   ],
@@ -179,6 +181,17 @@ export const dailySettlement: DocDef = {
   }),
   defaults: () => ({ taxInclusive: true, payments: [] }),
   loadDefaults: (db, u) => myStore(db, u.deptId),
+  /** 每行带出营业日的价格表价(含促销价)记为标价;单价填 0 的按它带出(促销价 0 = 赠品) */
+  computeLines: async (db, h, lines) => {
+    const at = new Date(`${String(h.docDate).slice(0, 10)}T00:00:00.000Z`);
+    const out: Record<string, unknown>[] = [];
+    for (const l of lines) {
+      const p = await priceOf(db, h.storeId ? String(h.storeId) : null, String(l.itemId), at);
+      const price = D(l.price).isZero() && p.price ? p.price : l.price;
+      out.push({ ...l, price, listPrice: p.price, promo: p.isPromo });
+    }
+    return out;
+  },
   /** 仓库、经营项目取门店设置 */
   computeHeader: async (db, h) => {
     const s = h.storeId ? await db.store.findUnique({ where: { id: String(h.storeId) } }) : null;
@@ -277,7 +290,7 @@ export const STORE_DEFS: DocDef[] = [dailySettlement, memberTopup];
 export const STORE_REVIEW: Record<string, (db: Prisma.TransactionClient, d: DocRecord) => Promise<ReviewFact[]>> = {
   /** 日结:收款合计对不对得上、同门店同日是否已有日结、库存够不够、会员余额够不够 */
   daily_settlement: async (db, d) => {
-    const out: ReviewFact[] = [];
+    const out: ReviewFact[] = [...(await settlementPriceFacts(db, d))];
     const payments = (Array.isArray(d.payments) ? d.payments : []) as PaymentRow[];
     const paid = payments.reduce((s, p) => s.add(D(p.amount)), ZERO).toDecimalPlaces(2);
     const total = D(d.totalAmount).toDecimalPlaces(2);

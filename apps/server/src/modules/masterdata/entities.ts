@@ -8,7 +8,7 @@ import { z } from 'zod';
 export type FieldType = 'text' | 'textarea' | 'number' | 'boolean' | 'select' | 'multiselect' | 'date' | 'ref';
 
 /** ref 字段可引用的主数据:项目 / 往来单位 / 币种(存币种代码)/ 固定资产卡片;其余 id 存库,保存时校验存在 */
-export type RefKind = 'project' | 'partner' | 'currency' | 'fixedAsset' | 'dept' | 'warehouse' | 'store';
+export type RefKind = 'project' | 'partner' | 'currency' | 'fixedAsset' | 'dept' | 'warehouse' | 'store' | 'item';
 
 export interface FieldDef {
   key: string;
@@ -38,7 +38,7 @@ export interface FieldDef {
 export interface EntityDef {
   key: string;
   /** Prisma 模型的 delegate 名 */
-  model: 'currency' | 'exchangeRate' | 'project' | 'partner' | 'item' | 'warehouse' | 'account' | 'bankAccount' | 'taxCode' | 'laborTeam' | 'equipment' | 'store' | 'paymentChannel' | 'member';
+  model: 'currency' | 'exchangeRate' | 'project' | 'partner' | 'item' | 'warehouse' | 'account' | 'bankAccount' | 'taxCode' | 'laborTeam' | 'equipment' | 'store' | 'paymentChannel' | 'member' | 'storeStockLevel';
   /** 维护权限(默认 masterdata:manage),如会计科目只允许财务维护 */
   managePerm?: string;
   /** 只要求 managePerm、不要求通用的 masterdata:manage(如会员档案交给门店店员维护) */
@@ -436,6 +436,21 @@ export const ENTITIES: EntityDef[] = [
     schema: z.object({
       code: codeField, nameZh: str(80).min(1), nameEn: opt(160), phone: opt(40), storeId: optId,
       currency: z.string().trim().toUpperCase().length(3).optional(),
+    }),
+  },
+  {
+    // 零售:门店商品库存上下限(门店要货单按「低于下限补到上限」生成建议量)
+    key: 'store-stock-level', model: 'storeStockLevel', idField: 'id', nameZh: '门店商品上下限', nameEn: 'Store Stock Levels',
+    activeField: { key: 'isActive', activeValue: true, inactiveValue: false },
+    searchFields: [], orderBy: { storeId: 'asc' }, matchKey: ['storeId', 'itemId'],
+    fields: [
+      { key: 'storeId', type: 'ref', ref: 'store', labelZh: '门店', labelEn: 'Store', required: true, immutable: true, list: true, width: 200 },
+      { key: 'itemId', type: 'ref', ref: 'item', labelZh: '商品', labelEn: 'Item', required: true, immutable: true, list: true, width: 240 },
+      { key: 'minQty', type: 'number', labelZh: '库存下限', labelEn: 'Minimum', required: true, list: true, width: 110 },
+      { key: 'maxQty', type: 'number', labelZh: '库存上限(补货到)', labelEn: 'Maximum (refill to)', required: true, list: true, width: 140 },
+    ],
+    schema: z.object({
+      storeId: optId, itemId: optId, minQty: z.coerce.number().min(0).max(1e9).optional(), maxQty: z.coerce.number().min(0).max(1e9).optional(),
     }),
   },
 ];
