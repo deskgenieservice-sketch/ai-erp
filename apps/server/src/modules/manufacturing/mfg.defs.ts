@@ -19,7 +19,7 @@ import { lockRow } from '../../core/row-lock';
 import { DocDef, DocRecord, ReviewFact, SectionMeta } from '../docengine/doc-def';
 import { assertProjectActive } from '../engineering/contract-code';
 import { issueCost, lockStock, stockBalance, unitCostOf } from '../trade/stock-cost';
-import { allocate } from '../trade/stock-batches';
+import { allocate, returnToBatches } from '../trade/stock-batches';
 
 const D = (v: unknown) => new Prisma.Decimal(String(v ?? 0));
 const num = (v: unknown) => Number(v ?? 0);
@@ -182,11 +182,11 @@ export const productionOrder: DocDef = {
   pushTo: [
     {
       target: 'production_issue', labelZh: '生产领料', labelEn: 'Issue Materials',
+      // 带出全部用料行:未领足的默认填剩余量,已领足的为 0(需要超领时直接填数量,并填超领原因);数量为 0 的行保存时剔除
       map: (d) => ({
         header: { orderId: d.id, projectId: d.projectId, warehouseId: null },
-        lines: (d.lines ?? [])
-          .map((l) => ({ sourceLine: l.id, itemId: l.itemId, qty: Math.max(0, Number((num(l.qty) - num(l.issuedQty)).toFixed(3))), price: 0 }))
-          .filter((l) => l.qty > 0),
+        lines: num(d.completedQty) >= num(d.qty) ? [] : (d.lines ?? [])
+          .map((l) => ({ sourceLine: l.id, itemId: l.itemId, qty: Math.max(0, Number((num(l.qty) - num(l.issuedQty)).toFixed(3))), price: 0 })),
       }),
     },
     {
@@ -207,7 +207,23 @@ export const productionOrder: DocDef = {
 
 // ---------------- 生产领料单 ----------------
 
-/** 领料限额:每个工单用料行累计领用不超过需用量;同时校验仓库结存 */
+/** 本单各工单用料行的超领情况:累计领用(已领 + 本次)超出需用量的部分 */
+async function overIssues(db: Prisma.TransactionClient, d: DocRecord, mo: { lines: { id: string; itemId: string; qty: Prisma.Decimal; issuedQty: Prisma.Decimal }[] }) {
+  const want = new Map<string, Prisma.Decimal>();
+  for (const l of d.lines ?? []) want.set(String(l.sourceLine), (want.get(String(l.sourceLine)) ?? D(0)).add(D(l.qty)));
+  const out: { item: string; over: Prisma.Decimal; left: Prisma.Decimal }[] = [];
+  for (const [lineId, qty] of want) {
+    const src = mo.lines.find((x) => x.id === lineId);
+    if (!src) continue;
+    // 审批通过后已领用已含本单,按「审批前」口径算
+    const before = d.status === 'approved' ? src.issuedQty.sub(qty) : src.issuedQty;
+    const left = Prisma.Decimal.max(D(0), src.qty.sub(before));
+    if (qty.gt(left)) out.push({ item: await itemName(db, src.itemId), over: qty.sub(left), left });
+  }
+  return out;
+}
+
+/** 领料限额:每个工单用料行累计领用不超过需用量,超领须填超领原因;同时校验仓库结存 */
 async function checkIssue(db: Prisma.TransactionClient, d: DocRecord) {
   const mo = await lockOrder(db, d);
   if (mo.completedQty.gte(mo.qty)) throw new BizException('mfg.moDone', 400, { docNo: mo.docNo });
@@ -217,11 +233,8 @@ async function checkIssue(db: Prisma.TransactionClient, d: DocRecord) {
     if (!src || src.itemId !== l.itemId) throw new BizException('doc.badSource');
     want.set(src.id, (want.get(src.id) ?? D(0)).add(D(l.qty)));
   }
-  for (const [lineId, qty] of want) {
-    const src = mo.lines.find((x) => x.id === lineId)!;
-    const left = src.qty.sub(src.issuedQty);
-    if (qty.gt(left)) throw new BizException('mfg.overIssue', 400, { item: await itemName(db, src.itemId), left: left.toString() });
-  }
+  const over = await overIssues(db, d, mo);
+  if (over.length && !String(d.overReason ?? '').trim()) throw new BizException('mfg.overIssue', 400, { item: over[0].item, left: over[0].left.toString() });
   const warehouseId = String(d.warehouseId);
   await lockStock(db, (d.lines ?? []).map((l) => ({ itemId: String(l.itemId), warehouseId })));
   const byItem = new Map<string, Prisma.Decimal>();
@@ -242,20 +255,24 @@ export const productionIssue: DocDef = {
     { key: 'projectId', labelZh: '所属项目(PJ)', labelEn: 'Project (PJ)', type: 'ref', ref: 'project', required: true, readonly: true, section: 'basic', list: true },
     { key: 'warehouseId', labelZh: '发料仓库', labelEn: 'Warehouse', type: 'ref', ref: 'warehouse', required: true, section: 'basic', list: true },
     { key: 'receiverId', labelZh: '领料人', labelEn: 'Received By', type: 'ref', ref: 'user', section: 'basic' },
+    { key: 'overReason', labelZh: '超领原因(超出工单需用量时必填)', labelEn: 'Over-issue Reason (required when exceeding the requirement)', type: 'text', section: 'biz', span: 24 },
   ],
   lineColumns: [
     { key: 'itemId', labelZh: '物料', labelEn: 'Material', type: 'ref', ref: 'item', required: true, readonly: true, width: 220 },
     { key: 'qty', labelZh: '领用数量', labelEn: 'Qty', type: 'number', required: true, width: 110, precision: 3 },
+    { key: 'returnedQty', labelZh: '已退料', labelEn: 'Returned', type: 'number', readonly: true, width: 100, precision: 3 },
     { key: 'price', labelZh: '出库单价(审批后)', labelEn: 'Unit Cost (on approval)', type: 'number', readonly: true, width: 130, precision: 4 },
     { key: 'amount', labelZh: '出库成本', labelEn: 'Cost', type: 'money', readonly: true, width: 130 },
     { key: 'remark', labelZh: '说明', labelEn: 'Remark', type: 'text', width: 180 },
   ],
   headerSchema: z.object({
     orderId: z.string().min(1).max(40), projectId: z.string().min(1).max(40), warehouseId: z.string().min(1).max(40), receiverId: optId,
+    overReason: optStr(500),
   }),
-  // 单价不由填单人决定,审批通过时按移动加权平均回写
+  // 单价不由填单人决定,审批通过时按移动加权平均回写;下推带出的 0 数量行(已领足、没打算超领)保存时剔除
+  dropZeroQty: true,
   lineSchema: z.object({
-    sourceLine: z.string().min(1).max(40), itemId: z.string().min(1).max(40), qty: z.coerce.number().positive().max(1e9),
+    sourceLine: z.string().min(1).max(40), itemId: z.string().min(1).max(40), qty: z.coerce.number().min(0).max(1e9),
     price: z.unknown().optional().transform(() => 0), remark: optStr(200),
   }),
   defaults: (u) => ({ receiverId: u.id }),
@@ -287,7 +304,104 @@ export const productionIssue: DocDef = {
     await db.productionIssue.update({ where: { id: d.id }, data: { totalAmount: total, baseAmount: total } });
     await db.productionOrder.update({ where: { id: mo.id }, data: { materialCost: { increment: total } } });
   },
+  pushTo: [{
+    target: 'production_return', labelZh: '生产退料', labelEn: 'Return Materials',
+    map: (d) => ({
+      header: { issueId: d.id, orderId: d.orderId, projectId: d.projectId, warehouseId: d.warehouseId },
+      lines: (d.lines ?? [])
+        .map((l) => ({ sourceLine: l.id, itemId: l.itemId, qty: Number((num(l.qty) - num(l.returnedQty)).toFixed(3)), price: num(l.price) }))
+        .filter((l) => l.qty > 0),
+    }),
+  }],
   app: app('ExportOutlined', 3),
+  launchGroup: MFG_GROUP,
+};
+
+// ---------------- 生产退料单 ----------------
+
+/**
+ * 退料校验:来源领料单已审批且与本单同工单同仓库;退料不超过该行未退数量、单价等于原出库单价;
+ * 工单已全部完工不能退(在制品已结转完);退回成本不能超过工单剩余在制品(累计领料 − 已结转)
+ */
+async function checkReturn(db: Prisma.TransactionClient, d: DocRecord) {
+  const mo = await lockOrder(db, d);
+  const iss = await db.productionIssue.findUnique({ where: { id: String(d.issueId) }, include: { lines: true } });
+  if (!iss || iss.status !== 'approved' || iss.orderId !== mo.id || iss.warehouseId !== d.warehouseId) throw new BizException('mfg.returnSource');
+  if (mo.completedQty.gte(mo.qty)) throw new BizException('mfg.returnDone', 400, { docNo: mo.docNo });
+  const want = new Map<string, Prisma.Decimal>();
+  let amount = D(0);
+  for (const l of d.lines ?? []) {
+    const src = iss.lines.find((x) => x.id === l.sourceLine);
+    if (!src || src.itemId !== l.itemId || !src.price.equals(D(l.price))) throw new BizException('mfg.returnSource');
+    want.set(src.id, (want.get(src.id) ?? D(0)).add(D(l.qty)));
+    amount = amount.add(D(l.qty).mul(src.price).toDecimalPlaces(2));
+  }
+  for (const [lineId, qty] of want) {
+    const src = iss.lines.find((x) => x.id === lineId)!;
+    await lockRow(db, 'productionIssueLine', lineId);
+    const fresh = await db.productionIssueLine.findUnique({ where: { id: lineId }, select: { returnedQty: true } });
+    const before = d.status === 'approved' ? fresh!.returnedQty.sub(qty) : fresh!.returnedQty;
+    const left = src.qty.sub(before);
+    if (qty.gt(left)) throw new BizException('trade.overQty', 400, { item: await itemName(db, src.itemId), left: left.toString() });
+  }
+  const wip = mo.materialCost.sub(mo.transferredCost);
+  if (d.status !== 'approved' && amount.gt(wip)) throw new BizException('mfg.returnOverWip', 400, { wip: wip.toString() });
+  return { mo, iss };
+}
+
+export const productionReturn: DocDef = {
+  code: 'production_return', nameZh: '生产退料单', nameEn: 'Production Return', prefix: 'TL', perm: 'mfg:tl',
+  model: 'productionReturn', lineModel: 'productionReturnLine', sections: SECTIONS, industry: MFG_INDUSTRY, lineEdit: 'removeOnly',
+  amountLabel: { zh: '冲减在制品成本', en: 'WIP Cost Reversed' },
+  fields: [
+    { key: 'issueId', labelZh: '来源领料单', labelEn: 'Source Issue', type: 'ref', ref: 'doc:production_issue', required: true, readonly: true, section: 'basic', list: true },
+    { key: 'orderId', labelZh: '生产工单', labelEn: 'Production Order', type: 'ref', ref: 'doc:production_order', required: true, readonly: true, section: 'basic', list: true },
+    { key: 'projectId', labelZh: '所属项目(PJ)', labelEn: 'Project (PJ)', type: 'ref', ref: 'project', required: true, readonly: true, section: 'basic' },
+    { key: 'warehouseId', labelZh: '退回仓库', labelEn: 'Warehouse', type: 'ref', ref: 'warehouse', required: true, readonly: true, section: 'basic' },
+    { key: 'reason', labelZh: '退料原因', labelEn: 'Reason', type: 'text', required: true, section: 'biz', span: 24, list: true },
+  ],
+  lineColumns: [
+    { key: 'itemId', labelZh: '物料', labelEn: 'Material', type: 'ref', ref: 'item', required: true, readonly: true, width: 220 },
+    { key: 'qty', labelZh: '退料数量', labelEn: 'Qty', type: 'number', required: true, width: 110, precision: 3 },
+    { key: 'price', labelZh: '原出库单价', labelEn: 'Issue Cost', type: 'number', readonly: true, width: 130, precision: 4 },
+    { key: 'amount', labelZh: '冲减成本', labelEn: 'Cost Reversed', type: 'money', readonly: true, width: 130 },
+    { key: 'remark', labelZh: '说明', labelEn: 'Remark', type: 'text', width: 180 },
+  ],
+  headerSchema: z.object({
+    issueId: z.string().min(1).max(40), orderId: z.string().min(1).max(40), projectId: z.string().min(1).max(40),
+    warehouseId: z.string().min(1).max(40), reason: z.string().trim().min(1).max(200),
+  }),
+  lineSchema: z.object({
+    sourceLine: z.string().min(1).max(40), itemId: z.string().min(1).max(40), qty: z.coerce.number().positive().max(1e9),
+    price: z.coerce.number().min(0).max(1e9), remark: optStr(200),
+  }),
+  title: (d) => `生产退料 ${d.reason ?? ''}`.trim(),
+  validate: async (db, d) => {
+    await assertBaseCurrency(db, d);
+    await checkReturn(db, d);
+  },
+  /** 审批通过:按原出库单价入库;回写领料单已退料;工单用料行已领用 −、累计领料成本 −(在制品减少) */
+  onApproved: async (db, d) => {
+    const { mo } = await checkReturn(db, d);
+    const warehouseId = String(d.warehouseId);
+    await lockStock(db, (d.lines ?? []).map((l) => ({ itemId: String(l.itemId), warehouseId })));
+    let total = D(0);
+    for (const l of d.lines ?? []) {
+      const qty = D(l.qty);
+      await db.stockMove.create({
+        data: {
+          itemId: String(l.itemId), warehouseId, qty, amount: D(l.amount), unitCost: D(l.price),
+          docType: 'production_return', docId: d.id, docNo: d.docNo, moveDate: d.docDate as Date,
+        },
+      });
+      const src = await db.productionIssueLine.update({ where: { id: String(l.sourceLine) }, data: { returnedQty: { increment: qty } } });
+      await db.productionOrderLine.update({ where: { id: src.sourceLine }, data: { issuedQty: { decrement: qty } } });
+      await returnToBatches(db, String(l.sourceLine), qty);
+      total = total.add(D(l.amount));
+    }
+    await db.productionOrder.update({ where: { id: mo.id }, data: { materialCost: { decrement: total } } });
+  },
+  app: app('RollbackOutlined', 4),
   launchGroup: MFG_GROUP,
 };
 
@@ -375,6 +489,15 @@ export const productionReceipt: DocDef = {
 const fmt = (v: Prisma.Decimal | number) => Number(v).toLocaleString('en-US', { maximumFractionDigits: 3 });
 
 export const MFG_REVIEW: Record<string, (db: Prisma.TransactionClient, d: DocRecord) => Promise<ReviewFact[]>> = {
+  /** 领料:超领的物料与数量(红),附超领原因;没有超领给绿 */
+  production_issue: async (db, d) => {
+    const mo = d.orderId ? await db.productionOrder.findUnique({ where: { id: String(d.orderId) }, include: { lines: true } }) : null;
+    if (!mo) return [];
+    const over = await overIssues(db, d, mo);
+    if (!over.length) return [{ level: 'ok', zh: `领用数量均在工单 ${mo.docNo} 需用量以内`, en: `All quantities are within the requirement of order ${mo.docNo}` }];
+    const list = over.map((o) => `${o.item} 超 ${fmt(o.over)}`).join(';');
+    return [{ level: 'risk', zh: `超领:${list}。原因:${d.overReason ?? '未填'}`, en: `Over-issue: ${list}. Reason: ${d.overReason ?? '-'}` }];
+  },
   /** 工单:BOM 版本、各物料库存够不够(不够的黄) */
   production_order: async (db, d) => {
     const out: ReviewFact[] = [];
@@ -414,4 +537,4 @@ export const MFG_REVIEW: Record<string, (db: Prisma.TransactionClient, d: DocRec
   },
 };
 
-export const MFG_DEFS: DocDef[] = [bom, productionOrder, productionIssue, productionReceipt];
+export const MFG_DEFS: DocDef[] = [bom, productionOrder, productionIssue, productionReturn, productionReceipt];

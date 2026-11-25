@@ -39,8 +39,8 @@ const ENG_VIEW = [...ENG_DOCS.map((d) => `eng:${d}:view`), 'eng:dashboard:view']
 // 项目人员不含项目看板(含毛利等经营数据,只给部门经理、财务、领导)
 const ENG_ALL = [...ENG_DOCS.map((d) => `eng:${d}:view`), ...ENG_DOCS.map((d) => `eng:${d}:create`)];
 // 制造:BOM、生产工单、生产领料、完工入库(缺料分析随生产工单查看权限)
-const MFG_DOCS = ['bom', 'mo', 'll', 'wg'];
-const MFG_DOC_TYPES = ['bom', 'production_order', 'production_issue', 'production_receipt'];
+const MFG_DOCS = ['bom', 'mo', 'll', 'tl', 'wg'];
+const MFG_DOC_TYPES = ['bom', 'production_order', 'production_issue', 'production_return', 'production_receipt'];
 const MFG_VIEW = MFG_DOCS.map((d) => `mfg:${d}:view`);
 const MFG_ALL = [...MFG_VIEW, ...MFG_DOCS.map((d) => `mfg:${d}:create`)];
 // 市场运营:商机、市场活动、客服工单(工程 / 贸易业务人员都可发起,部门经理与领导查看)
@@ -53,7 +53,7 @@ const KEEPER_FIELDS = Object.fromEntries([
   ['stock.avgCost', 'hidden'], ['stock.amount', 'hidden'],
   ...['material_issue', 'material_return'].flatMap((d) => ['price', 'amount', 'totalAmount', 'baseAmount'].map((f) => [`${d}.${f}`, 'hidden'])),
   // 退货 / 盘点 / 调拨 / 到岸费用:同样看不到价格金额与成本类列
-  ...['production_issue', 'production_receipt'].flatMap((d) => ['price', 'amount', 'totalAmount', 'baseAmount', 'materialCost', 'labourCost', 'overheadCost'].map((f) => [`${d}.${f}`, 'hidden'])),
+  ...['production_issue', 'production_return', 'production_receipt'].flatMap((d) => ['price', 'amount', 'totalAmount', 'baseAmount', 'materialCost', 'labourCost', 'overheadCost'].map((f) => [`${d}.${f}`, 'hidden'])),
   ...['sales_return', 'purchase_return', 'stock_count', 'stock_transfer', 'landed_cost'].flatMap((d) => ['price', 'amount', 'totalAmount', 'baseAmount', 'netAmount', 'taxAmount', 'goodsValue', 'allocAmount', 'unitCost', 'diffAmount', 'gainAmount', 'lossAmount'].map((f) => [`${d}.${f}`, 'hidden'])),
 ]);
 const ROLES = [
@@ -81,7 +81,7 @@ const ROLES = [
     dataScopes: Object.fromEntries([...MFG_DOC_TYPES, 'purchase_requisition'].map((d) => [d, 'project'])), sort: 17,
   },
   { code: 'trade_staff', nameZh: '贸易业务员', nameEn: 'Trade Staff', description: '报价、销售合同、采购、出入库、收付款全流程', permissions: [...TRADE_ALL, ...MARKET_ALL, ...INVOICE_ALL, 'masterdata:view'], dataScope: 'self', sort: 14 },
-  { code: 'warehouse_keeper', nameZh: '库管员', nameEn: 'Warehouse Keeper', description: '出入库、工程领料发料确认与库存查询;看不到价格金额(字段权限)', permissions: ['trade:gr:view', 'trade:gr:create', 'trade:dn:view', 'trade:dn:create', 'trade:sr:view', 'trade:pt:view', 'trade:pd:view', 'trade:pd:create', 'trade:tr:view', 'trade:tr:create', 'trade:stock:view', 'eng:mi:view', 'eng:mr:view', 'mfg:ll:view', 'mfg:wg:view'], dataScope: 'dept', dataScopes: { material_issue: 'all', material_return: 'all', production_issue: 'all', production_receipt: 'all' }, fieldPerms: KEEPER_FIELDS, sort: 15 },
+  { code: 'warehouse_keeper', nameZh: '库管员', nameEn: 'Warehouse Keeper', description: '出入库、工程领料发料确认与库存查询;看不到价格金额(字段权限)', permissions: ['trade:gr:view', 'trade:gr:create', 'trade:dn:view', 'trade:dn:create', 'trade:sr:view', 'trade:pt:view', 'trade:pd:view', 'trade:pd:create', 'trade:tr:view', 'trade:tr:create', 'trade:stock:view', 'eng:mi:view', 'eng:mr:view', 'mfg:ll:view', 'mfg:tl:view', 'mfg:wg:view'], dataScope: 'dept', dataScopes: { material_issue: 'all', material_return: 'all', production_issue: 'all', production_return: 'all', production_receipt: 'all' }, fieldPerms: KEEPER_FIELDS, sort: 15 },
 ];
 
 // ---------------- 人员 ----------------
@@ -336,6 +336,7 @@ async function seedRest(org: Record<string, string>, uid: Record<string, string>
     ['bom', '物料清单审批', 'BOM Approval', [leader]],
     ['production_order', '生产工单审批', 'Production Order Approval', [leader]],
     ['production_issue', '生产领料审批', 'Production Issue Approval', [leader]],
+    ['production_return', '生产退料审批', 'Production Return Approval', [leader]],
     ['production_receipt', '完工入库审批', 'Production Receipt Approval', [leader, fin]],
     ['receipt', '收款确认', 'Receipt Confirmation', [fin]],
     ['payment', '付款审批', 'Payment Approval', [leader, fin, ceo(200_000)]],

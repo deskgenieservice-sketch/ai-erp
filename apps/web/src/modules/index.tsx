@@ -227,7 +227,7 @@ const engineering: FrontModule = {
 const manufacturing: FrontModule = {
   code: 'manufacturing',
   routes: [{ path: '/mfg/mrp', element: <MrpPage />, titleKey: 'nav.mrp', perm: 'mfg:mo:view' }],
-  docRoutes: Object.fromEntries(['bom', 'production_order', 'production_issue', 'production_receipt'].map((c) => [c, (id: string) => `/biz/${c}/${id}`])),
+  docRoutes: Object.fromEntries(['bom', 'production_order', 'production_issue', 'production_return', 'production_receipt'].map((c) => [c, (id: string) => `/biz/${c}/${id}`])),
 };
 
 /** 行政 / 人事 / 法务申请(通用单据引擎驱动) */

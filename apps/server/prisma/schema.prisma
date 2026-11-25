@@ -4063,6 +4063,7 @@ model ProductionIssue {
   projectId    String
   warehouseId  String
   receiverId   String?
+  overReason   String? // 超领原因(有行超出工单需用量时必填)
   currency     String
   rate         Decimal               @db.Decimal(18, 6)
   totalAmount  Decimal               @default(0) @db.Decimal(18, 2) // 出库成本(审批时回写)
@@ -4081,12 +4082,13 @@ model ProductionIssueLine {
   docId      String
   doc        ProductionIssue @relation(fields: [docId], references: [id], onDelete: Cascade)
   seq        Int
-  sourceLine String // 工单用料行
-  itemId     String
-  qty        Decimal         @db.Decimal(18, 3)
-  price      Decimal         @default(0) @db.Decimal(18, 4) // 出库单价(审批时回写)
-  amount     Decimal         @default(0) @db.Decimal(18, 2)
-  remark     String?
+  sourceLine  String // 工单用料行
+  itemId      String
+  qty         Decimal         @db.Decimal(18, 3)
+  price       Decimal         @default(0) @db.Decimal(18, 4) // 出库单价(审批时回写)
+  amount      Decimal         @default(0) @db.Decimal(18, 2)
+  returnedQty Decimal         @default(0) @db.Decimal(18, 3) // 已退料(生产退料审批后回写)
+  remark      String?
 
   @@index([docId])
 }
@@ -4130,6 +4132,49 @@ model ProductionReceiptLine {
   price  Decimal           @default(0) @db.Decimal(18, 4) // 完工单位成本(审批时回写)
   amount Decimal           @default(0) @db.Decimal(18, 2)
   remark String?
+
+  @@index([docId])
+}
+
+/// 生产退料单:由生产领料单下推,按原出库单价退回仓库;冲减工单已领用与累计领料成本(在制品)
+model ProductionReturn {
+  id           String                 @id @default(cuid())
+  docNo        String                 @unique
+  docDate      DateTime               @db.Date
+  status       String                 @default("draft")
+  deptId       String
+  ownerId      String
+  createdById  String
+  wfInstanceId String?
+  issueId      String // 来源生产领料单
+  orderId      String
+  projectId    String
+  warehouseId  String
+  reason       String
+  currency     String
+  rate         Decimal                @db.Decimal(18, 6)
+  totalAmount  Decimal                @default(0) @db.Decimal(18, 2) // 冲减成本
+  baseAmount   Decimal                @default(0) @db.Decimal(18, 2)
+  remark       String?
+  createdAt    DateTime               @default(now())
+  updatedAt    DateTime               @updatedAt
+  lines        ProductionReturnLine[]
+
+  @@index([deptId, docDate])
+  @@index([orderId])
+}
+
+model ProductionReturnLine {
+  id         String           @id @default(cuid())
+  docId      String
+  doc        ProductionReturn @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq        Int
+  sourceLine String // 领料单行
+  itemId     String
+  qty        Decimal          @db.Decimal(18, 3)
+  price      Decimal          @db.Decimal(18, 4) // 原出库单价
+  amount     Decimal          @db.Decimal(18, 2)
+  remark     String?
 
   @@index([docId])
 }

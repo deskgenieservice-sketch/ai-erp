@@ -195,7 +195,7 @@ try:
 
     try:
         print("== b Word 合同填合同审批单")
-        contract = ("房屋租赁合同\n甲方:示例国际工程贸易有限公司\n乙方:拉各斯本地劳务分包公司\n第一条 甲方租用乙方位于阿布贾 Wuse 区的仓库用作项目物资仓储。\n"
+        contract = ("房屋租赁合同\n甲方:示例国际工程有限公司\n乙方:拉各斯本地劳务分包公司\n第一条 甲方租用乙方位于阿布贾 Wuse 区的仓库用作项目物资仓储。\n"
                     "第二条 租期 24 个月,租金总额 NGN 12,000,000,押二付六。\n第三条 争议提交拉各斯多门法院仲裁中心(LCA)仲裁。\n第四条 本合同中英文对照,两种文本具有同等效力。")
         st, res = fill(T["zhangsan"], "contract_approval", "请根据附件合同填写", [("租赁合同.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", docx(contract))])
         r = ok((st, res))

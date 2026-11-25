@@ -244,7 +244,7 @@ try:
     pr_id = ok(call("POST", "/biz/purchase_requisition", T[P], draft))["id"]
     ib2 = mrp_item(B)
     check("已申请未下单抵减缺料", float(ib2["requested"]) == 5 and float(ib2["short"]) == 0, ib2)
-    rejected("没有缺料时不能再生成", call("GET", f"/mfg/mrp/requisition?projectId={PJ}", T[P]), "没有缺料")
+    rejected("没有缺料时不能再生成", call("GET", f"/mfg/mrp/requisition?projectId={PJ}", T[P]), "没有需要处理")
     ok(call("DELETE", f"/biz/purchase_requisition/{pr_id}", T[P]))
     check("删掉申请后缺料恢复", float(mrp_item(B)["short"]) == 5)
 
@@ -298,21 +298,54 @@ try:
     check("凭证:借 库存商品 740 贷 直接材料 440 / 直接人工 200 / 制造费用 100", amt(v, "1405", 0) == 740 and amt(v, "5001.01", 1) == 440 and amt(v, "5001.02", 1) == 200 and amt(v, "5001.03", 1) == 100, v)
     check("凭证借贷平衡", round(sum(l[1] for l in v), 2) == round(sum(l[2] for l in v), 2) == 840)
 
+    # ---------------- ⑥b 超领 ----------------
+    print("⑥b 超领:超出需用量须填原因")
+    d = ok(push("production_order", mo_id, "production_issue"))
+    check("下推带出全部用料行(断路器库存为 0 仍带出剩余 5)", {l["itemId"]: float(l["qty"]) for l in d["lines"]} == {A: 6.5, B: 5}, d["lines"])
+    over_lines = [{"sourceLine": src[A], "itemId": A, "qty": 8}, {"sourceLine": src[B], "itemId": B, "qty": 0}]
+    ov = ok(call("POST", "/biz/production_issue", T[P], {**d, "warehouseId": WH, "lines": over_lines}))["id"]
+    check("数量为 0 的行保存时剔除", [l["itemId"] for l in get("production_issue", ov)["lines"]] == [A])
+    rejected("超领没填原因被拒", submit("production_issue", ov), "超领原因")
+    ok(call("PUT", f"/biz/production_issue/{ov}", T[P], {**get("production_issue", ov), "overReason": "钢板下料报废 1.5kg"}))
+    f = facts("production_issue", ov)
+    check("审核核对:超领标红,带数量与原因", any(x["level"] == "risk" and "超 1.5" in x["zh"] and "下料报废" in x["zh"] for x in f), f)
+    _, ov_d = approved("production_issue", ov)
+    check("超领审批通过,成本 8×10 = 80", float(ov_d["totalAmount"]) == 80, ov_d["totalAmount"])
+    mo = get("production_order", mo_id)
+    check("工单钢板已领用 18(超出需用量 16.5)、累计领料成本 1180", float(next(l for l in mo["lines"] if l["itemId"] == A)["issuedQty"]) == 18 and float(mo["materialCost"]) == 1180, mo["materialCost"])
+    check("超领后缺料分析钢板需求为 0", float((mrp_item(A) or {"need": 0})["need"]) == 0)
+
+    # ---------------- ⑥c 生产退料 ----------------
+    print("⑥c 生产退料:按原出库单价退回,冲减在制品")
+    rt = ok(push("production_issue", ov, "production_return"))
+    check("下推退料:带出未退数量与原出库单价", len(rt["lines"]) == 1 and float(rt["lines"][0]["qty"]) == 8 and float(rt["lines"][0]["price"]) == 10 and rt["orderId"] == mo_id, rt["lines"])
+    bad_rt = ok(call("POST", "/biz/production_return", T[P], {**rt, "reason": "多领退回", "lines": [{**rt["lines"][0], "qty": 9}]}))["id"]
+    rejected("退料超过未退数量被拒", submit("production_return", bad_rt), "剩余")
+    rt_id = ok(call("POST", "/biz/production_return", T[P], {**rt, "reason": "多领退回", "lines": [{**rt["lines"][0], "qty": 2}]}))["id"]
+    who, rt_d = approved("production_return", rt_id)
+    check("退料审批通过,冲减成本 2×10 = 20", rt_d["status"] == "approved" and float(rt_d["totalAmount"]) == 20, rt_d["totalAmount"])
+    mo = get("production_order", mo_id)
+    check("工单钢板已领用 16、累计领料成本 1160", float(next(l for l in mo["lines"] if l["itemId"] == A)["issuedQty"]) == 16 and float(mo["materialCost"]) == 1160, mo["materialCost"])
+    check("领料单回写已退料 2", float(get("production_issue", ov)["lines"][0]["returnedQty"]) == 2)
+    check("钢板库存 100 − 10 − 8 + 2 = 84", stock(A, WH) == (84, 840), stock(A, WH))
+    v = vlines(rt_d["docNo"])
+    check("凭证:借 库存商品 20 贷 生产成本-直接材料 20", amt(v, "1405", 0) == 20 and amt(v, "5001.01", 1) == 20, v)
+
     # ---------------- ⑦ 补料与最后一批完工 ----------------
     print("⑦ 补料后最后一批完工")
     opening(B, WH, 5, 220, 3)
     d = ok(push("production_order", mo_id, "production_issue"))
-    check("再次下推只带剩余用料(钢板 6.5、断路器 5)", {l["itemId"]: float(l["qty"]) for l in d["lines"]} == {A: 6.5, B: 5}, d["lines"])
+    check("再次下推带出剩余用料(钢板 0.5、断路器 5)", {l["itemId"]: float(l["qty"]) for l in d["lines"]} == {A: 0.5, B: 5}, d["lines"])
     # 领料单只能由工单下推;先存一张草稿,等工单全部完工后再提交,验证完工后不能再领料
     late = ok(call("POST", "/biz/production_issue", T[P], {**d, "warehouseId": WH, "lines": [{"sourceLine": src[A], "itemId": A, "qty": 0.001}]}))["id"]
     iss2 = ok(call("POST", "/biz/production_issue", T[P], {**d, "warehouseId": WH}))["id"]
     _, iss2_d = approved("production_issue", iss2)
-    check("第二次领料成本 6.5×10 + 5×220 = 1165", float(iss2_d["totalAmount"]) == 1165, iss2_d["totalAmount"])
+    check("第二次领料成本 0.5×10 + 5×220 = 1105", float(iss2_d["totalAmount"]) == 1105, iss2_d["totalAmount"])
     r = ok(push("production_order", mo_id, "production_receipt"))
     check("下推完工入库带出剩余 6", float(r["lines"][0]["qty"]) == 6, r["lines"])
     rc2 = ok(call("POST", "/biz/production_receipt", T[P], r))["id"]
     _, rc2_d = approved("production_receipt", rc2)
-    check("最后一批取剩余全部在制品:1100 + 1165 − 440 = 1825", float(rc2_d["materialCost"]) == 1825 and float(rc2_d["totalAmount"]) == 1825, rc2_d["materialCost"])
+    check("最后一批取剩余全部在制品:1100 + 80 − 20 + 1105 − 440 = 1825", float(rc2_d["materialCost"]) == 1825 and float(rc2_d["totalAmount"]) == 1825, rc2_d["materialCost"])
     mo = get("production_order", mo_id)
     check("工单全部完工、在制品结清", float(mo["completedQty"]) == 10 and float(mo["materialCost"]) == float(mo["transferredCost"]) == 2265, (mo["completedQty"], mo["materialCost"], mo["transferredCost"]))
     check("产品库存 10 套 2565", stock(PROD, WH) == (10, 2565), stock(PROD, WH))
@@ -320,6 +353,41 @@ try:
     rejected("全部完工后不能再下推完工入库", push("production_order", mo_id, "production_receipt"), "")
     rejected("全部完工后不能再领料", submit("production_issue", late), "已全部完工入库")
     check("缺料分析不再统计已完工工单", mrp_item(A) is None or float(mrp_item(A)["need"]) == 0)
+    check("全部完工后下推领料无内容", push("production_order", mo_id, "production_issue")[0] == 400)
+    rt2 = ok(push("production_issue", iss2, "production_return"))
+    rt2_id = ok(call("POST", "/biz/production_return", T[P], {**rt2, "reason": "完工后退料"}))["id"]
+    rejected("全部完工后不能再退料", submit("production_return", rt2_id), "不能再退料")
+
+    # ---------------- ⑨ 多级 BOM ----------------
+    print("⑨ 多级 BOM:自制件生成下级工单,在制量抵减缺料")
+    Q = new_master("item", {"nameZh": f"测试控制柜{TAG}", "nameEn": f"Test Cabinet {TAG}", "uom": "set"})
+    S = new_master("item", {"nameZh": f"测试箱体半成品{TAG}", "nameEn": f"Test Enclosure {TAG}", "uom": "pc"})
+    C = new_master("item", {"nameZh": f"测试型材{TAG}", "nameEn": f"Test Profile {TAG}", "uom": "m"})
+    approved("bom", create("bom", {"productId": S, "version": "V1", "baseQty": 1, "lines": [{"itemId": C, "qty": 3, "price": 5}]}))
+    approved("bom", create("bom", {"productId": Q, "version": "V1", "baseQty": 1, "lines": [{"itemId": S, "qty": 2, "price": 15}]}))
+    q_start = TODAY + timedelta(days=15)
+    qmo = create("production_order", {"projectId": PJ, "productId": Q, "qty": 5, "warehouseId": WH, "planStart": str(q_start), "lines": []})
+    approved("production_order", qmo)
+    created_docs.pop()
+    iS = mrp_item(S)
+    check("半成品是自制件:需求 10、缺 10", iS and iS["make"] and float(iS["need"]) == 10 and float(iS["short"]) == 10, iS)
+    rejected("只有自制件缺料时不生成采购申请", call("GET", f"/mfg/mrp/requisition?projectId={PJ}", T[P]), "没有需要处理")
+    proj = next(p for p in ok(call("GET", "/mfg/mrp", T[P]))["projects"] if p["projectId"] == PJ)
+    check("项目缺料行标记自制", [(l["itemId"], l["make"]) for l in proj["lines"]] == [(S, True)], proj["lines"])
+    sub = ok(call("GET", f"/mfg/mrp/order?projectId={PJ}&itemId={S}", T[P]))
+    check("下级工单草稿:产品 = 半成品、数量 10、上级仓库、计划完工 = 上级开工前一天", sub["productId"] == S and float(sub["qty"]) == 10 and sub["warehouseId"] == WH
+          and sub["planEnd"] == str(q_start - timedelta(days=1)) and sub["projectId"] == PJ, sub)
+    sub_id = ok(call("POST", "/biz/production_order", T[P], sub))["id"]
+    iS = mrp_item(S)
+    check("下级工单(制单)计入在制,半成品不再缺", float(iS["inProduction"]) == 10 and float(iS["short"]) == 0, iS)
+    check("下级工单审批前,型材还不是需求", mrp_item(C) is None)
+    approved("production_order", sub_id)
+    created_docs.pop()
+    iC = mrp_item(C)
+    check("下级工单审批后:型材需求 30、外购、缺 30", iC and not iC["make"] and float(iC["need"]) == 30 and float(iC["short"]) == 30, iC)
+    pr = ok(call("GET", f"/mfg/mrp/requisition?projectId={PJ}", T[P]))
+    check("采购申请只含外购的型材 30", [(l["itemId"], float(l["qty"])) for l in pr["lines"]] == [(C, 30)], pr["lines"])
+    rejected("外购件不能生成工单", call("GET", f"/mfg/mrp/order?projectId={PJ}&itemId={C}", T[P]), "不是自制件")
 
     # ---------------- ⑧ 权限 ----------------
     print("⑧ 跨公司隔离")

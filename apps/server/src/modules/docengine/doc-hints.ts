@@ -56,6 +56,7 @@ export const SUMMARY_HINTS: Record<string, Hint> = {
   bom: h('产品结构说明、与上一版的差异、损耗率依据', 'Product structure, changes from the previous version, basis of loss rates'),
   production_order: h('生产任务来源(销售合同 / 备货)、交期要求、特殊工艺', 'Source of the order (sales contract / stock), due date, special processes'),
   production_issue: h('领料用途、工序或班组', 'Purpose of the issue, operation or team'),
+  production_return: h('退料原因(多领、换料、质量问题)', 'Reason for the return (over-issued, substitution, quality)'),
   production_receipt: h('完工批次、质检结论、人工与制造费用的分摊口径', 'Batch completed, inspection result, basis for labour and overhead allocation'),
   export_refund: h('申报所属期、报关与进项发票齐备情况、退税率依据', 'Declaration period, completeness of customs and input invoices, basis of refund rates'),
   receipt: h('收款事由、对应合同 / 发票', 'Purpose, related contract / invoice'),

@@ -90,7 +90,7 @@ export interface FinanceSettings {
 export const DEFAULT_FINANCE_SETTINGS: FinanceSettings = {
   accounts: Object.fromEntries(Object.entries(DEFAULT_ACCOUNT_KEYS).map(([k, v]) => [k, v.code])),
   projectExpenseToContractCost: true,
-  enabledDocTypes: ['expense_claim', 'travel_claim', 'loan_bill', 'goods_receipt', 'delivery_note', 'receipt', 'payment', 'owner_measurement', 'sub_settlement', 'final_settlement', 'sub_final_settlement', 'retention_release', 'sub_retention_release', 'labor_timesheet', 'equipment_usage', 'material_issue', 'material_return', 'sales_return', 'purchase_return', 'stock_count', 'landed_cost', 'commission_settlement', 'export_refund', 'production_issue', 'production_receipt', 'payment_request', 'deposit_payment', 'fixed_asset', 'asset_change', 'payroll'],
+  enabledDocTypes: ['expense_claim', 'travel_claim', 'loan_bill', 'goods_receipt', 'delivery_note', 'receipt', 'payment', 'owner_measurement', 'sub_settlement', 'final_settlement', 'sub_final_settlement', 'retention_release', 'sub_retention_release', 'labor_timesheet', 'equipment_usage', 'material_issue', 'material_return', 'sales_return', 'purchase_return', 'stock_count', 'landed_cost', 'commission_settlement', 'export_refund', 'production_issue', 'production_return', 'production_receipt', 'payment_request', 'deposit_payment', 'fixed_asset', 'asset_change', 'payroll'],
   autoApprove: false,
   autoPush: false,
   connector: 'manual',
@@ -346,6 +346,18 @@ export const POSTING_RULES: Record<string, PostingRule> = {
     const aux = { projectId: m.projectId };
     const s = `生产领料 ${mo?.docNo ?? ''}`.trim();
     const lines = [ctx.dr(s, ctx.account('mfgMaterial'), m.totalAmount, cur, aux), ctx.cr(s, ctx.account('inventory'), m.totalAmount, cur, aux)];
+    return { date: m.docDate, summary: s, sourceNo: m.docNo, attachments: 0, groups: [{ projectId: m.projectId, lines }] };
+  },
+
+  /** 生产退料:借 库存商品  贷 生产成本-直接材料(按原出库单价,冲减在制品) */
+  production_return: async (ctx, id) => {
+    const m = await ctx.db.productionReturn.findUnique({ where: { id } });
+    if (!m || m.totalAmount.lte(0)) return null;
+    const mo = await ctx.db.productionOrder.findUnique({ where: { id: m.orderId }, select: { docNo: true } });
+    const cur = { currency: m.currency, rate: m.rate };
+    const aux = { projectId: m.projectId };
+    const s = `生产退料 ${mo?.docNo ?? ''}`.trim();
+    const lines = [ctx.dr(s, ctx.account('inventory'), m.totalAmount, cur, aux), ctx.cr(s, ctx.account('mfgMaterial'), m.totalAmount, cur, aux)];
     return { date: m.docDate, summary: s, sourceNo: m.docNo, attachments: 0, groups: [{ projectId: m.projectId, lines }] };
   },
 

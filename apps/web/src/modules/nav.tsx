@@ -161,6 +161,7 @@ export const NAV: SpaceDef[] = [
         doc('bom', 'mfg:bom'),
         doc('production_order', 'mfg:mo'),
         doc('production_issue', 'mfg:ll'),
+        doc('production_return', 'mfg:tl'),
         doc('production_receipt', 'mfg:wg'),
         page('/mfg/mrp', 'nav.mrp', 'mfg:mo:view'),
       ], 'manufacturing'),
