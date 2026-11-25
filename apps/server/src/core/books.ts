@@ -56,6 +56,23 @@ export async function companyOfOrg(db: Db, orgId: string | null | undefined): Pr
   return null;
 }
 
+/**
+ * 仓库所属公司:仓库上指定的公司(选到部门时向上找公司);未指定时取使用该仓库的门店所属公司;都没有返回 null(老数据,不拦截)
+ * ponytail: 未指定公司的仓库只能靠门店推断,上线前应在仓库主数据里补齐所属公司
+ */
+export async function warehouseCompany(db: Db, warehouseId: string | null | undefined): Promise<string | null> {
+  if (!warehouseId) return null;
+  const wh = await db.warehouse.findUnique({ where: { id: warehouseId }, select: { companyId: true } });
+  if (wh?.companyId) return companyOfOrg(db, wh.companyId);
+  const store = await db.store.findFirst({ where: { warehouseId }, select: { deptId: true }, orderBy: { code: 'asc' } });
+  return store ? companyOfOrg(db, store.deptId) : null;
+}
+
+/** 两个组织节点 / 仓库是否分属不同公司(任一方判断不出公司时视为同一公司,不拦截) */
+export function differentCompanies(a: string | null, b: string | null) {
+  return !!a && !!b && a !== b;
+}
+
 /** 公司本位币:公司默认帐套的本位币;没有公司或没有帐套时取注册国家货币,再退回折算基准币 */
 export async function companyCurrency(db: Db, companyId: string | null | undefined): Promise<string> {
   if (companyId) {

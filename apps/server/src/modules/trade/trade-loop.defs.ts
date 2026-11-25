@@ -12,6 +12,7 @@ import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { BizException } from '../../common/http';
 import { lockRow } from '../../core/row-lock';
+import { differentCompanies, warehouseCompany } from '../../core/books';
 import { DocDef, DocRecord, FieldMeta } from '../docengine/doc-def';
 import { D, itemName, optId, optStr, SECTIONS, stockOf, TAX_HEADER_FIELDS, taxHeaderSchema, taxLineColumns } from './trade.defs';
 import { allocate, allocateFromReceiptLine, returnToBatches } from './stock-batches';
@@ -341,6 +342,8 @@ export const stockTransfer: DocDef = {
   },
   validate: async (db, d) => {
     if (d.fromWarehouseId === d.toWarehouseId) throw new BizException('trade.transferSame');
+    // 不同公司(法人)的仓库之间不能直接调拨:库存是各公司的资产,跨公司要走内部购销(销售合同 / 采购订单)
+    if (differentCompanies(await warehouseCompany(db, String(d.fromWarehouseId)), await warehouseCompany(db, String(d.toWarehouseId)))) throw new BizException('trade.transferCrossCompany');
     // 由门店要货单下推的:来源行与累计配送量校验
     await applyRequisitionTransfer(db, d, false);
     const from = String(d.fromWarehouseId);
@@ -354,7 +357,8 @@ export const stockTransfer: DocDef = {
   },
   /**
    * 审批通过:调出仓按移动加权成本出库(负),调入仓同金额入库(正),不生成凭证
-   * ponytail: 同一公司内部移库不记账;跨公司仓库调拨要走内部往来(1199),以后再做。
+   * 同一公司内部移库不记账;跨公司调拨在 validate 里拦截(要走内部购销)。
+   * ponytail: 跨公司调拨的内部往来(1199)自动记账以后再做,做之前一直拦截。
    *           调入仓不新建批次(批次只来自入库单行),调出仓按先进先出扣批次
    */
   onApproved: async (db, d) => {

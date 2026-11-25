@@ -10,6 +10,7 @@ import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { BizException } from '../../common/http';
 import { bizToday } from '../../core/biz-date';
+import { differentCompanies, warehouseCompany } from '../../core/books';
 import { lockRow } from '../../core/row-lock';
 import { DocDef, DocRecord, ReviewFact, SectionMeta } from '../docengine/doc-def';
 import { stockBalance } from '../trade/stock-cost';
@@ -249,6 +250,7 @@ export const storeRequisition: DocDef = {
     if (!s?.isActive) throw new BizException('store.storeInvalid');
     if (!s.warehouseId) throw new BizException('store.noWarehouse');
     if (s.warehouseId === d.fromWarehouseId) throw new BizException('trade.transferSame');
+    if (d.fromWarehouseId && differentCompanies(await warehouseCompany(db, String(d.fromWarehouseId)), await warehouseCompany(db, s.warehouseId))) throw new BizException('trade.transferCrossCompany');
     if (!(d.lines ?? []).length) throw new BizException('retail.noNeed');
   },
   progress: (d) => [{

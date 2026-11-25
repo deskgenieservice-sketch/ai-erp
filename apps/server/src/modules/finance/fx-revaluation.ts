@@ -24,16 +24,27 @@ export function periodEnd(period: string): Date {
 }
 
 /**
- * 预付 / 预收是非货币性项目,不参与调汇(按发生日汇率固定)。种子数据把 1123、2203 也标了 fxRevalue,这里按科目编码强制排除。
- * ponytail: 应收 / 应付科目里混记的预付 / 预收和应收应付分不开,目前仍会被调汇;拆分到独立科目或按单据类型过滤留到 P0 处理。
+ * 预付 / 预收是非货币性项目(IAS 21.16),不参与调汇(按发生日汇率固定)。种子数据把 1123、2203 也标了 fxRevalue,这里按科目编码强制排除。
+ * 应收 / 应付等往来科目里混记的预收 / 预付:按「科目 + 币种 + 辅助核算」分组后,余额方向与科目方向相反的组
+ * (应收挂贷方 = 预收、应付挂借方 = 预付)视为预收预付,不调汇;方向正常的组照常调汇。
+ * ponytail: 同一往来对象同时有应收和预收时按净额判断(净额在正常方向就整体调汇);要逐笔区分需按单据类型拆分。
  */
 const NON_MONETARY = ['1123', '2203', '2204'];
 
 /** 计算某帐套某期间的调汇明细(只统计已审核 / 已推送凭证,含本期及以前) */
 export async function revaluationRows(db: Db, bookId: string, period: string): Promise<RevalRow[]> {
   const baseCode = await bookCurrency(db, bookId);
-  const accounts = (await db.account.findMany({ where: { fxRevalue: true, isActive: true, code: { notIn: NON_MONETARY } }, select: { code: true } })).map((a) => a.code);
+  const accRows = await db.account.findMany({ where: { fxRevalue: true, isActive: true, code: { notIn: NON_MONETARY } }, select: { code: true, direction: true, auxPartner: true, auxEmployee: true } });
+  const accounts = accRows.map((a) => a.code);
   if (!accounts.length) return [];
+  const accMap = new Map(accRows.map((a) => [a.code, a]));
+  /** 往来科目上余额方向与科目方向相反(预收 / 预付性质) */
+  const isAdvance = (r: { accountCode: string; partnerId: string | null; employeeId: string | null; orig: unknown }) => {
+    const a = accMap.get(r.accountCode);
+    if (!a || !(a.auxPartner || a.auxEmployee) || (!r.partnerId && !r.employeeId)) return false;
+    const o = new Prisma.Decimal((r.orig as Prisma.Decimal.Value) ?? 0);
+    return a.direction === 'credit' ? o.gt(0) : o.lt(0);
+  };
   const raw = await db.$queryRaw<Omit<RevalRow, 'rate' | 'target' | 'diff'>[]>`
     SELECT l."accountCode", l.currency, l."deptId", l."projectId", l."partnerId", l."employeeId", l."contractCode",
            SUM(CASE WHEN l.debit <> 0 THEN l."origAmount" ELSE -l."origAmount" END) AS orig,
@@ -47,6 +58,7 @@ export async function revaluationRows(db: Db, bookId: string, period: string): P
   const rates = new Map<string, Prisma.Decimal>();
   const out: RevalRow[] = [];
   for (const r of raw) {
+    if (isAdvance(r)) continue;
     if (!rates.has(r.currency)) {
       const fx = await rateOn(db, r.currency, end, baseCode);
       if (!fx) throw new BizException('finance.fxRateMissing', 400, { currency: r.currency });

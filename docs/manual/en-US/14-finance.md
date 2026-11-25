@@ -238,7 +238,15 @@ The system has its own general ledger: besides auto-generated business vouchers,
 
 **Ledgers**: account summary (any period range, with parent roll-ups), detail ledger (opening → each entry with running balance → month total / year to date) and dimension balances (an account by partner / project / department / employee / contract, for reconciliations and project detail). Company ledgers can include sub-ledgers.
 
-**Period close** (Finance → Period End & Reports → Period Close): month by month ① approve vouchers ② FX revaluation (if any foreign balances) ③ generate the P&L closing voucher and have another accountant approve it ④ close. P&L closing moves income and expense balances to current-year profit (keeping project and department); December also moves the year's profit to retained earnings. Only the latest closed period can be reopened.
+**Period close** (Finance → Period End & Reports → Period Close): month by month ⓪ reconciliation ① approve vouchers ② FX revaluation (if any foreign balances) ③ generate the P&L closing voucher and have another accountant approve it ④ close. P&L closing moves income and expense balances to current-year profit (keeping project and department); the last month of the fiscal year also moves the year's profit to retained earnings. Only the latest closed period can be reopened.
+
+**Reconciliation** (step ⓪, "Show details"):
+- **Failures / missing vouchers** (block the close): documents whose automatic posting failed, and approved documents with no valid voucher. Retry here or use "Backfill" in Vouchers. If they truly cannot be resolved this period, "Force close" with a reason (kept in the audit log).
+- **Orphan vouchers** (note): vouchers still valid although the source document is no longer approved; verify, then reverse or void.
+- **Sub-ledgers** (note): per company, inventory (stock movement value vs inventory + materials at subcontractors) and fixed-asset cards (cost / accumulated depreciation / impairment vs their accounts). Unrun depreciation is flagged. Set each warehouse's company in master data, otherwise its stock counts only in the group default ledger.
+- Step ② warns when foreign balances need revaluation and none has been done.
+
+**Cross-company transfers**: warehouses and assets belong to their company. Stock transfers (and store requisitions) between warehouses of different companies are rejected, and an asset change cannot move an asset to another company's department; use an intercompany sale / purchase, or dispose and re-acquire the asset.
 
 **Financial statements**: balance sheet (closing / start of year) and income statement (period / year to date) in the standard Chinese GAAP format. Unclosed P&L is included in retained earnings, so the balance sheet balances at any time; accounts with balances but no statement line are flagged. Export to Excel.
 

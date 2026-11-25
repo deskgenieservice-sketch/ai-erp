@@ -133,8 +133,8 @@ else:
     tol = lambda a, b: abs(a - b) <= 0.02
     check("① 展示币种资产负债表折算后平衡", nb["balanced"], nb["diff"])
     rates = nb.get("translationRates") or {}
-    check("translationRates 含 closing / opening / monthly", rates.get("closing") == R["2025-02"] and rates.get("opening") == R["2024-12"]
-          and (rates.get("monthly") or {}).get("2025-01") == R["2025-01"], rates)
+    check("translationRates 含 closing / opening / monthly", abs((rates.get("closing") or 0) - R["2025-02"]) < 1e-9 and abs((rates.get("opening") or 0) - R["2024-12"]) < 1e-9
+          and abs(((rates.get("monthly") or {}).get("2025-01") or 0) - R["2025-01"]) < 1e-9, rates)
     cap = item(nb["liabilities"], "F_Q01")["closing"]
     check(f"② 股本 == 103000 ÷ 启用前月末汇率({R['2024-12']})", tol(cap, 103000 / R["2024-12"]), (cap, 103000 / R["2024-12"]))
     net_local = [item(c1["rows"], "P30")["current"], item(c2["rows"], "P30")["current"]]

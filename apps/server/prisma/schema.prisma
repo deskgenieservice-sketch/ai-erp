@@ -624,6 +624,8 @@ model Warehouse {
   nameZh    String
   nameEn    String
   location  String?
+  /// 所属公司(法人):库存属于哪家公司的资产;空 = 未指定(老数据,按门店所属公司推断)。不同公司的仓库之间不能直接调拨
+  companyId String?
   isActive  Boolean  @default(true)
   createdAt DateTime @default(now())
 
@@ -1419,6 +1421,26 @@ model AccountBook {
   createdAt    DateTime      @default(now())
   vouchers     Voucher[]
 
+  @@index([companyId])
+}
+
+/// 凭证生成失败:单据审批 / 到达记账里程碑后自动生成凭证失败时记一条(同一单据只留一条,重试成功即删除)
+/// 有未处理的失败时不能结账,保证「批了的单据都进了账」
+model VoucherFailure {
+  id        String   @id @default(cuid())
+  docType   String
+  docId     String
+  docNo     String?
+  /// 单据所属公司(按当前公司过滤);按帐套发起的规则为空
+  companyId String?
+  /// 错误键(BizException.key)或异常文本
+  message   String
+  params    Json?
+  attempts  Int      @default(1)
+  lastAt    DateTime @default(now())
+  createdAt DateTime @default(now())
+
+  @@unique([docType, docId])
   @@index([companyId])
 }
 

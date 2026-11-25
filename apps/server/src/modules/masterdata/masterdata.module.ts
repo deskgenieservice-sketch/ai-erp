@@ -280,6 +280,7 @@ class MasterdataAdminController {
         : f.ref === 'partner' ? await this.prisma.partner.count({ where: { id } })
           : f.ref === 'currency' ? await this.prisma.currency.count({ where: { code: id } })
             : f.ref === 'dept' ? await this.prisma.org.count({ where: { id, type: 'dept' } })
+            : f.ref === 'company' ? await this.prisma.org.count({ where: { id, type: 'company' } })
               : f.ref === 'warehouse' ? await this.prisma.warehouse.count({ where: { id } })
                 : f.ref === 'store' ? await this.prisma.store.count({ where: { id } })
                   : f.ref === 'item' ? await this.prisma.item.count({ where: { id } })
@@ -293,12 +294,12 @@ class MasterdataAdminController {
   /** 导出用:ref 字段的 id 换成「编码 名称」 */
   private async refTexts(fields: FieldDef[], rows: Record<string, unknown>[]) {
     const out = new Map<string, string>();
-    for (const kind of ['project', 'partner', 'fixedAsset', 'dept', 'warehouse', 'store', 'item', 'user', 'vehicle'] as const) {
+    for (const kind of ['project', 'partner', 'fixedAsset', 'dept', 'company', 'warehouse', 'store', 'item', 'user', 'vehicle'] as const) {
       const ids = [...new Set(rows.flatMap((r) => fields.filter((f) => f.ref === kind).map((f) => r[f.key]).filter((v): v is string => typeof v === 'string' && !!v)))];
       if (!ids.length) continue;
       const list = kind === 'project' ? await this.prisma.project.findMany({ where: { id: { in: ids } }, select: { id: true, code: true, nameZh: true } })
         : kind === 'partner' ? await this.prisma.partner.findMany({ where: { id: { in: ids } }, select: { id: true, code: true, nameZh: true } })
-          : kind === 'dept' ? await this.prisma.org.findMany({ where: { id: { in: ids } }, select: { id: true, code: true, nameZh: true } })
+          : kind === 'dept' || kind === 'company' ? await this.prisma.org.findMany({ where: { id: { in: ids } }, select: { id: true, code: true, nameZh: true } })
             : kind === 'warehouse' ? await this.prisma.warehouse.findMany({ where: { id: { in: ids } }, select: { id: true, code: true, nameZh: true } })
               : kind === 'store' ? await this.prisma.store.findMany({ where: { id: { in: ids } }, select: { id: true, code: true, nameZh: true } })
                 : kind === 'item' ? await this.prisma.item.findMany({ where: { id: { in: ids } }, select: { id: true, code: true, nameZh: true } })

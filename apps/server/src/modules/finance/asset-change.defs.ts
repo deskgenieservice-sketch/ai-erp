@@ -10,6 +10,7 @@
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { BizException } from '../../common/http';
+import { companyOfOrg, differentCompanies } from '../../core/books';
 import { DocDef, DocRecord } from '../docengine/doc-def';
 import { accumTo, addMonths, costAt, impairmentTo, monthsDoneTo, netAt, withChanges } from './assets';
 
@@ -101,6 +102,8 @@ export const assetChange: DocDef = {
     if (a.status !== 'approved') throw new BizException('asset.notInService');
     const E = String(d.effectivePeriod);
     if (a.disposalDate) throw new BizException('asset.disposed');
+    // 资产是公司(法人)的,跨公司调拨要按处置 + 对方入账办理(两边本位币 / 帐套可能都不同)
+    if (d.toDeptId && d.toDeptId !== a.deptId && differentCompanies(await companyOfOrg(db, a.deptId), await companyOfOrg(db, String(d.toDeptId)))) throw new BizException('asset.crossCompany');
     const lastDep = await lastDepPeriod(db);
     if (lastDep && E <= lastDep) throw new BizException('asset.effectiveTooEarly', 400, { last: lastDep });
     const lastChange = a.changes[a.changes.length - 1];

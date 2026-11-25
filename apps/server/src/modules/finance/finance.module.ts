@@ -29,6 +29,7 @@ import { CashierController } from './cashier.controller';
 import { CashierService } from './cashier.service';
 import { GlController } from './gl.controller';
 import { GlService } from './gl.service';
+import { ReconcileService } from './reconcile.service';
 import { StatementsService } from './statements.service';
 import { VoucherService } from './voucher.service';
 
@@ -292,6 +293,13 @@ class FinanceController {
     return new StreamableFile(buf);
   }
 
+  /** 凭证生成失败清单(当前公司) */
+  @Get('vouchers/failures')
+  @RequirePerm('finance:voucher:view')
+  failures() {
+    return this.vouchers.failures();
+  }
+
   @Get('vouchers/:id')
   @RequirePerm('finance:voucher:view')
   async detail(@Param('id') id: string) {
@@ -406,6 +414,13 @@ class FinanceController {
     return this.vouchers.backfill(u);
   }
 
+  /** 重试生成:ids 为空 = 全部 */
+  @Post('vouchers/failures/retry')
+  @RequirePerm('finance:voucher:manage')
+  retryFailures(@CurrentUser() u: AuthUser, @Body(new ZodPipe(z.object({ ids: z.array(z.string().min(1).max(40)).max(500).optional() }))) dto: { ids?: string[] }) {
+    return this.vouchers.retryFailures(u, dto.ids);
+  }
+
   // ---------------- 科目余额表 ----------------
 
   @Get('trial-balance')
@@ -470,7 +485,7 @@ class FinanceController {
   }
 }
 
-@Module({ controllers: [FinanceController, GlController, CashierController, ArapController, AssetController, TaxController], providers: [VoucherService, FxFetchService, GlService, StatementsService, CashierService, ArapService, AssetService, TaxService], exports: [VoucherService, FxFetchService] })
+@Module({ controllers: [FinanceController, GlController, CashierController, ArapController, AssetController, TaxController], providers: [VoucherService, FxFetchService, ReconcileService, GlService, StatementsService, CashierService, ArapService, AssetService, TaxService], exports: [VoucherService, FxFetchService] })
 export class FinanceModule implements OnModuleInit {
   private readonly logger = new Logger('Finance');
 

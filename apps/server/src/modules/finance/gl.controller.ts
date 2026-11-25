@@ -7,6 +7,7 @@ import { ZodPipe } from '../../common/http';
 import { GlService, manualSchema, openingSchema } from './gl.service';
 import { CF_ITEMS } from './cash-flow';
 import { StatementsService } from './statements.service';
+import { ReconcileService } from './reconcile.service';
 
 const period = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
 const flag = z.enum(['1', '0']).default('0').transform((v) => v === '1');
@@ -20,7 +21,7 @@ const statementQuery = bookPeriod.extend({ standard: z.enum(['cas', 'ifrs']).def
 
 @Controller('finance')
 export class GlController {
-  constructor(private readonly gl: GlService, private readonly statements: StatementsService) {}
+  constructor(private readonly gl: GlService, private readonly statements: StatementsService, private readonly reconcile: ReconcileService) {}
 
   // ---- 手工凭证 ----
   @Post('vouchers/manual')
@@ -91,8 +92,27 @@ export class GlController {
 
   @Post('close')
   @RequirePerm('finance:voucher:manage')
-  close(@CurrentUser() u: AuthUser, @Body(new ZodPipe(bookPeriod)) dto: z.infer<typeof bookPeriod>) {
-    return this.gl.close(u, dto.bookId, dto.period);
+  close(@CurrentUser() u: AuthUser, @Body(new ZodPipe(bookPeriod.extend({ forceReason: z.string().trim().max(300).optional() }))) dto: z.infer<typeof bookPeriod> & { forceReason?: string }) {
+    return this.gl.close(u, dto.bookId, dto.period, dto.forceReason ? { reason: dto.forceReason } : undefined);
+  }
+
+  // ---- 账实核对 ----
+  @Get('reconcile/missing')
+  @RequirePerm('finance:voucher:view')
+  reconcileMissing(@Query(new ZodPipe(bookPeriod)) q: z.infer<typeof bookPeriod>) {
+    return this.reconcile.missing(q.bookId, q.period);
+  }
+
+  @Get('reconcile/orphans')
+  @RequirePerm('finance:voucher:view')
+  reconcileOrphans(@Query(new ZodPipe(bookPeriod)) q: z.infer<typeof bookPeriod>) {
+    return this.reconcile.orphans(q.bookId, q.period);
+  }
+
+  @Get('reconcile/subledgers')
+  @RequirePerm('finance:voucher:view')
+  reconcileSubledgers(@Query(new ZodPipe(bookPeriod)) q: z.infer<typeof bookPeriod>) {
+    return this.reconcile.subledgers(q.bookId, q.period);
   }
 
   @Post('close/reopen')

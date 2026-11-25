@@ -22,7 +22,7 @@ interface FieldDef {
   /** 下拉选项从主数据动态取(如按类别过滤的税码) */
   optionsFrom?: { source: 'tax-codes'; kind: string };
   /** type = 'ref':引用项目 / 往来单位 / 币种(存代码)/ 固定资产卡片;refFilter.kind 只列该类型的往来单位 */
-  ref?: 'project' | 'partner' | 'currency' | 'fixedAsset' | 'dept' | 'warehouse' | 'store' | 'item' | 'user' | 'vehicle';
+  ref?: 'project' | 'partner' | 'currency' | 'fixedAsset' | 'dept' | 'company' | 'warehouse' | 'store' | 'item' | 'user' | 'vehicle';
   refFilter?: { kind: string };
 }
 interface EntityMeta {
@@ -225,6 +225,7 @@ export default function MasterDataPage() {
     if (f.ref === 'partner') return (md?.partners ?? []).filter((x) => !f.refFilter?.kind || x.kinds.includes(f.refFilter.kind)).map((x) => ({ value: x.id, label: label(x) }));
     if (f.ref === 'currency') return (md?.currencies ?? []).map((x) => ({ value: x.code, label: `${x.code}-${pickName(x)}` }));
     if (f.ref === 'dept') return (md?.orgs ?? []).filter((x) => x.type === 'dept').map((x) => ({ value: x.id, label: pickName(x) }));
+    if (f.ref === 'company') return (md?.orgs ?? []).filter((x) => x.type === 'company').map((x) => ({ value: x.id, label: pickName(x) }));
     if (f.ref === 'warehouse') return (md?.warehouses ?? []).map((x) => ({ value: x.id, label: label(x) }));
     if (f.ref === 'store') return (md?.stores ?? []).map((x) => ({ value: x.id, label: label(x) }));
     if (f.ref === 'item') return (md?.items ?? []).map((x) => ({ value: x.id, label: `${label(x)}${x.spec ? ` / ${x.spec}` : ''}` }));

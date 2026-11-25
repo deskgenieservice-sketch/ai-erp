@@ -14,7 +14,7 @@ const MEAL_TYPES = [
 export type FieldType = 'text' | 'textarea' | 'number' | 'boolean' | 'select' | 'multiselect' | 'date' | 'ref';
 
 /** ref 字段可引用的主数据:项目 / 往来单位 / 币种(存币种代码)/ 固定资产卡片;其余 id 存库,保存时校验存在 */
-export type RefKind = 'project' | 'partner' | 'currency' | 'fixedAsset' | 'dept' | 'warehouse' | 'store' | 'item' | 'user' | 'vehicle';
+export type RefKind = 'project' | 'partner' | 'currency' | 'fixedAsset' | 'dept' | 'company' | 'warehouse' | 'store' | 'item' | 'user' | 'vehicle';
 
 export interface FieldDef {
   key: string;
@@ -249,8 +249,9 @@ export const ENTITIES: EntityDef[] = [
       { key: 'nameZh', type: 'text', labelZh: '中文名称', labelEn: 'Name (ZH)', required: true, list: true, translateTo: 'nameEn' },
       { key: 'nameEn', type: 'text', labelZh: '英文名称', labelEn: 'Name (EN)', required: true, list: true },
       { key: 'location', type: 'text', labelZh: '地址', labelEn: 'Location', list: true },
+      { key: 'companyId', type: 'ref', ref: 'company', labelZh: '所属公司(不同公司的仓库不能直接调拨)', labelEn: 'Company', list: true, width: 180 },
     ],
-    schema: z.object({ code: codeField, nameZh: str(60).min(1), nameEn: str(120).min(1), location: opt(200) }),
+    schema: z.object({ code: codeField, nameZh: str(60).min(1), nameEn: str(120).min(1), location: opt(200), companyId: optId }),
   },
   {
     key: 'account', model: 'account', idField: 'id', nameZh: '会计科目', nameEn: 'Chart of Accounts', managePerm: 'finance:settings',

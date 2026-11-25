@@ -18,6 +18,8 @@ import { rateOn } from '../../core/fx';
 import { bookCurrency, bookFiscalStart, fiscalYearStart } from '../../core/books';
 import type { Db, DraftLine } from './posting';
 import { VoucherService } from './voucher.service';
+import { ReconcileService } from './reconcile.service';
+import { revaluationRows } from './fx-revaluation';
 
 const ZERO = new Prisma.Decimal(0);
 const D = (v: unknown) => new Prisma.Decimal(String(v ?? 0));
@@ -79,7 +81,7 @@ const periodEnd = (p: string) => {
 
 @Injectable()
 export class GlService {
-  constructor(private readonly prisma: PrismaService, private readonly vouchers: VoucherService, private readonly audit: AuditService) {}
+  constructor(private readonly prisma: PrismaService, private readonly vouchers: VoucherService, private readonly audit: AuditService, private readonly reconcile: ReconcileService) {}
 
   // ---------------- 公共 ----------------
 
@@ -421,11 +423,25 @@ export class GlService {
     });
     const plOpen = plRest.some((r) => !D(r._sum.debit).equals(D(r._sum.credit)));
     const expected = book.closedPeriod ? nextPeriod(book.closedPeriod) : book.startPeriod;
+    const closed = !!book.closedPeriod && p <= book.closedPeriod;
+    // 账实核对(已结账期间不再算,省时间)
+    const reconcile = closed ? null : await this.reconcile.summary(bookId, p);
+    // 有外币余额需要调汇却还没做调汇凭证:提醒(调汇不是必做,没有外币业务的帐套不需要)
+    let fxNeeded: boolean | 'rateMissing' = false;
+    if (!closed && !fx) {
+      try {
+        fxNeeded = (await revaluationRows(this.prisma, bookId, p)).some((r) => r.diff.abs().gte(0.01));
+      } catch {
+        fxNeeded = 'rateMissing';
+      }
+    }
     return {
       book: { id: book.id, code: book.code, startPeriod: book.startPeriod, closedPeriod: book.closedPeriod },
-      period: p, expectedPeriod: expected, closed: !!book.closedPeriod && p <= book.closedPeriod,
+      period: p, expectedPeriod: expected, closed,
       pendingVouchers: pending, plBalanceOpen: plOpen, plNet: Number(pl._sum.credit ?? 0) - Number(pl._sum.debit ?? 0),
-      plClosing, fxRevaluation: fx,
+      plClosing, fxRevaluation: fx, fxNeeded, reconcile,
+      /** 阻断结账的账实问题:凭证生成失败、批了却没凭证的单据 */
+      blockers: reconcile ? (reconcile.failures + reconcile.missing) : 0,
     };
   }
 
@@ -441,15 +457,23 @@ export class GlService {
     return { ids };
   }
 
-  /** 结账:按顺序逐月结;本期没有待审核凭证、损益已结平 */
-  async close(user: AuthUser, bookId: string, p: string) {
+  /**
+   * 结账:按顺序逐月结;本期没有待审核凭证、损益已结平;凭证生成失败 / 批了没凭证的单据要先处理。
+   * 账实问题确实无法当期处理时,可填写理由强制结账(force + reason),记审计日志。
+   */
+  async close(user: AuthUser, bookId: string, p: string, force?: { reason: string }) {
     const st = await this.closeStatus(bookId, p);
     if (p !== st.expectedPeriod) throw new BizException('finance.closeOrder', 400, { period: st.expectedPeriod });
     if (st.pendingVouchers) throw new BizException('finance.closePending', 400, { n: st.pendingVouchers });
     if (st.plBalanceOpen) throw new BizException('finance.closePl');
     if (st.plClosing && st.plClosing.status === 'pending') throw new BizException('finance.closePending', 400, { n: 1 });
+    if (st.blockers && !force?.reason?.trim()) {
+      throw new BizException('finance.closeReconcile', 400, { failures: st.reconcile?.failures ?? 0, missing: st.reconcile?.missing ?? 0 });
+    }
     await this.prisma.accountBook.update({ where: { id: bookId }, data: { closedPeriod: p } });
-    await this.audit.log(user.id, 'finance.period.close', `book:${bookId}`, { period: p });
+    await this.audit.log(user.id, 'finance.period.close', `book:${bookId}`, {
+      period: p, ...(st.blockers ? { forced: true, reason: force?.reason, reconcile: st.reconcile } : {}),
+    });
     return { closedPeriod: p };
   }
 

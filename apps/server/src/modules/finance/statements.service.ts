@@ -151,6 +151,14 @@ const IFRS_IS: Item[] = [
 
 const matches = (code: string, prefixes: string[]) => prefixes.some((p) => code === p || code.startsWith(`${p}.`));
 /** 科目是否归入该报表项目(命中取数前缀且不在排除前缀内) */
+/**
+ * 往来按方向重分类(资产负债表):按往来单位 / 员工明细判断余额方向,反方向的余额列到对方报表项目
+ *   应收账款贷方余额 → 预收款项;预收款项借方余额 → 应收账款;预付账款贷方余额 → 应付账款;应付账款借方余额 → 预付款项;
+ *   其他应收款贷方余额 → 其他应付款;其他应付款借方余额 → 其他应收款。
+ * [借方科目前缀, 贷方科目前缀]
+ */
+const RECLASS_PAIRS: [string, string][] = [['1122', '2203'], ['1123', '2202'], ['1221', '2241']];
+
 const hit = (code: string, it: Item) => matches(code, it.accounts ?? []) && !(it.exclude && matches(code, it.exclude));
 const r2 = (v: number) => Math.round(v * 100) / 100;
 /** 期间最后一天 YYYY-MM-DD */
@@ -189,6 +197,38 @@ export class StatementsService {
       _sum: { debit: true, credit: true },
     });
     return new Map(rows.map((r) => [r.accountCode, Number(r._sum.debit ?? 0) - Number(r._sum.credit ?? 0)]));
+  }
+
+  /**
+   * 往来重分类后的余额:在 bal(科目 借 − 贷)基础上,把各往来对象反方向的余额从原科目移到对方科目前缀。
+   * 只处理带往来单位 / 员工辅助核算的分录;没有辅助核算的余额不动。
+   */
+  private async reclassified(bookIds: string[], period: Prisma.StringFilter, bal: Map<string, number>) {
+    const prefixes = RECLASS_PAIRS.flat();
+    const rows = await this.prisma.voucherLine.groupBy({
+      by: ['accountCode', 'partnerId', 'employeeId'],
+      where: {
+        voucher: { bookId: { in: bookIds }, status: { in: POSTED }, period },
+        OR: prefixes.map((c) => ({ accountCode: { startsWith: c } })),
+        AND: [{ OR: [{ partnerId: { not: null } }, { employeeId: { not: null } }] }],
+      },
+      _sum: { debit: true, credit: true },
+    });
+    const out = new Map(bal);
+    const add = (code: string, v: number) => out.set(code, (out.get(code) ?? 0) + v);
+    for (const r of rows) {
+      const b = Number(r._sum.debit ?? 0) - Number(r._sum.credit ?? 0);
+      if (Math.abs(b) < 0.005) continue;
+      const pair = RECLASS_PAIRS.find(([dr, cr]) => matches(r.accountCode, [dr]) || matches(r.accountCode, [cr]));
+      if (!pair) continue;
+      const debitSide = matches(r.accountCode, [pair[0]]);
+      // 借方科目出现贷方余额 / 贷方科目出现借方余额 → 移到对方
+      if ((debitSide && b < 0) || (!debitSide && b > 0)) {
+        add(r.accountCode, -b);
+        add(debitSide ? pair[1] : pair[0], b);
+      }
+    }
+    return out;
   }
 
   /** 按模板计算一列 */
@@ -282,7 +322,7 @@ export class StatementsService {
    */
   private async translatedBs(bookIds: string[], tr: Translation, upTo: string) {
     const rate = tr.monthly[upTo];
-    const local = await this.balances(bookIds, { lte: upTo });
+    const local = await this.reclassified(bookIds, { lte: upTo }, await this.balances(bookIds, { lte: upTo }));
     const scaled = new Map([...local].map(([c, b]) => [c, b / rate] as [string, number]));
     const histo = (prefixes: string[]) => tr.lines.reduce((s, l) => (l.period <= upTo && !tr.plCodes.has(l.code) && matches(l.code, prefixes) ? s + l.net / (tr.dated.get(l.date) ?? rate) : s), 0);
     const openPl = [...this.plBalance(tr, '0000-00', upTo).values()].reduce((s, v) => s - v, 0);
@@ -303,7 +343,9 @@ export class StatementsService {
     const ifrs = standard === 'ifrs';
     const [assets, liab] = ifrs ? [IFRS_ASSETS, IFRS_LIAB] : [BS_ASSETS, BS_LIAB];
     const [tA, tL] = ifrs ? ['F_A99', 'F_E99'] : ['A99', 'E99'];
-    const [end, begin, pl, tr] = await Promise.all([this.balances(bookIds, { lte: p }), this.balances(bookIds, { lt: yearStart }), this.plAccounts(), this.translation(bookId, bookIds, standard, presentCurrency, p)]);
+    const [rawEnd, rawBegin, pl, tr] = await Promise.all([this.balances(bookIds, { lte: p }), this.balances(bookIds, { lt: yearStart }), this.plAccounts(), this.translation(bookId, bookIds, standard, presentCurrency, p)]);
+    // 往来按方向重分类(只影响列报,不改账)
+    const [end, begin] = await Promise.all([this.reclassified(bookIds, { lte: p }, rawEnd), this.reclassified(bookIds, { lt: yearStart }, rawBegin)]);
     const openPl = (b: Map<string, number>) => [...b].filter(([c]) => pl.includes(c)).reduce((s, [, v]) => s - v, 0);
     const items = [...assets, ...liab];
     const cEnd = this.compute(items, end, openPl(end));

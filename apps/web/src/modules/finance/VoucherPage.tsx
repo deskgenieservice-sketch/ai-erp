@@ -7,7 +7,7 @@ import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 import { CatalogPicker } from '../../components/CatalogPicker';
 import { accountItems, partnerItems, projectItems } from '../../utils/catalog';
 import { api, ApiError, download } from '../../api/client';
@@ -17,6 +17,7 @@ import { refLabel, useMasterdata, userLabel } from '../../utils/masterdata';
 import { useApi } from '../../utils/useApi';
 import { BookRow as GlBook } from './glShared';
 import { ManualVoucherDrawer } from './ManualVoucherDrawer';
+import { FailureBanner } from './ReconcilePanel';
 
 type Status = 'pending' | 'approved' | 'pushed' | 'failed' | 'void';
 interface BookRow extends Named { id: string; code: string; type: 'company' | 'project' }
@@ -55,8 +56,10 @@ export default function VoucherPage() {
   const md = useMasterdata();
   const canManage = can('finance:voucher:manage');
 
-  const [keyword, setKeyword] = useState('');
-  const [query, setQuery] = useState({ page: 1, pageSize: 20, bookId: '', status: '', period: '', keyword: '', sourceType: '' });
+  // 支持从账实核对等处带凭证号跳转过来(?keyword=)
+  const [params] = useSearchParams();
+  const [keyword, setKeyword] = useState(params.get('keyword') ?? '');
+  const [query, setQuery] = useState({ page: 1, pageSize: 20, bookId: '', status: '', period: '', keyword: params.get('keyword') ?? '', sourceType: '' });
   const [selected, setSelected] = useState<VoucherRow[]>([]);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [edits, setEdits] = useState<Record<string, LinePatch>>({});
@@ -134,8 +137,9 @@ export default function VoucherPage() {
   const backfill = async () => {
     setBusy(true);
     try {
-      const r = await api<{ created: number; errors: { docType: string; docId: string; message: string }[] }>('/finance/vouchers/backfill', { method: 'POST' });
+      const r = await api<{ created: number; errors: { docType: string; docId: string; message: string }[]; unsupported?: string[] }>('/finance/vouchers/backfill', { method: 'POST' });
       message.success(t('vch.backfillDone', { n: r.created }));
+      if (r.unsupported?.length) message.warning(t('rec.unsupported', { list: r.unsupported.map((x) => t(`doctype.${x}`, { defaultValue: x })).join('、') }));
       if (r.errors.length) {
         modal.warning({
           title: t('vch.backfillErrors', { n: r.errors.length }), width: 560,
@@ -336,6 +340,7 @@ export default function VoucherPage() {
 
   return (
     <Card size="small" title={t('vch.title')}>
+      <FailureBanner canManage={canManage} onChanged={() => void refresh()} />
       <Tabs
         activeKey={query.status || 'all'} items={tabItems}
         onChange={(k) => { setQuery({ ...query, status: k === 'all' ? '' : k, page: 1 }); setSelected([]); }}

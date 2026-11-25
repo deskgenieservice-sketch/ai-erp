@@ -14,6 +14,7 @@ import { Prisma } from '@prisma/client';
 import ExcelJS from 'exceljs';
 import { AuthUser } from '../../common/auth';
 import { BizException } from '../../common/http';
+import { t } from '../../common/i18n';
 import { PrismaService } from '../../common/prisma';
 import { generateCode } from '../../core/code-rules';
 import { AuditService } from '../../core/core.module';
@@ -131,9 +132,36 @@ export class VoucherService {
   async generate(docType: string, docId: string): Promise<string[]> {
     const settings = await this.settings();
     const rule = POSTING_RULES[docType];
-    if (!rule || (!settings.enabledDocTypes.includes(docType) && !MANUAL_RULES.has(docType))) return [];
+    if (!rule || (!settings.enabledDocTypes.includes(docType) && !MANUAL_RULES.has(docType))) {
+      // 规则已停用:之前的失败记录不再有意义
+      await this.prisma.voucherFailure.deleteMany({ where: { docType, docId } });
+      return [];
+    }
 
     const created: string[] = [];
+    try {
+      await this.generateIn(docType, docId, settings, rule, created);
+    } catch (e) {
+      // 单据类凭证生成失败落表(按帐套发起的折旧 / 结转等由操作人当场看到错误,不落表)
+      if (!MANUAL_RULES.has(docType)) await this.recordFailure(docType, docId, e);
+      throw e;
+    }
+    if (!MANUAL_RULES.has(docType)) await this.prisma.voucherFailure.deleteMany({ where: { docType, docId } });
+
+    if (settings.autoApprove) {
+      for (const id of created) {
+        try {
+          await this.approve(id, null);
+          if (settings.autoPush) await this.push([id], null);
+        } catch (e) {
+          this.logger.warn(`auto approve/push ${id} failed: ${e}`);
+        }
+      }
+    }
+    return created;
+  }
+
+  private async generateIn(docType: string, docId: string, settings: FinanceSettings, rule: (typeof POSTING_RULES)[string], created: string[]) {
     await this.prisma.$transaction(async (tx) => {
       // 同一单据的生成串行执行(审批回调与补生成可能并发),保证幂等
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`voucher:${docType}:${docId}`}))`;
@@ -176,18 +204,56 @@ export class VoucherService {
         created.push(v.id);
       }
     });
+  }
 
-    if (settings.autoApprove) {
-      for (const id of created) {
-        try {
-          await this.approve(id, null);
-          if (settings.autoPush) await this.push([id], null);
-        } catch (e) {
-          this.logger.warn(`auto approve/push ${id} failed: ${e}`);
-        }
+  // ---------------- 生成失败记录 / 重试 ----------------
+
+  /** 记一条生成失败(同一单据只留一条,累计次数);记录本身失败只写日志,不掩盖原错误 */
+  private async recordFailure(docType: string, docId: string, e: unknown) {
+    try {
+      const message = e instanceof BizException ? e.key : String(e instanceof Error ? e.message : e).slice(0, 480);
+      const params = e instanceof BizException && e.params ? (e.params as Prisma.InputJsonValue) : Prisma.JsonNull;
+      const dt = this.registry.docType(docType);
+      const [companyId, idx] = await Promise.all([
+        dt?.companyOf?.(this.prisma, docId).catch(() => null) ?? null,
+        dt?.indexDoc?.(docId).catch(() => null) ?? null,
+      ]);
+      await this.prisma.voucherFailure.upsert({
+        where: { docType_docId: { docType, docId } },
+        create: { docType, docId, docNo: idx?.docNo ?? null, companyId: companyId ?? null, message, params },
+        update: { message, params, attempts: { increment: 1 }, lastAt: new Date(), ...(idx?.docNo ? { docNo: idx.docNo } : {}) },
+      });
+    } catch (err) {
+      this.logger.error(`record voucher failure ${docType}:${docId} failed: ${err}`);
+    }
+  }
+
+  /** 生成失败清单(当前公司;集团视图看全部) */
+  async failures() {
+    const scope = companyBookWhere().companyId?.in;
+    const where: Prisma.VoucherFailureWhereInput = scope ? { OR: [{ companyId: { in: scope } }, { companyId: null }] } : {};
+    const rows = await this.prisma.voucherFailure.findMany({ where, orderBy: { lastAt: 'desc' }, take: 500 });
+    // 错误键按服务端词条译好(中英各一),前端直接显示
+    const text = (r: (typeof rows)[number], lang: 'zh-CN' | 'en-US') => t(r.message, lang, (r.params ?? undefined) as Record<string, unknown> | undefined);
+    return rows.map((r) => ({ ...r, route: this.registry.docType(r.docType)?.route(r.docId) ?? null, textZh: text(r, 'zh-CN'), textEn: text(r, 'en-US') }));
+  }
+
+  /** 重试:ids 为空 = 重试全部(当前公司) */
+  async retryFailures(user: AuthUser, ids?: string[]) {
+    const list = ids?.length ? await this.prisma.voucherFailure.findMany({ where: { id: { in: ids } } }) : await this.failures();
+    let ok = 0;
+    const errors: { docType: string; docId: string; message: string }[] = [];
+    for (const f of list) {
+      try {
+        // 来源单据已不是审批通过状态(被删除 / 退回)时生成规则返回空,失败记录随之清除
+        await this.generate(f.docType, f.docId);
+        ok++;
+      } catch (e) {
+        errors.push({ docType: f.docType, docId: f.docId, message: e instanceof BizException ? e.key : String(e) });
       }
     }
-    return created;
+    await this.audit.log(user.id, 'finance.voucher.retry', 'finance:voucher', { ok, errors: errors.length });
+    return { ok, errors: errors.slice(0, 50) };
   }
 
   // ---------------- 审核 / 修改 / 作废 ----------------
@@ -314,10 +380,9 @@ export class VoucherService {
     return { id: created.id, voucherNo: created.voucherNo };
   }
 
-  /** 补生成:为已审批但还没有凭证的单据生成(上线前的历史单据、规则启用后的补录) */
-  async backfill(user: AuthUser) {
-    const settings = await this.settings();
-    const sources: Record<string, () => Promise<{ id: string }[]>> = {
+  /** 各类记账单据「审批通过」的单据 id(补生成、单据—凭证对账共用) */
+  approvedSources(): Record<string, () => Promise<{ id: string }[]>> {
+    return {
       expense_claim: () => this.prisma.expenseClaim.findMany({ where: { status: 'approved' }, select: { id: true } }),
       travel_claim: () => this.prisma.travelClaim.findMany({ where: { status: 'approved' }, select: { id: true } }),
       loan_bill: () => this.prisma.loanBill.findMany({ where: { status: 'approved' }, select: { id: true } }),
@@ -355,22 +420,76 @@ export class VoucherService {
       payment_request: () => this.prisma.paymentRequest.findMany({ where: { status: 'approved' }, select: { id: true } }),
       deposit_payment: () => this.prisma.depositPayment.findMany({ where: { status: 'approved' }, select: { id: true } }),
       payroll: () => this.prisma.payroll.findMany({ where: { status: 'approved' }, select: { id: true } }),
+      fixed_asset: () => this.prisma.fixedAsset.findMany({ where: { status: 'approved' }, select: { id: true } }),
       asset_change: () => this.prisma.assetChange.findMany({ where: { status: 'approved' }, select: { id: true } }),
     };
+  }
+
+  /**
+   * 单据是否已到记账时点:单据定义了 postOn(如付款类 = 出纳付款)且本单流程确实配了该经办节点时,要到达该里程碑才记账;
+   * 否则审批通过即记账(与审批回调里的判断一致)
+   */
+  async dueForPosting(docType: string, docId: string) {
+    const dt = this.registry.docType(docType);
+    if (!dt?.postOn || dt.postOn === 'approved') return true;
+    if (!(await dt.flowIncludes?.(docId, dt.postOn))) return true;
+    const last = await this.prisma.docEvent.findFirst({ where: { docType, docId, event: { in: [dt.postOn, 'voided'] } }, orderBy: { at: 'desc' } });
+    return last?.event === dt.postOn;
+  }
+
+  /**
+   * 已到记账时点却没有有效凭证的单据(只看已启用的单据类凭证规则)。
+   * 「有凭证」= 有任何未作废的凭证(含已红冲的一对:红冲后是否重新生成由会计决定);只有作废凭证的单据算缺凭证。
+   */
+  async missingVoucherDocs(): Promise<{ docType: string; docId: string }[]> {
+    const settings = await this.settings();
+    const sources = this.approvedSources();
+    const out: { docType: string; docId: string }[] = [];
+    for (const docType of settings.enabledDocTypes) {
+      const ids = ((await sources[docType]?.()) ?? []).map((r) => r.id);
+      if (!ids.length) continue;
+      const has = new Set((await this.prisma.voucher.findMany({ where: { sourceType: docType, sourceId: { in: ids }, status: { not: 'void' } }, select: { sourceId: true }, distinct: ['sourceId'] })).map((v) => v.sourceId));
+      for (const id of ids) if (!has.has(id) && (await this.dueForPosting(docType, id)) && (await this.wouldPost(docType, id, settings))) out.push({ docType, docId: id });
+    }
+    return out;
+  }
+
+  /** 试算规则:会产生非零分录才算「应有凭证」(如盘点无差异、金额为 0 的单据本来就不出凭证);规则报错视为应有(会落到失败清单) */
+  private async wouldPost(docType: string, docId: string, settings: FinanceSettings) {
+    const rule = POSTING_RULES[docType];
+    if (!rule) return false;
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const companyId = (await this.registry.docType(docType)?.companyOf?.(tx, docId)) ?? null;
+        const draft = await rule(new PostingContext(tx, settings, await companyCurrency(tx, companyId)), docId);
+        return !!draft && draft.groups.some((g) => g.lines.some((l) => !l.debit.isZero() || !l.credit.isZero()));
+      });
+    } catch {
+      return true;
+    }
+  }
+
+  /** 已启用但补生成 / 对账取不到单据清单的规则(新增单据类型忘了登记时在这里暴露,不再静默跳过) */
+  async unsupportedDocTypes() {
+    const settings = await this.settings();
+    const sources = this.approvedSources();
+    return settings.enabledDocTypes.filter((t) => !sources[t] && !MANUAL_RULES.has(t));
+  }
+
+  /** 补生成:为已到记账时点但还没有有效凭证的单据生成(上线前的历史单据、规则启用后的补录、凭证被作废的单据) */
+  async backfill(user: AuthUser) {
     let created = 0;
     const errors: { docType: string; docId: string; message: string }[] = [];
-    for (const docType of settings.enabledDocTypes) {
-      for (const { id } of (await sources[docType]?.()) ?? []) {
-        if (await this.prisma.voucher.count({ where: { sourceType: docType, sourceId: id } })) continue;
-        try {
-          created += (await this.generate(docType, id)).length;
-        } catch (e) {
-          errors.push({ docType, docId: id, message: e instanceof BizException ? e.key : String(e) });
-        }
+    for (const { docType, docId } of await this.missingVoucherDocs()) {
+      try {
+        created += (await this.generate(docType, docId)).length;
+      } catch (e) {
+        errors.push({ docType, docId, message: e instanceof BizException ? e.key : String(e) });
       }
     }
-    await this.audit.log(user.id, 'finance.voucher.backfill', 'finance:voucher', { created, errors: errors.length });
-    return { created, errors: errors.slice(0, 50) };
+    const unsupported = await this.unsupportedDocTypes();
+    await this.audit.log(user.id, 'finance.voucher.backfill', 'finance:voucher', { created, errors: errors.length, unsupported });
+    return { created, errors: errors.slice(0, 50), unsupported };
   }
 
   // ---------------- 推送 ----------------
