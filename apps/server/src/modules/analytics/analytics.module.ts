@@ -12,6 +12,8 @@ import { ZodPipe } from '../../common/http';
 import { PrismaService } from '../../common/prisma';
 import { DataScopeService } from '../../core/datascope';
 import { rateOn } from '../../core/fx';
+import { companyCurrency } from '../../core/books';
+import { currentCompanyId } from '../../core/request-context';
 import { Registry } from '../../core/registry';
 import { LlmService, setAiTag } from '../ai/llm.service';
 import { bizToday } from '../../core/biz-date';
@@ -107,8 +109,8 @@ export class AnalyticsService {
    * 每笔未实现汇兑损益 = 敞口 ×(最新汇率 − 单据汇率),应收为正向、应付取反;只是估算,不入账
    */
   async fxExposure(user: AuthUser) {
-    const base = await this.prisma.currency.findFirst({ where: { isBase: true }, select: { code: true } });
-    const baseCode = base?.code ?? 'CNY';
+    // ponytail: 集团视图(多公司汇总)下各公司本位币可能不同,这里只按当前公司本位币口径统计,混币敞口没有折算;要做时按公司分组再按 reportCurrency 汇总
+    const baseCode = await companyCurrency(this.prisma, currentCompanyId());
     const today = bizToday();
     const scoped = async (docType: string) => ({
       status: 'approved',
@@ -135,7 +137,7 @@ export class AnalyticsService {
 
     const latest = new Map<string, number>();
     for (const c of new Set(raws.map((r) => r.currency))) {
-      const fx = await rateOn(this.prisma, c, today);
+      const fx = await rateOn(this.prisma, c, today, baseCode);
       if (fx) latest.set(c, num(fx.rate));
     }
     const r2 = (n: number) => Math.round(n * 100) / 100;

@@ -15,6 +15,8 @@
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { BizException } from '../../common/http';
+import { companyCurrency, deptCurrency } from '../../core/books';
+import { currentCompanyId } from '../../core/request-context';
 import { lockRow } from '../../core/row-lock';
 import { DocDef, DocRecord, ReviewFact, SectionMeta } from '../docengine/doc-def';
 import { assertProjectActive } from '../engineering/contract-code';
@@ -39,10 +41,10 @@ async function itemName(db: Prisma.TransactionClient, id: string) {
   return (await db.item.findUnique({ where: { id }, select: { nameZh: true } }))?.nameZh ?? id;
 }
 
-/** 生产单据一律记本位币(成本按移动加权平均是本位币) */
+/** 生产单据一律记本位币(成本按移动加权平均是本位币;本位币 = 单据所属公司的本位币) */
 async function assertBaseCurrency(db: Prisma.TransactionClient, d: DocRecord) {
-  const base = await db.currency.findFirst({ where: { isBase: true } });
-  if (base && d.currency !== base.code) throw new BizException('eng.miCurrency', 400, { currency: base.code });
+  const baseCode = d.deptId ? await deptCurrency(db, String(d.deptId)) : await companyCurrency(db, currentCompanyId());
+  if (d.currency !== baseCode) throw new BizException('eng.miCurrency', 400, { currency: baseCode });
 }
 
 /** 产品当前生效的 BOM:最近审批(单据日期、单号最大)的一版 */

@@ -318,3 +318,15 @@ ponytail:单据编号全集团连续、基础资料与财务设置全集团共�
 
 上线准备与加固(11-23):生产镜像 Dockerfile + docker-compose.prod.yml(后台直接提供 apps/web/dist,WEB_DIST / HOST);`pnpm db:seed:prod` 正式初始化(无演示数据);组织人员批量导入 iam/bulk-import.ts;期初库存 trade/stock-opening.ts(StockMove docType=stock_opening);上线体检 maintenance/golive-check.ts;待办邮件 collab/notify-mail.ts(监听 notification.outbound)。并发与权限加固:审批 / 撤回先锁 WfInstance 再锁 WfTask;提交 / 修改 / 删除锁单据行(core/row-lock.ts);剩余额度校验锁来源行;里程碑事件改为审批内局部数组、提交后再发;只读单据引用与明细来源行以服务端为准;受限明细列新行不信任前端;数据范围查看需 :view 权限;流程历史、检索按公司与权限过滤;审批节点须在经办之前;附件提交后锁定。**注意**:迁移 20261123020000 建了部分唯一索引 WfInstance_one_running_per_doc(Prisma schema 无法表达),以后用 migrate diff 生成迁移时会出现 DROP INDEX 这一行,必须手动删掉。
 
+
+## 13. 多国核算底座(2026-11,P-1)
+
+- **两个币种概念分开**:折算基准币(`Currency.isBase`,日期汇率表默认报价币)≠ 记账本位币(每个帐套 `AccountBook.baseCurrency`)。集团报告币种在财务设置 `reportCurrency`(默认 USD)。
+- **帐套口径**(`core/books.ts`):本位币 / 会计准则 gaap / 财年起始月 / 税务辖区 / 主体类型(法人、分公司、常设机构、项目)/ 当地科目表 localChart;空值按 项目帐套 → 上级公司帐套 → 系统默认 继承。新建公司按注册国家(`Org.country`)带出本位币与辖区(`core/country.ts`)。已有凭证的帐套不能改本位币和财年。
+- **汇率**(`core/fx.ts`):`rateOn(db, 币种, 日期, 目标币种?)`,币对币:直接报价 → 反向报价 → 经折算基准币交叉。汇率表 `quoteCurrency` 空串 = 折算基准币(兼容旧数据)。
+- **单据与凭证**:单据 rate / baseAmount 按所属公司(表头部门向上)本位币折算;凭证按帐套本位币记账,单据类凭证若要记入本位币不同的帐套直接拒绝(`finance.bookCurrencyMismatch`)。审批流金额条件统一折成折算基准币比较。
+- **财年**:结转未分配利润在财年最后一个月;本年累计从财年起始月算。
+- **税码**:`effectiveFrom / effectiveTo` 生效区间;公司有注册国家时只能用同辖区税码。
+- **当地科目**:`AccountMap(chart, accountCode → localCode)`,一套集团科目记账,出当地报表 / 导出时转换(报表与导出在国家包阶段接入)。
+- **预留**:`User.kind`(human / ai)、`AuditLog.basis`(操作依据),为 AI 员工上岗预留。
+- 已知简化:汇率列 6 位小数(弱币对强币有效位少);集团视图分析看板跨公司混币;往来科目里混记的预付预收仍参与调汇(P0 处理);资产跨本位币公司调拨按生效期部门本位币。

@@ -14,6 +14,8 @@
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { BizException } from '../../common/http';
+import { companyCurrency, deptCurrency } from '../../core/books';
+import { currentCompanyId } from '../../core/request-context';
 import { lockRow } from '../../core/row-lock';
 import { generateCode } from '../../core/code-rules';
 import { companyOfDept } from '../../core/org';
@@ -203,7 +205,7 @@ export const projectSetup: DocDef = {
         || (await db.accountBook.findFirst({ where: { isDefault: true }, orderBy: { createdAt: 'asc' } }));
       await db.accountBook.create({
         data: {
-          code, nameZh: `${d.projectNameZh}(项目帐套)`, nameEn: `${d.projectNameEn} (Project Ledger)`, type: 'project',
+          code, nameZh: `${d.projectNameZh}(项目帐套)`, nameEn: `${d.projectNameEn} (Project Ledger)`, type: 'project', entityType: 'project', // 本位币 / 辖区留空 = 继承上级公司帐套
           projectId: project.id, parentId: parent?.id ?? null, companyId: parent?.companyId ?? companyId, startPeriod: (d.docDate as Date).toISOString().slice(0, 7),
         },
       });
@@ -685,8 +687,8 @@ export const materialIssue: DocDef = {
   title: (d) => `领料 ${d.usage ?? ''}`.trim(),
   validate: async (db, d) => {
     await assertProjectActive(db, d.projectId);
-    const base = await db.currency.findFirst({ where: { isBase: true } });
-    if (base && d.currency !== base.code) throw new BizException('eng.miCurrency', 400, { currency: base.code });
+    const baseCode = d.deptId ? await deptCurrency(db, String(d.deptId)) : await companyCurrency(db, currentCompanyId());
+    if (d.currency !== baseCode) throw new BizException('eng.miCurrency', 400, { currency: baseCode });
     await checkPlanLimit(db, d);
     await checkStock(db, d);
   },

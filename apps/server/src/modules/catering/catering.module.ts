@@ -10,6 +10,7 @@ import { rateOn } from '../../core/fx';
 import { companyOfDept } from '../../core/org';
 import { Registry } from '../../core/registry';
 import { currentCompanyId } from '../../core/request-context';
+import { companyCurrency } from '../../core/books';
 import { DocEngineService } from '../docengine/doc-engine.service';
 import { unitQtyOf } from '../manufacturing/mfg.defs';
 import { priceOf } from '../retail/retail.defs';
@@ -109,6 +110,7 @@ class CateringController {
     const itemRows = await this.prisma.item.findMany({ where: { id: { in: [...candidates, ...[...boms.values()].flatMap((b) => b.lines.map((l) => l.itemId))] } }, select: { id: true, code: true, nameZh: true, nameEn: true, uom: true, salesTaxCode: true } });
     const items = new Map(itemRows.map((i) => [i.id, i]));
     const taxRates = new Map((await this.prisma.taxCode.findMany({ select: { code: true, rate: true } })).map((t) => [t.code, t.rate]));
+    const baseCode = await companyCurrency(this.db, currentCompanyId());
     const dishes = [];
     for (const id of candidates) {
       const p = await priceOf(this.db, store.id, id, at);
@@ -126,7 +128,7 @@ class CateringController {
         parts.push({ itemId: l.itemId, qty: qty.toString(), unitCost: u?.toFixed(4) ?? null, cost: c?.toFixed(4) ?? null });
       }
       const cur = p.promo?.currency ?? p.list?.currency;
-      const fx = cur ? await rateOn(this.db, cur, at) : null;
+      const fx = cur ? await rateOn(this.db, cur, at, baseCode) : null;
       const it = items.get(id);
       const tr = it?.salesTaxCode ? taxRates.get(it.salesTaxCode) ?? ZERO : ZERO;
       const net = p.price && fx ? p.price.div(D(1).add(tr.div(100))).mul(fx.rate).toDecimalPlaces(2) : null;

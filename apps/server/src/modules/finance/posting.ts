@@ -94,6 +94,8 @@ export interface FinanceSettings {
   taxDefaults: { sales: string; purchase: string };
   /** 允许固定资产减值转回(中国企业会计准则不允许;按 IFRS 记账可开启) */
   allowImpairmentReversal: boolean;
+  /** 集团报告币种:跨帐套汇总、资金预测、合并报表折算到该币种(各帐套记账仍用自己的本位币) */
+  reportCurrency: string;
 }
 
 export const DEFAULT_FINANCE_SETTINGS: FinanceSettings = {
@@ -109,6 +111,7 @@ export const DEFAULT_FINANCE_SETTINGS: FinanceSettings = {
   voucherWord: '记',
   taxDefaults: { sales: '', purchase: '' },
   allowImpairmentReversal: false,
+  reportCurrency: 'USD',
 };
 
 export interface DraftLine {
@@ -149,7 +152,11 @@ const ZERO = new Prisma.Decimal(0);
 
 /** 规则上下文:科目解析 + 金额折算 */
 export class PostingContext {
-  constructor(readonly db: Db, readonly settings: FinanceSettings) {}
+  /**
+   * baseCurrency:本次记账的本位币。单据类规则 = 单据所属公司本位币(单据 rate 已按它折算);
+   * 按帐套发起的规则(调汇 / 结转 / 折旧等)自己用 bookCurrency(db, bookId) 取
+   */
+  constructor(readonly db: Db, readonly settings: FinanceSettings, readonly baseCurrency: string = 'CNY') {}
 
   account(key: string): string {
     const code = this.settings.accounts[key] ?? DEFAULT_ACCOUNT_KEYS[key]?.code;
@@ -339,8 +346,7 @@ export const POSTING_RULES: Record<string, PostingRule> = {
     const moved = await ctx.db.stockMove.aggregate({ where: { docType: 'delivery_note', docId: n.id }, _sum: { amount: true } });
     const cost = D(moved._sum.amount).neg();
     if (cost.gt(0)) {
-      const base = await ctx.db.currency.findFirst({ where: { isBase: true }, select: { code: true } });
-      const baseCur = { currency: base?.code ?? 'CNY', rate: 1 };
+      const baseCur = { currency: ctx.baseCurrency, rate: 1 };
       lines.push(ctx.dr('结转销售成本', ctx.account('costOfSales'), cost, baseCur, aux), ctx.cr('结转销售成本', ctx.account('inventory'), cost, baseCur, aux));
     }
     return { date: n.docDate, summary: `销售发货 ${n.blNo ?? n.docNo}`, sourceNo: n.docNo, attachments: 0, groups: [{ projectId: aux.projectId, lines }] };
@@ -429,8 +435,7 @@ export const POSTING_RULES: Record<string, PostingRule> = {
     const lines = [...debits, ...tax];
     lines.push(balancing(ctx.cr(`${s} - 收入`, ctx.account('revenueStore'), d.netAmount, cur, aux), lines));
     if (d.costAmount.gt(0)) {
-      const base = await ctx.db.currency.findFirst({ where: { isBase: true }, select: { code: true } });
-      const baseCur = { currency: base?.code ?? 'CNY', rate: 1 };
+      const baseCur = { currency: ctx.baseCurrency, rate: 1 };
       lines.push(ctx.dr(`${s} - 结转成本`, ctx.account('costOfSales'), d.costAmount, baseCur, aux), ctx.cr(`${s} - 结转成本`, ctx.account('inventory'), d.costAmount, baseCur, aux));
     }
     return { date: d.docDate, summary: s, sourceNo: d.docNo, attachments: 0, groups: [{ projectId: d.projectId, lines }] };
@@ -523,8 +528,7 @@ export const POSTING_RULES: Record<string, PostingRule> = {
     const k = await ctx.db.kitchenIssue.findUnique({ where: { id } });
     if (!k || k.costAmount.lte(0)) return null;
     const store = await ctx.db.store.findUnique({ where: { id: k.storeId }, select: { deptId: true, nameZh: true } });
-    const base = await ctx.db.currency.findFirst({ where: { isBase: true }, select: { code: true } });
-    const cur = { currency: base?.code ?? 'CNY', rate: 1 };
+    const cur = { currency: ctx.baseCurrency, rate: 1 };
     const aux = { projectId: k.projectId, deptId: store?.deptId ?? null };
     const PURPOSE: Record<string, string> = { group_meal: '团餐耗用', kitchen: '厨房耗用', waste: '报损' };
     const s = `厨房领用 ${store?.nameZh ?? ''} ${PURPOSE[k.purpose] ?? ''} ${k.docNo}`.replace(/\s+/g, ' ').trim();
@@ -640,8 +644,7 @@ export const POSTING_RULES: Record<string, PostingRule> = {
     const moved = await ctx.db.stockMove.aggregate({ where: { docType: 'sales_return', docId: r.id }, _sum: { amount: true } });
     const cost = D(moved._sum.amount);
     if (cost.gt(0)) {
-      const base = await ctx.db.currency.findFirst({ where: { isBase: true }, select: { code: true } });
-      const baseCur = { currency: base?.code ?? 'CNY', rate: 1 };
+      const baseCur = { currency: ctx.baseCurrency, rate: 1 };
       lines.push(ctx.dr('销售退货 - 冲回成本', ctx.account('inventory'), cost, baseCur, aux), ctx.cr('销售退货 - 冲回成本', ctx.account('costOfSales'), cost, baseCur, aux));
     }
     return { date: r.docDate, summary: `销售退货 ${r.docNo}`, sourceNo: r.docNo, attachments: 0, groups: [{ projectId: aux.projectId, lines }] };
@@ -670,8 +673,7 @@ export const POSTING_RULES: Record<string, PostingRule> = {
     const moves = await ctx.db.stockMove.findMany({ where: { docType: 'stock_count', docId: c.id }, select: { amount: true } });
     const gain = moves.reduce((s, m) => (m.amount.gt(0) ? s.add(m.amount) : s), ZERO);
     const loss = moves.reduce((s, m) => (m.amount.lt(0) ? s.add(m.amount.neg()) : s), ZERO);
-    const base = await ctx.db.currency.findFirst({ where: { isBase: true }, select: { code: true } });
-    const cur = { currency: base?.code ?? 'CNY', rate: 1 };
+    const cur = { currency: ctx.baseCurrency, rate: 1 };
     const aux = { projectId: c.projectId };
     const lines: DraftLine[] = [];
     if (gain.gt(0)) lines.push(ctx.dr('盘盈', ctx.account('inventory'), gain, cur, aux), ctx.cr('盘盈 - 待处理财产损溢', ctx.account('stockCountPending'), gain, cur, aux));
@@ -688,8 +690,7 @@ export const POSTING_RULES: Record<string, PostingRule> = {
   landed_cost: async (ctx, id) => {
     const c = await ctx.db.landedCost.findUnique({ where: { id }, include: { lines: true } });
     if (!c) return null;
-    const base = await ctx.db.currency.findFirst({ where: { isBase: true }, select: { code: true } });
-    const baseCur = { currency: base?.code ?? 'CNY', rate: 1 };
+    const baseCur = { currency: ctx.baseCurrency, rate: 1 };
     const grs = await ctx.db.goodsReceipt.findMany({ where: { id: { in: [...new Set(c.lines.map((l) => l.receiptId))] } }, select: { id: true, orderId: true, projectId: true } });
     const groups = new Map<string, { projectId: string | null; contractCode: string | null; inv: Prisma.Decimal; cogs: Prisma.Decimal }>();
     for (const l of c.lines) {
@@ -748,8 +749,7 @@ export const POSTING_RULES: Record<string, PostingRule> = {
   export_refund: async (ctx, id) => {
     const r = await ctx.db.exportRefund.findUnique({ where: { id }, include: { lines: true } });
     if (!r) return null;
-    const base = await ctx.db.currency.findFirst({ where: { isBase: true }, select: { code: true } });
-    const cur = { currency: base?.code ?? 'CNY', rate: 1 };
+    const cur = { currency: ctx.baseCurrency, rate: 1 };
     const dns = await ctx.db.deliveryNote.findMany({ where: { id: { in: [...new Set(r.lines.map((l) => l.deliveryId))] } }, select: { id: true, contractId: true } });
     const byProject = new Map<string | null, { refund: Prisma.Decimal; out: Prisma.Decimal }>();
     for (const l of r.lines) {

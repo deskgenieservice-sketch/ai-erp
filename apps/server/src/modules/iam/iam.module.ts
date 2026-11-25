@@ -27,6 +27,7 @@ import { ReminderService } from '../collab/reminders';
 import { BulkImportController } from './bulk-import';
 import { bizDayEnd, bizToday, bizTodayDate } from '../../core/biz-date';
 import { allocateUsername, vipCodes } from './username';
+import { currencyOfCountry } from '../../core/country';
 
 const DATA_SCOPES = ['self', 'dept', 'deptTree', 'company', 'all', 'custom', 'project'] as const;
 const code = z.string().trim().min(1).max(40).regex(/^[A-Za-z0-9_-]+$/, 'letters, digits, _ or -');
@@ -53,6 +54,8 @@ const orgSchema = z.object({
   parentId: z.string().nullish(),
   leaderId: z.string().nullish(),
   sort: z.number().int().min(0).max(9999).default(0),
+  /** 公司注册国家(ISO 两位大写,可空;部门忽略):决定默认帐套的本位币和税务辖区 */
+  country: z.string().trim().regex(/^[A-Z]{2}$/).nullish().transform((v) => v || null),
 });
 
 @Controller('iam/orgs')
@@ -86,6 +89,7 @@ class OrgController {
           data: {
             code: taken ? `${dto.code}-${org.id.slice(-4)}` : dto.code, nameZh: dto.nameZh, nameEn: dto.nameEn,
             type: 'company', isDefault: true, companyId: org.id, startPeriod: bizToday().slice(0, 7),
+            baseCurrency: currencyOfCountry(org.country) ?? null, jurisdiction: org.country ?? null,
           },
         });
       }

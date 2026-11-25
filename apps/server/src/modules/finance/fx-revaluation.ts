@@ -8,6 +8,7 @@
 import { Prisma } from '@prisma/client';
 import { BizException } from '../../common/http';
 import { rateOn } from '../../core/fx';
+import { bookCurrency } from '../../core/books';
 import type { Db, DraftLine, DraftVoucher, PostingContext } from './posting';
 
 export interface RevalRow {
@@ -22,18 +23,24 @@ export function periodEnd(period: string): Date {
   return new Date(Date.UTC(y, m, 0));
 }
 
+/**
+ * 预付 / 预收是非货币性项目,不参与调汇(按发生日汇率固定)。种子数据把 1123、2203 也标了 fxRevalue,这里按科目编码强制排除。
+ * ponytail: 应收 / 应付科目里混记的预付 / 预收和应收应付分不开,目前仍会被调汇;拆分到独立科目或按单据类型过滤留到 P0 处理。
+ */
+const NON_MONETARY = ['1123', '2203', '2204'];
+
 /** 计算某帐套某期间的调汇明细(只统计已审核 / 已推送凭证,含本期及以前) */
 export async function revaluationRows(db: Db, bookId: string, period: string): Promise<RevalRow[]> {
-  const base = await db.currency.findFirst({ where: { isBase: true } });
-  const accounts = (await db.account.findMany({ where: { fxRevalue: true, isActive: true }, select: { code: true } })).map((a) => a.code);
-  if (!base || !accounts.length) return [];
+  const baseCode = await bookCurrency(db, bookId);
+  const accounts = (await db.account.findMany({ where: { fxRevalue: true, isActive: true, code: { notIn: NON_MONETARY } }, select: { code: true } })).map((a) => a.code);
+  if (!accounts.length) return [];
   const raw = await db.$queryRaw<Omit<RevalRow, 'rate' | 'target' | 'diff'>[]>`
     SELECT l."accountCode", l.currency, l."deptId", l."projectId", l."partnerId", l."employeeId", l."contractCode",
            SUM(CASE WHEN l.debit <> 0 THEN l."origAmount" ELSE -l."origAmount" END) AS orig,
            SUM(l.debit - l.credit) AS base
     FROM "VoucherLine" l JOIN "Voucher" v ON v.id = l."voucherId"
     WHERE v."bookId" = ${bookId} AND v.status IN ('approved', 'pushed') AND v.period <= ${period}
-      AND l."accountCode" = ANY(${accounts}) AND l.currency <> ${base.code}
+      AND l."accountCode" = ANY(${accounts}) AND l.currency <> ${baseCode}
     GROUP BY l."accountCode", l.currency, l."deptId", l."projectId", l."partnerId", l."employeeId", l."contractCode"
     ORDER BY l."accountCode", l.currency`;
   const end = periodEnd(period);
@@ -41,7 +48,7 @@ export async function revaluationRows(db: Db, bookId: string, period: string): P
   const out: RevalRow[] = [];
   for (const r of raw) {
     if (!rates.has(r.currency)) {
-      const fx = await rateOn(db, r.currency, end);
+      const fx = await rateOn(db, r.currency, end, baseCode);
       if (!fx) throw new BizException('finance.fxRateMissing', 400, { currency: r.currency });
       rates.set(r.currency, fx.rate);
     }

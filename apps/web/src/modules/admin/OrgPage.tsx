@@ -12,10 +12,10 @@ import { useApi } from '../../utils/useApi';
 
 interface Org {
   id: string; code: string; nameZh: string; nameEn: string; type: 'company' | 'dept';
-  parentId: string | null; leaderId: string | null; sort: number; userCount: number; industries?: string[];
+  parentId: string | null; leaderId: string | null; sort: number; userCount: number; industries?: string[]; country?: string | null;
 }
 interface UserLite { id: string; username: string; nameZh: string; nameEn: string; deptId?: string | null; position?: string | null }
-interface FormValues { code: string; nameZh: string; nameEn: string; type: 'company' | 'dept'; parentId?: string | null; leaderId?: string | null; sort: number; industries?: string[] }
+interface FormValues { code: string; nameZh: string; nameEn: string; type: 'company' | 'dept'; parentId?: string | null; leaderId?: string | null; sort: number; industries?: string[]; country?: string }
 
 // 可开通的行业
 const INDUSTRIES = ['engineering', 'trade', 'manufacturing', 'retail', 'catering', 'hospitality', 'logistics'] as const;
@@ -78,7 +78,7 @@ export default function OrgPage() {
 
   const openEdit = (o: Org) => {
     form.resetFields();
-    form.setFieldsValue({ code: o.code, nameZh: o.nameZh, nameEn: o.nameEn, type: o.type, parentId: o.parentId ?? undefined, leaderId: o.leaderId ?? undefined, sort: o.sort, industries: o.industries ?? [] });
+    form.setFieldsValue({ code: o.code, nameZh: o.nameZh, nameEn: o.nameEn, type: o.type, parentId: o.parentId ?? undefined, leaderId: o.leaderId ?? undefined, sort: o.sort, industries: o.industries ?? [], country: o.country ?? undefined });
     setEditing({ id: o.id, type: o.type });
   };
 
@@ -87,7 +87,7 @@ export default function OrgPage() {
     setSaving(true);
     try {
       // 行业只对公司有效(部门后端会忽略,这里也不发)
-      const body = { ...v, parentId: v.parentId ?? null, leaderId: v.leaderId ?? null, industries: v.type === 'company' ? (v.industries ?? []) : undefined };
+      const body = { ...v, parentId: v.parentId ?? null, leaderId: v.leaderId ?? null, industries: v.type === 'company' ? (v.industries ?? []) : undefined, country: v.type === 'company' ? (v.country?.trim().toUpperCase() || null) : undefined };
       if (editing?.id) await api(`/iam/orgs/${editing.id}`, { method: 'PUT', body });
       else await api('/iam/orgs', { method: 'POST', body });
       message.success(t('common.saved'));
@@ -193,6 +193,16 @@ export default function OrgPage() {
             {({ getFieldValue }) => getFieldValue('type') === 'company' && (
               <Form.Item name="industries" label={t('org3.industries')} extra={<span className="text-gray-400">{t('org3.companyHint')}</span>}>
                 <Checkbox.Group options={INDUSTRIES.map((k) => ({ value: k, label: t(`org3.industry_${k}`) }))} />
+              </Form.Item>
+            )}
+          </Form.Item>
+          <Form.Item noStyle shouldUpdate={(a, b) => a.type !== b.type}>
+            {({ getFieldValue }) => getFieldValue('type') === 'company' && (
+              <Form.Item
+                name="country" label={t('org3.country')} extra={<span className="text-gray-400">{t('org3.countryHint')}</span>}
+                normalize={(v) => (typeof v === 'string' ? v.toUpperCase() : v)} rules={[{ pattern: /^[A-Z]{2}$/, message: t('org3.countryFmt') }]}
+              >
+                <Input allowClear maxLength={2} placeholder="CN" style={{ width: 120 }} />
               </Form.Item>
             )}
           </Form.Item>

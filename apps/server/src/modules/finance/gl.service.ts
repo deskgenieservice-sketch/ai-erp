@@ -3,7 +3,7 @@
 //   手工凭证:计提、折旧、税费、调整等没有业务单据的分录;制单人不能审核自己的凭证
 //   期初余额:帐套启用期间之前的余额,记成一张「期初」凭证(期间 = 启用期间的上一个月),直接审核
 //   账簿:科目汇总(期间范围,含上级科目汇总)、明细账(逐笔 + 余额)、辅助余额表(按往来 / 项目 / 部门 / 员工 / 合同)
-//   期末:结转损益(损益类科目余额转本年利润,12 月再转未分配利润)、结账 / 反结账
+//   期末:结转损益(损益类科目余额转本年利润,财年最后一个月再转未分配利润)、结账 / 反结账
 // 余额口径:只统计已审核 / 已推送凭证;方向余额 = 借 − 贷(借方科目)或 贷 − 借(贷方科目)
 // ============================================================
 import { Injectable } from '@nestjs/common';
@@ -15,6 +15,7 @@ import { PrismaService } from '../../common/prisma';
 import { companyBookWhere } from '../../core/request-context';
 import { AuditService } from '../../core/core.module';
 import { rateOn } from '../../core/fx';
+import { bookCurrency, bookFiscalStart, fiscalYearStart } from '../../core/books';
 import type { Db, DraftLine } from './posting';
 import { VoucherService } from './voucher.service';
 
@@ -115,13 +116,14 @@ export class GlService {
     const accounts = await db.account.findMany({ where: { code: { in: input.lines.map((l) => l.accountCode) } } });
     const taxCodes = await db.taxCode.findMany({ where: { code: { in: input.lines.map((l) => l.taxCode).filter((x): x is string => !!x) } } });
     const lines: DraftLine[] = [];
+    const baseCode = await bookCurrency(db, input.bookId);
     let dr = ZERO;
     let cr = ZERO;
     for (const [i, l] of input.lines.entries()) {
       const a = accounts.find((x) => x.code === l.accountCode);
       if (!a || !a.isActive || !a.isLeaf) throw new BizException('finance.accountInvalid', 400, { row: i + 1, code: l.accountCode });
       if (l.cashFlowItem && !ASSIGNABLE_CF_CODES.has(l.cashFlowItem)) throw new BizException('finance.cfItemInvalid', 400, { code: l.cashFlowItem });
-      const fx = l.rate ? { rate: D(l.rate) } : await rateOn(db, l.currency, input.date);
+      const fx = l.rate ? { rate: D(l.rate) } : await rateOn(db, l.currency, input.date, baseCode);
       if (!fx) throw new BizException('finance.fxRateMissing', 400, { currency: l.currency });
       const base = D(l.amount).mul(fx.rate).toDecimalPlaces(2);
       if (l.side === 'debit') dr = dr.add(base); else cr = cr.add(base);
@@ -227,7 +229,7 @@ export class GlService {
     const book = await this.book(bookId);
     if (await this.openingLocked(book)) throw new BizException('finance.openingLocked');
     const accounts = await this.prisma.account.findMany({ where: { code: { in: input.lines.map((l) => l.accountCode) } } });
-    const base = await this.prisma.currency.findFirst({ where: { isBase: true } });
+    const baseCode = await bookCurrency(this.prisma, bookId);
     const lines: DraftLine[] = input.lines.map((l, i) => {
       const a = accounts.find((x) => x.code === l.accountCode);
       if (!a || !a.isActive || !a.isLeaf) throw new BizException('finance.accountInvalid', 400, { row: i + 1, code: l.accountCode });
@@ -238,7 +240,7 @@ export class GlService {
       const orig = D(Math.abs(l.origAmount ?? l.amount));
       return {
         summary: '期初余额', accountCode: a.code, debit: debitSide ? amt : ZERO, credit: debitSide ? ZERO : amt,
-        currency: l.currency, rate: orig.isZero() ? D(1) : amt.div(orig).toDecimalPlaces(6), origAmount: l.currency === base?.code ? amt : orig,
+        currency: l.currency, rate: orig.isZero() ? D(1) : amt.div(orig).toDecimalPlaces(6), origAmount: l.currency === baseCode ? amt : orig,
         deptId: l.deptId, projectId: l.projectId, partnerId: l.partnerId, employeeId: l.employeeId, contractCode: l.contractCode,
       };
     });
@@ -339,8 +341,9 @@ export class GlService {
     ]);
     const r2 = (v: number) => Math.round(v * 100) / 100;
     let bal = sign * (Number(open._sum.debit ?? 0) - Number(open._sum.credit ?? 0));
-    // 本年累计:从当年 1 月(或起始期间)累计
-    const yearStart = `${q.from.slice(0, 4)}-01`;
+    // 本年累计:从财年起点(或起始期间)累计
+    const startMonth = await bookFiscalStart(this.prisma, q.bookId);
+    const yearStart = fiscalYearStart(q.from, startMonth);
     const ytdBefore = await this.prisma.voucherLine.aggregate({
       where: { AND: [acc, aux, this.posted(bookIds, { from: yearStart, to: prevPeriod(q.from) < yearStart ? '0000-00' : prevPeriod(q.from) })] }, _sum: { debit: true, credit: true },
     });
@@ -358,7 +361,7 @@ export class GlService {
     for (const l of lines) {
       if (l.voucher.period !== cur) {
         flush();
-        if (cur && l.voucher.period.slice(0, 4) !== cur.slice(0, 4)) { ytdD = 0; ytdC = 0; }
+        if (cur && fiscalYearStart(l.voucher.period, startMonth) !== fiscalYearStart(cur, startMonth)) { ytdD = 0; ytdC = 0; }
         cur = l.voucher.period; mD = 0; mC = 0;
       }
       const d = Number(l.debit);

@@ -57,6 +57,14 @@ const bookSchema = z.object({
   startPeriod: period,
   closedPeriod: period.nullish().transform((v) => v || null),
   isActive: z.boolean().default(true),
+  /** 记账本位币(三位大写,须是启用币种;空 = 继承上级 / 折算基准币) */
+  baseCurrency: z.string().trim().regex(/^[A-Z]{3}$/).nullish().transform((v) => v || null),
+  gaap: z.enum(['CAS', 'IFRS', 'IFRS_SME', 'OHADA', 'LOCAL']).optional(),
+  fiscalStartMonth: z.coerce.number().int().min(1).max(12).optional(),
+  /** 税务辖区(ISO 两位国家码) */
+  jurisdiction: z.string().trim().regex(/^[A-Z]{2}$/).nullish().transform((v) => v || null),
+  entityType: z.enum(['legal', 'branch', 'pe', 'project']).optional(),
+  localChart: z.string().trim().max(40).nullish().transform((v) => v || null),
 });
 
 const voucherQuery = pageQuery.extend({
@@ -198,9 +206,17 @@ class FinanceController {
     return books.map((b) => ({ ...b, projectCode: projects.find((p) => p.id === b.projectId)?.code ?? null, voucherCount: counts.find((c) => c.bookId === b.id)?._count ?? 0 }));
   }
 
+  /** 帐套本位币必须是启用的币种 */
+  private async assertBaseCurrencyActive(code: string | null | undefined) {
+    if (!code) return;
+    const c = await this.prisma.currency.findUnique({ where: { code }, select: { isActive: true } });
+    if (!c?.isActive) throw new BizException('finance.fxRateMissing', 400, { currency: code });
+  }
+
   @Post('books')
   @RequirePerm('finance:settings')
   async createBook(@CurrentUser() u: AuthUser, @Body(new ZodPipe(bookSchema)) dto: z.infer<typeof bookSchema>) {
+    await this.assertBaseCurrencyActive(dto.baseCurrency);
     const row = await this.prisma.accountBook.create({ data: { ...dto, parentId: dto.parentId ?? null, type: 'company', companyId: u.companyId } });
     await this.audit.log(u.id, 'finance.book.create', `book:${row.id}`, dto);
     return row;
@@ -212,6 +228,10 @@ class FinanceController {
     const old = await this.prisma.accountBook.findFirst({ where: { id, ...companyBookWhere() } });
     if (!old) throw new BizException('common.notFound', 404);
     if (dto.parentId === id) throw new BizException('iam.orgCycle');
+    await this.assertBaseCurrencyActive(dto.baseCurrency);
+    // 已有凭证的帐套不能改本位币和财年起始月(历史金额口径会错乱)
+    const changed = (dto.baseCurrency !== undefined && dto.baseCurrency !== old.baseCurrency) || (dto.fiscalStartMonth !== undefined && dto.fiscalStartMonth !== old.fiscalStartMonth);
+    if (changed && (await this.prisma.voucher.count({ where: { bookId: id } })) > 0) throw new BizException('finance.bookCurrencyLocked');
     // 帐套编码已出现在凭证号里,不允许修改
     const row = await this.prisma.accountBook.update({ where: { id }, data: { ...dto, code: old.code, parentId: dto.parentId ?? null } });
     await this.audit.log(u.id, 'finance.book.update', `book:${id}`, { before: { closedPeriod: old.closedPeriod, externalCode: old.externalCode }, after: dto });

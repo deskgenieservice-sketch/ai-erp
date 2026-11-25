@@ -18,7 +18,7 @@ import { PrismaService } from '../../common/prisma';
 import { AuditService } from '../../core/core.module';
 import { allocateUsername, VIP_MAX, VIP_MIN } from './username';
 
-const ORG_HEAD = ['编码*', '名称*', '英文名称', '类型*(公司/部门)', '上级编码', '负责人(账号或姓名)'];
+const ORG_HEAD = ['编码*', '名称*', '英文名称', '类型*(公司/部门)', '上级编码', '负责人(账号或姓名)', '注册国家(公司,两位大写如 CN/NG)'];
 const USER_HEAD = ['账号(留空自动生成)', '姓名*', '英文名', '部门编码*', '岗位', '角色编码(逗号分隔)', '邮箱', '手机'];
 const MAX_ROWS = 3000;
 
@@ -60,7 +60,7 @@ export class BulkImportController {
     add('组织', ORG_HEAD, [
       ['ENG', '工程部', 'Engineering Dept.', '部门', 'CO', '张三'],
       ['ENG-ABJ', '阿布贾项目部', 'Abuja Project Office', '部门', 'ENG', ''],
-    ], [14, 24, 28, 16, 14, 16]);
+    ], [14, 24, 28, 16, 14, 16, 24]);
     add('人员', USER_HEAD, [
       ['', '张三', 'Zhang San', 'ENG', '项目经理', 'employee,eng_staff', 'zhangsan@example.com', '+234 800 000 0000'],
     ], [16, 12, 18, 14, 16, 26, 26, 18]);
@@ -124,10 +124,15 @@ export class BulkImportController {
     for (let round = 0; round < 20 && pending.length; round++) {
       const next: typeof pending = [];
       for (const r of pending) {
-        const [code, nameZh, nameEn, type, parentCode] = r.c;
+        const [code, nameZh, nameEn, type, parentCode, , country] = r.c;
         const parent = parentCode ? await this.prisma.org.findUnique({ where: { code: parentCode } }) : null;
         if (parentCode && !parent) { next.push(r); continue; }
         const data = { nameZh: nameZh.slice(0, 60), nameEn: (nameEn || nameZh).slice(0, 100), type: type === '公司' || type === 'company' ? 'company' : 'dept', parentId: parent?.id ?? null };
+        // 注册国家只对公司生效;留空不改已有值
+        if (country) {
+          if (data.type !== 'company' || !/^[A-Z]{2}$/.test(country)) { err('组织', r.n, `注册国家「${country}」须为公司的两位大写国家码`); continue; }
+          Object.assign(data, { country });
+        }
         const old = await this.prisma.org.findUnique({ where: { code } });
         if (old) { await this.prisma.org.update({ where: { id: old.id }, data }); orgStat.updated++; }
         else { await this.prisma.org.create({ data: { code, ...data } }); orgStat.created++; }

@@ -9,6 +9,8 @@
 import { z } from 'zod';
 import { BizException } from '../../common/http';
 import { bizToday } from '../../core/biz-date';
+import { companyCurrency, deptCurrency } from '../../core/books';
+import { currentCompanyId } from '../../core/request-context';
 import { lockRow } from '../../core/row-lock';
 import { DocDef, FieldMeta } from '../docengine/doc-def';
 import { COMMISSION_SELECT, commissionFigures, settleableContracts } from './commission';
@@ -150,8 +152,8 @@ export const exportRefund: DocDef = {
   }),
   title: (d) => `出口退税 ${d.period ?? ''}`.trim(),
   defaults: () => ({ period: bizToday().slice(0, 7) }),
-  // 申报按本位币,单据币种默认取本位币
-  loadDefaults: async (db) => ({ currency: (await db.currency.findFirst({ where: { isBase: true }, select: { code: true } }))?.code ?? 'CNY' }),
+  // 申报按本位币,单据币种默认取当前公司的本位币
+  loadDefaults: async (db) => ({ currency: await companyCurrency(db, currentCompanyId()) }),
   /** 明细为空:带出申报所属期内已审批、有报关单号、未申报的全部发货单行;每行按发货单 + 物料重算只读列(退税率取物料档案) */
   computeLines: async (db, h, lines) => {
     const rows = lines.length ? lines : (await pullRefundLines(db, String(h.period ?? ''))).map((k) => ({ ...k, remark: null }));
@@ -176,8 +178,9 @@ export const exportRefund: DocDef = {
   validate: async (db, d) => {
     const lines = d.lines ?? [];
     if (!lines.length) throw new BizException('trade.tsNone');
-    const base = await db.currency.findFirst({ where: { isBase: true }, select: { code: true } });
-    if (base && d.currency !== base.code) throw new BizException('trade.tsCurrency', 400, { currency: base.code });
+    // 本位币 = 单据所属公司的本位币
+    const baseCode = d.deptId ? await deptCurrency(db, String(d.deptId)) : await companyCurrency(db, currentCompanyId());
+    if (d.currency !== baseCode) throw new BizException('trade.tsCurrency', 400, { currency: baseCode });
     const ids = [...new Set(lines.map((l) => String(l.deliveryId)))].sort();
     for (const id of ids) await lockRow(db, 'deliveryNote', id);
     const dns = await db.deliveryNote.findMany({ where: { id: { in: ids } }, select: { id: true, docNo: true, status: true, customsDeclNo: true } });

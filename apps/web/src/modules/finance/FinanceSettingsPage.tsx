@@ -19,19 +19,25 @@ interface Settings {
   autoApprove: boolean; autoPush: boolean; connector: Connector; webhookUrl: string; voucherWord: string; connectorConfig: Record<string, string>; reportWebhookUrl?: string;
   taxDefaults?: { sales: string; purchase: string };
   allowImpairmentReversal?: boolean;
+  reportCurrency?: string;
 }
 interface SettingsResult {
   settings: Settings; accountKeys: (Named & { key: string; defaultCode: string })[]; docTypes: (Named & { code: string })[];
   secrets: Record<string, { env: string; set: boolean }>;
 }
+type Gaap = 'CAS' | 'IFRS' | 'IFRS_SME' | 'OHADA' | 'LOCAL';
+type EntityType = 'legal' | 'branch' | 'pe' | 'project';
 interface BookRow extends Named {
   id: string; code: string; type: 'company' | 'project'; parentId: string | null; isDefault: boolean; externalCode: string | null;
   startPeriod: string; closedPeriod: string | null; projectCode: string | null; voucherCount: number; isActive?: boolean;
+  baseCurrency?: string | null; gaap?: Gaap; fiscalStartMonth?: number; jurisdiction?: string | null; entityType?: EntityType; localChart?: string | null;
 }
 interface AccountOption extends Named { code: string; isLeaf: boolean }
 type MapKind = 'partner' | 'dept' | 'project' | 'employee';
 interface MapRow { kind: MapKind; localId: string; externalCode: string }
 
+const GAAPS: Gaap[] = ['CAS', 'IFRS', 'IFRS_SME', 'OHADA', 'LOCAL'];
+const ENTITY_TYPES: EntityType[] = ['legal', 'branch', 'pe', 'project'];
 const PERIOD_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const CONNECTORS: { value: Connector; key: string }[] = [
   { value: 'manual', key: 'cManual' }, { value: 'webhook', key: 'cWebhook' },
@@ -76,6 +82,7 @@ export default function FinanceSettingsPage() {
   const [saving, setSaving] = useState(false);
   useEffect(() => { if (settingsApi.data) setSettings(settingsApi.data.settings); }, [settingsApi.data]);
 
+  const currencyOptions = (md?.currencies ?? []).map((c) => ({ value: c.code, label: `${c.code} ${pickName(c)}` }));
   const leafItems = useMemo(() => accountItems(accounts.data?.items ?? [], (a) => a.isLeaf), [accounts.data]);
   const patch = (p: Partial<Settings>) => setSettings((s) => (s ? { ...s, ...p } : s));
   const [testing, setTesting] = useState(false);
@@ -130,6 +137,14 @@ export default function FinanceSettingsPage() {
         <div><Typography.Text type="secondary" style={{ fontSize: 12 }}>{t('fin.allowReversalHint')}</Typography.Text></div>
       </div>
       <div>
+        <div className="mb-2">{t('fin.reportCurrency')}</div>
+        <Select
+          showSearch optionFilterProp="label" style={{ width: 280 }} options={currencyOptions}
+          value={settings.reportCurrency ?? 'USD'} onChange={(v) => patch({ reportCurrency: v })}
+        />
+        <div><Typography.Text type="secondary" style={{ fontSize: 12 }}>{t('fin.reportCurrencyHint')}</Typography.Text></div>
+      </div>
+      <div>
         <div className="mb-2">{t('fin.docTypes')}</div>
         <Checkbox.Group
           value={settings.enabledDocTypes} onChange={(v) => patch({ enabledDocTypes: v as string[] })}
@@ -161,8 +176,8 @@ export default function FinanceSettingsPage() {
 
   const openBook = (b: BookRow | 'new') => {
     bookForm.resetFields();
-    if (b === 'new') bookForm.setFieldsValue({ isActive: true });
-    else bookForm.setFieldsValue({ ...b, isActive: b.isActive ?? true });
+    if (b === 'new') bookForm.setFieldsValue({ isActive: true, gaap: 'CAS', fiscalStartMonth: 1, entityType: 'legal' });
+    else bookForm.setFieldsValue({ ...b, isActive: b.isActive ?? true, baseCurrency: b.baseCurrency ?? undefined, gaap: b.gaap ?? 'CAS', fiscalStartMonth: b.fiscalStartMonth ?? 1, entityType: b.entityType ?? 'legal', jurisdiction: b.jurisdiction ?? undefined, localChart: b.localChart ?? undefined });
     setBookEditing(b);
   };
 
@@ -171,6 +186,8 @@ export default function FinanceSettingsPage() {
     const body = {
       code: v.code, nameZh: v.nameZh, nameEn: v.nameEn, parentId: v.parentId || undefined, externalCode: v.externalCode || undefined,
       startPeriod: v.startPeriod, closedPeriod: v.closedPeriod || null, isActive: !!v.isActive,
+      baseCurrency: v.baseCurrency || null, gaap: v.gaap, fiscalStartMonth: v.fiscalStartMonth, jurisdiction: v.jurisdiction?.trim().toUpperCase() || null,
+      entityType: v.entityType, localChart: v.localChart?.trim() || null,
     };
     setBookSaving(true);
     try {
@@ -194,6 +211,8 @@ export default function FinanceSettingsPage() {
     { title: t('fin.parent'), width: 200, ellipsis: true, render: (_, b) => bookName(b.parentId) },
     { title: t('fin.projectCode'), width: 140, render: (_, b) => b.projectCode || '-' },
     { title: t('fin.externalCode'), width: 130, render: (_, b) => b.externalCode || '-' },
+    { title: t('fin.bookCurrency'), width: 90, render: (_, b) => b.baseCurrency || '-' },
+    { title: t('fin.bookGaap'), width: 150, render: (_, b) => (b.gaap ? t(`fin.gaap_${b.gaap}`) : '-') },
     { title: t('fin.startPeriod'), dataIndex: 'startPeriod', width: 100 },
     { title: t('fin.closedPeriod'), width: 100, render: (_, b) => b.closedPeriod || '-' },
     { title: t('fin.voucherCount'), dataIndex: 'voucherCount', width: 90, align: 'right' },
@@ -373,6 +392,25 @@ export default function FinanceSettingsPage() {
           <Form.Item name="closedPeriod" label={t('fin.closedPeriod')} rules={[{ pattern: PERIOD_RE, message: t('fin.periodFmt') }]}>
             <Input allowClear placeholder="2026-10" />
           </Form.Item>
+          <Form.Item name="baseCurrency" label={t('fin.baseCurrency')} extra={t('fin.baseCurrencyHint')}>
+            <Select allowClear showSearch optionFilterProp="label" options={currencyOptions} />
+          </Form.Item>
+          <Form.Item name="gaap" label={t('fin.gaap')} rules={[{ required: true, message: t('common.required') }]}>
+            <Select options={GAAPS.map((g) => ({ value: g, label: t(`fin.gaap_${g}`) }))} />
+          </Form.Item>
+          <Form.Item name="fiscalStartMonth" label={t('fin.fiscalStartMonth')} extra={t('fin.fiscalStartMonthHint')} rules={[{ required: true, message: t('common.required') }]}>
+            <Select options={Array.from({ length: 12 }, (_, i) => ({ value: i + 1, label: t('fin.fiscalMonthN', { n: i + 1 }) }))} />
+          </Form.Item>
+          <Form.Item
+            name="jurisdiction" label={t('fin.jurisdiction')} extra={t('fin.jurisdictionHint')}
+            normalize={(v) => (typeof v === 'string' ? v.toUpperCase() : v)} rules={[{ pattern: /^[A-Z]{2}$/, message: t('fin.jurisdictionFmt') }]}
+          >
+            <Input allowClear maxLength={2} placeholder="CN" style={{ width: 120 }} />
+          </Form.Item>
+          <Form.Item name="entityType" label={t('fin.entityType')} rules={[{ required: true, message: t('common.required') }]}>
+            <Select options={ENTITY_TYPES.map((k) => ({ value: k, label: t(`fin.entity_${k}`) }))} />
+          </Form.Item>
+          <Form.Item name="localChart" label={t('fin.localChart')}><Input allowClear maxLength={50} /></Form.Item>
           <Form.Item name="isActive" label={t('fin.isActive')} valuePropName="checked"><Switch /></Form.Item>
         </Form>
       </Modal>

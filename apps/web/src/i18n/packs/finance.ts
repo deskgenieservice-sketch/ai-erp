@@ -59,6 +59,11 @@ const pack = {
       code: '编码', name: '名称', type: '类型', company: '公司帐套', project: '项目帐套', parent: '上级帐套', projectCode: '对应项目编码',
       externalCode: '外部帐套号', startPeriod: '启用期间', closedPeriod: '已关账至', voucherCount: '凭证数', addBook: '新增帐套', editBook: '编辑帐套',
       nameZh: '中文名称', nameEn: '英文名称', isActive: '启用', periodFmt: '格式 YYYY-MM', codeLocked: '编码创建后不可修改',
+      baseCurrency: '记账本位币', baseCurrencyHint: '空 = 继承上级 / 系统折算基准币;已有凭证后不可修改', gaap: '会计准则', fiscalStartMonth: '财年起始月', fiscalMonthN: '{{n}} 月', fiscalStartMonthHint: '已有凭证后不可修改',
+      jurisdiction: '税务辖区', jurisdictionHint: '空 = 取公司注册国家', jurisdictionFmt: '两位大写国家码,如 CN', entityType: '主体类型', localChart: '当地科目表',
+      gaap_CAS: '中国企业会计准则', gaap_IFRS: 'IFRS', gaap_IFRS_SME: 'IFRS 中小企业', gaap_OHADA: 'OHADA', gaap_LOCAL: '其他当地准则',
+      entity_legal: '法人', entity_branch: '分公司', entity_pe: '常设机构', entity_project: '项目', bookCurrency: '本位币', bookGaap: '准则',
+      reportCurrency: '集团报告币种', reportCurrencyHint: '跨帐套汇总、资金预测、合并报表折算到该币种;各帐套记账仍用自己的本位币',
       connector: '对接方式', cManual: '导出 Excel 手工导入', cWebhook: 'Webhook 推送', cKingdee: '金蝶云星空 WebAPI', cYonyou: '用友 U8+ OpenAPI', cSap: 'SAP S/4HANA(SOAP 凭证接口)',
       secret: '密码 / 密钥(服务器环境变量)', secretSet: '已配置', secretMissing: '未配置', testConnector: '测试连接(使用已保存的设置)', testOk: '连接成功', testFail: '连接失败',
       cfg: {
@@ -137,6 +142,11 @@ const pack = {
       code: 'Code', name: 'Name', type: 'Type', company: 'Company', project: 'Project', parent: 'Parent ledger', projectCode: 'Project code',
       externalCode: 'External ledger No.', startPeriod: 'Start period', closedPeriod: 'Closed through', voucherCount: 'Vouchers', addBook: 'Add ledger', editBook: 'Edit ledger',
       nameZh: 'Name (ZH)', nameEn: 'Name (EN)', isActive: 'Active', periodFmt: 'Format YYYY-MM', codeLocked: 'Code cannot be changed after creation',
+      baseCurrency: 'Functional currency', baseCurrencyHint: 'Empty = inherit from parent / system base currency; locked once vouchers exist', gaap: 'Accounting standard', fiscalStartMonth: 'Fiscal year start month', fiscalMonthN: 'Month {{n}}', fiscalStartMonthHint: 'Locked once vouchers exist',
+      jurisdiction: 'Tax jurisdiction', jurisdictionHint: 'Empty = use the company registration country', jurisdictionFmt: '2-letter uppercase country code, e.g. CN', entityType: 'Entity type', localChart: 'Local chart of accounts',
+      gaap_CAS: 'China Accounting Standards (CAS)', gaap_IFRS: 'IFRS', gaap_IFRS_SME: 'IFRS for SMEs', gaap_OHADA: 'OHADA', gaap_LOCAL: 'Other local GAAP',
+      entity_legal: 'Legal entity', entity_branch: 'Branch', entity_pe: 'Permanent establishment', entity_project: 'Project', bookCurrency: 'Currency', bookGaap: 'Standard',
+      reportCurrency: 'Group reporting currency', reportCurrencyHint: 'Cross-ledger totals, cash forecasts and consolidated reports are translated into this currency; each ledger still books in its own functional currency',
       connector: 'Connector', cManual: 'Export Excel and import manually', cWebhook: 'Webhook push', cKingdee: 'Kingdee Cloud Galaxy WebAPI', cYonyou: 'Yonyou U8+ OpenAPI', cSap: 'SAP S/4HANA (SOAP journal entry)',
       secret: 'Password / secret (server env var)', secretSet: 'Configured', secretMissing: 'Not set', testConnector: 'Test connection (saved settings)', testOk: 'Connected', testFail: 'Connection failed',
       cfg: {

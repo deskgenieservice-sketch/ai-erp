@@ -16,6 +16,8 @@ import ExcelJS from 'exceljs';
 import { BizException } from '../../common/http';
 import { PrismaService } from '../../common/prisma';
 import { companyBookWhere } from '../../core/request-context';
+import { bookCurrency, bookFiscalStart, fiscalYearStart } from '../../core/books';
+import { rateBetween } from '../../core/fx';
 import { GlService, prevPeriod } from './gl.service';
 import { ASSIGNABLE_CF_CODES, CF_ITEMS, CASH_PREFIXES, cashFlowItemFor, DEFAULT_CASH_FLOW_MAP, isCashAccount } from './cash-flow';
 import { PL_CATEGORIES, POSTED } from './pl-closing';
@@ -224,23 +226,18 @@ export class StatementsService {
    * ③ 汇率一次性取全量日期汇率表在内存里匹配、分录一次性读入内存聚合(数据量大时改为 SQL 按期间 / 日期聚合)。
    * 若需逐笔交易日汇率,可把损益改为按凭证日期折算(把 plBalance 里的月末汇率换成 dated 汇率)。
    */
-  private async translation(bookIds: string[], standard: Standard, presentCurrency: string | undefined, p: string): Promise<Translation | null> {
+  private async translation(bookId: string, bookIds: string[], standard: Standard, presentCurrency: string | undefined, p: string): Promise<Translation | null> {
     if (standard !== 'ifrs' || !presentCurrency) return null;
-    const base = await this.prisma.currency.findFirst({ where: { isBase: true } });
-    if (presentCurrency === (base?.code ?? 'CNY')) return null;
+    const baseCode = await bookCurrency(this.prisma, bookId);
+    if (presentCurrency === baseCode) return null;
     const noRate = () => new BizException('common.notFound', 404, { reason: `no exchange rate for ${presentCurrency}` });
-    const cur = await this.prisma.currency.findUnique({ where: { code: presentCurrency } });
-    if (!cur || !cur.isActive) throw noRate();
-    const daily = (await this.prisma.exchangeRate.findMany({ where: { currency: presentCurrency, isActive: true }, orderBy: { effectiveDate: 'asc' }, select: { effectiveDate: true, rate: true } }))
-      .map((d) => ({ day: d.effectiveDate.toISOString().slice(0, 10), rate: Number(d.rate) }));
-    // 与 core/fx.rateOn 同口径:生效日 ≤ 该日的最近一条,没有则用币种默认汇率
-    const rateAt = (date: string) => {
-      let r = Number(cur.rateToBase);
-      for (const d of daily) { if (d.day <= date) r = d.rate; else break; }
-      if (!(r > 0)) throw noRate();
-      return r;
+    // 1 单位展示币种 = ? 本位币(= 1 ÷ 本位币→展示币种汇率;下游统一用「本位币 ÷ 汇率」折成展示币种),取生效日 ≤ 该日的最近汇率
+    const rateAt = async (date: string) => {
+      const fx = await rateBetween(this.prisma, baseCode, presentCurrency, date);
+      if (!fx || !(Number(fx.rate) > 0)) throw noRate();
+      return 1 / Number(fx.rate);
     };
-    const yearStart = `${p.slice(0, 4)}-01`;
+    const yearStart = fiscalYearStart(p, await bookFiscalStart(this.prisma, bookId));
     const plCodes = new Set(await this.plAccounts());
     const rows = await this.prisma.voucherLine.findMany({
       where: {
@@ -263,9 +260,9 @@ export class StatementsService {
     // 需要月末汇率的期间:最早有数据的期间(含启用前的期初)到报表期间,外加年初前一月
     const first = lines.reduce((m, l) => (l.period < m ? l.period : m), prevPeriod(yearStart));
     const monthly: Record<string, number> = {};
-    for (let m = first; m <= p; m = nextPeriod(m)) monthly[m] = rateAt(monthEnd(m));
+    for (let m = first; m <= p; m = nextPeriod(m)) monthly[m] = await rateAt(monthEnd(m));
     const dated = new Map<string, number>();
-    for (const l of lines) if (!dated.has(l.date)) dated.set(l.date, rateAt(l.date));
+    for (const l of lines) if (!dated.has(l.date)) dated.set(l.date, await rateAt(l.date));
     return { presentCurrency, translationRates: { closing: monthly[p], opening: monthly[prevPeriod(yearStart)], monthly }, yearStart, monthly, dated, lines, plCodes };
   }
 
@@ -302,11 +299,11 @@ export class StatementsService {
 
   async balanceSheet(bookId: string, p: string, includeChildren: boolean, standard: Standard = 'cas', presentCurrency?: string) {
     const bookIds = await this.gl.bookIds(bookId, includeChildren);
-    const yearStart = `${p.slice(0, 4)}-01`;
+    const yearStart = fiscalYearStart(p, await bookFiscalStart(this.prisma, bookId));
     const ifrs = standard === 'ifrs';
     const [assets, liab] = ifrs ? [IFRS_ASSETS, IFRS_LIAB] : [BS_ASSETS, BS_LIAB];
     const [tA, tL] = ifrs ? ['F_A99', 'F_E99'] : ['A99', 'E99'];
-    const [end, begin, pl, tr] = await Promise.all([this.balances(bookIds, { lte: p }), this.balances(bookIds, { lt: yearStart }), this.plAccounts(), this.translation(bookIds, standard, presentCurrency, p)]);
+    const [end, begin, pl, tr] = await Promise.all([this.balances(bookIds, { lte: p }), this.balances(bookIds, { lt: yearStart }), this.plAccounts(), this.translation(bookId, bookIds, standard, presentCurrency, p)]);
     const openPl = (b: Map<string, number>) => [...b].filter(([c]) => pl.includes(c)).reduce((s, [, v]) => s - v, 0);
     const items = [...assets, ...liab];
     const cEnd = this.compute(items, end, openPl(end));
@@ -334,9 +331,9 @@ export class StatementsService {
     const bookIds = await this.gl.bookIds(bookId, includeChildren);
     const ifrs = standard === 'ifrs';
     const tpl = ifrs ? IFRS_IS : IS;
-    const yearStart = `${p.slice(0, 4)}-01`;
+    const yearStart = fiscalYearStart(p, await bookFiscalStart(this.prisma, bookId));
     const [cur, ytd, pl, tr] = await Promise.all([
-      this.balances(bookIds, { equals: p }, true), this.balances(bookIds, { gte: yearStart, lte: p }, true), this.plAccounts(), this.translation(bookIds, standard, presentCurrency, p),
+      this.balances(bookIds, { equals: p }, true), this.balances(bookIds, { gte: yearStart, lte: p }, true), this.plAccounts(), this.translation(bookId, bookIds, standard, presentCurrency, p),
     ]);
     let cCur: Map<string, number>;
     let cYtd: Map<string, number>;
@@ -461,9 +458,9 @@ export class StatementsService {
 
   async cashFlow(bookId: string, p: string, includeChildren: boolean, standard: Standard = 'cas', presentCurrency?: string) {
     const bookIds = await this.gl.bookIds(bookId, includeChildren);
-    const tr = await this.translation(bookIds, standard, presentCurrency, p);
+    const tr = await this.translation(bookId, bookIds, standard, presentCurrency, p);
     if (tr) return this.cashFlowTranslated(bookIds, p, tr);
-    const [cur, ytd] = await Promise.all([this.cashFlowRange(bookIds, p, p), this.cashFlowRange(bookIds, `${p.slice(0, 4)}-01`, p)]);
+    const [cur, ytd] = await Promise.all([this.cashFlowRange(bookIds, p, p), this.cashFlowRange(bookIds, fiscalYearStart(p, await bookFiscalStart(this.prisma, bookId)), p)]);
     const diff = r2((cur.vals.get('C80') ?? 0) - cur.net);
     return {
       period: p, presentCurrency: null, translationRates: null,
@@ -481,11 +478,10 @@ export class StatementsService {
 
   async exportExcel(bookId: string, p: string, includeChildren: boolean, standard: Standard = 'cas', presentCurrency?: string) {
     const ifrs = standard === 'ifrs';
-    const [bs, is, cf, book, base] = await Promise.all([
+    const [bs, is, cf, book, baseCode] = await Promise.all([
       this.balanceSheet(bookId, p, includeChildren, standard, presentCurrency), this.incomeStatement(bookId, p, includeChildren, standard, presentCurrency), this.cashFlow(bookId, p, includeChildren, standard, presentCurrency),
-      this.prisma.accountBook.findFirst({ where: { id: bookId, ...companyBookWhere() } }), this.prisma.currency.findFirst({ where: { isBase: true } }),
+      this.prisma.accountBook.findFirst({ where: { id: bookId, ...companyBookWhere() } }), bookCurrency(this.prisma, bookId),
     ]);
-    const baseCode = base?.code ?? 'CNY';
     const shown = ifrs && bs.presentCurrency ? bs.presentCurrency : baseCode;
     const wb = new ExcelJS.Workbook();
     const sheet = (name: string, title: string, head: string[], rows: (string | number)[][], unit: string) => {
@@ -517,9 +513,9 @@ export class StatementsService {
   async reportPackage(bookId: string, p: string, includeChildren: boolean, standard: Standard = 'cas', presentCurrency?: string) {
     const book = await this.prisma.accountBook.findFirst({ where: { id: bookId, ...companyBookWhere() } });
     if (!book) throw new BizException('common.notFound', 404);
-    const [tb, bs, is, cf, base] = await Promise.all([
+    const [tb, bs, is, cf, baseCode] = await Promise.all([
       this.gl.summary({ bookId, from: p, to: p, includeChildren }), this.balanceSheet(bookId, p, includeChildren, standard, presentCurrency),
-      this.incomeStatement(bookId, p, includeChildren, standard, presentCurrency), this.cashFlow(bookId, p, includeChildren, standard, presentCurrency), this.prisma.currency.findFirst({ where: { isBase: true } }),
+      this.incomeStatement(bookId, p, includeChildren, standard, presentCurrency), this.cashFlow(bookId, p, includeChildren, standard, presentCurrency), bookCurrency(this.prisma, bookId),
     ]);
     // 自检:折算储备(F_Q04)期末 − 年初 == 利润表本年累计其他综合收益(F_R14)
     const q04 = bs.liabilities.find((r) => r.code === 'F_Q04');
@@ -528,7 +524,7 @@ export class StatementsService {
     return {
       schema: 'ai-erp.report-package/v1',
       book: { code: book.code, externalCode: book.externalCode, name: book.nameZh, includeChildren, closed: !!book.closedPeriod && p <= book.closedPeriod },
-      period: p, currency: base?.code ?? 'CNY', standard, presentCurrency: bs.presentCurrency ?? null, generatedAt: new Date().toISOString(),
+      period: p, currency: baseCode, standard, presentCurrency: bs.presentCurrency ?? null, generatedAt: new Date().toISOString(),
       trialBalance: tb.rows.filter((r) => r.isLeaf).map((r) => ({ account: r.code, name: r.nameZh, opening: r.opening, debit: r.debit, credit: r.credit, closing: r.closing, direction: r.direction })),
       balanceSheet: [...bs.assets, ...bs.liabilities].map((r) => ({ item: r.code, name: standard === 'ifrs' ? r.nameEn : r.nameZh, closing: r.closing, yearStart: r.yearStart })),
       incomeStatement: is.rows.map((r) => ({ item: r.code, name: standard === 'ifrs' ? r.nameEn : r.nameZh, current: r.current, ytd: r.ytd })),

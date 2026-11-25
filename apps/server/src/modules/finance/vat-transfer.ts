@@ -1,6 +1,7 @@
 // 月末结转增值税 / VAT 凭证规则(单独成文件,posting.ts 引用它,避免与 tax.service 循环依赖)
 // 销项余额转出冲抵进项,差额转「未交增值税 / VAT 应缴净额」;进项大于销项的部分留在进项科目下期继续抵扣。
 import { POSTED } from './pl-closing';
+import { bookCurrency } from '../../core/books';
 import type { DraftLine, DraftVoucher, PostingContext } from './posting';
 
 const r2 = (v: number) => Math.round(v * 100) / 100;
@@ -20,8 +21,7 @@ export async function vatTransferRule(ctx: PostingContext, docId: string): Promi
   const ins = (await bal(inAccs)).map((x) => ({ code: x.code, amt: r2(x.dr) })).filter((x) => x.amt > 0);
   const output = r2(outs.reduce((s, x) => s + x.amt, 0));
   if (!output) return null;
-  const base = await ctx.db.currency.findFirst({ where: { isBase: true } });
-  const cur = { currency: base?.code ?? 'CNY', rate: 1 };
+  const cur = { currency: await bookCurrency(ctx.db, bookId), rate: 1 };
   const s = `结转${jur === 'CN' ? '增值税' : ' VAT'} ${p}`;
   const lines: DraftLine[] = outs.map((x) => ctx.dr(s, x.code, x.amt, cur));
   let left = output;

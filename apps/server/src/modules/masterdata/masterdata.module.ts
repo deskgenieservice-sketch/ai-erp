@@ -347,7 +347,7 @@ class MasterdataAdminController {
         else if (f.type === 'date') row[f.key] = v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10);
         else row[f.key] = v;
       }
-      row._status = r[e.activeField.key] === e.activeField.activeValue ? '启用' : '停用';
+      row._status = e.alwaysActive || r[e.activeField.key] === e.activeField.activeValue ? '启用' : '停用';
       ws.addRow(row);
     }
     res.set({
@@ -505,7 +505,7 @@ class MasterdataAdminController {
     const e = this.entity(key);
     const where: Record<string, unknown> = {
       ...(q.keyword && e.searchFields.length ? { OR: e.searchFields.map((f) => ({ [f]: { contains: q.keyword, mode: 'insensitive' } })) } : {}),
-      ...(q.status ? { [e.activeField.key]: q.status === 'active' ? e.activeField.activeValue : e.activeField.inactiveValue } : {}),
+      ...(q.status && !e.alwaysActive ? { [e.activeField.key]: q.status === 'active' ? e.activeField.activeValue : e.activeField.inactiveValue } : {}),
     };
     const d = this.delegate(e);
     const [total, items] = await Promise.all([
@@ -515,7 +515,7 @@ class MasterdataAdminController {
     const fp = await this.fieldPerms.forUser(u);
     return {
       total,
-      items: items.map((r) => ({ ...fp.mask(e.key, r), _id: r[e.idField], _active: r[e.activeField.key] === e.activeField.activeValue })),
+      items: items.map((r) => ({ ...fp.mask(e.key, r), _id: r[e.idField], _active: !!e.alwaysActive || r[e.activeField.key] === e.activeField.activeValue })),
       fieldPerms: fp.forResource(e.key),
     };
   }
@@ -569,9 +569,12 @@ class MasterdataAdminController {
   async setActive(@CurrentUser() u: AuthUser, @Param('entity') key: string, @Param('id') id: string, @Body(new ZodPipe(z.object({ active: z.boolean() }))) dto: { active: boolean }) {
     const e = this.entity(key);
     this.assertManage(u, e);
+    if (e.alwaysActive) return true; // 没有启停状态的实体(如科目映射)只能删除
     if (e.model === 'currency' && !dto.active) {
       const c = await this.prisma.currency.findUnique({ where: { code: id } });
       if (c?.isBase) throw new BizException('masterdata.baseCurrency');
+      // 有帐套以它为本位币时同样不能停用
+      if (await this.prisma.accountBook.count({ where: { baseCurrency: id } })) throw new BizException('masterdata.baseCurrency');
     }
     await this.delegate(e).update({
       where: { [e.idField]: id },

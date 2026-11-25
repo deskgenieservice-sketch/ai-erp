@@ -15,7 +15,8 @@ import { DataScopeService } from '../../core/datascope';
 import { DocAccessService } from '../../core/doc-access';
 import { DomainEvents } from '../../core/events';
 import { FieldPermsService, UserFieldPerms } from '../../core/field-perms';
-import { rateOn } from '../../core/fx';
+import { pivotCurrency, rateOn } from '../../core/fx';
+import { deptCurrency } from '../../core/books';
 import { Registry, SearchDoc, WfResult } from '../../core/registry';
 import { DocLinkService } from '../collab/collab.module';
 import { SearchService } from '../search/search.module';
@@ -461,8 +462,8 @@ export class DocEngineService {
     const base = builtinSchema.parse(merged);
     // lenient:实时试算时允许填到一半(缺的表头字段先不校验,不完整的明细行跳过)
     const biz = lenient ? def.headerSchema.partial().parse(Object.fromEntries(Object.entries(merged).filter(([, v]) => v !== null && v !== ''))) : def.headerSchema.parse(merged);
-    // 汇率按单据日期取日期汇率表(查不到用币种默认汇率),不信任前端传入
-    const fx = await rateOn(db, base.currency, base.docDate);
+    // 汇率按单据日期取日期汇率表(查不到用币种默认汇率),折算成表头部门所属公司的本位币,不信任前端传入
+    const fx = await rateOn(db, base.currency, base.docDate, await deptCurrency(db, base.deptId));
     if (!fx) throw new BizException('validation.failed', 400, undefined, [{ path: 'currency', message: 'invalid currency' }]);
     const rate = fx.rate;
 
@@ -536,7 +537,7 @@ export class DocEngineService {
     // 自动带税:合计改为价税合计,表头另存不含税金额与税额(doc-tax.ts)
     let taxHeader: Record<string, unknown> = {};
     if (def.tax && lines.length) {
-      const r = await applyTax(db as Prisma.TransactionClient, def.tax.side, !!(biz as Record<string, unknown>).taxInclusive, lines);
+      const r = await applyTax(db as Prisma.TransactionClient, def.tax.side, !!(biz as Record<string, unknown>).taxInclusive, lines, { docDate: base.docDate, deptId: base.deptId });
       lines = r.lines;
       total = r.gross;
       taxHeader = { netAmount: r.net, taxAmount: r.tax };
@@ -679,9 +680,13 @@ export class DocEngineService {
         const lacking = required.filter((a) => !have.has(a.key));
         if (lacking.length) throw new BizException('doc.attachmentRequired', 400, { names: lacking.map((a) => a.labelZh).join('、') });
       }
+      // 流程金额条件统一按折算基准币比较(单据 baseAmount 是所属公司本位币,不同本位币的公司共用一套审批阈值)
+      const pivot = await pivotCurrency(tx);
+      const docCur = await deptCurrency(tx, String(doc.deptId));
+      const toPivot = docCur === pivot ? null : await rateOn(tx, docCur, (doc.docDate as Date | undefined) ?? new Date(), pivot);
       const inst = await this.wf.start(tx, {
         docType: def.code, docId: id, docNo: doc.docNo, title: def.title(doc),
-        amount: D(doc.baseAmount), currency: 'CNY', initiator: user, deptId: String(doc.deptId), ccUserIds,
+        amount: toPivot ? D(doc.baseAmount).mul(toPivot.rate).toDecimalPlaces(2) : D(doc.baseAmount), currency: pivot, initiator: user, deptId: String(doc.deptId), ccUserIds,
         facts: this.facts(doc),
       });
       // 流程没有审批节点(第一个就是经办)时发起即批复,单据状态已由批复回调置为已审批

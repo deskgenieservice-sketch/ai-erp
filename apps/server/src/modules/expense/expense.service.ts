@@ -11,6 +11,7 @@ import { DataScopeService } from '../../core/datascope';
 import { DocAccessService } from '../../core/doc-access';
 import { DomainEvents } from '../../core/events';
 import { ratesOn } from '../../core/fx';
+import { deptCurrency } from '../../core/books';
 import { SearchDoc, WfResult } from '../../core/registry';
 import { SearchService } from '../search/search.module';
 import { WorkflowService } from '../workflow/workflow.service';
@@ -100,8 +101,9 @@ export class ExpenseService {
   /** 新建页默认值 */
   async defaults(user: AuthUser) {
     const u = await this.prisma.user.findUniqueOrThrow({ where: { id: user.id } });
-    // 收款人默认是报销人本人,带出本人 CNY 默认卡(没有就取任一默认卡)
-    const card = await this.cards.defaultCard(this.prisma, u.id, 'CNY');
+    // 币种默认取报销人所属公司本位币;收款人默认是报销人本人,带出本人该币种默认卡(没有就取任一默认卡)
+    const currency = await deptCurrency(this.prisma, u.deptId);
+    const card = await this.cards.defaultCard(this.prisma, u.id, currency);
     return {
       payeeName: card?.accountName ?? u.nameZh,
       payeeBank: card ? [card.bankName, card.bankCode].filter(Boolean).join(' / ') : null,
@@ -113,7 +115,7 @@ export class ExpenseService {
       myDeptIds: user.deptIds,
       claimantId: u.id,
       handlerId: u.id,
-      currency: 'CNY',
+      currency,
       status: 'draft',
       sourceSystem: 'manual',
       attachmentCount: 0,
@@ -121,10 +123,10 @@ export class ExpenseService {
     };
   }
 
-  /** 金额在服务端重算:汇率按报销日期取日期汇率表,本位币金额 = 原币 × 汇率;引用的主数据必须存在且启用 */
-  private async buildLines(db: Db, lines: ClaimInput['lines'], docDate: string) {
+  /** 金额在服务端重算:汇率按报销日期取日期汇率表,本位币(报销部门所属公司)金额 = 原币 × 汇率;引用的主数据必须存在且启用 */
+  private async buildLines(db: Db, lines: ClaimInput['lines'], docDate: string, deptId: string) {
     const [fx, accounts, projects] = await Promise.all([
-      ratesOn(db, docDate),
+      ratesOn(db, docDate, await deptCurrency(db, deptId)),
       db.account.findMany({ where: { reimbursable: true, isLeaf: true, isActive: true }, select: { code: true } }),
       db.project.findMany({ where: { status: 'active' }, select: { id: true } }),
     ]);
@@ -170,7 +172,7 @@ export class ExpenseService {
   async create(dto: ClaimInput, user: AuthUser) {
     await this.dataScope.assertDeptAllowed(user, dto.deptId, DOC_TYPE);
     const claim = await this.prisma.$transaction(async (tx) => {
-      const { rows, total } = await this.buildLines(tx, dto.lines, dto.docDate);
+      const { rows, total } = await this.buildLines(tx, dto.lines, dto.docDate, dto.deptId);
       const docNo = await this.numbering.next(tx, 'BX', new Date(dto.docDate));
       const { lines: _l, ...raw } = dto;
       const header = await this.applyPayeeCard(tx, raw);
@@ -201,7 +203,7 @@ export class ExpenseService {
     // 部门变更才校验,避免人员调岗后无法修改历史单据
     if (dto.deptId !== old.deptId) await this.dataScope.assertDeptAllowed(user, dto.deptId, DOC_TYPE);
     await this.prisma.$transaction(async (tx) => {
-      const { rows, total } = await this.buildLines(tx, dto.lines, dto.docDate);
+      const { rows, total } = await this.buildLines(tx, dto.lines, dto.docDate, dto.deptId);
       const { lines: _l, ...raw } = dto;
       const header = await this.applyPayeeCard(tx, raw);
       await tx.expenseClaimLine.deleteMany({ where: { claimId: id } });

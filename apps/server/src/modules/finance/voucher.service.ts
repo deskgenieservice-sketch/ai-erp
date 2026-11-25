@@ -8,6 +8,7 @@
 //   红冲:已审核 / 已推送的凭证生成红字冲销凭证(金额取负),冲销后可按来源单据重新生成蓝字凭证
 //   科目余额表:按帐套 + 期间;公司帐套可含下级项目帐套(归集到公司总账,内部往来自动抵消)
 // ============================================================
+import { bookCurrency, companyCurrency } from '../../core/books';
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import ExcelJS from 'exceljs';
@@ -136,12 +137,15 @@ export class VoucherService {
     await this.prisma.$transaction(async (tx) => {
       // 同一单据的生成串行执行(审批回调与补生成可能并发),保证幂等
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`voucher:${docType}:${docId}`}))`;
-      const draft = await rule(new PostingContext(tx, settings), docId);
+      // 单据类规则按单据所属公司本位币记账(单据 rate 已按它折算);按帐套发起的规则 companyOf 为空,自己取帐套本位币
+      const docCompanyId = MANUAL_RULES.has(docType) ? null : ((await this.registry.docType(docType)?.companyOf?.(tx, docId)) ?? null);
+      const baseCurrency = await companyCurrency(tx, docCompanyId);
+      const draft = await rule(new PostingContext(tx, settings, baseCurrency), docId);
       if (!draft) return;
       // 按帐套合并分组
       const byBook = new Map<string, { book: Awaited<ReturnType<VoucherService['bookFor']>>; lines: DraftLine[] }>();
       const fixedBook = draft.bookId ? await tx.accountBook.findUnique({ where: { id: draft.bookId } }) : null;
-      const companyId = fixedBook ? null : ((await this.registry.docType(docType)?.companyOf?.(tx, docId)) ?? null);
+      const companyId = fixedBook ? null : docCompanyId;
       for (const g of draft.groups) {
         const book = fixedBook ?? (await this.bookFor(g.projectId, companyId));
         const entry = byBook.get(book.id) ?? { book, lines: [] };
@@ -151,6 +155,11 @@ export class VoucherService {
       for (const { book, lines } of byBook.values()) {
         if (!lines.length) continue;
         if (await this.activeVoucher(tx, docType, docId, book.id)) continue;
+        // 金额按 baseCurrency 算出,只能记入同本位币的帐套(如项目帐套挂在另一本位币的公司下时拒绝,避免混币记账)
+        // 按帐套发起的手工规则(折旧 / 处置等)分录币种由规则自己按资产所属公司定,不在此校验
+        if (!fixedBook && !MANUAL_RULES.has(docType) && (await bookCurrency(tx, book.id)) !== baseCurrency) {
+          throw new BizException('finance.bookCurrencyMismatch', 400, { book: book.code, currency: baseCurrency });
+        }
         this.balance(lines);
         const word = settings.voucherWord || '记';
         const { date, period, shifted, voucherNo } = await this.numberFor(tx, book, draft.date, word);

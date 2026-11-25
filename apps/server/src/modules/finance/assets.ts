@@ -14,6 +14,7 @@
 //           一张资产同一时间只允许一张在途变更单,生效期间严格递增。
 // ============================================================
 import { Prisma } from '@prisma/client';
+import { deptCurrency } from '../../core/books';
 import type { DraftLine, DraftVoucher, PostingContext } from './posting';
 
 type Num = Prisma.Decimal | number;
@@ -202,13 +203,13 @@ export async function fixedAssetRule(ctx: PostingContext, id: string): Promise<D
 /** 计提折旧(docId = 期间 YYYY-MM):全部在用资产按当期归属项目分组(项目资产进项目帐套),借 折旧费用 贷 累计折旧 */
 export async function depreciationRule(ctx: PostingContext, period: string): Promise<DraftVoucher | null> {
   const assets = await withChanges(ctx.db, await ctx.db.fixedAsset.findMany({ where: { status: 'approved' }, orderBy: { docNo: 'asc' } }));
-  const base = await ctx.db.currency.findFirst({ where: { isBase: true } });
-  const cur = { currency: base?.code ?? 'CNY', rate: 1 };
   const groups = new Map<string, DraftLine[]>();
   for (const a of assets) {
     const amt = depFor(a, period);
     if (!amt) continue;
     const h = holderAt(a, period);
+    // 资产卡片没有帐套:本位币取当期保管部门所属公司的本位币
+    const cur = { currency: await deptCurrency(ctx.db, h.deptId), rate: 1 };
     // 工程项目记合同履约成本;制造项目的设备厂房折旧进制造费用(完工入库时分配);其余按卡片费用科目
     const expense = (await ctx.isEngProject(h.projectId)) ? ctx.account('contractCostDep')
       : (await ctx.projectKind(h.projectId)) === 'manufacturing' ? ctx.account('mfgOverhead') : a.expenseAccount || ctx.account('depExpense');
@@ -230,9 +231,8 @@ export async function assetDisposalRule(ctx: PostingContext, id: string): Promis
   if (!raw?.disposalDate) return null;
   const [a] = await withChanges(ctx.db, [raw]);
   const p = ym(raw.disposalDate);
-  const base = await ctx.db.currency.findFirst({ where: { isBase: true } });
-  const cur = { currency: base?.code ?? 'CNY', rate: 1 };
   const aux = holderAt(a, p);
+  const cur = { currency: await deptCurrency(ctx.db, aux.deptId), rate: 1 };
   const s = `处置 ${a.docNo} ${a.assetName}`;
   const impair = impairmentTo(a, p);
   const lines = [
@@ -261,11 +261,10 @@ export async function assetChangeRule(ctx: PostingContext, id: string): Promise<
   const raw = await ctx.db.fixedAsset.findUnique({ where: { id: c.assetId } });
   if (!raw) return null;
   const [a] = await withChanges(ctx.db, [raw]);
-  const base = await ctx.db.currency.findFirst({ where: { isBase: true } });
-  const baseCur = { currency: base?.code ?? 'CNY', rate: 1 };
   const s = `资产变更 ${a.docNo} ${a.assetName}`.slice(0, 200);
   const before = addMonths(c.effectivePeriod, -1);
   const now = holderAt(a, c.effectivePeriod);
+  const baseCur = { currency: await deptCurrency(ctx.db, now.deptId), rate: 1 };
   const aux = { deptId: now.deptId, projectId: now.projectId };
   const groups = new Map<string | null, DraftLine[]>();
   const push = (pid: string | null, ...ls: DraftLine[]) => groups.set(pid, [...(groups.get(pid) ?? []), ...ls]);

@@ -44,7 +44,7 @@ export interface FieldDef {
 export interface EntityDef {
   key: string;
   /** Prisma 模型的 delegate 名 */
-  model: 'currency' | 'exchangeRate' | 'project' | 'partner' | 'item' | 'warehouse' | 'account' | 'bankAccount' | 'taxCode' | 'laborTeam' | 'equipment' | 'store' | 'paymentChannel' | 'member' | 'storeStockLevel' | 'vehicle' | 'vehicleLicense' | 'freightRate' | 'mealRate' | 'roomType' | 'dormRoom';
+  model: 'currency' | 'exchangeRate' | 'project' | 'partner' | 'item' | 'warehouse' | 'account' | 'bankAccount' | 'taxCode' | 'laborTeam' | 'equipment' | 'store' | 'paymentChannel' | 'member' | 'storeStockLevel' | 'vehicle' | 'vehicleLicense' | 'freightRate' | 'mealRate' | 'roomType' | 'dormRoom' | 'accountMap';
   /** 维护权限(默认 masterdata:manage),如会计科目只允许财务维护 */
   managePerm?: string;
   /** 只要求 managePerm、不要求通用的 masterdata:manage(如会员档案交给门店店员维护) */
@@ -54,6 +54,8 @@ export interface EntityDef {
   nameEn: string;
   /** 启用标志字段;status 字段用 'active'/'closed' 表示 */
   activeField: { key: string; activeValue: unknown; inactiveValue: unknown };
+  /** 模型没有启停字段(如科目映射):列表恒显示启用,启停接口不做任何事,activeField 仅占位 */
+  alwaysActive?: boolean;
   searchFields: string[];
   orderBy: Record<string, 'asc' | 'desc'>;
   fields: FieldDef[];
@@ -139,15 +141,18 @@ export const ENTITIES: EntityDef[] = [
     // 单据按日期取汇率:生效日 ≤ 单据日期的最近一条;没有则用币种默认汇率(core/fx.ts)
     key: 'exchange-rate', model: 'exchangeRate', idField: 'id', nameZh: '日期汇率', nameEn: 'Daily FX Rates', managePerm: 'finance:settings',
     activeField: { key: 'isActive', activeValue: true, inactiveValue: false },
-    searchFields: ['currency', 'remark'], orderBy: { effectiveDate: 'desc' }, matchKey: ['currency', 'effectiveDate'],
+    searchFields: ['currency', 'remark'], orderBy: { effectiveDate: 'desc' }, matchKey: ['currency', 'quoteCurrency', 'effectiveDate'],
     fields: [
       { key: 'currency', type: 'text', labelZh: '币种代码', labelEn: 'Currency', required: true, list: true, width: 100 },
+      { key: 'quoteCurrency', type: 'text', labelZh: '报价币种(空=折算基准币)', labelEn: 'Quote currency (blank = pivot)', list: true, width: 160 },
       { key: 'effectiveDate', type: 'date', labelZh: '生效日期', labelEn: 'Effective date', required: true, list: true, width: 130 },
-      { key: 'rate', type: 'number', labelZh: '对本位币汇率', labelEn: 'Rate to base', required: true, list: true, width: 140 },
+      { key: 'rate', type: 'number', labelZh: '汇率(1 单位币种 = ? 报价币种)', labelEn: 'Rate (1 unit currency = ? quote currency)', required: true, list: true, width: 140 },
       { key: 'remark', type: 'text', labelZh: '备注', labelEn: 'Remark', list: true },
     ],
     schema: z.object({
       currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/, 'ISO 4217, e.g. USD'),
+      // 空串 = 折算基准币;null(表单清空)归一为空串,不传则保持原值
+      quoteCurrency: z.string().trim().toUpperCase().regex(/^([A-Z]{3})?$/, 'ISO 4217 or empty').nullish().transform((v) => (v === null ? '' : v)),
       effectiveDate: dateField, rate: z.number().positive().max(1e6), remark: opt(100),
     }),
   },
@@ -321,6 +326,8 @@ export const ENTITIES: EntityDef[] = [
       },
       { key: 'rate', type: 'number', labelZh: '税率 %', labelEn: 'Rate %', required: true, list: true, width: 80 },
       { key: 'glAccountCode', type: 'text', labelZh: '对应会计科目', labelEn: 'GL Account', required: true, list: true, width: 110 },
+      { key: 'effectiveFrom', type: 'date', labelZh: '生效日期', labelEn: 'Effective from' },
+      { key: 'effectiveTo', type: 'date', labelZh: '失效日期', labelEn: 'Effective to' },
       { key: 'sort', type: 'number', labelZh: '排序(同科目靠前的为默认税码)', labelEn: 'Sort (first per account is default)', width: 80 },
       { key: 'remark', type: 'text', labelZh: '备注', labelEn: 'Remark' },
     ],
@@ -328,6 +335,7 @@ export const ENTITIES: EntityDef[] = [
       code: z.string().trim().min(1).max(40).regex(/^[A-Za-z0-9_.-]+$/), nameZh: str(60).min(1), nameEn: str(120).min(1),
       jurisdiction: z.enum(['CN', 'NG']), kind: z.enum(['vat_output', 'vat_input', 'wht_payable', 'wht_receivable', 'other']),
       rate: z.coerce.number().min(0).max(100), glAccountCode: z.string().trim().min(1).max(40).regex(/^[0-9.]+$/, 'digits and dots'),
+      effectiveFrom: dateField.nullish(), effectiveTo: dateField.nullish(),
       sort: z.coerce.number().int().min(0).max(9999).default(0), remark: opt(200),
     }),
   },
@@ -593,6 +601,23 @@ export const ENTITIES: EntityDef[] = [
     schema: z.object({
       building: str(60).min(1), roomNo: str(20).min(1), beds: z.coerce.number().int().min(1).max(100).optional(), gender: z.enum(['any', 'male', 'female']).optional(),
       monthlyRate: z.coerce.number().min(0).max(1e9).optional(), currency: z.string().trim().toUpperCase().length(3).optional(), deptId: optId, remark: opt(500),
+    }),
+  },
+  {
+    // 当地科目映射:集团统一科目 → 各国当地法定科目表(出当地报表 / 报送时用)
+    key: 'account-map', model: 'accountMap', idField: 'id', nameZh: '当地科目映射', nameEn: 'Local chart mapping', managePerm: 'finance:settings',
+    activeField: { key: 'isActive', activeValue: true, inactiveValue: false }, alwaysActive: true,
+    searchFields: ['chart', 'accountCode', 'localCode', 'localName'], orderBy: { accountCode: 'asc' }, matchKey: ['chart', 'accountCode'],
+    fields: [
+      { key: 'chart', type: 'text', labelZh: '当地科目表', labelEn: 'Local chart', required: true, list: true, width: 120 },
+      { key: 'accountCode', type: 'text', labelZh: '本系统科目', labelEn: 'GL Account', required: true, list: true, width: 120 },
+      { key: 'localCode', type: 'text', labelZh: '当地科目代码', labelEn: 'Local code', required: true, list: true, width: 120 },
+      { key: 'localName', type: 'text', labelZh: '当地科目名称', labelEn: 'Local name', required: true, list: true },
+      { key: 'remark', type: 'text', labelZh: '备注', labelEn: 'Remark', list: true },
+    ],
+    schema: z.object({
+      chart: str(40).min(1), accountCode: z.string().trim().min(1).max(40).regex(/^[0-9.]+$/, 'digits and dots'),
+      localCode: str(40).min(1), localName: str(200).min(1), remark: opt(200),
     }),
   },
 ];
