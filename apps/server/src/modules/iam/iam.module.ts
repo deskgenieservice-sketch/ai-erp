@@ -28,6 +28,8 @@ import { BulkImportController } from './bulk-import';
 import { bizDayEnd, bizToday, bizTodayDate } from '../../core/biz-date';
 import { allocateUsername, vipCodes } from './username';
 import { currencyOfCountry } from '../../core/country';
+import { activateCurrency, FxFetchService } from '../finance/fx-fetch';
+import { FinanceModule } from '../finance/finance.module';
 
 const DATA_SCOPES = ['self', 'dept', 'deptTree', 'company', 'all', 'custom', 'project'] as const;
 const code = z.string().trim().min(1).max(40).regex(/^[A-Za-z0-9_-]+$/, 'letters, digits, _ or -');
@@ -64,6 +66,7 @@ class OrgController {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly dataScope: DataScopeService,
+    private readonly fx: FxFetchService,
   ) {}
 
   /** 平铺返回,前端组装树;附带人数 */
@@ -80,21 +83,26 @@ class OrgController {
   @Post()
   @RequirePerm('system:org:manage')
   async create(@CurrentUser() u: AuthUser, @Body(new ZodPipe(orgSchema)) dto: z.infer<typeof orgSchema>) {
+    let activated = false;
     const row = await this.prisma.$transaction(async (tx) => {
       const org = await tx.org.create({ data: { ...dto, industries: dto.type === 'company' ? dto.industries : [], parentId: dto.parentId ?? null, leaderId: dto.leaderId ?? null } });
       // 新公司自动建默认帐套(每家公司独立记账);编码与公司相同,重名时加后缀
       if (dto.type === 'company') {
         const taken = await tx.accountBook.findUnique({ where: { code: dto.code } });
+        const baseCurrency = currencyOfCountry(org.country) ?? null;
+        // 本位币在币种表里但处于停用:自动启用(事务提交后触发一次汇率抓取)
+        activated = await activateCurrency(tx, baseCurrency);
         await tx.accountBook.create({
           data: {
             code: taken ? `${dto.code}-${org.id.slice(-4)}` : dto.code, nameZh: dto.nameZh, nameEn: dto.nameEn,
             type: 'company', isDefault: true, companyId: org.id, startPeriod: bizToday().slice(0, 7),
-            baseCurrency: currencyOfCountry(org.country) ?? null, jurisdiction: org.country ?? null,
+            baseCurrency, jurisdiction: org.country ?? null,
           },
         });
       }
       return org;
     });
+    if (activated) this.fx.triggerAsync(`org ${row.code}`);
     this.dataScope.invalidateOrgs();
     await this.audit.log(u.id, 'iam.org.create', `org:${row.id}`, dto);
     return row;
@@ -481,7 +489,7 @@ class AuditController {
   }
 }
 
-@Module({ controllers: [OrgController, UserController, RoleController, AuditController, PositionController, DirectoryController, SealController, EmployeeDocController, BulkImportController] })
+@Module({ imports: [FinanceModule], controllers: [OrgController, UserController, RoleController, AuditController, PositionController, DirectoryController, SealController, EmployeeDocController, BulkImportController] })
 export class IamModule implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger('IAM');
   private timer?: NodeJS.Timeout;

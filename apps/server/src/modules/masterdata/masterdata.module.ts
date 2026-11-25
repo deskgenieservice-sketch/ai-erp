@@ -256,6 +256,8 @@ class MasterdataAdminController {
 
   /** ref 字段(项目 / 往来单位 / 币种 / 固定资产 / 部门 / 仓库 / 门店)必须指向存在的主数据;科目编码字段须是存在的末级科目 */
   private async assertRefs(e: EntityDef, data: Record<string, unknown>) {
+    // 日期汇率:人工新增 / 修改 / 导入一律记为人工(自动抓取不会覆盖人工记录)
+    if (e.model === 'exchangeRate') data.source = 'manual';
     // 会员英文名可不填,取中文名
     if (e.model === 'member' && 'nameZh' in data && !data.nameEn) data.nameEn = data.nameZh;
     // 车辆名称可不填,取车牌号;外协车须有车主;证照属于车辆或司机(二选一)
@@ -365,7 +367,7 @@ class MasterdataAdminController {
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet(e.nameZh);
     // ref 字段(项目 / 往来单位等)按 id 存库,不能在表格里手填,模板与导入都不含
-    const fields = e.fields.filter((f) => f.type !== 'ref');
+    const fields = e.fields.filter((f) => f.type !== 'ref' && !f.readOnly);
     ws.columns = fields.map((f) => ({ header: f.required ? `${f.labelZh}*` : f.labelZh, key: f.key, width: Math.max(16, (f.width ?? 100) / 6) }));
     ws.getRow(1).font = { bold: true };
     const hint = (f: FieldDef) => {
@@ -406,7 +408,7 @@ class MasterdataAdminController {
     if (ws.rowCount - 1 > IMPORT_MAX_ROWS) throw new BizException('validation.failed');
 
     // 表头:列号 → 字段(认不出的列,如「状态」,忽略)
-    const byLabel = new Map(e.fields.filter((f) => f.type !== 'ref').map((f) => [normLabel(f.labelZh), f]));
+    const byLabel = new Map(e.fields.filter((f) => f.type !== 'ref' && !f.readOnly).map((f) => [normLabel(f.labelZh), f]));
     const cols: { col: number; field: FieldDef }[] = [];
     ws.getRow(1).eachCell((cell, col) => {
       const f = byLabel.get(normLabel(cellText(cell.value)));
@@ -578,7 +580,11 @@ class MasterdataAdminController {
     }
     await this.delegate(e).update({
       where: { [e.idField]: id },
-      data: { [e.activeField.key]: dto.active ? e.activeField.activeValue : e.activeField.inactiveValue },
+      data: {
+        [e.activeField.key]: dto.active ? e.activeField.activeValue : e.activeField.inactiveValue,
+        // 财务确认启用自动抓取的待确认汇率:转为人工记录,之后抓取不再覆盖
+        ...(e.model === 'exchangeRate' && dto.active ? { source: 'manual' } : {}),
+      },
     });
     await this.audit.log(u.id, `masterdata.${key}.${dto.active ? 'enable' : 'disable'}`, `${key}:${id}`);
     return true;

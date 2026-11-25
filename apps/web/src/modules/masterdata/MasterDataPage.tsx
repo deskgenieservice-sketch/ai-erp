@@ -17,7 +17,7 @@ interface Option { value: string | number | boolean; labelZh: string; labelEn: s
 interface FieldDef {
   key: string; type: 'text' | 'textarea' | 'number' | 'boolean' | 'select' | 'multiselect' | 'date' | 'ref';
   labelZh: string; labelEn: string; required?: boolean; list?: boolean; width?: number;
-  options?: Option[]; translateTo?: string; immutable?: boolean;
+  options?: Option[]; translateTo?: string; immutable?: boolean; readOnly?: boolean;
   autoCodeHint?: boolean; // 留空由后端自动编码,表单不强制必填
   /** 下拉选项从主数据动态取(如按类别过滤的税码) */
   optionsFrom?: { source: 'tax-codes'; kind: string };
@@ -368,7 +368,7 @@ export default function MasterDataPage() {
         extra={<Space><Button onClick={() => setEditing(null)}>{t('common.cancel')}</Button><Button type="primary" loading={saving} onClick={submit}>{t('common.save')}</Button></Space>}
       >
         <Form form={form} layout="vertical" preserve={false}>
-          {meta?.fields.map((f) => {
+          {meta?.fields.filter((f) => !f.readOnly).map((f) => {
             const rules = f.required && !f.autoCodeHint && f.type !== 'boolean' ? [{ required: true, message: t('common.required') }] : undefined;
             if (f.type === 'boolean') {
               return (

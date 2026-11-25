@@ -1,7 +1,7 @@
 // 财务设置与对接:科目设置、帐套、财务系统对接方式、主数据对照
-import { DownloadOutlined, PlusOutlined, SaveOutlined } from '@ant-design/icons';
+import { DownloadOutlined, PlusOutlined, SaveOutlined, SyncOutlined } from '@ant-design/icons';
 import {
-  Alert, App, Button, Card, Checkbox, Collapse, Form, Input, Modal, Radio, Segmented, Select, Space, Switch, Table, Tabs, Tag, Typography,
+  Alert, App, Button, Card, Checkbox, Collapse, Form, Input, InputNumber, Modal, Radio, Segmented, Select, Space, Switch, Table, Tabs, Tag, Typography,
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useEffect, useMemo, useState } from 'react';
@@ -20,7 +20,9 @@ interface Settings {
   taxDefaults?: { sales: string; purchase: string };
   allowImpairmentReversal?: boolean;
   reportCurrency?: string;
+  fxAutoFetch?: boolean; fxAlertPct?: number;
 }
+interface FxFetchResult { date: string; inserted: number; updated: number; skippedManual: number; pending: string[]; missing: string[] }
 interface SettingsResult {
   settings: Settings; accountKeys: (Named & { key: string; defaultCode: string })[]; docTypes: (Named & { code: string })[];
   secrets: Record<string, { env: string; set: boolean }>;
@@ -71,7 +73,7 @@ const SAMPLE_PAYLOAD = JSON.stringify({
 
 export default function FinanceSettingsPage() {
   const { t } = useTranslation();
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const md = useMasterdata();
 
   const settingsApi = useApi(() => api<SettingsResult>('/finance/settings'), []);
@@ -93,6 +95,29 @@ export default function FinanceSettingsPage() {
       const r = await api<{ ok: boolean; message: string }>('/finance/connector/test', { method: 'POST' });
       if (r.ok) message.success(`${t('fin.testOk')}:${r.message}`); else message.error(`${t('fin.testFail')}:${r.message}`);
     } catch (e) { message.error(e instanceof ApiError ? e.message : String(e)); } finally { setTesting(false); }
+  };
+
+  const [fetching, setFetching] = useState(false);
+  /** 立即抓取汇率:不依赖未保存的开关 / 阈值,按服务器已保存的设置执行 */
+  const fetchRates = async () => {
+    setFetching(true);
+    try {
+      const r = await api<FxFetchResult>('/finance/fx/fetch', { method: 'POST' });
+      modal.info({
+        title: t('fin.fxFetchDone', { date: r.date }),
+        content: (
+          <Space orientation="vertical" size={4}>
+            <span>{t('fin.fxFetchCounts', { inserted: r.inserted, updated: r.updated, skipped: r.skippedManual })}</span>
+            {r.pending.length > 0 && <span>{t('fin.fxFetchPending')}{r.pending.join(', ')}</span>}
+            {r.missing.length > 0 && <span>{t('fin.fxFetchMissing')}{r.missing.join(', ')}</span>}
+          </Space>
+        ),
+      });
+    } catch (e) {
+      if (e instanceof ApiError) message.error(e.message);
+    } finally {
+      setFetching(false);
+    }
   };
 
   const saveSettings = async () => {
@@ -143,6 +168,18 @@ export default function FinanceSettingsPage() {
           value={settings.reportCurrency ?? 'USD'} onChange={(v) => patch({ reportCurrency: v })}
         />
         <div><Typography.Text type="secondary" style={{ fontSize: 12 }}>{t('fin.reportCurrencyHint')}</Typography.Text></div>
+      </div>
+      <div>
+        <div className="mb-2">{t('fin.fxAuto')}</div>
+        <Space wrap>
+          <Switch checked={settings.fxAutoFetch ?? true} onChange={(v) => patch({ fxAutoFetch: v })} />
+          <span>{t('fin.fxAutoFetch')}</span>
+          <span>{t('fin.fxAlertPct')}</span>
+          <InputNumber min={0.1} max={100} step={0.5} style={{ width: 100 }} addonAfter="%" value={settings.fxAlertPct ?? 5} onChange={(v) => v !== null && patch({ fxAlertPct: v })} />
+          <Button icon={<SyncOutlined />} loading={fetching} onClick={fetchRates}>{t('fin.fxFetchNow')}</Button>
+        </Space>
+        <div><Typography.Text type="secondary" style={{ fontSize: 12 }}>{t('fin.fxAutoHint')}</Typography.Text></div>
+        <div><Typography.Text type="secondary" style={{ fontSize: 12 }}>Rates by <a href="https://www.exchangerate-api.com" target="_blank" rel="noreferrer">Exchange Rate API</a></Typography.Text></div>
       </div>
       <div>
         <div className="mb-2">{t('fin.docTypes')}</div>

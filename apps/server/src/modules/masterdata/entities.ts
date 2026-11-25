@@ -37,6 +37,8 @@ export interface FieldDef {
   /** type = 'ref' 时引用的主数据;refFilter.kind 只列该类型的往来单位 */
   ref?: RefKind;
   refFilter?: { kind: string };
+  /** 只读:列表显示、表单与 Excel 导入不含(如汇率来源由系统维护) */
+  readOnly?: boolean;
   /** 文本字段存会计科目编码:保存时校验科目存在且为末级 */
   account?: boolean;
 }
@@ -148,6 +150,10 @@ export const ENTITIES: EntityDef[] = [
       { key: 'effectiveDate', type: 'date', labelZh: '生效日期', labelEn: 'Effective date', required: true, list: true, width: 130 },
       { key: 'rate', type: 'number', labelZh: '汇率(1 单位币种 = ? 报价币种)', labelEn: 'Rate (1 unit currency = ? quote currency)', required: true, list: true, width: 140 },
       { key: 'remark', type: 'text', labelZh: '备注', labelEn: 'Remark', list: true },
+      // 人工新增/修改一律记为 manual(masterdata.module.ts assertRefs);auto / official 由汇率自动抓取写入
+      { key: 'source', type: 'select', labelZh: '来源', labelEn: 'Source', list: true, width: 90, readOnly: true, options: [
+        { value: 'manual', labelZh: '人工', labelEn: 'Manual' }, { value: 'auto', labelZh: '自动', labelEn: 'Auto' }, { value: 'official', labelZh: '官方', labelEn: 'Official' },
+      ] },
     ],
     schema: z.object({
       currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/, 'ISO 4217, e.g. USD'),

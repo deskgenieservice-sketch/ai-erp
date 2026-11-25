@@ -212,7 +212,7 @@ model Currency {
   nameZh     String
   nameEn     String
   symbol     String?
-  rateToBase Decimal @db.Decimal(18, 6) // 默认汇率:日期汇率表里查不到时使用
+  rateToBase Decimal @db.Decimal(18, 10) // 默认汇率:日期汇率表里查不到时使用
   isBase     Boolean @default(false)
   isActive   Boolean @default(true)
   sort       Int     @default(0)
@@ -227,9 +227,11 @@ model ExchangeRate {
   /// 报价币种:1 单位 currency = rate 单位 quoteCurrency;空串 = 系统折算基准币(Currency.isBase,兼容旧数据)
   quoteCurrency String   @default("")
   effectiveDate DateTime @db.Date
-  rate          Decimal  @db.Decimal(18, 6)
+  rate          Decimal  @db.Decimal(18, 10)
   isActive      Boolean  @default(true)
   remark        String?
+  /// 来源:manual 人工录入 / auto 通用来源自动抓取 / official 官方来源(预留)
+  source        String   @default("manual")
   createdAt     DateTime @default(now())
 
   cur Currency @relation(fields: [currency], references: [code])
@@ -391,7 +393,7 @@ model ExpenseClaimLine {
   costDeptId  String?
   occurDate   DateTime?    @db.Date
   currency    String
-  rate        Decimal      @db.Decimal(18, 6)
+  rate        Decimal      @db.Decimal(18, 10)
   amount      Decimal      @db.Decimal(18, 2) // 原币金额
   baseAmount  Decimal      @db.Decimal(18, 2) // 本位币金额 = amount * rate
   description String?
@@ -658,7 +660,7 @@ model Quotation {
   marginRate   Decimal         @default(0) @db.Decimal(7, 2) // 预估毛利率 %
   quoteResult  String          @default("pending") // pending 待客户确认 / won 已成交(转合同审批通过)
   currency     String
-  rate         Decimal         @db.Decimal(18, 6)
+  rate         Decimal         @db.Decimal(18, 10)
   totalAmount  Decimal         @default(0) @db.Decimal(18, 2)
   baseAmount   Decimal         @default(0) @db.Decimal(18, 2)
   taxInclusive Boolean         @default(false) // 单价含税
@@ -714,7 +716,7 @@ model SalesContract {
   destPort          String?
   deliveryDate      DateTime?           @db.Date
   currency          String
-  rate              Decimal             @db.Decimal(18, 6)
+  rate              Decimal             @db.Decimal(18, 10)
   totalAmount       Decimal             @default(0) @db.Decimal(18, 2)
   baseAmount        Decimal             @default(0) @db.Decimal(18, 2)
   taxInclusive      Boolean             @default(false) // 单价含税
@@ -787,7 +789,7 @@ model PurchaseOrder {
   ata            DateTime?           @db.Date // 实际到港(记「到港」节点时回写)
   destPort       String?
   currency       String
-  rate           Decimal             @db.Decimal(18, 6)
+  rate           Decimal             @db.Decimal(18, 10)
   totalAmount    Decimal             @default(0) @db.Decimal(18, 2)
   baseAmount     Decimal             @default(0) @db.Decimal(18, 2)
   taxInclusive   Boolean             @default(false) // 单价含税
@@ -845,7 +847,7 @@ model GoodsReceipt {
   projectId      String? // 工程物资:所属项目
   materialPlanId String? // 工程物资:对应的材料需用计划(从采购订单下推时自动追溯)
   currency       String
-  rate           Decimal            @db.Decimal(18, 6)
+  rate           Decimal            @db.Decimal(18, 10)
   totalAmount    Decimal            @default(0) @db.Decimal(18, 2)
   baseAmount     Decimal            @default(0) @db.Decimal(18, 2)
   taxInclusive   Boolean            @default(false) // 单价含税
@@ -905,7 +907,7 @@ model DeliveryNote {
   atd            DateTime?          @db.Date // 实际开船日(记「开船」节点时回写)
   ata            DateTime?          @db.Date // 实际到港日(记「到港」节点时回写)
   currency       String
-  rate           Decimal            @db.Decimal(18, 6)
+  rate           Decimal            @db.Decimal(18, 10)
   totalAmount    Decimal            @default(0) @db.Decimal(18, 2)
   baseAmount     Decimal            @default(0) @db.Decimal(18, 2)
   taxInclusive   Boolean            @default(false) // 单价含税
@@ -963,7 +965,7 @@ model FundBill {
   whtCode       String? // 预提税(WHT)税码:收款为被客户扣缴,付款为我方代扣
   whtAmount     Decimal   @default(0) @db.Decimal(18, 2) // 预提税额(原币);银行实收 / 实付 = 金额 − 预提税额
   currency      String
-  rate          Decimal   @db.Decimal(18, 6)
+  rate          Decimal   @db.Decimal(18, 10)
   totalAmount   Decimal   @default(0) @db.Decimal(18, 2)
   baseAmount    Decimal   @default(0) @db.Decimal(18, 2)
   remark        String?
@@ -1029,7 +1031,7 @@ model ProjectSetup {
   independentBook Boolean   @default(false) // 独立核算:审批通过后自动开设项目帐套
   projectId       String? // 审批通过后生成的项目档案
   currency        String
-  rate            Decimal   @db.Decimal(18, 6)
+  rate            Decimal   @db.Decimal(18, 10)
   totalAmount     Decimal   @default(0) @db.Decimal(18, 2) // 预计合同额
   baseAmount      Decimal   @default(0) @db.Decimal(18, 2)
   remark          String?
@@ -1058,7 +1060,7 @@ model Bid {
   bondAmount   Decimal?  @db.Decimal(18, 2) // 投标保证金
   bidResult    String?   @default("pending") // pending / won / lost
   currency     String
-  rate         Decimal   @db.Decimal(18, 6)
+  rate         Decimal   @db.Decimal(18, 10)
   totalAmount  Decimal   @default(0) @db.Decimal(18, 2) // 投标报价
   baseAmount   Decimal   @default(0) @db.Decimal(18, 2)
   remark       String?
@@ -1095,7 +1097,7 @@ model MainContract {
   retentionBond         Boolean            @default(false) // 质保金保函
   retentionBondAmount   Decimal?           @db.Decimal(18, 2)
   currency              String
-  rate                  Decimal            @db.Decimal(18, 6)
+  rate                  Decimal            @db.Decimal(18, 10)
   totalAmount           Decimal            @default(0) @db.Decimal(18, 2)
   baseAmount            Decimal            @default(0) @db.Decimal(18, 2)
   contractNature        String             @default("business") // business 经营合同 / framework 框架协议 / intent 意向书 / general 普通协议
@@ -1156,7 +1158,7 @@ model OwnerMeasurement {
   netAmount       Decimal                @default(0) @db.Decimal(18, 2) // 应收净额
   receivedAmount  Decimal                @default(0) @db.Decimal(18, 2) // 已收款
   currency        String
-  rate            Decimal                @db.Decimal(18, 6)
+  rate            Decimal                @db.Decimal(18, 10)
   totalAmount     Decimal                @default(0) @db.Decimal(18, 2) // 本期计量金额
   baseAmount      Decimal                @default(0) @db.Decimal(18, 2)
   remark          String?
@@ -1206,7 +1208,7 @@ model VariationOrder {
   clientRef    String? // 业主批复文号
   reason       String
   currency     String
-  rate         Decimal              @db.Decimal(18, 6)
+  rate         Decimal              @db.Decimal(18, 10)
   totalAmount  Decimal              @default(0) @db.Decimal(18, 2) // 变更金额(减项为负)
   baseAmount   Decimal              @default(0) @db.Decimal(18, 2)
   remark       String?
@@ -1259,7 +1261,7 @@ model SubContract {
   retentionBond         Boolean           @default(false) // 质保金保函
   retentionBondAmount   Decimal?          @db.Decimal(18, 2)
   currency              String
-  rate                  Decimal           @db.Decimal(18, 6)
+  rate                  Decimal           @db.Decimal(18, 10)
   totalAmount           Decimal           @default(0) @db.Decimal(18, 2)
   baseAmount            Decimal           @default(0) @db.Decimal(18, 2)
   contractNature        String            @default("business") // business 经营合同 / framework 框架协议 / intent 意向书 / general 普通协议
@@ -1323,7 +1325,7 @@ model SubSettlement {
   netAmount       Decimal             @default(0) @db.Decimal(18, 2) // 应付净额
   paidAmount      Decimal             @default(0) @db.Decimal(18, 2)
   currency        String
-  rate            Decimal             @db.Decimal(18, 6)
+  rate            Decimal             @db.Decimal(18, 10)
   totalAmount     Decimal             @default(0) @db.Decimal(18, 2)
   baseAmount      Decimal             @default(0) @db.Decimal(18, 2)
   remark          String?
@@ -1467,7 +1469,7 @@ model VoucherLine {
   debit        Decimal              @default(0) @db.Decimal(18, 2) // 本位币
   credit       Decimal              @default(0) @db.Decimal(18, 2)
   currency     String               @default("CNY") // 原币
-  rate         Decimal              @default(1) @db.Decimal(18, 6)
+  rate         Decimal              @default(1) @db.Decimal(18, 10)
   origAmount   Decimal              @default(0) @db.Decimal(18, 2)
   deptId       String?
   projectId    String?
@@ -1498,7 +1500,7 @@ model LoanBill {
   repayDate     DateTime? @db.Date
   offsetAmount  Decimal   @default(0) @db.Decimal(18, 2) // 已核销(报销单审批后回写)
   currency      String
-  rate          Decimal   @db.Decimal(18, 6)
+  rate          Decimal   @db.Decimal(18, 10)
   totalAmount   Decimal   @default(0) @db.Decimal(18, 2)
   baseAmount    Decimal   @default(0) @db.Decimal(18, 2)
   remark        String?
@@ -1540,7 +1542,7 @@ model TravelClaim {
   payAmount      Decimal           @default(0) @db.Decimal(18, 2) // 实付金额 = 报销 − 核销
   attachments    Int               @default(0)
   currency       String
-  rate           Decimal           @db.Decimal(18, 6)
+  rate           Decimal           @db.Decimal(18, 10)
   totalAmount    Decimal           @default(0) @db.Decimal(18, 2)
   baseAmount     Decimal           @default(0) @db.Decimal(18, 2)
   remark         String?
@@ -1609,7 +1611,7 @@ model PurchaseInquiry {
   deadline     DateTime?             @db.Date // 报价截止
   purpose      String? // 采购用途 / 比价说明
   currency     String
-  rate         Decimal               @db.Decimal(18, 6)
+  rate         Decimal               @db.Decimal(18, 10)
   totalAmount  Decimal               @default(0) @db.Decimal(18, 2) // 中标金额(只计中标行)
   baseAmount   Decimal               @default(0) @db.Decimal(18, 2)
   remark       String?
@@ -1655,7 +1657,7 @@ model MaterialIssue {
   usage        String // 使用部位 / 用途
   receiverId   String? // 领料人
   currency     String // 固定本位币
-  rate         Decimal             @db.Decimal(18, 6)
+  rate         Decimal             @db.Decimal(18, 10)
   totalAmount  Decimal             @default(0) @db.Decimal(18, 2) // 出库成本(审批通过时按移动加权平均回写)
   baseAmount   Decimal             @default(0) @db.Decimal(18, 2)
   remark       String?
@@ -1697,7 +1699,7 @@ model MaterialPlan {
   planName     String // 计划名称,如「主体结构阶段材料计划」
   needDate     DateTime?          @db.Date
   currency     String
-  rate         Decimal            @db.Decimal(18, 6)
+  rate         Decimal            @db.Decimal(18, 10)
   totalAmount  Decimal            @default(0) @db.Decimal(18, 2) // 预算金额
   baseAmount   Decimal            @default(0) @db.Decimal(18, 2)
   remark       String?
@@ -1738,7 +1740,7 @@ model MaterialReturn {
   issueId      String // 来源领料单
   reason       String
   currency     String
-  rate         Decimal              @db.Decimal(18, 6)
+  rate         Decimal              @db.Decimal(18, 10)
   totalAmount  Decimal              @default(0) @db.Decimal(18, 2)
   baseAmount   Decimal              @default(0) @db.Decimal(18, 2)
   remark       String?
@@ -1783,7 +1785,7 @@ model SchedulePlan {
   isActive     Boolean            @default(false) // 项目当前执行的计划
   actualPct    Decimal            @default(0) @db.Decimal(5, 2) // 实际完成 % = Σ 权重 × 任务完成%
   currency     String
-  rate         Decimal            @db.Decimal(18, 6)
+  rate         Decimal            @db.Decimal(18, 10)
   totalAmount  Decimal            @default(0) @db.Decimal(18, 2)
   baseAmount   Decimal            @default(0) @db.Decimal(18, 2)
   remark       String?
@@ -1830,7 +1832,7 @@ model ProgressReport {
   actualPct    Decimal              @default(0) @db.Decimal(5, 2) // 本次填报后的实际完成 %
   summary      String? // 进度说明 / 滞后原因
   currency     String
-  rate         Decimal              @db.Decimal(18, 6)
+  rate         Decimal              @db.Decimal(18, 10)
   totalAmount  Decimal              @default(0) @db.Decimal(18, 2)
   baseAmount   Decimal              @default(0) @db.Decimal(18, 2)
   remark       String?
@@ -1877,7 +1879,7 @@ model SealRequest {
   takeOut      Boolean   @default(false) // 印章外带
   returnDate   DateTime? @db.Date
   currency     String
-  rate         Decimal   @db.Decimal(18, 6)
+  rate         Decimal   @db.Decimal(18, 10)
   totalAmount  Decimal   @default(0) @db.Decimal(18, 2)
   baseAmount   Decimal   @default(0) @db.Decimal(18, 2)
   remark       String?
@@ -1899,7 +1901,7 @@ model SuppliesRequest {
   wfInstanceId String?
   purpose      String
   currency     String
-  rate         Decimal               @db.Decimal(18, 6)
+  rate         Decimal               @db.Decimal(18, 10)
   totalAmount  Decimal               @default(0) @db.Decimal(18, 2)
   baseAmount   Decimal               @default(0) @db.Decimal(18, 2)
   remark       String?
@@ -1945,7 +1947,7 @@ model AssetRequest {
   toDeptId     String? // 调入部门
   reason       String
   currency     String
-  rate         Decimal  @db.Decimal(18, 6)
+  rate         Decimal  @db.Decimal(18, 10)
   totalAmount  Decimal  @default(0) @db.Decimal(18, 2)
   baseAmount   Decimal  @default(0) @db.Decimal(18, 2)
   remark       String?
@@ -1972,7 +1974,7 @@ model LeaveRequest {
   handoverId   String? // 工作交接人
   reason       String
   currency     String
-  rate         Decimal  @db.Decimal(18, 6)
+  rate         Decimal  @db.Decimal(18, 10)
   totalAmount  Decimal  @default(0) @db.Decimal(18, 2)
   baseAmount   Decimal  @default(0) @db.Decimal(18, 2)
   remark       String?
@@ -2003,7 +2005,7 @@ model OverseasTrip {
   isSupplement Boolean  @default(false)
   parentTripId String?
   currency     String
-  rate         Decimal  @db.Decimal(18, 6)
+  rate         Decimal  @db.Decimal(18, 10)
   totalAmount  Decimal  @default(0) @db.Decimal(18, 2)
   baseAmount   Decimal  @default(0) @db.Decimal(18, 2)
   remark       String?
@@ -2038,7 +2040,7 @@ model BusinessTrip {
   parentTripId String?
   purpose      String
   currency     String
-  rate         Decimal  @db.Decimal(18, 6)
+  rate         Decimal  @db.Decimal(18, 10)
   totalAmount  Decimal  @default(0) @db.Decimal(18, 2) // 预算
   baseAmount   Decimal  @default(0) @db.Decimal(18, 2)
   remark       String?
@@ -2069,7 +2071,7 @@ model HiringRequest {
   projectId      String?
   reason         String
   currency       String
-  rate           Decimal   @db.Decimal(18, 6)
+  rate           Decimal   @db.Decimal(18, 10)
   totalAmount    Decimal   @default(0) @db.Decimal(18, 2)
   baseAmount     Decimal   @default(0) @db.Decimal(18, 2)
   remark         String?
@@ -2097,7 +2099,7 @@ model ContractApproval {
   termMonths         Int?
   keyTerms           String // 主要条款 / 风险点
   currency           String
-  rate               Decimal                @db.Decimal(18, 6)
+  rate               Decimal                @db.Decimal(18, 10)
   totalAmount        Decimal                @default(0) @db.Decimal(18, 2)
   baseAmount         Decimal                @default(0) @db.Decimal(18, 2)
   remark             String?
@@ -2153,7 +2155,7 @@ model PoaRequest {
   startDate    DateTime @db.Date
   endDate      DateTime @db.Date
   currency     String
-  rate         Decimal  @db.Decimal(18, 6)
+  rate         Decimal  @db.Decimal(18, 10)
   totalAmount  Decimal  @default(0) @db.Decimal(18, 2)
   baseAmount   Decimal  @default(0) @db.Decimal(18, 2)
   remark       String?
@@ -2180,7 +2182,7 @@ model PurchaseRequisition {
   reason       String
   sourceId     String? // 来源材料需用计划
   currency     String
-  rate         Decimal                   @db.Decimal(18, 6)
+  rate         Decimal                   @db.Decimal(18, 10)
   totalAmount  Decimal                   @default(0) @db.Decimal(18, 2)
   baseAmount   Decimal                   @default(0) @db.Decimal(18, 2)
   remark       String?
@@ -2223,7 +2225,7 @@ model PaymentRequest {
   bankAccount   String?
   bankAccountId String? // 付款账户(财务填写,空 = 按币种默认账户)
   currency      String
-  rate          Decimal   @db.Decimal(18, 6)
+  rate          Decimal   @db.Decimal(18, 10)
   totalAmount   Decimal   @default(0) @db.Decimal(18, 2)
   baseAmount    Decimal   @default(0) @db.Decimal(18, 2)
   remark        String?
@@ -2255,7 +2257,7 @@ model DepositPayment {
   purpose        String
   bankAccountId  String? // 付款账户(财务填写,空 = 按币种默认账户)
   currency       String
-  rate           Decimal   @db.Decimal(18, 6)
+  rate           Decimal   @db.Decimal(18, 10)
   totalAmount    Decimal   @default(0) @db.Decimal(18, 2)
   baseAmount     Decimal   @default(0) @db.Decimal(18, 2)
   remark         String?
@@ -2400,7 +2402,7 @@ model FixedAsset {
   disposalDate     DateTime? @db.Date // 处置(报废 / 出售)日期:当月照提,次月起停提
   disposalReason   String?
   currency         String
-  rate             Decimal   @db.Decimal(18, 6)
+  rate             Decimal   @db.Decimal(18, 10)
   totalAmount      Decimal   @default(0) @db.Decimal(18, 2)
   baseAmount       Decimal   @default(0) @db.Decimal(18, 2)
   remark           String?
@@ -2450,7 +2452,7 @@ model AssetChange {
   netBefore           Decimal  @default(0) @db.Decimal(18, 2)
   monthsDoneBefore    Int      @default(0)
   currency            String
-  rate                Decimal  @db.Decimal(18, 6)
+  rate                Decimal  @db.Decimal(18, 10)
   totalAmount         Decimal  @default(0) @db.Decimal(18, 2)
   baseAmount          Decimal  @default(0) @db.Decimal(18, 2)
   remark              String?
@@ -2540,7 +2542,7 @@ model Payroll {
   createdById       String
   wfInstanceId      String?
   currency          String
-  rate              Decimal       @db.Decimal(18, 6)
+  rate              Decimal       @db.Decimal(18, 10)
   totalAmount       Decimal       @default(0) @db.Decimal(18, 2)
   baseAmount        Decimal       @default(0) @db.Decimal(18, 2)
   remark            String?
@@ -2614,7 +2616,7 @@ model Invoice {
   sourceType   String?
   sourceId     String?
   currency     String
-  rate         Decimal  @db.Decimal(18, 6)
+  rate         Decimal  @db.Decimal(18, 10)
   totalAmount  Decimal  @default(0) @db.Decimal(18, 2)
   baseAmount   Decimal  @default(0) @db.Decimal(18, 2)
   remark       String?
@@ -2772,7 +2774,7 @@ model HrOnboard {
   /// 审批通过后开通的账号
   createdUserId   String?
   currency        String
-  rate            Decimal  @db.Decimal(18, 6)
+  rate            Decimal  @db.Decimal(18, 10)
   totalAmount     Decimal  @default(0) @db.Decimal(18, 2)
   baseAmount      Decimal  @default(0) @db.Decimal(18, 2)
   remark          String?
@@ -2803,7 +2805,7 @@ model HrTransfer {
   /// 实际生效时间(生效日在审批之后的,由定时任务到期执行)
   appliedAt      DateTime?
   currency       String
-  rate           Decimal   @db.Decimal(18, 6)
+  rate           Decimal   @db.Decimal(18, 10)
   totalAmount    Decimal   @default(0) @db.Decimal(18, 2)
   baseAmount     Decimal   @default(0) @db.Decimal(18, 2)
   remark         String?
@@ -2832,7 +2834,7 @@ model HrResign {
   outstandingLoan Decimal   @default(0) @db.Decimal(18, 2)
   appliedAt       DateTime?
   currency        String
-  rate            Decimal   @db.Decimal(18, 6)
+  rate            Decimal   @db.Decimal(18, 10)
   totalAmount     Decimal   @default(0) @db.Decimal(18, 2)
   baseAmount      Decimal   @default(0) @db.Decimal(18, 2)
   remark          String?
@@ -3062,7 +3064,7 @@ model PermRequest {
   /// 审批通过后实际授予的时间
   grantedAt    DateTime?
   currency     String
-  rate         Decimal   @db.Decimal(18, 6)
+  rate         Decimal   @db.Decimal(18, 10)
   totalAmount  Decimal   @default(0) @db.Decimal(18, 2)
   baseAmount   Decimal   @default(0) @db.Decimal(18, 2)
   remark       String?
@@ -3096,7 +3098,7 @@ model ConstructionLog {
   problems      String?
   nextPlan      String?
   currency      String
-  rate          Decimal               @db.Decimal(18, 6)
+  rate          Decimal               @db.Decimal(18, 10)
   totalAmount   Decimal               @default(0) @db.Decimal(18, 2)
   baseAmount    Decimal               @default(0) @db.Decimal(18, 2)
   remark        String?
@@ -3143,7 +3145,7 @@ model QualityInspection {
   recheckDate   DateTime?               @db.Date // 复查阶段填写
   recheckNote   String?
   currency      String
-  rate          Decimal                 @db.Decimal(18, 6)
+  rate          Decimal                 @db.Decimal(18, 10)
   totalAmount   Decimal                 @default(0) @db.Decimal(18, 2)
   baseAmount    Decimal                 @default(0) @db.Decimal(18, 2)
   remark        String?
@@ -3192,7 +3194,7 @@ model SafetyInspection {
   recheckDate   DateTime?              @db.Date // 复查阶段填写
   recheckNote   String?
   currency      String
-  rate          Decimal                @db.Decimal(18, 6)
+  rate          Decimal                @db.Decimal(18, 10)
   totalAmount   Decimal                @default(0) @db.Decimal(18, 2)
   baseAmount    Decimal                @default(0) @db.Decimal(18, 2)
   remark        String?
@@ -3246,7 +3248,7 @@ model Opportunity {
   closeDate     DateTime? @db.Date
   closeReason   String?
   currency      String
-  rate          Decimal   @db.Decimal(18, 6)
+  rate          Decimal   @db.Decimal(18, 10)
   totalAmount   Decimal   @default(0) @db.Decimal(18, 2)
   baseAmount    Decimal   @default(0) @db.Decimal(18, 2)
   remark        String?
@@ -3279,7 +3281,7 @@ model MarketingActivity {
   leadsCount   Int?
   summaryNote  String?
   currency     String
-  rate         Decimal                 @db.Decimal(18, 6)
+  rate         Decimal                 @db.Decimal(18, 10)
   totalAmount  Decimal                 @default(0) @db.Decimal(18, 2)
   baseAmount   Decimal                 @default(0) @db.Decimal(18, 2)
   remark       String?
@@ -3330,7 +3332,7 @@ model ServiceTicket {
   solution     String?
   satisfaction String?
   currency     String
-  rate         Decimal   @db.Decimal(18, 6)
+  rate         Decimal   @db.Decimal(18, 10)
   totalAmount  Decimal   @default(0) @db.Decimal(18, 2)
   baseAmount   Decimal   @default(0) @db.Decimal(18, 2)
   remark       String?
@@ -3385,7 +3387,7 @@ model BusinessPlan {
   planReceipt  Decimal            @default(0) @db.Decimal(18, 2) // 合计:计划收款
   planPayment  Decimal            @default(0) @db.Decimal(18, 2) // 合计:计划付款
   currency     String
-  rate         Decimal            @db.Decimal(18, 6)
+  rate         Decimal            @db.Decimal(18, 10)
   totalAmount  Decimal            @default(0) @db.Decimal(18, 2)
   baseAmount   Decimal            @default(0) @db.Decimal(18, 2)
   remark       String?
@@ -3438,7 +3440,7 @@ model FinalSettlement {
   retentionAdjust Decimal  @default(0) @db.Decimal(18, 2) // 质保金调整(可为负)
   warrantyEndDate DateTime @db.Date
   currency        String
-  rate            Decimal  @db.Decimal(18, 6)
+  rate            Decimal  @db.Decimal(18, 10)
   totalAmount     Decimal  @default(0) @db.Decimal(18, 2)
   baseAmount      Decimal  @default(0) @db.Decimal(18, 2)
   remark          String?
@@ -3468,7 +3470,7 @@ model RetentionRelease {
   reason           String
   settledAmount    Decimal   @default(0) @db.Decimal(18, 2) // 已收 / 已付(收付款单回写)
   currency         String
-  rate             Decimal   @db.Decimal(18, 6)
+  rate             Decimal   @db.Decimal(18, 10)
   totalAmount      Decimal   @default(0) @db.Decimal(18, 2) // 本次退还金额
   baseAmount       Decimal   @default(0) @db.Decimal(18, 2)
   remark           String?
@@ -3493,7 +3495,7 @@ model CostBudget {
   version      String?
   isActive     Boolean          @default(false)
   currency     String
-  rate         Decimal          @db.Decimal(18, 6)
+  rate         Decimal          @db.Decimal(18, 10)
   totalAmount  Decimal          @default(0) @db.Decimal(18, 2)
   baseAmount   Decimal          @default(0) @db.Decimal(18, 2)
   remark       String?
@@ -3577,7 +3579,7 @@ model LaborTimesheet {
   partnerId     String? // 班组的劳务分包单位(保存时带出)
   settledAmount Decimal              @default(0) @db.Decimal(18, 2) // 已付款(付款单回写)
   currency      String
-  rate          Decimal              @db.Decimal(18, 6)
+  rate          Decimal              @db.Decimal(18, 10)
   totalAmount   Decimal              @default(0) @db.Decimal(18, 2)
   baseAmount    Decimal              @default(0) @db.Decimal(18, 2)
   remark        String?
@@ -3620,7 +3622,7 @@ model EquipmentUsage {
   rentAmount    Decimal              @default(0) @db.Decimal(18, 2) // 租赁设备行金额合计(应付,付款单上限)
   settledAmount Decimal              @default(0) @db.Decimal(18, 2) // 已付款(付款单回写)
   currency      String
-  rate          Decimal              @db.Decimal(18, 6)
+  rate          Decimal              @db.Decimal(18, 10)
   totalAmount   Decimal              @default(0) @db.Decimal(18, 2)
   baseAmount    Decimal              @default(0) @db.Decimal(18, 2)
   remark        String?
@@ -3693,7 +3695,7 @@ model SalesReturn {
   netAmount    Decimal           @default(0) @db.Decimal(18, 2)
   taxAmount    Decimal           @default(0) @db.Decimal(18, 2)
   currency     String
-  rate         Decimal           @db.Decimal(18, 6)
+  rate         Decimal           @db.Decimal(18, 10)
   totalAmount  Decimal           @default(0) @db.Decimal(18, 2)
   baseAmount   Decimal           @default(0) @db.Decimal(18, 2)
   remark       String?
@@ -3739,7 +3741,7 @@ model PurchaseReturn {
   netAmount    Decimal              @default(0) @db.Decimal(18, 2)
   taxAmount    Decimal              @default(0) @db.Decimal(18, 2)
   currency     String
-  rate         Decimal              @db.Decimal(18, 6)
+  rate         Decimal              @db.Decimal(18, 10)
   totalAmount  Decimal              @default(0) @db.Decimal(18, 2)
   baseAmount   Decimal              @default(0) @db.Decimal(18, 2)
   remark       String?
@@ -3782,7 +3784,7 @@ model StockCount {
   gainAmount   Decimal          @default(0) @db.Decimal(18, 2) // 盘盈金额
   lossAmount   Decimal          @default(0) @db.Decimal(18, 2) // 盘亏金额(正数)
   currency     String
-  rate         Decimal          @db.Decimal(18, 6)
+  rate         Decimal          @db.Decimal(18, 10)
   totalAmount  Decimal          @default(0) @db.Decimal(18, 2)
   baseAmount   Decimal          @default(0) @db.Decimal(18, 2)
   remark       String?
@@ -3821,7 +3823,7 @@ model StockTransfer {
   requisitionId   String? // 来源门店要货单(由要货单下推)
   toWarehouseId   String
   currency        String
-  rate            Decimal             @db.Decimal(18, 6)
+  rate            Decimal             @db.Decimal(18, 10)
   totalAmount     Decimal             @default(0) @db.Decimal(18, 2)
   baseAmount      Decimal             @default(0) @db.Decimal(18, 2)
   remark          String?
@@ -3859,7 +3861,7 @@ model LandedCost {
   costType     String // freight / duty / clearance / insurance / other
   allocBy      String           @default("amount") // amount 按货值 / qty 按数量
   currency     String
-  rate         Decimal          @db.Decimal(18, 6)
+  rate         Decimal          @db.Decimal(18, 10)
   totalAmount  Decimal          @default(0) @db.Decimal(18, 2)
   baseAmount   Decimal          @default(0) @db.Decimal(18, 2)
   remark       String?
@@ -3918,7 +3920,7 @@ model CommissionSettlement {
   period        String // YYYY-MM
   settledAmount Decimal                    @default(0) @db.Decimal(18, 2) // 已付款(付款单回写)
   currency      String
-  rate          Decimal                    @db.Decimal(18, 6)
+  rate          Decimal                    @db.Decimal(18, 10)
   totalAmount   Decimal                    @default(0) @db.Decimal(18, 2)
   baseAmount    Decimal                    @default(0) @db.Decimal(18, 2)
   remark        String?
@@ -3964,7 +3966,7 @@ model ExportRefund {
   transferOutTotal Decimal            @default(0) @db.Decimal(18, 2) // 进项税额转出合计
   receivedAmount   Decimal            @default(0) @db.Decimal(18, 2) // 已收退税款(收款单回写)
   currency         String
-  rate             Decimal            @db.Decimal(18, 6)
+  rate             Decimal            @db.Decimal(18, 10)
   totalAmount      Decimal            @default(0) @db.Decimal(18, 2)
   baseAmount       Decimal            @default(0) @db.Decimal(18, 2)
   remark           String?
@@ -4016,7 +4018,7 @@ model Bom {
   version      String // 版本号,如 V1.0
   baseQty      Decimal   @default(1) @db.Decimal(18, 3) // 基准数量:明细用量是生产这么多产品的用量
   currency     String
-  rate         Decimal   @db.Decimal(18, 6)
+  rate         Decimal   @db.Decimal(18, 10)
   totalAmount  Decimal   @default(0) @db.Decimal(18, 2) // 参考材料成本(用量 × 参考单价)
   baseAmount   Decimal   @default(0) @db.Decimal(18, 2)
   remark       String?
@@ -4071,7 +4073,7 @@ model ProductionOrder {
   transferredLabour   Decimal               @default(0) @db.Decimal(18, 2) // 已随完工入库结转的人工
   transferredOverhead Decimal               @default(0) @db.Decimal(18, 2) // 已随完工入库结转的制造费用
   currency            String // 固定本位币
-  rate                Decimal               @db.Decimal(18, 6)
+  rate                Decimal               @db.Decimal(18, 10)
   totalAmount         Decimal               @default(0) @db.Decimal(18, 2) // 预计材料成本(需用量 × 参考单价)
   baseAmount          Decimal               @default(0) @db.Decimal(18, 2)
   remark              String?
@@ -4117,7 +4119,7 @@ model ProductionIssue {
   receiverId   String?
   overReason   String? // 超领原因(有行超出工单需用量时必填)
   currency     String
-  rate         Decimal               @db.Decimal(18, 6)
+  rate         Decimal               @db.Decimal(18, 10)
   totalAmount  Decimal               @default(0) @db.Decimal(18, 2) // 出库成本(审批时回写)
   baseAmount   Decimal               @default(0) @db.Decimal(18, 2)
   remark       String?
@@ -4163,7 +4165,7 @@ model ProductionReceipt {
   processFee   Decimal                 @default(0) @db.Decimal(18, 2) // 委外加工费 = 数量 × 加工单价(贷 应付账款-加工商)
   materialCost Decimal                 @default(0) @db.Decimal(18, 2) // 本次结转材料成本(审批时计算)
   currency     String
-  rate         Decimal                 @db.Decimal(18, 6)
+  rate         Decimal                 @db.Decimal(18, 10)
   totalAmount  Decimal                 @default(0) @db.Decimal(18, 2) // 完工成本合计(审批时回写)
   baseAmount   Decimal                 @default(0) @db.Decimal(18, 2)
   remark       String?
@@ -4205,7 +4207,7 @@ model ProductionReturn {
   warehouseId  String
   reason       String
   currency     String
-  rate         Decimal                @db.Decimal(18, 6)
+  rate         Decimal                @db.Decimal(18, 10)
   totalAmount  Decimal                @default(0) @db.Decimal(18, 2) // 冲减成本
   baseAmount   Decimal                @default(0) @db.Decimal(18, 2)
   remark       String?
@@ -4246,7 +4248,7 @@ model WorkReport {
   projectId    String
   hours        Decimal          @default(0) @db.Decimal(18, 2) // 合计工时
   currency     String
-  rate         Decimal          @db.Decimal(18, 6)
+  rate         Decimal          @db.Decimal(18, 10)
   totalAmount  Decimal          @default(0) @db.Decimal(18, 2)
   baseAmount   Decimal          @default(0) @db.Decimal(18, 2)
   remark       String?
@@ -4289,7 +4291,7 @@ model CostAllocation {
   overheadTotal  Decimal              @default(0) @db.Decimal(18, 2)
   hours          Decimal              @default(0) @db.Decimal(18, 2)
   currency       String
-  rate           Decimal              @db.Decimal(18, 6)
+  rate           Decimal              @db.Decimal(18, 10)
   totalAmount    Decimal              @default(0) @db.Decimal(18, 2)
   baseAmount     Decimal              @default(0) @db.Decimal(18, 2)
   remark         String?
@@ -4401,7 +4403,7 @@ model DailySettlement {
   taxAmount    Decimal               @default(0) @db.Decimal(18, 2)
   costAmount   Decimal               @default(0) @db.Decimal(18, 2) // 销售成本(审批时按扣库存回写,本位币)
   currency     String
-  rate         Decimal               @db.Decimal(18, 6)
+  rate         Decimal               @db.Decimal(18, 10)
   totalAmount  Decimal               @default(0) @db.Decimal(18, 2)
   baseAmount   Decimal               @default(0) @db.Decimal(18, 2)
   remark       String?
@@ -4450,7 +4452,7 @@ model MemberTopup {
   channelId    String
   bonus        Decimal  @default(0) @db.Decimal(18, 2) // 赠送金额
   currency     String
-  rate         Decimal  @db.Decimal(18, 6)
+  rate         Decimal  @db.Decimal(18, 10)
   totalAmount  Decimal  @default(0) @db.Decimal(18, 2) // 实收金额
   baseAmount   Decimal  @default(0) @db.Decimal(18, 2)
   remark       String?
@@ -4495,7 +4497,7 @@ model PriceChange {
   effectiveDate DateTime          @db.Date
   reason        String
   currency      String
-  rate          Decimal           @db.Decimal(18, 6)
+  rate          Decimal           @db.Decimal(18, 10)
   totalAmount   Decimal           @default(0) @db.Decimal(18, 2)
   baseAmount    Decimal           @default(0) @db.Decimal(18, 2)
   remark        String?
@@ -4536,7 +4538,7 @@ model Promotion {
   startDate    DateTime        @db.Date
   endDate      DateTime        @db.Date
   currency     String
-  rate         Decimal         @db.Decimal(18, 6)
+  rate         Decimal         @db.Decimal(18, 10)
   totalAmount  Decimal         @default(0) @db.Decimal(18, 2)
   baseAmount   Decimal         @default(0) @db.Decimal(18, 2)
   remark       String?
@@ -4590,7 +4592,7 @@ model StoreRequisition {
   toWarehouseId   String // 门店仓(取门店设置)
   needDate        DateTime?              @db.Date
   currency        String
-  rate            Decimal                @db.Decimal(18, 6)
+  rate            Decimal                @db.Decimal(18, 10)
   totalAmount     Decimal                @default(0) @db.Decimal(18, 2)
   baseAmount      Decimal                @default(0) @db.Decimal(18, 2)
   remark          String?
@@ -4700,7 +4702,7 @@ model Waybill {
   consigneePhone String?
   taxInclusive   Boolean       @default(true)
   currency       String
-  rate           Decimal       @db.Decimal(18, 6)
+  rate           Decimal       @db.Decimal(18, 10)
   totalAmount    Decimal       @default(0) @db.Decimal(18, 2) // 预计运费
   baseAmount     Decimal       @default(0) @db.Decimal(18, 2)
   remark         String?
@@ -4755,7 +4757,7 @@ model Trip {
   returnDate     DateTime?  @db.Date
   odometerEnd    Decimal?   @db.Decimal(18, 1)
   currency       String
-  rate           Decimal    @db.Decimal(18, 6)
+  rate           Decimal    @db.Decimal(18, 10)
   totalAmount    Decimal    @default(0) @db.Decimal(18, 2) // 本趟预计运费
   baseAmount     Decimal    @default(0) @db.Decimal(18, 2)
   remark         String?
@@ -4807,7 +4809,7 @@ model TripPod {
   netAmount     Decimal       @default(0) @db.Decimal(18, 2)
   taxAmount     Decimal       @default(0) @db.Decimal(18, 2)
   currency      String
-  rate          Decimal       @db.Decimal(18, 6)
+  rate          Decimal       @db.Decimal(18, 10)
   totalAmount   Decimal       @default(0) @db.Decimal(18, 2) // 运费收入(价税合计)
   baseAmount    Decimal       @default(0) @db.Decimal(18, 2)
   remark        String?
@@ -4855,7 +4857,7 @@ model TripExpense {
   payMode      String            @default("advance") // advance 冲司机借支 / reimburse 司机垫付待报销 / company 公司已付
   projectId    String
   currency     String
-  rate         Decimal           @db.Decimal(18, 6)
+  rate         Decimal           @db.Decimal(18, 10)
   totalAmount  Decimal           @default(0) @db.Decimal(18, 2)
   baseAmount   Decimal           @default(0) @db.Decimal(18, 2)
   remark       String?
@@ -4901,7 +4903,7 @@ model VehicleService {
   nextServiceDate DateTime?            @db.Date
   projectId       String
   currency        String
-  rate            Decimal              @db.Decimal(18, 6)
+  rate            Decimal              @db.Decimal(18, 10)
   totalAmount     Decimal              @default(0) @db.Decimal(18, 2)
   baseAmount      Decimal              @default(0) @db.Decimal(18, 2)
   remark          String?
@@ -4959,7 +4961,7 @@ model KitchenProduction {
   warehouseId  String // 厨房仓库
   costAmount   Decimal                 @default(0) @db.Decimal(18, 2) // 本单加工成本(审批后,本位币)
   currency     String
-  rate         Decimal                 @db.Decimal(18, 6)
+  rate         Decimal                 @db.Decimal(18, 10)
   totalAmount  Decimal                 @default(0) @db.Decimal(18, 2)
   baseAmount   Decimal                 @default(0) @db.Decimal(18, 2)
   remark       String?
@@ -5001,7 +5003,7 @@ model KitchenIssue {
   purpose      String             @default("group_meal") // group_meal 团餐耗用 / kitchen 厨房日常耗用 / waste 报损
   costAmount   Decimal            @default(0) @db.Decimal(18, 2) // 领用成本(审批后,本位币)
   currency     String
-  rate         Decimal            @db.Decimal(18, 6)
+  rate         Decimal            @db.Decimal(18, 10)
   totalAmount  Decimal            @default(0) @db.Decimal(18, 2)
   baseAmount   Decimal            @default(0) @db.Decimal(18, 2)
   remark       String?
@@ -5044,7 +5046,7 @@ model GroupMeal {
   netAmount    Decimal         @default(0) @db.Decimal(18, 2)
   taxAmount    Decimal         @default(0) @db.Decimal(18, 2)
   currency     String
-  rate         Decimal         @db.Decimal(18, 6)
+  rate         Decimal         @db.Decimal(18, 10)
   totalAmount  Decimal         @default(0) @db.Decimal(18, 2)
   baseAmount   Decimal         @default(0) @db.Decimal(18, 2)
   remark       String?
@@ -5116,7 +5118,7 @@ model NightAudit {
   revpar         Decimal          @default(0) @db.Decimal(18, 2) // 每间可售房收入
   roomRevenue    Decimal          @default(0) @db.Decimal(18, 2) // 房费合计(含税,前台系统口径)
   currency       String
-  rate           Decimal          @db.Decimal(18, 6)
+  rate           Decimal          @db.Decimal(18, 10)
   totalAmount    Decimal          @default(0) @db.Decimal(18, 2)
   baseAmount     Decimal          @default(0) @db.Decimal(18, 2)
   remark         String?
@@ -5189,7 +5191,7 @@ model DormCheckin {
   checkoutId   String?
   checkoutDate DateTime? @db.Date
   currency     String
-  rate         Decimal   @db.Decimal(18, 6)
+  rate         Decimal   @db.Decimal(18, 10)
   totalAmount  Decimal   @default(0) @db.Decimal(18, 2)
   baseAmount   Decimal   @default(0) @db.Decimal(18, 2)
   remark       String?
@@ -5218,7 +5220,7 @@ model DormCheckout {
   damage        Decimal  @default(0) @db.Decimal(18, 2) // 赔偿 / 扣押金
   depositRefund Decimal  @default(0) @db.Decimal(18, 2) // 退还押金 = 押金 − 赔偿
   currency      String
-  rate          Decimal  @db.Decimal(18, 6)
+  rate          Decimal  @db.Decimal(18, 10)
   totalAmount   Decimal  @default(0) @db.Decimal(18, 2)
   baseAmount    Decimal  @default(0) @db.Decimal(18, 2)
   remark        String?

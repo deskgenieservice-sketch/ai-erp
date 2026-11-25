@@ -10,8 +10,8 @@
 //            → 经折算基准币交叉;每一步都取「生效日 ≤ 日期」最近一条启用汇率,
 //            交叉时查不到日期汇率回退币种默认汇率(rateToBase)。
 // 写成普通函数:单据引擎、报销、过账回调里只有事务客户端也能调用。
-// ponytail: 汇率列为 Decimal(18,6),弱势货币对强势货币(如 NGN→USD ≈ 0.000667)只有 3 位有效数字,
-//           交叉汇率最大约 0.1% 误差;要精确时把各单据 rate 列加宽到 (18,10),或改为按强势货币报价录入。
+// 汇率列为 Decimal(18,10):弱势货币对强势货币(如 NGN→USD ≈ 0.000667)也有 7 位以上有效数字,交叉汇率误差可忽略。
+// 默认汇率(rateToBase)为 0 表示「没有汇率」:查不到日期汇率时返回 null,不会按 0 折算。
 // ============================================================
 import { Prisma } from '@prisma/client';
 import type { Db } from '../common/prisma';
@@ -45,9 +45,9 @@ async function rateToPivot(db: Db, currency: string, day: Date, pivot: string): 
     where: { currency, quoteCurrency: { in: ['', pivot] }, isActive: true, effectiveDate: { lte: day } },
     orderBy: { effectiveDate: 'desc' },
   });
-  return hit
-    ? { rate: hit.rate, source: 'daily', effectiveDate: hit.effectiveDate }
-    : { rate: cur.rateToBase, source: 'default', effectiveDate: null };
+  if (hit) return { rate: hit.rate, source: 'daily', effectiveDate: hit.effectiveDate };
+  // 启用了但从没有过汇率(默认汇率 ≤ 0):视为没有汇率
+  return cur.rateToBase.lte(0) ? null : { rate: cur.rateToBase, source: 'default', effectiveDate: null };
 }
 
 /** 两个币种之间的汇率:1 单位 from = rate 单位 to;任一币种不存在或已停用返回 null */
@@ -67,12 +67,12 @@ export async function rateBetween(db: Db, from: string, to: string, date: Date |
     db.exchangeRate.findFirst({ where: { currency: to, quoteCurrency: from, isActive: true, effectiveDate: { lte: day } }, orderBy: { effectiveDate: 'desc' } }),
   ]);
   if (direct && (!inverse || direct.effectiveDate >= inverse.effectiveDate)) return { rate: direct.rate, source: 'daily', effectiveDate: direct.effectiveDate };
-  if (inverse && !inverse.rate.isZero()) return { rate: ONE.div(inverse.rate).toDecimalPlaces(6), source: 'daily', effectiveDate: inverse.effectiveDate };
+  if (inverse && !inverse.rate.isZero()) return { rate: ONE.div(inverse.rate).toDecimalPlaces(10), source: 'daily', effectiveDate: inverse.effectiveDate };
   // 交叉:from→基准币 ÷ to→基准币
   const [a, b] = await Promise.all([rateToPivot(db, from, day, pivot), rateToPivot(db, to, day, pivot)]);
   if (!a || !b || b.rate.isZero()) return null;
   const dates = [a.effectiveDate, b.effectiveDate].filter((d): d is Date => !!d);
-  return { rate: a.rate.div(b.rate).toDecimalPlaces(6), source: 'cross', effectiveDate: dates.length ? new Date(Math.min(...dates.map((d) => d.getTime()))) : null };
+  return { rate: a.rate.div(b.rate).toDecimalPlaces(10), source: 'cross', effectiveDate: dates.length ? new Date(Math.min(...dates.map((d) => d.getTime()))) : null };
 }
 
 /** 取某币种在某日的汇率;target 不传 = 对折算基准币(旧口径)。币种不存在或已停用返回 null */

@@ -240,7 +240,7 @@ export class GlService {
       const orig = D(Math.abs(l.origAmount ?? l.amount));
       return {
         summary: '期初余额', accountCode: a.code, debit: debitSide ? amt : ZERO, credit: debitSide ? ZERO : amt,
-        currency: l.currency, rate: orig.isZero() ? D(1) : amt.div(orig).toDecimalPlaces(6), origAmount: l.currency === baseCode ? amt : orig,
+        currency: l.currency, rate: orig.isZero() ? D(1) : amt.div(orig).toDecimalPlaces(10), origAmount: l.currency === baseCode ? amt : orig,
         deptId: l.deptId, projectId: l.projectId, partnerId: l.partnerId, employeeId: l.employeeId, contractCode: l.contractCode,
       };
     });

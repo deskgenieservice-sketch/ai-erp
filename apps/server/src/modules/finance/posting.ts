@@ -96,6 +96,10 @@ export interface FinanceSettings {
   allowImpairmentReversal: boolean;
   /** 集团报告币种:跨帐套汇总、资金预测、合并报表折算到该币种(各帐套记账仍用自己的本位币) */
   reportCurrency: string;
+  /** 汇率每日自动抓取(关闭后仍可手动「立即抓取」) */
+  fxAutoFetch: boolean;
+  /** 自动抓取的汇率较上次波动超过该百分比时存为停用,待财务确认 */
+  fxAlertPct: number;
 }
 
 export const DEFAULT_FINANCE_SETTINGS: FinanceSettings = {
@@ -112,6 +116,8 @@ export const DEFAULT_FINANCE_SETTINGS: FinanceSettings = {
   taxDefaults: { sales: '', purchase: '' },
   allowImpairmentReversal: false,
   reportCurrency: 'USD',
+  fxAutoFetch: true,
+  fxAlertPct: 5,
 };
 
 export interface DraftLine {

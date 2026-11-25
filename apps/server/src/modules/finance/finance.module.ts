@@ -19,6 +19,7 @@ import { assetChange } from './asset-change.defs';
 import { INVOICE_DEFS } from './invoice.defs';
 import { CONNECTOR_SECRETS } from './connectors';
 import { revaluationRows } from './fx-revaluation';
+import { activateCurrency, FxFetchService } from './fx-fetch';
 import { DEFAULT_ACCOUNT_KEYS, FinanceSettings, MANUAL_RULES, POSTING_RULES } from './posting';
 import { ArapController } from './arap.controller';
 import { AssetController, AssetService } from './asset.service';
@@ -46,6 +47,9 @@ const settingsSchema = z.object({
   voucherWord: z.string().trim().min(1).max(4),
   taxDefaults: z.object({ sales: z.string().trim().max(40).default(''), purchase: z.string().trim().max(40).default('') }).default({ sales: '', purchase: '' }),
   allowImpairmentReversal: z.boolean().default(false),
+  reportCurrency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/).default('USD'),
+  fxAutoFetch: z.boolean().default(true),
+  fxAlertPct: z.number().min(0.1).max(100).default(5),
 });
 
 const bookSchema = z.object({
@@ -130,6 +134,7 @@ class FinanceController {
     private readonly audit: AuditService,
     private readonly registry: Registry,
     private readonly access: DocAccessService,
+    private readonly fx: FxFetchService,
   ) {}
 
   /**
@@ -174,6 +179,15 @@ class FinanceController {
     return this.vouchers.testConnector();
   }
 
+  /** 立即抓取汇率(手动触发:正在抓取时等待;结果见 FxFetchResult) */
+  @Post('fx/fetch')
+  @RequirePerm('finance:settings')
+  async fxFetch(@CurrentUser() u: AuthUser) {
+    const res = await this.fx.run(true);
+    await this.audit.log(u.id, 'finance.fx.fetch', 'fx:fetch', res as unknown as Record<string, unknown>);
+    return res;
+  }
+
   @Put('settings')
   @RequirePerm('finance:settings')
   async saveSettings(@CurrentUser() u: AuthUser, @Body(new ZodPipe(settingsSchema)) dto: FinanceSettings) {
@@ -206,18 +220,19 @@ class FinanceController {
     return books.map((b) => ({ ...b, projectCode: projects.find((p) => p.id === b.projectId)?.code ?? null, voucherCount: counts.find((c) => c.bookId === b.id)?._count ?? 0 }));
   }
 
-  /** 帐套本位币必须是启用的币种 */
-  private async assertBaseCurrencyActive(code: string | null | undefined) {
-    if (!code) return;
-    const c = await this.prisma.currency.findUnique({ where: { code }, select: { isActive: true } });
-    if (!c?.isActive) throw new BizException('finance.fxRateMissing', 400, { currency: code });
+  /** 帐套本位币选了停用币种:自动启用(返回 true 表示刚启用,调用方在写库后触发一次汇率抓取) */
+  private async activateBaseCurrency(code: string | null | undefined) {
+    if (!code) return false;
+    if (!(await this.prisma.currency.findUnique({ where: { code }, select: { code: true } }))) throw new BizException('finance.fxRateMissing', 400, { currency: code });
+    return activateCurrency(this.prisma, code);
   }
 
   @Post('books')
   @RequirePerm('finance:settings')
   async createBook(@CurrentUser() u: AuthUser, @Body(new ZodPipe(bookSchema)) dto: z.infer<typeof bookSchema>) {
-    await this.assertBaseCurrencyActive(dto.baseCurrency);
+    const activated = await this.activateBaseCurrency(dto.baseCurrency);
     const row = await this.prisma.accountBook.create({ data: { ...dto, parentId: dto.parentId ?? null, type: 'company', companyId: u.companyId } });
+    if (activated) this.fx.triggerAsync(`book ${row.code}`);
     await this.audit.log(u.id, 'finance.book.create', `book:${row.id}`, dto);
     return row;
   }
@@ -228,12 +243,13 @@ class FinanceController {
     const old = await this.prisma.accountBook.findFirst({ where: { id, ...companyBookWhere() } });
     if (!old) throw new BizException('common.notFound', 404);
     if (dto.parentId === id) throw new BizException('iam.orgCycle');
-    await this.assertBaseCurrencyActive(dto.baseCurrency);
     // 已有凭证的帐套不能改本位币和财年起始月(历史金额口径会错乱)
     const changed = (dto.baseCurrency !== undefined && dto.baseCurrency !== old.baseCurrency) || (dto.fiscalStartMonth !== undefined && dto.fiscalStartMonth !== old.fiscalStartMonth);
     if (changed && (await this.prisma.voucher.count({ where: { bookId: id } })) > 0) throw new BizException('finance.bookCurrencyLocked');
     // 帐套编码已出现在凭证号里,不允许修改
+    const activated = await this.activateBaseCurrency(dto.baseCurrency);
     const row = await this.prisma.accountBook.update({ where: { id }, data: { ...dto, code: old.code, parentId: dto.parentId ?? null } });
+    if (activated) this.fx.triggerAsync(`book ${old.code}`);
     await this.audit.log(u.id, 'finance.book.update', `book:${id}`, { before: { closedPeriod: old.closedPeriod, externalCode: old.externalCode }, after: dto });
     return row;
   }
@@ -454,7 +470,7 @@ class FinanceController {
   }
 }
 
-@Module({ controllers: [FinanceController, GlController, CashierController, ArapController, AssetController, TaxController], providers: [VoucherService, GlService, StatementsService, CashierService, ArapService, AssetService, TaxService], exports: [VoucherService] })
+@Module({ controllers: [FinanceController, GlController, CashierController, ArapController, AssetController, TaxController], providers: [VoucherService, FxFetchService, GlService, StatementsService, CashierService, ArapService, AssetService, TaxService], exports: [VoucherService, FxFetchService] })
 export class FinanceModule implements OnModuleInit {
   private readonly logger = new Logger('Finance');
 
