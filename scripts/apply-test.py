@@ -116,7 +116,10 @@ def clone(doc_type, user, patch=None):
     """以一张已审批的同类单据为模板新建(去掉系统字段)"""
     items = ok(call("GET", f"/biz/{doc_type}?status=approved&pageSize=50&scope=all", T[user]))["items"]
     src = get(doc_type, items[0]["id"], user)
-    body = {k: v for k, v in src.items() if k not in ("id", "docNo", "status", "wfInstanceId", "createdAt", "updatedAt", "createdById", "actions", "refDocs", "progress", "wf", "milestones", "signedDate", "contractCode")}
+    body = {k: v for k, v in src.items() if k not in ("id", "docNo", "status", "wfInstanceId", "createdAt", "updatedAt", "createdById", "actions", "refDocs", "progress", "wf", "milestones", "signedDate", "contractCode", "refNames")}
+    # 模板合同可能挂着已停用的测试代理商(trade-p2-test 结束时停用):复制时不带代理商与佣金
+    if "agentId" in body:
+        body.update({"agentId": None, "commissionRate": 0, "commissionSettled": 0})
     body["lines"] = [{k: v for k, v in l.items() if k not in ("id", "docId", "seq") and not k.endswith("Qty") or k in ("qty",)} for l in src.get("lines", [])]
     body["docDate"] = TODAY.isoformat()
     body.update(patch or {})

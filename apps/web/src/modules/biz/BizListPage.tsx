@@ -9,7 +9,7 @@ import { api, ApiError, download, Paged } from '../../api/client';
 import { DocStatusTag } from '../../components/StatusTag';
 import { useTabTitle } from '../../layout/tabs';
 import { dateTime, money, pickName } from '../../utils/format';
-import { useMasterdata } from '../../utils/masterdata';
+import { RefName, rememberRefNames, useMasterdata } from '../../utils/masterdata';
 import { useApi } from '../../utils/useApi';
 import { FieldText } from './BizField';
 import type { DocMeta } from './types';
@@ -26,7 +26,7 @@ export default function BizListPage() {
   const [keyword, setKeyword] = useState('');
   const [query, setQuery] = useState({ page: 1, pageSize: 20, status: '', keyword: '', scope: 'all' });
   const meta = useApi(() => api<DocMeta>(`/biz/${docType}/meta`), [docType]);
-  const list = useApi(() => api<Paged<Row>>(`/biz/${docType}`, { query }), [docType, JSON.stringify(query)]);
+  const list = useApi(() => api<Paged<Row> & { refNames?: Record<string, RefName> }>(`/biz/${docType}`, { query }).then((r) => { rememberRefNames(r.refNames); return r; }), [docType, JSON.stringify(query)]);
   useTabTitle(meta.data ? pickName(meta.data) : undefined);
 
   // 切换单据类型时重置筛选

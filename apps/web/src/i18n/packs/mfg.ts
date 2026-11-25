@@ -1,0 +1,19 @@
+// 制造:缺料分析页
+export default {
+  'zh-CN': {
+    mfg: {
+      item: '物料', uom: '单位', need: '未领需求', stock: '现存量', onOrder: '在途采购', requested: '已申请未下单', short: '缺料', enough: '够用',
+      onlyShort: '只看缺料', refresh: '刷新', byProject: '按项目生成采购申请', noShortage: '当前没有缺料', needBy: '最早需用 {{date}}',
+      createPr: '生成采购申请', orders: '涉及工单',
+      tip: '统计 {{n}} 张已审批、未完工的生产工单:未领需求 = 需用量 − 已领用;供给 = 全部仓库现存量 + 已审批采购订单未入库量 + 还没下单的采购申请;按计划开工日先后分配供给,分不到的即缺料,归到工单所属项目。',
+    },
+  },
+  'en-US': {
+    mfg: {
+      item: 'Material', uom: 'UoM', need: 'Open Requirement', stock: 'On Hand', onOrder: 'On Order', requested: 'Requested (not ordered)', short: 'Shortage', enough: 'Covered',
+      onlyShort: 'Shortages only', refresh: 'Refresh', byProject: 'Requisitions by project', noShortage: 'No shortages', needBy: 'Earliest need {{date}}',
+      createPr: 'Create Purchase Requisition', orders: 'Orders',
+      tip: 'Covers {{n}} approved, unfinished production orders: open requirement = required − issued; supply = on hand in all warehouses + open approved purchase orders + requisitions not yet ordered; supply is allocated by planned start date and what remains uncovered is the shortage, grouped by the order\'s project.',
+    },
+  },
+};

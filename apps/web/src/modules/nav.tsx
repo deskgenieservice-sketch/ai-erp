@@ -13,7 +13,7 @@ import {
   CheckSquareOutlined, ControlOutlined, DatabaseOutlined, FileDoneOutlined, GlobalOutlined, HddOutlined,
   HomeOutlined, InboxOutlined, KeyOutlined, LineChartOutlined, MessageOutlined, PayCircleOutlined, ProfileOutlined,
   ReadOutlined, RiseOutlined, SafetyCertificateOutlined, SendOutlined,
-  SettingOutlined, ShoppingCartOutlined, TeamOutlined, UserOutlined, WalletOutlined,
+  SettingOutlined, ShoppingCartOutlined, TeamOutlined, ToolOutlined, UserOutlined, WalletOutlined,
 } from '@ant-design/icons';
 import { ReactNode } from 'react';
 
@@ -156,6 +156,14 @@ export const NAV: SpaceDef[] = [
         doc('commission_settlement', 'trade:yj'),
         doc('export_refund', 'trade:ts'),
       ], SALES),
+      // 制造:BOM → 生产工单 → 领料 → 完工入库;缺料分析生成采购申请
+      board('mfg', 'nav.mfg', <ToolOutlined />, [
+        doc('bom', 'mfg:bom'),
+        doc('production_order', 'mfg:mo'),
+        doc('production_issue', 'mfg:ll'),
+        doc('production_receipt', 'mfg:wg'),
+        page('/mfg/mrp', 'nav.mrp', 'mfg:mo:view'),
+      ], 'manufacturing'),
       // 各行业共用:采购与库存
       board('supply', 'nav.supply', <ShoppingCartOutlined />, [
         doc('purchase_requisition', 'trade:pq'),
@@ -171,7 +179,7 @@ export const NAV: SpaceDef[] = [
         md('item', 'menu.mdItem'),
         md('warehouse', 'menu.mdWarehouse'),
       ]),
-      // ponytail: 以后开通制造 / 零售时在这里加板块;多公司按行业开通时再加「行业开关」设置
+      // ponytail: 以后开通零售时在这里加板块
     ],
   },
   {

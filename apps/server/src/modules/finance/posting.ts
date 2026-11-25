@@ -56,6 +56,11 @@ export const DEFAULT_ACCOUNT_KEYS: Record<string, { code: string; nameZh: string
   exportRefundReceivable: { code: '1221.04', nameZh: '其他应收款-应收出口退税', nameEn: 'Export VAT refund receivable' },
   vatExportRefund: { code: '2221.05', nameZh: '应交税费-应交增值税(出口退税)', nameEn: 'VAT - export refund' },
   vatTransferOut: { code: '2221.03', nameZh: '应交税费-应交增值税(进项税额转出)', nameEn: 'VAT - input tax transferred out' },
+  // 制造:领料记直接材料;工资表挂制造项目记直接人工;车间费用归集到制造费用,完工入库时分配转入生产成本
+  mfgMaterial: { code: '5001.01', nameZh: '生产成本-直接材料', nameEn: 'Production cost - direct materials' },
+  mfgLabour: { code: '5001.02', nameZh: '生产成本-直接人工', nameEn: 'Production cost - direct labour' },
+  mfgOverheadApplied: { code: '5001.03', nameZh: '生产成本-制造费用', nameEn: 'Production cost - overhead applied' },
+  mfgOverhead: { code: '5101', nameZh: '制造费用', nameEn: 'Manufacturing overhead' },
   ...PAYROLL_ACCOUNT_KEYS,
 };
 
@@ -85,7 +90,7 @@ export interface FinanceSettings {
 export const DEFAULT_FINANCE_SETTINGS: FinanceSettings = {
   accounts: Object.fromEntries(Object.entries(DEFAULT_ACCOUNT_KEYS).map(([k, v]) => [k, v.code])),
   projectExpenseToContractCost: true,
-  enabledDocTypes: ['expense_claim', 'travel_claim', 'loan_bill', 'goods_receipt', 'delivery_note', 'receipt', 'payment', 'owner_measurement', 'sub_settlement', 'final_settlement', 'sub_final_settlement', 'retention_release', 'sub_retention_release', 'labor_timesheet', 'equipment_usage', 'material_issue', 'material_return', 'sales_return', 'purchase_return', 'stock_count', 'landed_cost', 'commission_settlement', 'export_refund', 'payment_request', 'deposit_payment', 'fixed_asset', 'asset_change', 'payroll'],
+  enabledDocTypes: ['expense_claim', 'travel_claim', 'loan_bill', 'goods_receipt', 'delivery_note', 'receipt', 'payment', 'owner_measurement', 'sub_settlement', 'final_settlement', 'sub_final_settlement', 'retention_release', 'sub_retention_release', 'labor_timesheet', 'equipment_usage', 'material_issue', 'material_return', 'sales_return', 'purchase_return', 'stock_count', 'landed_cost', 'commission_settlement', 'export_refund', 'production_issue', 'production_receipt', 'payment_request', 'deposit_payment', 'fixed_asset', 'asset_change', 'payroll'],
   autoApprove: false,
   autoPush: false,
   connector: 'manual',
@@ -165,6 +170,12 @@ export class PostingContext {
 
   cr(summary: string, accountCode: string, orig: unknown, cur: { currency: string; rate: unknown }, aux: Partial<DraftLine> = {}): DraftLine {
     return { summary, accountCode, debit: ZERO, credit: this.base(orig, cur.rate), currency: cur.currency, rate: D(cur.rate), origAmount: D(orig), ...aux };
+  }
+
+  /** 项目类型(engineering / trade / manufacturing);没有项目返回 null */
+  async projectKind(projectId: string | null | undefined) {
+    if (!projectId) return null;
+    return (await this.db.project.findUnique({ where: { id: projectId }, select: { kind: true } }))?.kind ?? null;
   }
 
   /** 工程项目上的费用是否进合同履约成本 */
@@ -324,6 +335,41 @@ export const POSTING_RULES: Record<string, PostingRule> = {
       lines.push(ctx.dr('结转销售成本', ctx.account('costOfSales'), cost, baseCur, aux), ctx.cr('结转销售成本', ctx.account('inventory'), cost, baseCur, aux));
     }
     return { date: n.docDate, summary: `销售发货 ${n.blNo ?? n.docNo}`, sourceNo: n.docNo, attachments: 0, groups: [{ projectId: aux.projectId, lines }] };
+  },
+
+  /** 生产领料:借 生产成本-直接材料(项目)  贷 库存商品(出库成本按移动加权平均,本位币) */
+  production_issue: async (ctx, id) => {
+    const m = await ctx.db.productionIssue.findUnique({ where: { id } });
+    if (!m || m.totalAmount.lte(0)) return null;
+    const mo = await ctx.db.productionOrder.findUnique({ where: { id: m.orderId }, select: { docNo: true } });
+    const cur = { currency: m.currency, rate: m.rate };
+    const aux = { projectId: m.projectId };
+    const s = `生产领料 ${mo?.docNo ?? ''}`.trim();
+    const lines = [ctx.dr(s, ctx.account('mfgMaterial'), m.totalAmount, cur, aux), ctx.cr(s, ctx.account('inventory'), m.totalAmount, cur, aux)];
+    return { date: m.docDate, summary: s, sourceNo: m.docNo, attachments: 0, groups: [{ projectId: m.projectId, lines }] };
+  },
+
+  /**
+   * 完工入库:分配制造费用 借 生产成本-制造费用 贷 制造费用(按单据部门核算);
+   *          产品入库 借 库存商品(完工成本合计)  贷 生产成本-直接材料 / 直接人工 / 制造费用(金额为 0 的行不出)
+   */
+  production_receipt: async (ctx, id) => {
+    const r = await ctx.db.productionReceipt.findUnique({ where: { id } });
+    if (!r || r.totalAmount.lte(0)) return null;
+    const mo = await ctx.db.productionOrder.findUnique({ where: { id: r.orderId }, select: { docNo: true } });
+    const cur = { currency: r.currency, rate: r.rate };
+    const aux = { projectId: r.projectId };
+    const s = `完工入库 ${mo?.docNo ?? ''}`.trim();
+    const lines: DraftLine[] = [];
+    if (r.overheadCost.gt(0)) {
+      lines.push(ctx.dr(`${s} - 分配制造费用`, ctx.account('mfgOverheadApplied'), r.overheadCost, cur, aux));
+      lines.push(ctx.cr(`${s} - 分配制造费用`, ctx.account('mfgOverhead'), r.overheadCost, cur, { ...aux, deptId: r.deptId }));
+    }
+    lines.push(ctx.dr(s, ctx.account('inventory'), r.totalAmount, cur, aux));
+    if (r.materialCost.gt(0)) lines.push(ctx.cr(`${s} - 直接材料`, ctx.account('mfgMaterial'), r.materialCost, cur, aux));
+    if (r.labourCost.gt(0)) lines.push(ctx.cr(`${s} - 直接人工`, ctx.account('mfgLabour'), r.labourCost, cur, aux));
+    if (r.overheadCost.gt(0)) lines.push(ctx.cr(`${s} - 制造费用`, ctx.account('mfgOverheadApplied'), r.overheadCost, cur, aux));
+    return { date: r.docDate, summary: s, sourceNo: r.docNo, attachments: 0, groups: [{ projectId: r.projectId, lines }] };
   },
 
   /** 工程领料:借 合同履约成本-材料费(项目)  贷 库存商品(出库成本按移动加权平均,本位币) */

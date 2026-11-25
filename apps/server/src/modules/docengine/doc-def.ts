@@ -213,6 +213,11 @@ export interface DocDef {
   linesWhen?: { field: string; in: string[] };
   /** 明细标题随表头字段变化(如总价合同的明细是「付款节点 / 大项」) */
   linesTitleWhen?: { field: string; equals: string; titleZh: string; titleEn: string }[];
+  /**
+   * 明细行能怎么改(默认可增删改):none = 行全部由系统生成(如工单用料按 BOM 展开),界面不显示增删 / 导入;
+   * removeOnly = 行来自下推(带来源行),只能删行、改可编辑列,不能新增 / 复制 / 导入
+   */
+  lineEdit?: 'none' | 'removeOnly';
   /** 允许自定义明细列:表头 extraColumns 存列定义 [{ key, label }],明细 extra 存值(表需有对应 Json 列) */
   customColumns?: boolean;
   /** 支持合同条款智能审查,取值决定使用哪份审查清单 */

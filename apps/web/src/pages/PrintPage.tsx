@@ -9,7 +9,7 @@ import { api, fetchBlobUrl } from '../api/client';
 import { useTheme } from '../theme/ThemeProvider';
 import type { Milestone } from '../components/wf';
 import { dateTime, money, Named, pickName } from '../utils/format';
-import { Masterdata, refLabel, useMasterdata } from '../utils/masterdata';
+import { Masterdata, RefName, refLabel, rememberRefNames, useMasterdata } from '../utils/masterdata';
 import { toChineseAmount } from '../utils/rmb';
 import { useApi } from '../utils/useApi';
 
@@ -126,7 +126,7 @@ export default function PrintPage() {
   const { companyName } = useTheme();
   const md = useMasterdata();
   const meta = useApi(() => api<Meta>(`/biz/${docType}/meta`), [docType]);
-  const doc = useApi(() => api<Doc>(`/biz/${docType}/${id}`), [docType, id]);
+  const doc = useApi(() => api<Doc & { refNames?: Record<string, RefName> }>(`/biz/${docType}/${id}`).then((r) => { rememberRefNames(r.refNames); return r; }), [docType, id]);
   // 打印模板(系统管理 → 打印模板);取不到时按默认版式
   const tplApi = useApi(() => api<PrintTpl>(`/print-templates/${docType}`).catch(() => null), [docType]);
   // 审批记录取不到(如未走流程)时按空处理,不影响打印

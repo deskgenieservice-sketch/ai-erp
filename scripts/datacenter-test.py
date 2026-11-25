@@ -107,7 +107,10 @@ try:
         {"key": "sign", "nameZh": "签订", "nameEn": "s", "kind": "handle", "stage": "sign", "assignee": {"type": "initiator"}}]}))
     items = ok(call("GET", "/biz/sales_contract?status=approved&pageSize=1&scope=all", T["sunjiu"]))["items"]
     src = ok(call("GET", f"/biz/sales_contract/{items[0]['id']}", T["sunjiu"]))
-    body = {k: v for k, v in src.items() if k not in ("id", "docNo", "status", "wfInstanceId", "createdAt", "updatedAt", "createdById", "actions", "refDocs", "progress", "wf", "milestones", "signedDate", "contractCode")}
+    body = {k: v for k, v in src.items() if k not in ("id", "docNo", "status", "wfInstanceId", "createdAt", "updatedAt", "createdById", "actions", "refDocs", "progress", "wf", "milestones", "signedDate", "contractCode", "refNames")}
+    # 模板合同可能挂着已停用的测试代理商(trade-p2-test 结束时停用):复制时不带代理商与佣金
+    if "agentId" in body:
+        body.update({"agentId": None, "commissionRate": 0, "commissionSettled": 0})
     body["lines"] = [{k: v for k, v in l.items() if k not in ("id", "docId", "seq")} for l in src.get("lines", [])]
     body.update({"docDate": TODAY.isoformat(), "contractNo": f"DC{TAG}", "remark": f"数据中心测试{TAG}"})
     sc = ok(call("POST", "/biz/sales_contract", T["sunjiu"], body))["id"]

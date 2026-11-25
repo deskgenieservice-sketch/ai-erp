@@ -6,6 +6,7 @@ import type { DataNode } from 'antd/es/tree';
 import DisabledContext from 'antd/es/config-provider/DisabledContext';
 import { useContext, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { memoRefName } from '../utils/masterdata';
 
 export interface CatalogItem {
   value: string;
@@ -46,7 +47,8 @@ export function CatalogPicker({ items, value, onChange, title, placeholder, size
   const [open, setOpen] = useState(false);
   const current = items.find((x) => x.value === value);
   // 已选值不在目录里(如已停用的科目)时仍显示原值,避免误以为没填
-  const text = current ? display(current) : (value ?? '');
+  // 已停用的往来单位 / 物料等:用单据随数据带回的名称显示(memoRefName),仍不在目录里供选择
+  const text = current ? display(current) : (memoRefName(value) ?? value ?? '');
 
   return (
     <>

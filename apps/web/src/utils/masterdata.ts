@@ -61,8 +61,30 @@ export function accountNeedsProject(md: Masterdata | undefined, code: string | n
   return !!code && !!md?.expenseAccounts.find((a) => a.code === code)?.auxProject;
 }
 
+/**
+ * 单据详情 / 列表随数据带回的引用名称(id → 编码与名称)。基础数据缓存只含启用项,
+ * 老单据引用了已停用的往来单位、仓库等时,refLabel 找不到就用这里的名称兜底,不露出内部 id
+ */
+export type RefName = { code?: string; nameZh: string; nameEn: string };
+const refNameMemo = new Map<string, RefName>();
+
+export function rememberRefNames(names: Record<string, RefName> | null | undefined) {
+  for (const [id, x] of Object.entries(names ?? {})) refNameMemo.set(id, x);
+}
+
+/** 停用项(不在下拉选项里)的显示名;找不到返回 undefined */
+export function memoRefName(id: unknown): string | undefined {
+  const x = id ? refNameMemo.get(String(id)) : undefined;
+  return x && `${x.code && !x.nameZh.startsWith(x.code) ? `${x.code} ` : ''}${pickName(x)}`;
+}
+
 /** 引用字段 id → 显示名 */
 export function refLabel(md: Masterdata | undefined, ref: string | undefined, id: unknown): string {
+  const label = refLabelRaw(md, ref, id);
+  return label && label === String(id) ? memoRefName(id) ?? label : label;
+}
+
+function refLabelRaw(md: Masterdata | undefined, ref: string | undefined, id: unknown): string {
   if (!md || !ref || !id) return '';
   const key = String(id);
   const find = <T extends { id: string }>(list: T[]) => list.find((x) => x.id === key);

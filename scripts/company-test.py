@@ -141,7 +141,8 @@ try:
         check(f"{u} 只属于{m['company']['nameZh']},只有该公司的行业", m["company"]["id"] == orgs[code]["id"] and m["company"]["industries"] == ind and len(m["companies"]) == 1, m["company"])
     check("工程公司、贸易公司各有默认帐套", sql("SELECT count(*) FROM \"AccountBook\" b JOIN \"Org\" o ON o.id=b.\"companyId\" WHERE o.code IN ('HQ','TRDCO') AND b.\"isDefault\" AND b.type='company'") == "2")
 
-    body = {"code": "CTMFG", "nameZh": "示例制造有限公司", "nameEn": "Demo Manufacturing Co., Ltd.", "type": "company", "industries": ["manufacturing"], "parentId": None, "leaderId": None, "sort": 50}
+    # 负责人保留原值:种子给制造公司配了生产部经理 / 会计(mfg-test 的审批人),这里不能清掉
+    body = {"code": "CTMFG", "nameZh": "示例制造有限公司", "nameEn": "Demo Manufacturing Co., Ltd.", "type": "company", "industries": ["manufacturing"], "parentId": None, "leaderId": orgs.get("CTMFG", {}).get("leaderId"), "sort": 50}
     if "CTMFG" in orgs:
         MFG = orgs["CTMFG"]["id"]
         ok(call("PUT", f"/iam/orgs/{MFG}", T["sysadmin"], body))
@@ -149,7 +150,7 @@ try:
         MFG = ok(call("POST", "/iam/orgs", T["sysadmin"], body))["id"]
     check("新建公司自动建默认帐套", sql(f"SELECT count(*) FROM \"AccountBook\" WHERE \"companyId\"='{MFG}' AND \"isDefault\" AND type='company'") == "1")
     check("公司行业已保存", sql(f"SELECT array_to_string(industries, ',') FROM \"Org\" WHERE id='{MFG}'") == "manufacturing")
-    dept_body = {"code": "CTMFG-PRD", "nameZh": "生产部", "nameEn": "Production", "type": "dept", "industries": ["trade"], "parentId": MFG, "leaderId": None, "sort": 1}
+    dept_body = {"code": "CTMFG-PRD", "nameZh": "生产部", "nameEn": "Production", "type": "dept", "industries": ["trade"], "parentId": MFG, "leaderId": orgs.get("CTMFG-PRD", {}).get("leaderId"), "sort": 1}
     if "CTMFG-PRD" in orgs:
         PRD = orgs["CTMFG-PRD"]["id"]
         ok(call("PUT", f"/iam/orgs/{PRD}", T["sysadmin"], dept_body))

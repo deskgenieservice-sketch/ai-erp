@@ -44,7 +44,7 @@ type LinePatch = Partial<Pick<LineRow, 'accountCode' | 'deptId' | 'projectId' | 
 const STATUSES: Status[] = ['pending', 'approved', 'pushed', 'failed', 'void'];
 const STATUS_COLOR: Record<Status, string | undefined> = { pending: undefined, approved: 'blue', pushed: 'green', failed: 'red', void: undefined };
 // 单据类型以后端 /finance/voucher-source-types 为准,此处仅作接口失败时的兜底
-const SOURCE_TYPES = ['expense_claim', 'travel_claim', 'loan_bill', 'goods_receipt', 'delivery_note', 'receipt', 'payment', 'owner_measurement', 'sub_settlement', 'final_settlement', 'sub_final_settlement', 'retention_release', 'sub_retention_release', 'labor_timesheet', 'equipment_usage', 'material_issue', 'material_return', 'sales_return', 'purchase_return', 'stock_count', 'landed_cost', 'commission_settlement', 'export_refund', 'payment_request', 'deposit_payment', 'fx_revaluation', 'manual', 'opening', 'pl_closing'];
+const SOURCE_TYPES = ['expense_claim', 'travel_claim', 'loan_bill', 'goods_receipt', 'delivery_note', 'receipt', 'payment', 'owner_measurement', 'sub_settlement', 'final_settlement', 'sub_final_settlement', 'retention_release', 'sub_retention_release', 'labor_timesheet', 'equipment_usage', 'material_issue', 'material_return', 'sales_return', 'purchase_return', 'stock_count', 'landed_cost', 'commission_settlement', 'export_refund', 'production_issue', 'production_receipt', 'payment_request', 'deposit_payment', 'fx_revaluation', 'manual', 'opening', 'pl_closing'];
 const RED = '#ff4d4f';
 
 export default function VoucherPage() {

@@ -3954,3 +3954,182 @@ model ExportRefundLine {
   @@index([docId])
   @@index([deliveryId])
 }
+
+// ============ 制造业行业包 ============
+
+/// 物料清单 BOM:每 baseQty 个产品需要哪些物料;审批通过后生效,同一产品以最近审批的一版为准(老版本保留,已开工单不受影响)
+model Bom {
+  id           String    @id @default(cuid())
+  docNo        String    @unique
+  docDate      DateTime  @db.Date
+  status       String    @default("draft")
+  deptId       String
+  ownerId      String
+  createdById  String
+  wfInstanceId String?
+  productId    String // 产品(物料)
+  version      String // 版本号,如 V1.0
+  baseQty      Decimal   @default(1) @db.Decimal(18, 3) // 基准数量:明细用量是生产这么多产品的用量
+  currency     String
+  rate         Decimal   @db.Decimal(18, 6)
+  totalAmount  Decimal   @default(0) @db.Decimal(18, 2) // 参考材料成本(用量 × 参考单价)
+  baseAmount   Decimal   @default(0) @db.Decimal(18, 2)
+  remark       String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  lines        BomLine[]
+
+  @@index([productId, status])
+  @@index([deptId, docDate])
+}
+
+model BomLine {
+  id       String  @id @default(cuid())
+  docId    String
+  doc      Bom     @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq      Int
+  itemId   String
+  qty      Decimal @db.Decimal(18, 4) // 基准数量产品的用量(不含损耗)
+  lossRate Decimal @default(0) @db.Decimal(5, 2) // 损耗率 %
+  price    Decimal @default(0) @db.Decimal(18, 4) // 参考单价
+  amount   Decimal @default(0) @db.Decimal(18, 2)
+  remark   String?
+
+  @@index([docId])
+}
+
+/// 生产工单 MO:必挂项目(成本按项目核算);按 BOM 展开用料;领料 / 完工入库审批后回写
+model ProductionOrder {
+  id              String                @id @default(cuid())
+  docNo           String                @unique
+  docDate         DateTime              @db.Date
+  status          String                @default("draft")
+  deptId          String
+  ownerId         String
+  createdById     String
+  wfInstanceId    String?
+  projectId       String
+  productId       String
+  bomId           String
+  qty             Decimal               @db.Decimal(18, 3) // 计划产量
+  warehouseId     String // 完工入库仓库(完工入库单默认)
+  planStart       DateTime?             @db.Date
+  planEnd         DateTime?             @db.Date
+  completedQty    Decimal               @default(0) @db.Decimal(18, 3) // 已完工入库数量
+  materialCost    Decimal               @default(0) @db.Decimal(18, 2) // 累计领料成本(本位币)
+  transferredCost Decimal               @default(0) @db.Decimal(18, 2) // 已随完工入库结转的材料成本
+  currency        String // 固定本位币
+  rate            Decimal               @db.Decimal(18, 6)
+  totalAmount     Decimal               @default(0) @db.Decimal(18, 2) // 预计材料成本(需用量 × 参考单价)
+  baseAmount      Decimal               @default(0) @db.Decimal(18, 2)
+  remark          String?
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+  lines           ProductionOrderLine[]
+
+  @@index([deptId, docDate])
+  @@index([projectId])
+  @@index([status])
+}
+
+model ProductionOrderLine {
+  id        String          @id @default(cuid())
+  docId     String
+  doc       ProductionOrder @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq       Int
+  itemId    String
+  unitQty   Decimal         @db.Decimal(18, 6) // 单位产品用量(含损耗)
+  qty       Decimal         @db.Decimal(18, 3) // 需用量 = 单位用量 × 计划产量
+  issuedQty Decimal         @default(0) @db.Decimal(18, 3) // 已领用(生产领料审批后回写)
+  price     Decimal         @default(0) @db.Decimal(18, 4) // 参考单价(取 BOM)
+  amount    Decimal         @default(0) @db.Decimal(18, 2)
+  remark    String?
+
+  @@index([docId])
+  @@index([itemId])
+}
+
+/// 生产领料单:按工单用料领用,审批通过出库(移动加权平均),成本记入工单在制品(生产成本-直接材料)
+model ProductionIssue {
+  id           String                @id @default(cuid())
+  docNo        String                @unique
+  docDate      DateTime              @db.Date
+  status       String                @default("draft")
+  deptId       String
+  ownerId      String
+  createdById  String
+  wfInstanceId String?
+  orderId      String // 生产工单
+  projectId    String
+  warehouseId  String
+  receiverId   String?
+  currency     String
+  rate         Decimal               @db.Decimal(18, 6)
+  totalAmount  Decimal               @default(0) @db.Decimal(18, 2) // 出库成本(审批时回写)
+  baseAmount   Decimal               @default(0) @db.Decimal(18, 2)
+  remark       String?
+  createdAt    DateTime              @default(now())
+  updatedAt    DateTime              @updatedAt
+  lines        ProductionIssueLine[]
+
+  @@index([deptId, docDate])
+  @@index([orderId])
+}
+
+model ProductionIssueLine {
+  id         String          @id @default(cuid())
+  docId      String
+  doc        ProductionIssue @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq        Int
+  sourceLine String // 工单用料行
+  itemId     String
+  qty        Decimal         @db.Decimal(18, 3)
+  price      Decimal         @default(0) @db.Decimal(18, 4) // 出库单价(审批时回写)
+  amount     Decimal         @default(0) @db.Decimal(18, 2)
+  remark     String?
+
+  @@index([docId])
+}
+
+/// 完工入库单:产品入库;材料成本 = 剩余在制品 × 本次数量 ÷ 剩余数量(最后一批取剩余全部),另加本次结转的人工与制造费用
+model ProductionReceipt {
+  id           String                  @id @default(cuid())
+  docNo        String                  @unique
+  docDate      DateTime                @db.Date
+  status       String                  @default("draft")
+  deptId       String
+  ownerId      String
+  createdById  String
+  wfInstanceId String?
+  orderId      String
+  projectId    String
+  warehouseId  String
+  labourCost   Decimal                 @default(0) @db.Decimal(18, 2) // 本次结转直接人工(贷 生产成本-直接人工)
+  overheadCost Decimal                 @default(0) @db.Decimal(18, 2) // 本次分配制造费用(借 生产成本-制造费用 贷 制造费用)
+  materialCost Decimal                 @default(0) @db.Decimal(18, 2) // 本次结转材料成本(审批时计算)
+  currency     String
+  rate         Decimal                 @db.Decimal(18, 6)
+  totalAmount  Decimal                 @default(0) @db.Decimal(18, 2) // 完工成本合计(审批时回写)
+  baseAmount   Decimal                 @default(0) @db.Decimal(18, 2)
+  remark       String?
+  createdAt    DateTime                @default(now())
+  updatedAt    DateTime                @updatedAt
+  lines        ProductionReceiptLine[]
+
+  @@index([deptId, docDate])
+  @@index([orderId])
+}
+
+model ProductionReceiptLine {
+  id     String            @id @default(cuid())
+  docId  String
+  doc    ProductionReceipt @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq    Int
+  itemId String // 产品(= 工单产品)
+  qty    Decimal           @db.Decimal(18, 3)
+  price  Decimal           @default(0) @db.Decimal(18, 4) // 完工单位成本(审批时回写)
+  amount Decimal           @default(0) @db.Decimal(18, 2)
+  remark String?
+
+  @@index([docId])
+}

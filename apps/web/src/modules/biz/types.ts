@@ -73,6 +73,8 @@ export interface DocMeta extends Named {
   linesTitleWhen?: { field: string; equals: string; titleZh: string; titleEn: string }[] | null;
   /** 允许自定义明细列(表头 extraColumns,明细 extra) */
   customColumns?: boolean;
+  /** 明细行能怎么改:none = 系统生成不可增删;removeOnly = 只能删行 */
+  lineEdit?: 'none' | 'removeOnly' | null;
   /** 「内容简介」的灰色提示语 */
   summaryHint?: { zh: string; en: string };
   amountFromHeader: boolean;

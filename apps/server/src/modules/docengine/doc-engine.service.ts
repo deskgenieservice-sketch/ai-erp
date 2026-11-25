@@ -307,7 +307,7 @@ export class DocEngineService {
       attachmentTypes: this.attachmentTypesOf(def),
       pushRequires: def.pushRequires ?? null,
       linesTitle: def.linesTitle ?? null,
-      linesWhen: def.linesWhen ?? null, linesTitleWhen: def.linesTitleWhen ?? null, customColumns: !!def.customColumns,
+      linesWhen: def.linesWhen ?? null, linesTitleWhen: def.linesTitleWhen ?? null, customColumns: !!def.customColumns, lineEdit: def.lineEdit ?? null,
       pushTo: (def.pushTo ?? []).filter((p) => hasPerm(user, `${this.def(p.target).perm}:create`)).map((p) => ({ target: p.target, labelZh: p.labelZh, labelEn: p.labelEn })),
       canCreate: hasPerm(user, `${def.perm}:create`),
       fieldPerms: fp.forResource(def.code),
@@ -334,7 +334,8 @@ export class DocEngineService {
       d.findMany({ where, orderBy: { createdAt: 'desc' }, skip: (q.page - 1) * q.pageSize, take: q.pageSize }),
     ]);
     const fp = await this.fieldPerms.forUser(user);
-    return { total, items: rows.map((r) => fp.mask(def.code, this.serialize(r, def))) };
+    const items = rows.map((r) => fp.mask(def.code, this.serialize(r, def)));
+    return { total, items, refNames: await this.refNameMap(def, items) };
   }
 
   async defaults(def: DocDef, user: AuthUser) {
@@ -379,10 +380,12 @@ export class DocEngineService {
       const row = refDef ? await this.delegate(refDef).findUnique({ where: { id: String(v) }, select: { docNo: true } }) : null;
       if (refDef && row) refDocs[f.key] = { docType: refDef.code, id: String(v), docNo: String(row.docNo) };
     }
+    const lines = (doc.lines ?? []).map((l) => fp.mask(def.code, this.serialize(l)));
     return {
       ...out,
       refDocs,
-      lines: (doc.lines ?? []).map((l) => fp.mask(def.code, this.serialize(l))),
+      refNames: await this.refNameMap(def, [out, ...lines]),
+      lines,
       progress: def.progress?.(doc) ?? [],
       wf: progress,
       // 金额字段被字段权限隐藏时,里程碑上的金额也不显示
@@ -834,6 +837,21 @@ export class DocEngineService {
 
   /** 引用字段 id → 名称(导出、AI 描述用) */
   private async refNames(def: DocDef, rows: Record<string, unknown>[]) {
+    return new Map([...(await this.refNameRows(def, rows))].map(([id, x]) => [id, x.nameZh]));
+  }
+
+  /**
+   * 引用字段 id → { code, nameZh, nameEn }(详情 / 列表随数据返回):前端的基础数据缓存只含启用项,
+   * 老单据引用了已停用的往来单位、仓库、物料等时靠它显示名称,不再露出内部 id。
+   * 传入的 rows 应是按字段权限遮蔽之后的数据,被隐藏字段的名称不会带出
+   */
+  private async refNameMap(def: DocDef, rows: Record<string, unknown>[]) {
+    const out: Record<string, { code?: string; nameZh: string; nameEn: string }> = {};
+    for (const [id, x] of await this.refNameRows(def, rows)) out[id] = x;
+    return out;
+  }
+
+  private async refNameRows(def: DocDef, rows: Record<string, unknown>[]) {
     const ids = new Set<string>();
     for (const r of rows) {
       for (const f of [...def.fields, ...(def.lineColumns ?? [])]) {
@@ -846,20 +864,27 @@ export class DocEngineService {
     }
     const list = [...ids];
     const [partners, items, projects, warehouses, orgs, users, accounts, banks, taxCodes, positions, laborTeams, equipments] = await Promise.all([
-      this.prisma.partner.findMany({ where: { id: { in: list } }, select: { id: true, nameZh: true } }),
-      this.prisma.item.findMany({ where: { id: { in: list } }, select: { id: true, nameZh: true } }),
-      this.prisma.project.findMany({ where: { id: { in: list } }, select: { id: true, nameZh: true } }),
-      this.prisma.warehouse.findMany({ where: { id: { in: list } }, select: { id: true, nameZh: true } }),
-      this.prisma.org.findMany({ where: { id: { in: list } }, select: { id: true, nameZh: true } }),
-      this.prisma.user.findMany({ where: { id: { in: list } }, select: { id: true, nameZh: true } }),
-      this.prisma.account.findMany({ where: { code: { in: list } }, select: { code: true, nameZh: true } }),
-      this.prisma.bankAccount.findMany({ where: { id: { in: list } }, select: { id: true, nameZh: true } }),
-      this.prisma.taxCode.findMany({ where: { code: { in: list } }, select: { code: true, nameZh: true } }),
-      this.prisma.position.findMany({ where: { id: { in: list } }, select: { id: true, nameZh: true } }),
-      this.prisma.laborTeam.findMany({ where: { id: { in: list } }, select: { id: true, nameZh: true } }),
-      this.prisma.equipment.findMany({ where: { id: { in: list } }, select: { id: true, nameZh: true } }),
+      this.prisma.partner.findMany({ where: { id: { in: list } }, select: { id: true, code: true, nameZh: true, nameEn: true } }),
+      this.prisma.item.findMany({ where: { id: { in: list } }, select: { id: true, code: true, nameZh: true, nameEn: true } }),
+      this.prisma.project.findMany({ where: { id: { in: list } }, select: { id: true, code: true, nameZh: true, nameEn: true } }),
+      this.prisma.warehouse.findMany({ where: { id: { in: list } }, select: { id: true, code: true, nameZh: true, nameEn: true } }),
+      this.prisma.org.findMany({ where: { id: { in: list } }, select: { id: true, nameZh: true, nameEn: true } }),
+      this.prisma.user.findMany({ where: { id: { in: list } }, select: { id: true, nameZh: true, nameEn: true } }),
+      this.prisma.account.findMany({ where: { code: { in: list } }, select: { code: true, nameZh: true, nameEn: true } }),
+      this.prisma.bankAccount.findMany({ where: { id: { in: list } }, select: { id: true, code: true, nameZh: true, nameEn: true } }),
+      this.prisma.taxCode.findMany({ where: { code: { in: list } }, select: { code: true, nameZh: true, nameEn: true } }),
+      this.prisma.position.findMany({ where: { id: { in: list } }, select: { id: true, nameZh: true, nameEn: true } }),
+      this.prisma.laborTeam.findMany({ where: { id: { in: list } }, select: { id: true, code: true, nameZh: true, nameEn: true } }),
+      this.prisma.equipment.findMany({ where: { id: { in: list } }, select: { id: true, code: true, nameZh: true, nameEn: true } }),
     ]);
-    return new Map([...partners, ...items, ...projects, ...warehouses, ...orgs, ...users, ...accounts.map((x) => ({ id: x.code, nameZh: `${x.code} ${x.nameZh}` })), ...banks, ...taxCodes.map((x) => ({ id: x.code, nameZh: x.nameZh })), ...positions, ...laborTeams, ...equipments].map((x) => [x.id, x.nameZh]));
+    type Row = { code?: string; nameZh: string; nameEn: string };
+    const m = new Map<string, Row>();
+    for (const x of [...partners, ...items, ...projects, ...warehouses, ...banks, ...laborTeams, ...equipments]) m.set(x.id, { code: x.code, nameZh: x.nameZh, nameEn: x.nameEn });
+    // 部门 / 人员 / 岗位只显示名称
+    for (const x of [...orgs, ...users, ...positions]) m.set(x.id, { nameZh: x.nameZh, nameEn: x.nameEn });
+    for (const x of accounts) m.set(x.code, { code: x.code, nameZh: `${x.code} ${x.nameZh}`, nameEn: `${x.code} ${x.nameEn}` });
+    for (const x of taxCodes) m.set(x.code, { code: x.code, nameZh: x.nameZh, nameEn: x.nameEn });
+    return m;
   }
 
   /** 某人已保存未提交(制单 / 驳回 / 撤回)的单据 */

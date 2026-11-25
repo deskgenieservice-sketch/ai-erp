@@ -34,7 +34,7 @@ import { OpinionBar } from '../../components/OpinionBar';
 import type { WfHistory } from '../../components/wf';
 import { useLeaveGuard, useTabs, useTabTitle } from '../../layout/tabs';
 import { money, pickName } from '../../utils/format';
-import { accountNeedsProject, Masterdata, refLabel, useFxRates, useMasterdata, userLabel } from '../../utils/masterdata';
+import { accountNeedsProject, Masterdata, RefName, refLabel, rememberRefNames, useFxRates, useMasterdata, userLabel } from '../../utils/masterdata';
 import { useApi } from '../../utils/useApi';
 import { useAuth } from '../../auth/AuthProvider';
 import { PartnerRiskNote } from '../../components/PartnerRisk';
@@ -157,6 +157,7 @@ export default function BizFormPage() {
       let d: DocDetail;
       if (id) {
         d = await api<DocDetail>(`/biz/${docType}/${id}`);
+        rememberRefNames((d as { refNames?: Record<string, RefName> }).refNames);
       } else if (urlDraft) {
         const defaults = await api<DocDetail>(`/biz/${docType}/defaults`);
         try {
@@ -860,14 +861,15 @@ export default function BizFormPage() {
         ))}
         {meta.lineColumns.length > 0 && linesOn && (
           <DocSection title={linesTitleMeta ? pickName({ nameZh: linesTitleMeta.titleZh, nameEn: linesTitleMeta.titleEn }) : t('biz.lines')}>
-            {editing && (
+            {/* lineEdit:none = 行由系统生成不显示工具栏;removeOnly = 下推带来的行只能删 / 排序 */}
+            {editing && meta.lineEdit !== 'none' && (
               <Space size={6} className="mb-2 erp-no-print" style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                <Button size="small" icon={<PlusOutlined />} onClick={addLine}>{t('common.add')}</Button>
-                <Button size="small" icon={<CopyOutlined />} disabled={!selected.length} onClick={copyLines}>{t('common.copy')}</Button>
+                {!meta.lineEdit && <Button size="small" icon={<PlusOutlined />} onClick={addLine}>{t('common.add')}</Button>}
+                {!meta.lineEdit && <Button size="small" icon={<CopyOutlined />} disabled={!selected.length} onClick={copyLines}>{t('common.copy')}</Button>}
                 <Button size="small" icon={<DeleteOutlined />} disabled={!selected.length} onClick={removeLines}>{t('common.delete')}</Button>
                 <Button size="small" icon={<ArrowUpOutlined />} disabled={!selected.length} onClick={() => move(-1)}>{t('common.moveUp')}</Button>
                 <Button size="small" icon={<ArrowDownOutlined />} disabled={!selected.length} onClick={() => move(1)}>{t('common.moveDown')}</Button>
-                {!meta.plainLines && <Button size="small" icon={<ImportOutlined />} onClick={() => setImportOpen(true)}>{t('li.btn')}</Button>}
+                {!meta.plainLines && !meta.lineEdit && <Button size="small" icon={<ImportOutlined />} onClick={() => setImportOpen(true)}>{t('li.btn')}</Button>}
                 {meta.customColumns && <Button size="small" icon={<InsertRowRightOutlined />} onClick={() => setColOpen(true)}>{t('li.addCol')}</Button>}
               </Space>
             )}
@@ -875,10 +877,10 @@ export default function BizFormPage() {
               className="erp-lines" size="small" bordered rowKey="key" dataSource={lines} columns={cols}
               pagination={lines.length > 100 ? { pageSize: 50, size: 'small', showSizeChanger: false, showTotal: (n) => t('li.rows', { n }) } : false}
               scroll={{ x: Math.max(900, linesWidth) }} onRow={(r) => ({ 'data-ai-row': r.key } as React.HTMLAttributes<HTMLElement>)}
-              rowSelection={editing ? { selectedRowKeys: selected, onChange: (k) => setSelected(k as string[]), columnWidth: 40 } : undefined}
+              rowSelection={editing && meta.lineEdit !== 'none' ? { selectedRowKeys: selected, onChange: (k) => setSelected(k as string[]), columnWidth: 40 } : undefined}
               summary={() => amountIdx < 0 || fp.amount === 'hidden' ? null : (
                 <Table.Summary.Row>
-                  <Table.Summary.Cell index={0} colSpan={amountIdx + 1 + (editing ? 1 : 0) + (hasAiLines ? 1 : 0)} align="right">{t('common.total')}</Table.Summary.Cell>
+                  <Table.Summary.Cell index={0} colSpan={amountIdx + 1 + (editing && meta.lineEdit !== 'none' ? 1 : 0) + (hasAiLines ? 1 : 0)} align="right">{t('common.total')}</Table.Summary.Cell>
                   {/* 带税单据:金额列合计按明细金额(与行口径一致),价税合计看表头 */}
                   <Table.Summary.Cell index={1} align="right">{money(meta.tax ? round2(countedLines.reduce((s, l) => s + lineAmount(l), 0)) : total)}</Table.Summary.Cell>
                   {meta.lineColumns.slice(amountIdx + 1).map((c, i) => (

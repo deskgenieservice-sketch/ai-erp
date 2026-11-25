@@ -23,7 +23,7 @@ const periodField: FieldMeta = { key: 'period', labelZh: '期间(YYYY-MM)', labe
 
 export const commissionSettlement: DocDef = {
   code: 'commission_settlement', nameZh: '佣金结算单', nameEn: 'Commission Settlement', prefix: 'YJ', perm: 'trade:yj',
-  model: 'commissionSettlement', lineModel: 'commissionSettlementLine', sections: SECTIONS, linesOptional: true,
+  model: 'commissionSettlement', lineModel: 'commissionSettlementLine', sections: SECTIONS, linesOptional: true, lineEdit: 'removeOnly',
   linesTitle: { titleZh: '结算合同(明细留空保存时自动带出该代理商未结佣金的销售合同)', titleEn: 'Contracts (leave empty to pull this agent\'s contracts with unsettled commission)' },
   fields: [
     { key: 'agentId', labelZh: '代理商', labelEn: 'Agent', type: 'ref', ref: 'partner', refFilter: { kind: 'agent' }, required: true, section: 'basic', list: true },
@@ -121,7 +121,7 @@ export const commissionSettlement: DocDef = {
 
 export const exportRefund: DocDef = {
   code: 'export_refund', nameZh: '出口退税申报单', nameEn: 'Export VAT Refund Declaration', prefix: 'TS', perm: 'trade:ts',
-  model: 'exportRefund', lineModel: 'exportRefundLine', sections: SECTIONS, linesOptional: true,
+  model: 'exportRefund', lineModel: 'exportRefundLine', sections: SECTIONS, linesOptional: true, lineEdit: 'removeOnly',
   linesTitle: { titleZh: '申报明细(明细留空保存时自动带出本期间已报关未申报的发货单行)', titleEn: 'Declaration lines (leave empty to pull this period\'s declared, un-filed delivery lines)' },
   fields: [
     periodField,

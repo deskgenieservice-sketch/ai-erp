@@ -43,6 +43,7 @@ const PlanExecutionPage = lazy(() => import('./engineering/PlanExecutionPage'));
 const RetentionLedgerPage = lazy(() => import('./engineering/RetentionLedgerPage'));
 const CostBudgetPage = lazy(() => import('./engineering/CostBudgetPage'));
 const EquipmentLedgerPage = lazy(() => import('./engineering/EquipmentLedgerPage'));
+const MrpPage = lazy(() => import('./manufacturing/MrpPage'));
 const VoucherPage = lazy(() => import('./finance/VoucherPage'));
 const TrialBalancePage = lazy(() => import('./finance/TrialBalancePage'));
 const FxRevaluationPage = lazy(() => import('./finance/FxRevaluationPage'));
@@ -222,6 +223,13 @@ const engineering: FrontModule = {
   docRoutes: Object.fromEntries(ENG_DOCS.map((d) => [d.code, (id: string) => `/biz/${d.code}/${id}`])),
 };
 
+// 制造:BOM、生产工单、生产领料、完工入库(通用单据引擎)+ 缺料分析
+const manufacturing: FrontModule = {
+  code: 'manufacturing',
+  routes: [{ path: '/mfg/mrp', element: <MrpPage />, titleKey: 'nav.mrp', perm: 'mfg:mo:view' }],
+  docRoutes: Object.fromEntries(['bom', 'production_order', 'production_issue', 'production_receipt'].map((c) => [c, (id: string) => `/biz/${c}/${id}`])),
+};
+
 /** 行政 / 人事 / 法务申请(通用单据引擎驱动) */
 const OA_DOCS = [
   { code: 'seal_request', perm: 'oa:seal' },
@@ -289,7 +297,7 @@ const admin: FrontModule = {
   ],
 };
 
-export const MODULES: FrontModule[] = [workbench, flow, common, expense, office, market, trade, engineering, masterdata, roadmap, knowledge, admin];
+export const MODULES: FrontModule[] = [workbench, flow, common, expense, office, market, trade, engineering, manufacturing, masterdata, roadmap, knowledge, admin];
 
 export const ALL_ROUTES = MODULES.flatMap((m) => m.routes ?? []);
 export const DOC_ROUTES: Record<string, (id: string) => string> = Object.assign({}, ...MODULES.map((m) => m.docRoutes ?? {}));

@@ -136,10 +136,10 @@ export const ENTITIES: EntityDef[] = [
       { key: 'nameEn', type: 'text', labelZh: '英文名称', labelEn: 'Name (EN)', required: true, list: true },
       {
         key: 'kind', type: 'select', labelZh: '项目类型', labelEn: 'Type', required: true, list: true, width: 110,
-        options: [{ value: 'engineering', labelZh: '工程', labelEn: 'Engineering' }, { value: 'trade', labelZh: '贸易', labelEn: 'Trade' }],
+        options: [{ value: 'engineering', labelZh: '工程', labelEn: 'Engineering' }, { value: 'trade', labelZh: '贸易', labelEn: 'Trade' }, { value: 'manufacturing', labelZh: '制造', labelEn: 'Manufacturing' }],
       },
     ],
-    schema: z.object({ code: codeField, nameZh: str(80).min(1), nameEn: str(160).min(1), kind: z.enum(['engineering', 'trade']) }),
+    schema: z.object({ code: codeField, nameZh: str(80).min(1), nameEn: str(160).min(1), kind: z.enum(['engineering', 'trade', 'manufacturing']) }),
   },
   {
     key: 'partner', model: 'partner', autoCode: 'partner', idField: 'id', nameZh: '往来单位', nameEn: 'Business Partners',

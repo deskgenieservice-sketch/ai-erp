@@ -1,0 +1,336 @@
+#!/usr/bin/env python3
+"""制造业行业包端到端测试(只用标准库):BOM、生产工单、生产领料、完工入库、缺料分析、凭证。
+
+用法:python3 scripts/mfg-test.py [API地址]
+前提:已执行 pnpm seed(制造公司 CTMFG、生产部经理 chushiliu、计划员 fengshiwu、会计 weishiqi),server 已启动,
+      数据库容器 ai-erp-db 在本机(期初库存用 SQL 写入,凭证用 SQL 校验)。
+可重复运行:每次新建 1 个制造项目、4 个物料(产品 + 3 种用料,互不干扰)与全套单据(同时作为演示数据);
+            结束时(try/finally)作废本次生成的凭证、停用本次新建的物料与项目;单据本身不删除(与其他回归一致)。
+覆盖:
+  行业包    工程公司不能建 BOM(industryOff 403)、制造公司可以;无权限用户 403
+  BOM       产品不能做自己的用料、同一物料重复、同产品同版本重复、参考成本 = 用量 × 参考单价
+  工单      没有 BOM 的产品被拒、计划日期倒挂被拒、按 BOM 展开用料(单位用量含损耗 × 计划产量)、带出 BOM、预计材料成本、审核核对(缺料黄)
+  缺料分析  需求 / 库存 / 缺料、按项目生成采购申请草稿、已申请未下单抵减缺料、删掉申请后恢复、无缺料时提示、已审批采购订单在途抵减
+  生产领料  超工单需用量被拒、库存不足被拒、移动加权平均出库、回写工单已领用与累计领料成本、凭证 借 5001.01 贷 1405
+  完工入库  超未完工数量被拒、材料按剩余在制品比例结转、人工 / 制造费用、产品按完工成本入库、两级审批(经理 → 制造公司会计)、
+            凭证 借 5001.03 贷 5101、借 1405 贷 5001.01/02/03;最后一批取剩余全部在制品;全部完工后不能再领料、不能再下推
+  权限      跨公司看不到制造单据
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from datetime import date, timedelta
+
+API = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:3100/api"
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PWD = "Demo@123"
+TAG = str(int(time.time()))[-6:]
+TODAY = date.today()
+passed, failed = 0, 0
+created_docs = []      # 本次生成凭证的单据号,结束时作废凭证
+created_masters = []   # (实体, id),结束时停用
+
+
+def call(method, path, token=None, body=None, company=None):
+    req = urllib.request.Request(
+        API + path, data=json.dumps(body).encode() if body is not None else None, method=method,
+        headers={"Content-Type": "application/json", **({"Authorization": f"Bearer {token}"} if token else {}), **({"X-Company": company} if company else {})},
+    )
+    try:
+        with urllib.request.urlopen(req) as r:
+            return r.status, json.load(r)
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b"{}")
+
+
+def ok(res):
+    status, body = res
+    if status >= 400:
+        raise RuntimeError(f"HTTP {status}: {body.get('message')} {body.get('data')}")
+    return body["data"]
+
+
+def check(name, cond, detail=""):
+    global passed, failed
+    passed, failed = (passed + 1, failed) if cond else (passed, failed + 1)
+    print(f"  {'✓' if cond else '✗'} {name}  {'' if cond else detail}")
+
+
+def rejected(name, res, text, code=400):
+    status, body = res
+    check(name, status == code and text in str(body.get("message")), f"{status} {body.get('message')}")
+
+
+def sql(statement):
+    env = open(os.path.join(ROOT, "apps/server/.env")).read()
+    m = re.search(r"DATABASE_URL=\"?postgres(?:ql)?://([^:]+):([^@]+)@[^/]+/([^?\s\"']+)", env)
+    user, _, db = m.groups()
+    r = subprocess.run(["docker", "exec", "-i", "ai-erp-db", "psql", "-U", user, "-d", db, "-tA", "-F", "|", "-c", statement], capture_output=True, text=True)
+    if r.returncode:
+        raise RuntimeError(r.stderr)
+    return r.stdout.strip()
+
+
+USERS = ["fengshiwu", "chushiliu", "weishiqi", "sunjiu", "zhoushi", "admin", "sysadmin"]
+T = {u: ok(call("POST", "/auth/login", body={"username": u, "password": PWD}))["token"] for u in USERS}
+APPROVERS = ["chushiliu", "weishiqi"]
+P = "fengshiwu"  # 生产计划员
+
+
+def get(doc_type, doc_id, user=P):
+    return ok(call("GET", f"/biz/{doc_type}/{doc_id}", T[user]))
+
+
+def run_approvals(doc_type, doc_id, candidates=APPROVERS, max_rounds=6):
+    who = []
+    for _ in range(max_rounds):
+        progressed = False
+        for u in candidates:
+            status, res = call("GET", f"/biz/{doc_type}/{doc_id}", T[u])
+            if status != 200:
+                continue
+            task = res["data"]["actions"]["approveTaskId"]
+            if task:
+                ok(call("POST", f"/workflow/tasks/{task}/approve", T[u], {"comment": "同意"}))
+                who.append(u)
+                progressed = True
+                break
+        if not progressed:
+            break
+    return who
+
+
+def save(doc_type, body, user=P):
+    d = ok(call("GET", f"/biz/{doc_type}/defaults", T[user]))
+    d.update(body)
+    return call("POST", f"/biz/{doc_type}", T[user], d)
+
+
+def create(doc_type, body, user=P):
+    return ok(save(doc_type, body, user))["id"]
+
+
+def submit(doc_type, doc_id, user=P):
+    return call("POST", f"/biz/{doc_type}/{doc_id}/submit", T[user], {"ccUserIds": []})
+
+
+def approved(doc_type, doc_id, user=P):
+    ok(submit(doc_type, doc_id, user))
+    who = run_approvals(doc_type, doc_id)
+    d = get(doc_type, doc_id, user)
+    created_docs.append(d["docNo"])
+    return who, d
+
+
+def push(src_type, src_id, target, user=P):
+    return call("POST", f"/biz/{src_type}/{src_id}/push/{target}", T[user])
+
+
+def vlines(doc_no):
+    """某单据的有效凭证分录:[(科目, 借, 贷, 项目, 部门, 摘要)];凭证由审批事件异步生成,最多等 5 秒"""
+    for _ in range(10):
+        out = sql(f"select l.\"accountCode\", l.debit, l.credit, coalesce(l.\"projectId\",''), coalesce(l.\"deptId\",''), l.summary from \"VoucherLine\" l join \"Voucher\" v on v.id = l.\"voucherId\" where v.\"sourceNo\" = '{doc_no}' and v.status <> 'void' order by l.seq")
+        if out:
+            return [(r[0], float(r[1]), float(r[2]), r[3], r[4], r[5]) for r in (x.split("|") for x in out.splitlines())]
+        time.sleep(0.5)
+    return []
+
+
+def amt(lines, account, side):
+    return round(sum(l[1 + side] for l in lines if l[0] == account), 2)
+
+
+def facts(doc_type, doc_id, user="chushiliu"):
+    return ok(call("POST", "/ai/review-facts", T[user], {"docType": doc_type, "docId": doc_id}))
+
+
+def mrp_item(item_id):
+    return next((x for x in ok(call("GET", "/mfg/mrp", T[P]))["items"] if x["itemId"] == item_id), None)
+
+
+def stock(item_id, wh):
+    r = sql(f"select coalesce(sum(qty),0), coalesce(sum(amount),0) from \"StockMove\" where \"itemId\"='{item_id}' and \"warehouseId\"='{wh}'").split("|")
+    return float(r[0]), float(r[1])
+
+
+def opening(item_id, wh, qty, price, n):
+    """期初库存(测试用,直接写库存流水)"""
+    sql(f"insert into \"StockMove\" (id, \"itemId\", \"warehouseId\", qty, amount, \"unitCost\", \"docType\", \"docId\", \"docNo\", \"moveDate\") "
+        f"values ('mfgt{TAG}{n}', '{item_id}', '{wh}', {qty}, {round(qty * price, 2)}, {price}, 'stock_opening', 'opening', 'OPENING', '{TODAY}')")
+
+
+def new_master(entity, body):
+    i = ok(call("POST", f"/masterdata/admin/{entity}", T["admin"], body))["id"]
+    created_masters.append((entity, i))
+    return i
+
+
+try:
+    # ---------------- 准备 ----------------
+    print("准备:制造公司负责人、项目、物料、期初库存")
+    orgs = {o["code"]: o for o in ok(call("GET", "/iam/orgs", T["sysadmin"]))}
+    users = {u["username"]: u for u in ok(call("GET", "/masterdata/users", T["admin"]))}
+    for code in ("CTMFG-PRD",):
+        o = orgs[code]
+        if o.get("leaderId") != users["chushiliu"]["id"]:
+            ok(call("PUT", f"/iam/orgs/{o['id']}", T["sysadmin"], {"code": code, "nameZh": o["nameZh"], "nameEn": o["nameEn"], "type": "dept", "industries": [], "parentId": o["parentId"], "leaderId": users["chushiliu"]["id"], "sort": o.get("sort", 1)}))
+    MFG, HQ = orgs["CTMFG"]["id"], orgs["HQ"]["id"]
+    PJ = new_master("project", {"nameZh": f"测试制造项目{TAG}", "nameEn": f"Mfg Test {TAG}", "kind": "manufacturing"})
+    PROD = new_master("item", {"nameZh": f"测试配电箱{TAG}", "nameEn": f"Test Box {TAG}", "uom": "set"})
+    A = new_master("item", {"nameZh": f"测试钢板{TAG}", "nameEn": f"Test Sheet {TAG}", "uom": "kg"})
+    B = new_master("item", {"nameZh": f"测试断路器{TAG}", "nameEn": f"Test Breaker {TAG}", "uom": "pc"})
+    NOBOM = new_master("item", {"nameZh": f"测试无BOM产品{TAG}", "nameEn": f"Test No BOM {TAG}", "uom": "set"})
+    WH = next(w["id"] for w in ok(call("GET", "/masterdata/warehouses", T["admin"])) if w["code"] == "WH-TJ")
+    opening(A, WH, 100, 10, 1)
+    opening(B, WH, 5, 200, 2)
+
+    # ---------------- ① 行业包与权限 ----------------
+    print("① 行业包:只有开通制造的公司能建")
+    rejected("工程公司不能新建 BOM", call("GET", "/biz/bom/defaults", T["admin"], company=HQ), "", 403)
+    check("制造公司可以新建 BOM", call("GET", "/biz/bom/defaults", T["admin"], company=MFG)[0] == 200)
+    check("没有制造权限的用户 403", call("GET", "/biz/bom/defaults", T["sunjiu"])[0] == 403)
+    check("没有制造权限的用户看不到缺料分析", call("GET", "/mfg/mrp", T["sunjiu"])[0] == 403)
+    meta = ok(call("GET", "/biz/production_order/meta", T[P]))
+    check("工单元数据:BOM 只读引用、用料列只读", any(f["key"] == "bomId" and f["readonly"] and f["ref"] == "doc:bom" for f in meta["fields"]) and all(c.get("readonly") for c in meta["lineColumns"]))
+
+    # ---------------- ② BOM ----------------
+    print("② 物料清单")
+    bom_lines = [{"itemId": A, "qty": 3, "lossRate": 10, "price": 10}, {"itemId": B, "qty": 2, "lossRate": 0, "price": 200}]
+    bad = create("bom", {"productId": PROD, "version": "V1", "baseQty": 2, "lines": [*bom_lines, {"itemId": PROD, "qty": 1, "price": 0}]})
+    rejected("产品不能做自己的用料", submit("bom", bad), "自己的用料")
+    bad2 = create("bom", {"productId": PROD, "version": "V1", "baseQty": 2, "lines": [*bom_lines, {"itemId": A, "qty": 1, "price": 0}]})
+    rejected("同一物料重复被拒", submit("bom", bad2), "重复")
+    bom_id = create("bom", {"productId": PROD, "version": "V1", "baseQty": 2, "lines": bom_lines})
+    who, b = approved("bom", bom_id)
+    check("BOM 由生产部经理审批", who == ["chushiliu"] and b["status"] == "approved", (who, b["status"]))
+    check("参考材料成本 = Σ用量 × 参考单价 = 430", float(b["totalAmount"]) == 430, b["totalAmount"])
+    dup = create("bom", {"productId": PROD, "version": "V1", "baseQty": 2, "lines": bom_lines})
+    rejected("同产品同版本重复被拒", submit("bom", dup), "已有 BOM")
+
+    # ---------------- ③ 生产工单 ----------------
+    print("③ 生产工单")
+    rejected("没有 BOM 的产品不能开工单", save("production_order", {"projectId": PJ, "productId": NOBOM, "qty": 1, "warehouseId": WH}), "没有已审批的物料清单")
+    mo_body = {"projectId": PJ, "productId": PROD, "qty": 10, "warehouseId": WH, "planStart": str(TODAY), "planEnd": str(TODAY + timedelta(days=10)), "lines": []}
+    bad_mo = create("production_order", {**mo_body, "planEnd": str(TODAY - timedelta(days=1))})
+    rejected("计划完工早于开工被拒", submit("production_order", bad_mo), "不能早于")
+    mo_id = create("production_order", mo_body)
+    mo = get("production_order", mo_id)
+    la = next(l for l in mo["lines"] if l["itemId"] == A)
+    lb = next(l for l in mo["lines"] if l["itemId"] == B)
+    check("按 BOM 展开:钢板单位用量 3÷2×1.1 = 1.65,需用 16.5", float(la["unitQty"]) == 1.65 and float(la["qty"]) == 16.5, la)
+    check("断路器单位用量 1,需用 10", float(lb["unitQty"]) == 1 and float(lb["qty"]) == 10, lb)
+    check("带出当前 BOM、预计材料成本 = 16.5×10 + 10×200 = 2165", mo["bomId"] == bom_id and float(mo["totalAmount"]) == 2165, (mo["bomId"], mo["totalAmount"]))
+    f = facts("production_order", mo_id)
+    check("审核核对:断路器库存不足(黄)", any(x["level"] == "warn" and "缺 5" in x["zh"] for x in f), f)
+    who, mo = approved("production_order", mo_id)
+    created_docs.pop()  # 工单不出凭证
+    check("工单审批通过", mo["status"] == "approved" and who == ["chushiliu"], (who, mo["status"]))
+
+    # ---------------- ④ 缺料分析 ----------------
+    print("④ 缺料分析")
+    ia, ib = mrp_item(A), mrp_item(B)
+    check("钢板:需求 16.5、库存 100、不缺", ia and float(ia["need"]) == 16.5 and float(ia["stock"]) == 100 and float(ia["short"]) == 0, ia)
+    check("断路器:需求 10、库存 5、缺 5", ib and float(ib["need"]) == 10 and float(ib["stock"]) == 5 and float(ib["short"]) == 5, ib)
+    proj = next((p for p in ok(call("GET", "/mfg/mrp", T[P]))["projects"] if p["projectId"] == PJ), None)
+    check("按项目列出缺料行(只有断路器)", proj and [l["itemId"] for l in proj["lines"]] == [B] and mo["docNo"] in proj["orders"], proj)
+    draft = ok(call("GET", f"/mfg/mrp/requisition?projectId={PJ}", T[P]))
+    check("采购申请草稿:项目、缺料数量、参考单价、理由带工单号", draft["projectId"] == PJ and len(draft["lines"]) == 1 and draft["lines"][0]["itemId"] == B
+          and float(draft["lines"][0]["qty"]) == 5 and float(draft["lines"][0]["price"]) == 200 and mo["docNo"] in draft["reason"], draft)
+    pr_id = ok(call("POST", "/biz/purchase_requisition", T[P], draft))["id"]
+    ib2 = mrp_item(B)
+    check("已申请未下单抵减缺料", float(ib2["requested"]) == 5 and float(ib2["short"]) == 0, ib2)
+    rejected("没有缺料时不能再生成", call("GET", f"/mfg/mrp/requisition?projectId={PJ}", T[P]), "没有缺料")
+    ok(call("DELETE", f"/biz/purchase_requisition/{pr_id}", T[P]))
+    check("删掉申请后缺料恢复", float(mrp_item(B)["short"]) == 5)
+
+    # ---------------- ⑤ 生产领料 ----------------
+    print("⑤ 生产领料")
+    d = ok(push("production_order", mo_id, "production_issue"))
+    check("下推领料:带出工单未领用料", {l["itemId"]: float(l["qty"]) for l in d["lines"]} == {A: 16.5, B: 10} and d["orderId"] == mo_id and d["projectId"] == PJ, d["lines"])
+    src = {l["itemId"]: l["sourceLine"] for l in d["lines"]}
+
+    def issue(qa, qb, submit_it=True):
+        body = {**d, "warehouseId": WH, "lines": [x for x in [{"sourceLine": src[A], "itemId": A, "qty": qa}, {"sourceLine": src[B], "itemId": B, "qty": qb}] if x["qty"]]}
+        i = ok(call("POST", "/biz/production_issue", T[P], body))["id"]
+        return i
+
+    rejected("超工单需用量被拒", submit("production_issue", issue(17, 0)), "超出工单需用量")
+    rejected("库存不足被拒", submit("production_issue", issue(10, 6)), "")
+    iss = issue(10, 5)
+    who, iss_d = approved("production_issue", iss)
+    check("领料审批通过,成本 = 10×10 + 5×200 = 1100", iss_d["status"] == "approved" and float(iss_d["totalAmount"]) == 1100, iss_d["totalAmount"])
+    mo = get("production_order", mo_id)
+    check("回写工单已领用与累计领料成本", {l["itemId"]: float(l["issuedQty"]) for l in mo["lines"]} == {A: 10, B: 5} and float(mo["materialCost"]) == 1100, (mo["lines"], mo["materialCost"]))
+    check("库存出库:钢板剩 90、断路器剩 0", stock(A, WH) == (90, 900) and stock(B, WH) == (0, 0), (stock(A, WH), stock(B, WH)))
+    v = vlines(iss_d["docNo"])
+    check("凭证:借 生产成本-直接材料 1100 贷 库存商品 1100(挂项目)", amt(v, "5001.01", 0) == 1100 and amt(v, "1405", 1) == 1100 and all(l[3] == PJ for l in v), v)
+    check("缺料分析:已领部分不再计入需求", float(mrp_item(B)["need"]) == 5 and float(mrp_item(A)["need"]) == 6.5)
+
+    # ---------------- ⑥ 完工入库(部分) ----------------
+    print("⑥ 完工入库(部分)")
+    r = ok(push("production_order", mo_id, "production_receipt"))
+    check("下推完工入库:产品、未完工数量 10、入库仓库", len(r["lines"]) == 1 and r["lines"][0]["itemId"] == PROD and float(r["lines"][0]["qty"]) == 10 and r["warehouseId"] == WH, r["lines"])
+
+    def receipt(qty, labour=0, overhead=0):
+        return ok(call("POST", "/biz/production_receipt", T[P], {**r, "labourCost": labour, "overheadCost": overhead, "lines": [{"itemId": PROD, "qty": qty}]}))["id"]
+
+    rejected("完工数量超过未完工数量被拒", submit("production_receipt", receipt(11)), "超过生产工单")
+    bad_line = ok(call("POST", "/biz/production_receipt", T[P], {**r, "lines": [{"itemId": A, "qty": 1}]}))["id"]
+    rejected("完工产品必须是工单产品", submit("production_receipt", bad_line), "工单的产品")
+    rc1 = receipt(4, 200, 100)
+    f = facts("production_receipt", rc1)
+    check("审核核对:预计结转材料 440", any("440" in x["zh"] for x in f), f)
+    who, rc1_d = approved("production_receipt", rc1)
+    check("两级审批:生产部经理 → 制造公司会计", who == ["chushiliu", "weishiqi"], who)
+    check("材料按剩余在制品比例结转 1100×4÷10 = 440,完工成本 440+200+100 = 740", float(rc1_d["materialCost"]) == 440 and float(rc1_d["totalAmount"]) == 740, (rc1_d["materialCost"], rc1_d["totalAmount"]))
+    check("单位成本 185", float(rc1_d["lines"][0]["price"]) == 185, rc1_d["lines"][0])
+    check("产品入库 4 套 740", stock(PROD, WH) == (4, 740), stock(PROD, WH))
+    mo = get("production_order", mo_id)
+    check("回写工单已完工 4、已结转材料 440", float(mo["completedQty"]) == 4 and float(mo["transferredCost"]) == 440, (mo["completedQty"], mo["transferredCost"]))
+    v = vlines(rc1_d["docNo"])
+    prd_dept = orgs["CTMFG-PRD"]["id"]
+    check("凭证:借 生产成本-制造费用 100 贷 制造费用 100(按部门)", amt(v, "5001.03", 0) == 100 and amt(v, "5101", 1) == 100 and all(l[4] == prd_dept for l in v if l[0] == "5101"), v)
+    check("凭证:借 库存商品 740 贷 直接材料 440 / 直接人工 200 / 制造费用 100", amt(v, "1405", 0) == 740 and amt(v, "5001.01", 1) == 440 and amt(v, "5001.02", 1) == 200 and amt(v, "5001.03", 1) == 100, v)
+    check("凭证借贷平衡", round(sum(l[1] for l in v), 2) == round(sum(l[2] for l in v), 2) == 840)
+
+    # ---------------- ⑦ 补料与最后一批完工 ----------------
+    print("⑦ 补料后最后一批完工")
+    opening(B, WH, 5, 220, 3)
+    d = ok(push("production_order", mo_id, "production_issue"))
+    check("再次下推只带剩余用料(钢板 6.5、断路器 5)", {l["itemId"]: float(l["qty"]) for l in d["lines"]} == {A: 6.5, B: 5}, d["lines"])
+    # 领料单只能由工单下推;先存一张草稿,等工单全部完工后再提交,验证完工后不能再领料
+    late = ok(call("POST", "/biz/production_issue", T[P], {**d, "warehouseId": WH, "lines": [{"sourceLine": src[A], "itemId": A, "qty": 0.001}]}))["id"]
+    iss2 = ok(call("POST", "/biz/production_issue", T[P], {**d, "warehouseId": WH}))["id"]
+    _, iss2_d = approved("production_issue", iss2)
+    check("第二次领料成本 6.5×10 + 5×220 = 1165", float(iss2_d["totalAmount"]) == 1165, iss2_d["totalAmount"])
+    r = ok(push("production_order", mo_id, "production_receipt"))
+    check("下推完工入库带出剩余 6", float(r["lines"][0]["qty"]) == 6, r["lines"])
+    rc2 = ok(call("POST", "/biz/production_receipt", T[P], r))["id"]
+    _, rc2_d = approved("production_receipt", rc2)
+    check("最后一批取剩余全部在制品:1100 + 1165 − 440 = 1825", float(rc2_d["materialCost"]) == 1825 and float(rc2_d["totalAmount"]) == 1825, rc2_d["materialCost"])
+    mo = get("production_order", mo_id)
+    check("工单全部完工、在制品结清", float(mo["completedQty"]) == 10 and float(mo["materialCost"]) == float(mo["transferredCost"]) == 2265, (mo["completedQty"], mo["materialCost"], mo["transferredCost"]))
+    check("产品库存 10 套 2565", stock(PROD, WH) == (10, 2565), stock(PROD, WH))
+    check("工单进度:完工 10/10", any(p["labelZh"] == "完工入库" and p["done"] == 10 and p["total"] == 10 for p in mo["progress"]), mo["progress"])
+    rejected("全部完工后不能再下推完工入库", push("production_order", mo_id, "production_receipt"), "")
+    rejected("全部完工后不能再领料", submit("production_issue", late), "已全部完工入库")
+    check("缺料分析不再统计已完工工单", mrp_item(A) is None or float(mrp_item(A)["need"]) == 0)
+
+    # ---------------- ⑧ 权限 ----------------
+    print("⑧ 跨公司隔离")
+    check("集团总经理(别家公司)看不到制造单据", call("GET", f"/biz/production_order/{mo_id}", T["zhoushi"])[0] in (403, 404))
+    check("制造公司会计能看工单(财务全公司范围)", call("GET", f"/biz/production_order/{mo_id}", T["weishiqi"])[0] == 200)
+finally:
+    for no in created_docs:
+        for vid in sql(f"select id from \"Voucher\" where \"sourceNo\" = '{no}' and status <> 'void'").splitlines():
+            call("POST", f"/finance/vouchers/{vid}/void", T["admin"])
+    for entity, i in created_masters:
+        call("PUT", f"/masterdata/admin/{entity}/{i}/active", T["admin"], {"active": False})
+
+print(f"\n通过 {passed},失败 {failed}")
+sys.exit(1 if failed else 0)

@@ -4,7 +4,7 @@ import i18n from '../../i18n';
 import { useTranslation } from 'react-i18next';
 import dayjs from 'dayjs';
 import { money, pickName } from '../../utils/format';
-import { Masterdata, refLabel, userLabel } from '../../utils/masterdata';
+import { Masterdata, memoRefName, refLabel, userLabel } from '../../utils/masterdata';
 import { CatalogPicker, CatalogItem } from '../../components/CatalogPicker';
 import { expenseAccountItems, itemItems, partnerItems, projectItems } from '../../utils/catalog';
 import type { FieldMeta } from './types';
@@ -53,6 +53,12 @@ export function deptSelectOptions(md: Masterdata | undefined, ownDeptIds: string
     return o && { value: o.value, label: i === 0 ? o.label : `${o.label}${i18n.t('iam.partTimeTag')}` };
   }).filter((x): x is { value: string; label: string } => Boolean(x));
   return [...own, ...all.filter((o) => !ownDeptIds.includes(o.value))];
+}
+
+/** 当前值不在选项里(已停用的仓库、人员等)时补一个选项,显示名称而不是内部 id;仍不能新选 */
+function withCurrent(options: { value: string; label: string }[], value: unknown) {
+  if (!value || options.some((o) => o.value === value)) return options;
+  return [...options, { value: String(value), label: memoRefName(value) ?? String(value) }];
 }
 
 /** 只读显示 */
@@ -112,7 +118,7 @@ export function FieldInput({ f, md, value, onChange, disabled, size, status, pla
           />
         );
       }
-      return <Select {...common} showSearch allowClear={!f.required} optionFilterProp="label" placeholder={placeholder} value={value ?? undefined} onChange={(v) => onChange?.(v ?? null)} options={f.ref === 'dept' && ownDeptIds ? deptSelectOptions(md, ownDeptIds) : refOptions(md, f).filter((o) => !deptField || !deptValue || md?.positions.find((p) => p.id === o.value)?.deptId === deptValue)} />;
+      return <Select {...common} showSearch allowClear={!f.required} optionFilterProp="label" placeholder={placeholder} value={value ?? undefined} onChange={(v) => onChange?.(v ?? null)} options={withCurrent(f.ref === 'dept' && ownDeptIds ? deptSelectOptions(md, ownDeptIds) : refOptions(md, f).filter((o) => !deptField || !deptValue || md?.positions.find((p) => p.id === o.value)?.deptId === deptValue), value)} />;
     case 'select':
       return <Select {...common} allowClear={!f.required} value={value ?? undefined} onChange={(v) => onChange?.(v ?? null)} options={f.options?.map((o) => ({ value: o.value, label: pickName({ nameZh: o.labelZh, nameEn: o.labelEn }) }))} />;
     case 'boolean':

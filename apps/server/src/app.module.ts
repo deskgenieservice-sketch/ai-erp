@@ -30,6 +30,7 @@ import { AskModule } from './modules/ask/ask.module';
 import { SearchModule } from './modules/search/search.module';
 import { SystemModule } from './modules/system/system.module';
 import { TradeModule } from './modules/trade/trade.module';
+import { MfgModule } from './modules/manufacturing/mfg.module';
 import { WorkbenchModule } from './modules/workbench/workbench.module';
 import { WorkflowModule } from './modules/workflow/workflow.module';
 
@@ -59,6 +60,7 @@ import { WorkflowModule } from './modules/workflow/workflow.module';
     WorkbenchModule,
     ExpenseModule,
     TradeModule,
+    MfgModule,
     EngineeringModule,
     OaModule,
     MarketModule,
