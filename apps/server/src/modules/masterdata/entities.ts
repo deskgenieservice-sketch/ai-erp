@@ -8,7 +8,7 @@ import { z } from 'zod';
 export type FieldType = 'text' | 'textarea' | 'number' | 'boolean' | 'select' | 'multiselect' | 'date' | 'ref';
 
 /** ref 字段可引用的主数据:项目 / 往来单位 / 币种(存币种代码)/ 固定资产卡片;其余 id 存库,保存时校验存在 */
-export type RefKind = 'project' | 'partner' | 'currency' | 'fixedAsset';
+export type RefKind = 'project' | 'partner' | 'currency' | 'fixedAsset' | 'dept' | 'warehouse' | 'store';
 
 export interface FieldDef {
   key: string;
@@ -31,14 +31,18 @@ export interface FieldDef {
   /** type = 'ref' 时引用的主数据;refFilter.kind 只列该类型的往来单位 */
   ref?: RefKind;
   refFilter?: { kind: string };
+  /** 文本字段存会计科目编码:保存时校验科目存在且为末级 */
+  account?: boolean;
 }
 
 export interface EntityDef {
   key: string;
   /** Prisma 模型的 delegate 名 */
-  model: 'currency' | 'exchangeRate' | 'project' | 'partner' | 'item' | 'warehouse' | 'account' | 'bankAccount' | 'taxCode' | 'laborTeam' | 'equipment';
+  model: 'currency' | 'exchangeRate' | 'project' | 'partner' | 'item' | 'warehouse' | 'account' | 'bankAccount' | 'taxCode' | 'laborTeam' | 'equipment' | 'store' | 'paymentChannel' | 'member';
   /** 维护权限(默认 masterdata:manage),如会计科目只允许财务维护 */
   managePerm?: string;
+  /** 只要求 managePerm、不要求通用的 masterdata:manage(如会员档案交给门店店员维护) */
+  manageByPermOnly?: boolean;
   idField: 'id' | 'code';
   nameZh: string;
   nameEn: string;
@@ -91,6 +95,21 @@ const EQUIPMENT_STATUS = [
   { value: 'repair', labelZh: '维修', labelEn: 'Under repair' }, { value: 'exit', labelZh: '退场', labelEn: 'Exited' },
 ];
 
+const STORE_KINDS = [
+  { value: 'retail', labelZh: '零售门店', labelEn: 'Retail Store' }, { value: 'catering', labelZh: '餐厅', labelEn: 'Restaurant' },
+  { value: 'hotel', labelZh: '酒店 / 公寓', labelEn: 'Hotel' }, { value: 'fleet', labelZh: '车队', labelEn: 'Fleet' }, { value: 'other', labelZh: '其他', labelEn: 'Other' },
+];
+const CONSUME_MODES = [
+  { value: 'item', labelZh: '按商品扣库存', labelEn: 'Deduct items sold' },
+  { value: 'recipe', labelZh: '按配方扣原料(有 BOM 的)', labelEn: 'Deduct by recipe (BOM)' },
+  { value: 'none', labelZh: '不扣库存', labelEn: 'No stock deduction' },
+];
+const CHANNEL_KINDS = [
+  { value: 'cash', labelZh: '现金', labelEn: 'Cash' }, { value: 'card', labelZh: '刷卡', labelEn: 'Card' },
+  { value: 'transfer', labelZh: '转账', labelEn: 'Bank Transfer' }, { value: 'mobile', labelZh: '移动支付', labelEn: 'Mobile Payment' },
+  { value: 'credit', labelZh: '挂账(记应收)', labelEn: 'On Account' }, { value: 'prepaid', labelZh: '会员储值', labelEn: 'Member Balance' },
+];
+
 export const ENTITIES: EntityDef[] = [
   {
     key: 'currency', model: 'currency', idField: 'code', nameZh: '币种与汇率', nameEn: 'Currencies & FX',
@@ -136,10 +155,10 @@ export const ENTITIES: EntityDef[] = [
       { key: 'nameEn', type: 'text', labelZh: '英文名称', labelEn: 'Name (EN)', required: true, list: true },
       {
         key: 'kind', type: 'select', labelZh: '项目类型', labelEn: 'Type', required: true, list: true, width: 110,
-        options: [{ value: 'engineering', labelZh: '工程', labelEn: 'Engineering' }, { value: 'trade', labelZh: '贸易', labelEn: 'Trade' }, { value: 'manufacturing', labelZh: '制造', labelEn: 'Manufacturing' }],
+        options: [{ value: 'engineering', labelZh: '工程', labelEn: 'Engineering' }, { value: 'trade', labelZh: '贸易', labelEn: 'Trade' }, { value: 'manufacturing', labelZh: '制造', labelEn: 'Manufacturing' }, { value: 'store', labelZh: '门店经营', labelEn: 'Store Operations' }],
       },
     ],
-    schema: z.object({ code: codeField, nameZh: str(80).min(1), nameEn: str(160).min(1), kind: z.enum(['engineering', 'trade', 'manufacturing']) }),
+    schema: z.object({ code: codeField, nameZh: str(80).min(1), nameEn: str(160).min(1), kind: z.enum(['engineering', 'trade', 'manufacturing', 'store']) }),
   },
   {
     key: 'partner', model: 'partner', autoCode: 'partner', idField: 'id', nameZh: '往来单位', nameEn: 'Business Partners',
@@ -194,9 +213,10 @@ export const ENTITIES: EntityDef[] = [
       { key: 'salesTaxCode', type: 'select', labelZh: '默认销项税码', labelEn: 'Default Output Tax', width: 140, optionsFrom: { source: 'tax-codes', kind: 'vat_output' } },
       { key: 'purchaseTaxCode', type: 'select', labelZh: '默认进项税码', labelEn: 'Default Input Tax', width: 140, optionsFrom: { source: 'tax-codes', kind: 'vat_input' } },
       { key: 'refundRate', type: 'number', labelZh: '出口退税率(%,0=不退税)', labelEn: 'Export Refund Rate (%)', list: true, width: 130 },
+      { key: 'isService', type: 'boolean', labelZh: '服务项目(不管库存)', labelEn: 'Service (non-stock)', list: true, width: 110 },
     ],
     schema: z.object({
-      salesTaxCode: opt(40), purchaseTaxCode: opt(40),
+      salesTaxCode: opt(40), purchaseTaxCode: opt(40), isService: z.coerce.boolean().optional(),
       // 不写 default:局部修改时没传的字段不能被默认值覆盖;新增时缺省由数据库默认值 0 补
       refundRate: z.coerce.number().min(0).max(100).optional(),
       code: codeField, nameZh: str(100).min(1), nameEn: str(200).min(1), spec: opt(200), uom: str(20).min(1),
@@ -357,6 +377,65 @@ export const ENTITIES: EntityDef[] = [
       rateUnit: z.enum(['hour', 'shift', 'day', 'month']).optional(), rate: z.coerce.number().min(0).max(1e9).optional(),
       currency: z.string().trim().toUpperCase().length(3).optional(), projectId: optId,
       status: z.enum(['idle', 'working', 'repair', 'exit']).optional(), remark: opt(500),
+    }),
+  },
+  {
+    // 门店运营底座:门店 / 站点(零售门店、餐厅、酒店、车队)
+    key: 'store', model: 'store', autoCode: 'store', idField: 'id', nameZh: '门店', nameEn: 'Stores',
+    activeField: { key: 'isActive', activeValue: true, inactiveValue: false },
+    searchFields: ['code', 'nameZh', 'nameEn', 'address'], orderBy: { code: 'asc' },
+    fields: [
+      { key: 'code', type: 'text', labelZh: '门店编码', labelEn: 'Code', autoCodeHint: true, list: true, width: 110 },
+      { key: 'nameZh', type: 'text', labelZh: '中文名称', labelEn: 'Name (ZH)', required: true, list: true, translateTo: 'nameEn' },
+      { key: 'nameEn', type: 'text', labelZh: '英文名称', labelEn: 'Name (EN)', required: true },
+      { key: 'kind', type: 'select', labelZh: '类型', labelEn: 'Type', required: true, list: true, width: 100, options: STORE_KINDS },
+      { key: 'deptId', type: 'ref', ref: 'dept', labelZh: '所属部门(收入按部门核算)', labelEn: 'Department', required: true, list: true, width: 160 },
+      { key: 'warehouseId', type: 'ref', ref: 'warehouse', labelZh: '门店仓库(日结扣库存)', labelEn: 'Warehouse', list: true, width: 160 },
+      { key: 'projectId', type: 'ref', ref: 'project', labelZh: '经营项目(凭证项目核算)', labelEn: 'Operating Project', required: true, list: true, width: 200 },
+      { key: 'consume', type: 'select', labelZh: '日结扣库存方式', labelEn: 'Stock Deduction', required: true, list: true, width: 140, options: CONSUME_MODES },
+      { key: 'address', type: 'text', labelZh: '地址', labelEn: 'Address' },
+    ],
+    schema: z.object({
+      code: codeField, nameZh: str(80).min(1), nameEn: str(160).min(1), kind: z.enum(['retail', 'catering', 'hotel', 'fleet', 'other']).optional(),
+      deptId: optId, warehouseId: optId, projectId: optId, consume: z.enum(['item', 'recipe', 'none']).optional(), address: opt(200),
+    }),
+  },
+  {
+    // 收款渠道:清算科目 + 手续费率;挂账记应收、会员储值冲合同负债,这两类不填科目
+    key: 'payment-channel', model: 'paymentChannel', idField: 'id', nameZh: '收款渠道', nameEn: 'Payment Channels',
+    activeField: { key: 'isActive', activeValue: true, inactiveValue: false },
+    searchFields: ['code', 'nameZh', 'nameEn'], orderBy: { sort: 'asc' },
+    fields: [
+      { key: 'code', type: 'text', labelZh: '渠道编码', labelEn: 'Code', required: true, immutable: true, list: true, width: 110 },
+      { key: 'nameZh', type: 'text', labelZh: '中文名称', labelEn: 'Name (ZH)', required: true, list: true, translateTo: 'nameEn' },
+      { key: 'nameEn', type: 'text', labelZh: '英文名称', labelEn: 'Name (EN)', required: true },
+      { key: 'kind', type: 'select', labelZh: '类型', labelEn: 'Type', required: true, list: true, width: 110, options: CHANNEL_KINDS },
+      { key: 'accountCode', type: 'text', account: true, labelZh: '清算科目编码(现金 / 刷卡 / 转账 / 移动支付必填)', labelEn: 'Clearing Account', list: true, width: 120 },
+      { key: 'feeRate', type: 'number', labelZh: '手续费率 %', labelEn: 'Fee Rate %', list: true, width: 100 },
+      { key: 'sort', type: 'number', labelZh: '排序', labelEn: 'Sort', width: 80 },
+    ],
+    schema: z.object({
+      code: codeField, nameZh: str(80).min(1), nameEn: str(160).min(1), kind: z.enum(['cash', 'card', 'transfer', 'mobile', 'credit', 'prepaid']).optional(),
+      accountCode: opt(40), feeRate: z.coerce.number().min(0).max(100).optional(), sort: z.coerce.number().int().min(0).max(9999).optional(),
+    }),
+  },
+  {
+    // 会员:余额只由储值单 / 日结单变动,这里只读
+    key: 'member', model: 'member', autoCode: 'member', idField: 'id', nameZh: '会员', nameEn: 'Members', managePerm: 'store:member:manage', manageByPermOnly: true,
+    activeField: { key: 'isActive', activeValue: true, inactiveValue: false },
+    searchFields: ['code', 'nameZh', 'nameEn', 'phone'], orderBy: { code: 'asc' },
+    fields: [
+      { key: 'code', type: 'text', labelZh: '会员号', labelEn: 'Member No.', autoCodeHint: true, list: true, width: 130 },
+      { key: 'nameZh', type: 'text', labelZh: '姓名', labelEn: 'Name', required: true, list: true },
+      { key: 'nameEn', type: 'text', labelZh: '英文名 / 拼音', labelEn: 'Name (EN)' },
+      { key: 'phone', type: 'text', labelZh: '手机号', labelEn: 'Phone', list: true, width: 140 },
+      { key: 'storeId', type: 'ref', ref: 'store', labelZh: '开卡门店', labelEn: 'Store', list: true, width: 160 },
+      { key: 'currency', type: 'ref', ref: 'currency', labelZh: '币种', labelEn: 'Currency', immutable: true, list: true, width: 80 },
+      { key: 'balance', type: 'number', labelZh: '储值余额(只读)', labelEn: 'Balance (read-only)', immutable: true, list: true, width: 120 },
+    ],
+    schema: z.object({
+      code: codeField, nameZh: str(80).min(1), nameEn: opt(160), phone: opt(40), storeId: optId,
+      currency: z.string().trim().toUpperCase().length(3).optional(),
     }),
   },
 ];

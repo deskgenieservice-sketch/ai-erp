@@ -53,7 +53,7 @@ export async function currentBom(db: Prisma.TransactionClient, productId: string
 }
 
 /** 单位产品用量(含损耗)= 明细用量 ÷ 基准数量 × (1 + 损耗率) */
-function unitQtyOf(line: { qty: Prisma.Decimal; lossRate: Prisma.Decimal }, baseQty: Prisma.Decimal) {
+export function unitQtyOf(line: { qty: Prisma.Decimal; lossRate: Prisma.Decimal }, baseQty: Prisma.Decimal) {
   return line.qty.div(baseQty.gt(0) ? baseQty : D(1)).mul(D(1).add(line.lossRate.div(100))).toDecimalPlaces(6);
 }
 
@@ -71,7 +71,8 @@ export async function lockOrder(db: Prisma.TransactionClient, d: DocRecord) {
 
 export const bom: DocDef = {
   code: 'bom', nameZh: '物料清单', nameEn: 'Bill of Materials', prefix: 'BM', perm: 'mfg:bom',
-  model: 'bom', lineModel: 'bomLine', sections: MFG_SECTIONS, industry: MFG_INDUSTRY,
+  // 餐饮的菜品配方同样用 BOM(日结按配方扣原料)
+  model: 'bom', lineModel: 'bomLine', sections: MFG_SECTIONS, industry: [MFG_INDUSTRY, 'catering'],
   amountLabel: { zh: '参考材料成本', en: 'Reference Material Cost' },
   linesTitle: { titleZh: '用料明细(用量 = 生产「基准数量」个产品所需)', titleEn: 'Components (qty per base quantity of product)' },
   fields: [

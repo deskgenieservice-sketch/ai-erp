@@ -57,6 +57,8 @@ export const SUMMARY_HINTS: Record<string, Hint> = {
   production_order: h('生产任务来源(销售合同 / 备货)、交期要求、特殊工艺', 'Source of the order (sales contract / stock), due date, special processes'),
   production_issue: h('领料用途、工序或班组', 'Purpose of the issue, operation or team'),
   production_return: h('退料原因(多领、换料、质量问题)', 'Reason for the return (over-issued, substitution, quality)'),
+  daily_settlement: h('营业概况、现金差异(长短款)说明、异常退单', 'Trading summary, cash over / short, unusual refunds'),
+  member_topup: h('储值活动名称、赠送依据', 'Top-up promotion and basis for the bonus'),
   work_report: h('班次、工序完成情况、异常停机', 'Shift, operations completed, downtime'),
   cost_allocation: h('分摊口径(按工时)、本月车间费用构成、需说明的异常', 'Allocation basis (hours), composition of workshop costs, anything unusual'),
   production_receipt: h('完工批次、质检结论、人工与制造费用的分摊口径', 'Batch completed, inspection result, basis for labour and overhead allocation'),

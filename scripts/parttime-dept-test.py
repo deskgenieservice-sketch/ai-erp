@@ -144,14 +144,16 @@ try:
     ok(call("PUT", f"/iam/users/{X}", T["sysadmin"], {
         "nameZh": "兼职测试x", "nameEn": "PT x", "deptId": OFF, "locale": "zh-CN", "partTimeDeptIds": [TRD],
     }))
-    items = ok(call("GET", f"/iam/users?deptId={TRD}&pageSize=50", T["sysadmin"]))["items"]
+    # 各测试脚本累积了大量测试账号(只停用不删),按账号关键字查,避免被分页挤出第一页
+    users_in = lambda dept, name: ok(call("GET", f"/iam/users?deptId={dept}&keyword={name}&pageSize=50", T["sysadmin"]))["items"]
+    items = users_in(TRD, xn) + users_in(TRD, yn)
     ix = next((i for i in items if i["id"] == X), None)
     iy = next((i for i in items if i["id"] == Y), None)
     check("TRD 筛选能查到 X 且 isPartTime", bool(ix) and ix["isPartTime"] is True, items)
     check("TRD 筛选里主部门成员 Y 不标兼职", bool(iy) and iy["isPartTime"] is False)
     check("用户列表返回兼职部门名称", bool(ix) and [d["id"] for d in ix["partTimeDepts"]] == [TRD] and ix["partTimeDepts"][0]["nameZh"])
     ok(call("GET", "/iam/users?pageSize=5", T["sysadmin"]))
-    items = ok(call("GET", f"/iam/users?deptId={OFF}&pageSize=50", T["sysadmin"]))["items"]
+    items = users_in(OFF, xn)
     check("OFF 筛选能查到 X 且不标兼职", any(i["id"] == X and i["isPartTime"] is False for i in items))
 
     print("== b X 兼职后可看到 TRD 单据")

@@ -49,7 +49,7 @@ const orgSchema = z.object({
   nameEn,
   type: z.enum(['company', 'dept']),
   /** 公司开通的行业(部门忽略) */
-  industries: z.array(z.enum(['engineering', 'trade', 'manufacturing', 'retail'])).max(4).default([]),
+  industries: z.array(z.enum(['engineering', 'trade', 'manufacturing', 'retail', 'catering', 'hospitality', 'logistics'])).max(8).default([]),
   parentId: z.string().nullish(),
   leaderId: z.string().nullish(),
   sort: z.number().int().min(0).max(9999).default(0),

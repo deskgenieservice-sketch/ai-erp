@@ -44,6 +44,7 @@ const RetentionLedgerPage = lazy(() => import('./engineering/RetentionLedgerPage
 const CostBudgetPage = lazy(() => import('./engineering/CostBudgetPage'));
 const EquipmentLedgerPage = lazy(() => import('./engineering/EquipmentLedgerPage'));
 const MrpPage = lazy(() => import('./manufacturing/MrpPage'));
+const StoreDailyPage = lazy(() => import('./store/StoreDailyPage'));
 const VoucherPage = lazy(() => import('./finance/VoucherPage'));
 const TrialBalancePage = lazy(() => import('./finance/TrialBalancePage'));
 const FxRevaluationPage = lazy(() => import('./finance/FxRevaluationPage'));
@@ -230,6 +231,13 @@ const manufacturing: FrontModule = {
   docRoutes: Object.fromEntries(['bom', 'production_order', 'production_issue', 'production_return', 'production_receipt', 'work_report', 'cost_allocation'].map((c) => [c, (id: string) => `/biz/${c}/${id}`])),
 };
 
+// 门店运营底座:销售日结、会员储值 + 门店日报
+const store: FrontModule = {
+  code: 'store',
+  routes: [{ path: '/store/daily', element: <StoreDailyPage />, titleKey: 'nav.storeDaily', perm: 'store:report:view' }],
+  docRoutes: Object.fromEntries(['daily_settlement', 'member_topup'].map((c) => [c, (id: string) => `/biz/${c}/${id}`])),
+};
+
 /** 行政 / 人事 / 法务申请(通用单据引擎驱动) */
 const OA_DOCS = [
   { code: 'seal_request', perm: 'oa:seal' },
@@ -297,7 +305,7 @@ const admin: FrontModule = {
   ],
 };
 
-export const MODULES: FrontModule[] = [workbench, flow, common, expense, office, market, trade, engineering, manufacturing, masterdata, roadmap, knowledge, admin];
+export const MODULES: FrontModule[] = [workbench, flow, common, expense, office, market, trade, engineering, manufacturing, store, masterdata, roadmap, knowledge, admin];
 
 export const ALL_ROUTES = MODULES.flatMap((m) => m.routes ?? []);
 export const DOC_ROUTES: Record<string, (id: string) => string> = Object.assign({}, ...MODULES.map((m) => m.docRoutes ?? {}));

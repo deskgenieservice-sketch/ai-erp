@@ -46,6 +46,7 @@ import { fieldShown } from './types';
 import { AiApplyPayload, AiFillDrawer } from './AiFillDrawer';
 import { CustomColumnModal, ExtraColumn, LineImportModal } from './LineImportModal';
 import { TravelAllocations } from './TravelAllocations';
+import { SettlementPayments } from './SettlementPayments';
 import { DocRefSelect } from './DocRefSelect';
 import { clearPageCtx, setPageCtx } from '../../layout/pageContext';
 import { IssueBatchesPanel, PlanOverviewPanel, ReceiptBatchesPanel } from '../engineering/MaterialPanels';
@@ -653,7 +654,9 @@ export default function BizFormPage() {
     if (f.type === 'json') {
       const editor = docType === 'travel_claim' && f.key === 'allocations'
         ? <TravelAllocations editing={editing && access !== 'readonly'} total={total} currency={currency ?? ''} md={md} form={form} claimId={id} />
-        : null;
+        : docType === 'daily_settlement' && f.key === 'payments'
+          ? <SettlementPayments editing={editing && access !== 'readonly'} total={total} md={md} />
+          : null;
       return <Col key={f.key} span={24}><Form.Item name={f.key} noStyle>{editor ?? <span />}</Form.Item></Col>;
     }
     // 系统计算字段直接显示当前值

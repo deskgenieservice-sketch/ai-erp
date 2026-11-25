@@ -88,6 +88,25 @@ class MasterdataLookupController {
     return this.prisma.warehouse.findMany({ where: { isActive: true }, orderBy: { code: 'asc' } });
   }
 
+  /** 门店下拉(单据引用 store):带部门、仓库、经营项目、扣库存方式 */
+  @Get('stores')
+  stores() {
+    return this.prisma.store.findMany({ where: { isActive: true }, orderBy: { code: 'asc' } });
+  }
+
+  /** 收款渠道下拉(日结单 / 储值单):带类型与手续费率 */
+  @Get('payment-channels')
+  paymentChannels() {
+    return this.prisma.paymentChannel.findMany({ where: { isActive: true }, orderBy: [{ sort: 'asc' }, { code: 'asc' }], select: { id: true, code: true, nameZh: true, nameEn: true, kind: true, feeRate: true } });
+  }
+
+  /** 会员下拉(带余额与币种)
+   * ponytail: 一次性全量返回,会员上万后改为按手机号 / 会员号搜索 */
+  @Get('members')
+  members() {
+    return this.prisma.member.findMany({ where: { isActive: true }, orderBy: { code: 'asc' }, select: { id: true, code: true, nameZh: true, nameEn: true, phone: true, currency: true, balance: true } });
+  }
+
   /** 劳务班组下拉(单据引用 laborTeam):带默认单价与币种,前端可预填日单价 */
   @Get('labor-teams')
   laborTeams() {
@@ -184,7 +203,9 @@ class MasterdataAdminController {
   }
 
   /** 实体可单独指定维护权限(如会计科目只允许财务维护) */
+  /** 维护权限:通用 masterdata:manage(manageByPermOnly 的实体不要求)+ 实体自己的 managePerm */
   private assertManage(u: AuthUser, e: EntityDef) {
+    if (!e.manageByPermOnly && !hasPerm(u, 'masterdata:manage')) throw new BizException('common.forbidden', 403);
     if (e.managePerm && !hasPerm(u, e.managePerm)) throw new BizException('common.forbidden', 403);
   }
 
@@ -203,16 +224,34 @@ class MasterdataAdminController {
     }
   }
 
-  /** ref 字段(项目 / 往来单位 / 币种 / 固定资产)必须指向存在的主数据 */
+  /** 自动编码:生成的编码已被手工建档占用(如种子数据、导入)时顺延到下一个,最多试 50 次 */
+  private async freeCode(e: EntityDef) {
+    for (let i = 0; i < 50; i++) {
+      const code = await generateCode(this.prisma, e.autoCode!);
+      if (!(await this.delegate(e).findFirst({ where: { code } }))) return code;
+    }
+    throw new BizException('masterdata.duplicate');
+  }
+
+  /** ref 字段(项目 / 往来单位 / 币种 / 固定资产 / 部门 / 仓库 / 门店)必须指向存在的主数据;科目编码字段须是存在的末级科目 */
   private async assertRefs(e: EntityDef, data: Record<string, unknown>) {
+    // 会员英文名可不填,取中文名
+    if (e.model === 'member' && 'nameZh' in data && !data.nameEn) data.nameEn = data.nameZh;
     for (const f of e.fields) {
+      if (f.account && data[f.key]) {
+        const acc = await this.prisma.account.findUnique({ where: { code: String(data[f.key]) }, select: { isLeaf: true, isActive: true } });
+        if (!acc || !acc.isLeaf || !acc.isActive) throw new BizException('masterdata.invalidAccount', 400, { code: String(data[f.key]) });
+      }
       const v = f.type === 'ref' ? data[f.key] : undefined;
       if (!v) continue;
       const id = String(v);
       const n = f.ref === 'project' ? await this.prisma.project.count({ where: { id } })
         : f.ref === 'partner' ? await this.prisma.partner.count({ where: { id } })
           : f.ref === 'currency' ? await this.prisma.currency.count({ where: { code: id } })
-            : await this.prisma.fixedAsset.count({ where: { id } });
+            : f.ref === 'dept' ? await this.prisma.org.count({ where: { id, type: 'dept' } })
+              : f.ref === 'warehouse' ? await this.prisma.warehouse.count({ where: { id } })
+                : f.ref === 'store' ? await this.prisma.store.count({ where: { id } })
+                  : await this.prisma.fixedAsset.count({ where: { id } });
       if (!n) throw new BizException('masterdata.invalidRef');
     }
   }
@@ -220,12 +259,15 @@ class MasterdataAdminController {
   /** 导出用:ref 字段的 id 换成「编码 名称」 */
   private async refTexts(fields: FieldDef[], rows: Record<string, unknown>[]) {
     const out = new Map<string, string>();
-    for (const kind of ['project', 'partner', 'fixedAsset'] as const) {
+    for (const kind of ['project', 'partner', 'fixedAsset', 'dept', 'warehouse', 'store'] as const) {
       const ids = [...new Set(rows.flatMap((r) => fields.filter((f) => f.ref === kind).map((f) => r[f.key]).filter((v): v is string => typeof v === 'string' && !!v)))];
       if (!ids.length) continue;
       const list = kind === 'project' ? await this.prisma.project.findMany({ where: { id: { in: ids } }, select: { id: true, code: true, nameZh: true } })
         : kind === 'partner' ? await this.prisma.partner.findMany({ where: { id: { in: ids } }, select: { id: true, code: true, nameZh: true } })
-          : (await this.prisma.fixedAsset.findMany({ where: { id: { in: ids } }, select: { id: true, docNo: true, assetName: true } })).map((x) => ({ id: x.id, code: x.docNo, nameZh: x.assetName }));
+          : kind === 'dept' ? await this.prisma.org.findMany({ where: { id: { in: ids } }, select: { id: true, code: true, nameZh: true } })
+            : kind === 'warehouse' ? await this.prisma.warehouse.findMany({ where: { id: { in: ids } }, select: { id: true, code: true, nameZh: true } })
+              : kind === 'store' ? await this.prisma.store.findMany({ where: { id: { in: ids } }, select: { id: true, code: true, nameZh: true } })
+                : (await this.prisma.fixedAsset.findMany({ where: { id: { in: ids } }, select: { id: true, docNo: true, assetName: true } })).map((x) => ({ id: x.id, code: x.docNo, nameZh: x.assetName }));
       for (const x of list) out.set(`${kind}:${x.id}`, `${x.code} ${x.nameZh}`);
     }
     return out;
@@ -444,13 +486,13 @@ class MasterdataAdminController {
   }
 
   @Post(':entity')
-  @RequirePerm('masterdata:manage')
+  @RequirePerm('masterdata:view') // 维护权限按实体在 assertManage 判断
   async create(@CurrentUser() u: AuthUser, @Param('entity') key: string, @Body() body: unknown) {
     const e = this.entity(key);
     this.assertManage(u, e);
     const raw = { ...((body ?? {}) as Record<string, unknown>) };
     // 编码留空:按编码规则自动生成(往来单位 BP… / 物料 MT… / 仓库 WH… / 项目 PJ…)
-    if (e.autoCode && !String(raw.code ?? '').trim()) raw.code = await generateCode(this.prisma, e.autoCode);
+    if (e.autoCode && !String(raw.code ?? '').trim()) raw.code = await this.freeCode(e);
     const data = new ZodPipe(e.schema).transform(raw) as Record<string, unknown>;
     for (const f of Object.keys((await this.fieldPerms.forUser(u)).forResource(e.key))) delete data[f];
     await this.assertItemTaxCodes(e, data);
@@ -465,7 +507,7 @@ class MasterdataAdminController {
   }
 
   @Put(':entity/:id')
-  @RequirePerm('masterdata:manage')
+  @RequirePerm('masterdata:view') // 维护权限按实体在 assertManage 判断
   async update(@CurrentUser() u: AuthUser, @Param('entity') key: string, @Param('id') id: string, @Body() body: unknown) {
     const e = this.entity(key);
     this.assertManage(u, e);
@@ -488,7 +530,7 @@ class MasterdataAdminController {
 
   /** 启用/停用:被引用的主数据推荐停用而不是删除 */
   @Put(':entity/:id/active')
-  @RequirePerm('masterdata:manage')
+  @RequirePerm('masterdata:view') // 维护权限按实体在 assertManage 判断
   async setActive(@CurrentUser() u: AuthUser, @Param('entity') key: string, @Param('id') id: string, @Body(new ZodPipe(z.object({ active: z.boolean() }))) dto: { active: boolean }) {
     const e = this.entity(key);
     this.assertManage(u, e);

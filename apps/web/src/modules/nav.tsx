@@ -13,7 +13,7 @@ import {
   CheckSquareOutlined, ControlOutlined, DatabaseOutlined, FileDoneOutlined, GlobalOutlined, HddOutlined,
   HomeOutlined, InboxOutlined, KeyOutlined, LineChartOutlined, MessageOutlined, PayCircleOutlined, ProfileOutlined,
   ReadOutlined, RiseOutlined, SafetyCertificateOutlined, SendOutlined,
-  SettingOutlined, ShoppingCartOutlined, TeamOutlined, ToolOutlined, UserOutlined, WalletOutlined,
+  SettingOutlined, ShopOutlined, ShoppingCartOutlined, TeamOutlined, ToolOutlined, UserOutlined, WalletOutlined,
 } from '@ant-design/icons';
 import { ReactNode } from 'react';
 
@@ -62,6 +62,8 @@ const only = (industry: string | string[], m: MenuDef): MenuDef => ({ ...m, indu
 const VOUCHER = 'finance:voucher:view';
 /** 销售侧(报价、销售合同、发货、退货、佣金、出口退税):贸易与制造共用,与后端 trade.module.ts SALES_INDUSTRIES 一致 */
 const SALES = ['trade', 'manufacturing'];
+/** 门店运营底座开放的行业,与后端 store.defs.ts STORE_INDUSTRIES 一致 */
+const STORE = ['retail', 'catering', 'hospitality', 'logistics'];
 
 export const NAV: SpaceDef[] = [
   {
@@ -167,6 +169,15 @@ export const NAV: SpaceDef[] = [
         doc('cost_allocation', 'mfg:ft'),
         page('/mfg/mrp', 'nav.mrp', 'mfg:mo:view'),
       ], 'manufacturing'),
+      // 门店运营底座:零售 / 餐饮 / 酒店 / 运输共用(日结、会员储值、门店日报;门店 / 收款渠道 / 会员档案)
+      board('store', 'nav.store', <ShopOutlined />, [
+        doc('daily_settlement', 'store:rj'),
+        doc('member_topup', 'store:cz'),
+        page('/store/daily', 'nav.storeDaily', 'store:report:view'),
+        md('store', 'nav.mdStore'),
+        md('member', 'nav.mdMember'),
+        md('payment-channel', 'nav.mdChannel'),
+      ], STORE),
       // 各行业共用:采购与库存
       board('supply', 'nav.supply', <ShoppingCartOutlined />, [
         doc('purchase_requisition', 'trade:pq'),
@@ -182,7 +193,7 @@ export const NAV: SpaceDef[] = [
         md('item', 'menu.mdItem'),
         md('warehouse', 'menu.mdWarehouse'),
       ]),
-      // ponytail: 以后开通零售时在这里加板块
+      // ponytail: 零售 / 餐饮 / 酒店 / 运输的行业板块在门店运营底座之上逐个加
     ],
   },
   {

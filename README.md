@@ -46,6 +46,7 @@ python3 scripts/asset-test.py        # 固定资产:卡片入账、年限平均�
 python3 scripts/cashflow-test.py     # 现金流量表:各项目归类、退款冲减、划转不计入、本期 / 本年累计、现金核对、明细、自定义对照 19 项
 python3 scripts/tax-test.py          # 税务:税码、凭证带税码、增值税 / VAT 申报与结转(含留抵)、WHT 代扣 / 缴纳 / 被扣缴、收款单预提税过账、红冲冲减 27 项
 python3 scripts/mfg-test.py          # 制造:BOM、工单按 BOM 展开、缺料分析生成采购申请、生产领料限额、超领 / 退料、多级 BOM、委外加工、报工与成本分摊、完工入库按剩余在制品结转、凭证 100 项
+python3 scripts/store-test.py        # 门店运营底座:门店 / 渠道 / 会员、储值、销售日结(扣库存 / 按配方 / 会员消费)、门店日报、凭证 35 项
 ```
 
 ## 备份与恢复

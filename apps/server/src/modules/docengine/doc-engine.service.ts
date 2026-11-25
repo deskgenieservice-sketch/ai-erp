@@ -863,7 +863,7 @@ export class DocEngineService {
       }
     }
     const list = [...ids];
-    const [partners, items, projects, warehouses, orgs, users, accounts, banks, taxCodes, positions, laborTeams, equipments] = await Promise.all([
+    const [partners, items, projects, warehouses, orgs, users, accounts, banks, taxCodes, positions, laborTeams, equipments, stores, channels, members] = await Promise.all([
       this.prisma.partner.findMany({ where: { id: { in: list } }, select: { id: true, code: true, nameZh: true, nameEn: true } }),
       this.prisma.item.findMany({ where: { id: { in: list } }, select: { id: true, code: true, nameZh: true, nameEn: true } }),
       this.prisma.project.findMany({ where: { id: { in: list } }, select: { id: true, code: true, nameZh: true, nameEn: true } }),
@@ -876,10 +876,13 @@ export class DocEngineService {
       this.prisma.position.findMany({ where: { id: { in: list } }, select: { id: true, nameZh: true, nameEn: true } }),
       this.prisma.laborTeam.findMany({ where: { id: { in: list } }, select: { id: true, code: true, nameZh: true, nameEn: true } }),
       this.prisma.equipment.findMany({ where: { id: { in: list } }, select: { id: true, code: true, nameZh: true, nameEn: true } }),
+      this.prisma.store.findMany({ where: { id: { in: list } }, select: { id: true, code: true, nameZh: true, nameEn: true } }),
+      this.prisma.paymentChannel.findMany({ where: { id: { in: list } }, select: { id: true, code: true, nameZh: true, nameEn: true } }),
+      this.prisma.member.findMany({ where: { id: { in: list } }, select: { id: true, code: true, nameZh: true, nameEn: true } }),
     ]);
     type Row = { code?: string; nameZh: string; nameEn: string };
     const m = new Map<string, Row>();
-    for (const x of [...partners, ...items, ...projects, ...warehouses, ...banks, ...laborTeams, ...equipments]) m.set(x.id, { code: x.code, nameZh: x.nameZh, nameEn: x.nameEn });
+    for (const x of [...partners, ...items, ...projects, ...warehouses, ...banks, ...laborTeams, ...equipments, ...stores, ...channels, ...members]) m.set(x.id, { code: x.code, nameZh: x.nameZh, nameEn: x.nameEn });
     // 部门 / 人员 / 岗位只显示名称
     for (const x of [...orgs, ...users, ...positions]) m.set(x.id, { nameZh: x.nameZh, nameEn: x.nameEn });
     for (const x of accounts) m.set(x.code, { code: x.code, nameZh: `${x.code} ${x.nameZh}`, nameEn: `${x.code} ${x.nameEn}` });

@@ -43,6 +43,10 @@ const MFG_DOCS = ['bom', 'mo', 'll', 'tl', 'wg', 'bg', 'ft'];
 const MFG_DOC_TYPES = ['bom', 'production_order', 'production_issue', 'production_return', 'production_receipt', 'work_report', 'cost_allocation'];
 const MFG_VIEW = MFG_DOCS.map((d) => `mfg:${d}:view`);
 const MFG_ALL = [...MFG_VIEW, ...MFG_DOCS.map((d) => `mfg:${d}:create`)];
+// 门店运营底座(零售 / 餐饮 / 酒店 / 运输):销售日结单、会员储值单;门店日报;会员档案维护
+const STORE_DOCS = ['rj', 'cz'];
+const STORE_VIEW = [...STORE_DOCS.map((d) => `store:${d}:view`), 'store:report:view'];
+const STORE_ALL = [...STORE_VIEW, ...STORE_DOCS.map((d) => `store:${d}:create`), 'store:member:manage'];
 // 市场运营:商机、市场活动、客服工单(工程 / 贸易业务人员都可发起,部门经理与领导查看)
 const MARKET_DOCS = ['opp', 'act', 'svc'];
 const MARKET_VIEW = MARKET_DOCS.map((d) => `market:${d}:view`);
@@ -62,12 +66,12 @@ const ROLES = [
   { code: 'secadmin', nameZh: '安全管理员', nameEn: 'Security Administrator', description: '三员之一:定义角色、为用户分配角色', permissions: ['system:role:manage', 'system:role:assign'], dataScope: 'self', sort: 2 },
   { code: 'auditor', nameZh: '审计管理员', nameEn: 'Auditor', description: '三员之一:只读审计日志', permissions: ['system:audit'], dataScope: 'self', sort: 3 },
   { code: 'employee', nameZh: '普通员工', nameEn: 'Employee', description: '填报本人单据', permissions: EMP, dataScope: 'self', sort: 10 },
-  { code: 'dept_manager', nameZh: '部门经理', nameEn: 'Department Manager', description: '审批并查看本部门及下级数据', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, ...MFG_VIEW, ...MARKET_VIEW, 'eng:member:manage'], dataScope: 'deptTree', sort: 11 },
-  { code: 'finance', nameZh: '财务人员', nameEn: 'Finance Staff', description: '财务审核,收付款,查看全部报销,维护基础数据与知识库', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, ...MFG_VIEW, 'trade:receipt:create', 'trade:payment:create', 'trade:yj:create', 'trade:ts:create', 'mfg:ft:create', ...FIN_ALL, ...INVOICE_ALL, 'masterdata:view', 'masterdata:manage', 'kb:manage', 'hr:payroll:view', 'payroll:manage'], dataScope: 'company', dataScopes: { expense_claim: 'all', travel_claim: 'all', loan_bill: 'all', payment_request: 'all', deposit_payment: 'all' }, sort: 12 },
+  { code: 'dept_manager', nameZh: '部门经理', nameEn: 'Department Manager', description: '审批并查看本部门及下级数据', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, ...MFG_VIEW, ...STORE_VIEW, ...MARKET_VIEW, 'eng:member:manage'], dataScope: 'deptTree', sort: 11 },
+  { code: 'finance', nameZh: '财务人员', nameEn: 'Finance Staff', description: '财务审核,收付款,查看全部报销,维护基础数据与知识库', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, ...MFG_VIEW, ...STORE_VIEW, 'store:member:manage', 'trade:receipt:create', 'trade:payment:create', 'trade:yj:create', 'trade:ts:create', 'mfg:ft:create', ...FIN_ALL, ...INVOICE_ALL, 'masterdata:view', 'masterdata:manage', 'kb:manage', 'hr:payroll:view', 'payroll:manage'], dataScope: 'company', dataScopes: { expense_claim: 'all', travel_claim: 'all', loan_bill: 'all', payment_request: 'all', deposit_payment: 'all' }, sort: 12 },
   // 出纳:管钱不管账——日记账、银行对账、收付款,能看凭证但不能审核(不相容岗位分离)
   { code: 'cashier', nameZh: '出纳', nameEn: 'Cashier', description: '资金日报、日记账、银行流水导入与对账、收付款;不能审核凭证', permissions: [...EMP, 'trade:receipt:view', 'trade:receipt:create', 'trade:payment:view', 'trade:payment:create', 'finance:cashier', 'finance:voucher:view', 'masterdata:view'], dataScope: 'company', sort: 12 },
   { code: 'hr', nameZh: '人事专员', nameEn: 'HR Officer', description: '维护员工工资档案、生成并提交工资表、标记发放、导出银行文件;入职/调岗/离职、岗位任职、员工证件、印章台账', permissions: [...EMP, ...HR_DOCS_ALL, 'hr:employee:manage', 'office:seal:manage', 'hr:payroll:view', 'hr:payroll:create', 'payroll:manage', 'masterdata:view'], dataScope: 'self', dataScopes: Object.fromEntries(['payroll', 'hiring_request', 'leave_request', 'business_trip', 'overseas_trip', 'hr_onboard', 'hr_transfer', 'hr_resign'].map((d) => [d, 'all'])), sort: 15 },
-  { code: 'executive', nameZh: '公司领导', nameEn: 'Executive', description: '查看全公司数据与分析', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, ...MFG_VIEW, ...MARKET_VIEW, 'finance:voucher:view', 'finance:invoice:view'], dataScope: 'all', sort: 13 },
+  { code: 'executive', nameZh: '公司领导', nameEn: 'Executive', description: '查看全公司数据与分析', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, ...MFG_VIEW, ...STORE_VIEW, ...MARKET_VIEW, 'finance:voucher:view', 'finance:invoice:view'], dataScope: 'all', sort: 13 },
   // 工程单据按「参与项目」共享(项目成员互相可见,不论所在部门);其他单据(如报销)仍只看本人
   {
     code: 'eng_staff', nameZh: '工程项目人员', nameEn: 'Project Staff', description: '立项、投标、合同、计量、变更签证、分包结算、领料与进度;工程单据在项目成员间共享',
@@ -79,6 +83,11 @@ const ROLES = [
     code: 'mfg_staff', nameZh: '生产计划员', nameEn: 'Production Planner', description: '物料清单、生产工单、生产领料、完工入库、缺料分析与采购申请;制造单据在项目成员间共享',
     permissions: [...MFG_ALL, 'trade:pq:view', 'trade:pq:create', 'trade:po:view', 'trade:gr:view', 'trade:stock:view', 'masterdata:view'], dataScope: 'self',
     dataScopes: Object.fromEntries([...MFG_DOC_TYPES, 'purchase_requisition'].map((d) => [d, 'project'])), sort: 17,
+  },
+  // 门店店员:做日结、收储值、维护会员、看门店日报与库存;日结 / 储值单在本部门共享
+  {
+    code: 'store_staff', nameZh: '门店店员', nameEn: 'Store Staff', description: '销售日结、会员储值与会员档案、门店日报、库存查询',
+    permissions: [...STORE_ALL, 'trade:stock:view', 'trade:tr:view', 'trade:tr:create', 'trade:pd:view', 'trade:pd:create', 'masterdata:view'], dataScope: 'dept', sort: 18,
   },
   { code: 'trade_staff', nameZh: '贸易业务员', nameEn: 'Trade Staff', description: '报价、销售合同、采购、出入库、收付款全流程', permissions: [...TRADE_ALL, ...MARKET_ALL, ...INVOICE_ALL, 'masterdata:view'], dataScope: 'self', sort: 14 },
   { code: 'warehouse_keeper', nameZh: '库管员', nameEn: 'Warehouse Keeper', description: '出入库、工程领料发料确认与库存查询;看不到价格金额(字段权限)', permissions: ['trade:gr:view', 'trade:gr:create', 'trade:dn:view', 'trade:dn:create', 'trade:sr:view', 'trade:pt:view', 'trade:pd:view', 'trade:pd:create', 'trade:tr:view', 'trade:tr:create', 'trade:stock:view', 'eng:mi:view', 'eng:mr:view', 'mfg:ll:view', 'mfg:tl:view', 'mfg:wg:view'], dataScope: 'dept', dataScopes: { material_issue: 'all', material_return: 'all', production_issue: 'all', production_return: 'all', production_receipt: 'all' }, fieldPerms: KEEPER_FIELDS, sort: 15 },
@@ -105,6 +114,10 @@ const USERS = [
   { username: 'fengshiwu', nameZh: '冯十五', nameEn: 'Feng Shiwu', dept: 'CTMFG-PRD', position: '生产计划员', roles: ['employee', 'mfg_staff'] },
   { username: 'chushiliu', nameZh: '褚十六', nameEn: 'Chu Shiliu', dept: 'CTMFG-PRD', position: '生产部经理', roles: ['dept_manager', 'mfg_staff'] },
   { username: 'weishiqi', nameZh: '卫十七', nameEn: 'Wei Shiqi', dept: 'CTMFG-FIN', position: '会计', roles: ['finance'] },
+  // 商业公司(零售 + 餐饮,独立公司):店长审批,公司自己的会计做财务审核
+  { username: 'yanshiba', nameZh: '严十八', nameEn: 'Yan Shiba', dept: 'CTSVC-STORE', position: '店长', roles: ['dept_manager', 'store_staff'] },
+  { username: 'huashijiu', nameZh: '华十九', nameEn: 'Hua Shijiu', dept: 'CTSVC-STORE', position: '店员', roles: ['employee', 'store_staff'] },
+  { username: 'jinershi', nameZh: '金二十', nameEn: 'Jin Ershi', dept: 'CTSVC-FIN', position: '会计', roles: ['finance'] },
 ];
 
 async function main() {
@@ -129,6 +142,10 @@ async function main() {
     where: { code: 'CTMFG' }, update: {},
     create: { code: 'CTMFG', type: 'company', industries: ['manufacturing'], nameZh: '示例制造有限公司', nameEn: 'Demo Manufacturing Co., Ltd.', sort: 50 },
   });
+  const svcCo = await prisma.org.upsert({
+    where: { code: 'CTSVC' }, update: {},
+    create: { code: 'CTSVC', type: 'company', industries: ['retail', 'catering'], nameZh: '示例商业有限公司', nameEn: 'Demo Retail & Catering Co., Ltd.', sort: 60 },
+  });
   const deptDefs = [
     { code: 'ENG', nameZh: '海外工程部', nameEn: 'Overseas Engineering Dept.', sort: 1, parent: 'HQ' },
     { code: 'ENG-ABJ', nameZh: '阿布贾项目部', nameEn: 'Abuja Project Office', sort: 1, parent: 'ENG' },
@@ -137,8 +154,10 @@ async function main() {
     { code: 'OFF', nameZh: '综合办公室', nameEn: 'General Office', sort: 4, parent: 'GROUP' },
     { code: 'CTMFG-PRD', nameZh: '生产部', nameEn: 'Production', sort: 1, parent: 'CTMFG' },
     { code: 'CTMFG-FIN', nameZh: '财务部', nameEn: 'Finance', sort: 2, parent: 'CTMFG' },
+    { code: 'CTSVC-STORE', nameZh: '门店运营部', nameEn: 'Store Operations', sort: 1, parent: 'CTSVC' },
+    { code: 'CTSVC-FIN', nameZh: '财务部', nameEn: 'Finance', sort: 2, parent: 'CTSVC' },
   ];
-  const org: Record<string, string> = { GROUP: group.id, HQ: company.id, TRDCO: tradeCo.id, CTMFG: mfgCo.id };
+  const org: Record<string, string> = { GROUP: group.id, HQ: company.id, TRDCO: tradeCo.id, CTMFG: mfgCo.id, CTSVC: svcCo.id };
   for (const d of deptDefs) {
     const { parent, ...data } = d;
     const o = await prisma.org.upsert({ where: { code: d.code }, update: { parentId: org[parent] }, create: { ...data, type: 'dept', parentId: org[parent] } });
@@ -171,7 +190,7 @@ async function main() {
     await prisma.userRole.deleteMany({ where: { userId: row.id } });
     await prisma.userRole.createMany({ data: roleRows.map((r) => ({ userId: row.id, roleId: r.id })) });
   }
-  const leaders: Record<string, string> = { GROUP: 'zhoushi', HQ: 'zhoushi', TRDCO: 'zhaoliu', ENG: 'lisi', 'ENG-ABJ': 'lisi', TRD: 'zhaoliu', FIN: 'wangwu', OFF: 'zhoushi', CTMFG: 'chushiliu', 'CTMFG-PRD': 'chushiliu', 'CTMFG-FIN': 'weishiqi' };
+  const leaders: Record<string, string> = { GROUP: 'zhoushi', HQ: 'zhoushi', TRDCO: 'zhaoliu', ENG: 'lisi', 'ENG-ABJ': 'lisi', TRD: 'zhaoliu', FIN: 'wangwu', OFF: 'zhoushi', CTMFG: 'chushiliu', 'CTMFG-PRD': 'chushiliu', 'CTMFG-FIN': 'weishiqi', CTSVC: 'yanshiba', 'CTSVC-STORE': 'yanshiba', 'CTSVC-FIN': 'jinershi' };
   for (const [code, user] of Object.entries(leaders)) await prisma.org.update({ where: { id: org[code] }, data: { leaderId: uid[user] } });
 
   // —— 币种(汇率为演示值)——
@@ -212,9 +231,12 @@ async function seedRest(org: Record<string, string>, uid: Record<string, string>
   }
   // 制造项目(生产工单挂这里核算成本);按名称判断是否已建,编号顺延
   const mfgProject = { nameZh: '配电箱批量生产(2026)', nameEn: 'Distribution Box Production (2026)', kind: 'manufacturing' };
-  if (!(await prisma.project.findFirst({ where: { nameZh: mfgProject.nameZh, kind: 'manufacturing' } }))) {
+  // 门店经营项目(门店日结、储值的凭证挂这里核算)
+  const storeProject = { nameZh: '阿布贾一号店经营', nameEn: 'Abuja Store 1 Operations', kind: 'store' };
+  for (const p of [mfgProject, storeProject]) {
+    if (await prisma.project.findFirst({ where: { nameZh: p.nameZh, kind: p.kind } })) continue;
     pjSeq += 1;
-    await prisma.project.create({ data: { ...mfgProject, code: `PJ2026${String(pjSeq).padStart(4, '0')}` } });
+    await prisma.project.create({ data: { ...p, code: `PJ2026${String(pjSeq).padStart(4, '0')}` } });
   }
   await prisma.docSequence.upsert({ where: { key: 'PJ2026' }, create: { key: 'PJ2026', value: pjSeq }, update: { value: pjSeq } });
 
@@ -239,6 +261,10 @@ async function seedRest(org: Record<string, string>, uid: Record<string, string>
     { code: 'P-DB-001', nameZh: '低压配电箱 XL-21', nameEn: 'LV Distribution Box XL-21', spec: '800×600×250', uom: 'set', category: '产成品', hsCode: '8537109090', refundRate: 13 },
     { code: 'M-STL-002', nameZh: '冷轧钢板', nameEn: 'Cold-rolled Steel Sheet', spec: '1.5mm', uom: 'kg', category: '钢材', hsCode: '7209170000' },
     { code: 'M-BRK-001', nameZh: '塑壳断路器', nameEn: 'Moulded Case Circuit Breaker', spec: '250A 3P', uom: 'pc', category: '电气', hsCode: '8536200000' },
+    // 门店演示:零售商品 + 不管库存的服务项目
+    { code: 'R-WAT-001', nameZh: '瓶装饮用水', nameEn: 'Bottled Water', spec: '500ml', uom: 'btl', category: '零售商品' },
+    { code: 'R-RCE-001', nameZh: '大米', nameEn: 'Rice', spec: '5kg', uom: 'bag', category: '零售商品' },
+    { code: 'SV-DEL-001', nameZh: '送货服务费', nameEn: 'Delivery Service Fee', uom: 'time', category: '服务', isService: true },
     { code: 'M-CUB-001', nameZh: '铜排', nameEn: 'Copper Busbar', spec: 'TMY 40×4', uom: 'kg', category: '电气', hsCode: '7407100000' },
   ];
   for (const it of items) await prisma.item.upsert({ where: { code: it.code }, update: {}, create: it });
@@ -265,8 +291,28 @@ async function seedRest(org: Record<string, string>, uid: Record<string, string>
   const warehouses = [
     { code: 'WH-TJ', nameZh: '天津港保税仓', nameEn: 'Tianjin Port Bonded Warehouse', location: '天津市滨海新区' },
     { code: 'WH-LOS', nameZh: '拉各斯仓库', nameEn: 'Lagos Warehouse', location: 'Apapa, Lagos, Nigeria' },
+    { code: 'WH-ABJ-S1', nameZh: '阿布贾一号店仓', nameEn: 'Abuja Store 1 Stockroom', location: 'Wuse 2, Abuja, Nigeria' },
   ];
   for (const w of warehouses) await prisma.warehouse.upsert({ where: { code: w.code }, update: {}, create: w });
+
+  // —— 门店运营:演示门店与收款渠道(清算科目:现金 1001、刷卡 / 移动支付 1012 收单待结算、转账 1002)——
+  const storeWh = await prisma.warehouse.findUnique({ where: { code: 'WH-ABJ-S1' } });
+  const storePj = await prisma.project.findFirst({ where: { nameZh: '阿布贾一号店经营', kind: 'store' } });
+  if (storeWh && storePj && org['CTSVC-STORE']) {
+    await prisma.store.upsert({
+      where: { code: 'ST001' }, update: {},
+      create: { code: 'ST001', nameZh: '阿布贾一号店', nameEn: 'Abuja Store 1', kind: 'retail', deptId: org['CTSVC-STORE'], warehouseId: storeWh.id, projectId: storePj.id, consume: 'item', address: 'Wuse 2, Abuja' },
+    });
+  }
+  const channels = [
+    { code: 'CASH', nameZh: '现金', nameEn: 'Cash', kind: 'cash', accountCode: '1001', feeRate: 0, sort: 1 },
+    { code: 'POS', nameZh: '刷卡(POS 机)', nameEn: 'Card (POS terminal)', kind: 'card', accountCode: '1012', feeRate: 0.5, sort: 2 },
+    { code: 'TRANSFER', nameZh: '银行转账', nameEn: 'Bank Transfer', kind: 'transfer', accountCode: '1002', feeRate: 0, sort: 3 },
+    { code: 'MOBILE', nameZh: '移动支付', nameEn: 'Mobile Payment', kind: 'mobile', accountCode: '1012', feeRate: 0.3, sort: 4 },
+    { code: 'CREDIT', nameZh: '挂账(企业客户)', nameEn: 'On Account', kind: 'credit', accountCode: null, feeRate: 0, sort: 5 },
+    { code: 'MEMBER', nameZh: '会员储值', nameEn: 'Member Balance', kind: 'prepaid', accountCode: null, feeRate: 0, sort: 6 },
+  ];
+  for (const c of channels) await prisma.paymentChannel.upsert({ where: { code: c.code }, update: {}, create: c });
 
   // —— 劳务班组与机械设备(演示):班组挂阿布贾住宅项目,一个关联劳务分包单位;设备 1 台自有 + 2 台租赁(出租方为机械租赁公司)——
   const lessor = await prisma.partner.upsert({
@@ -337,6 +383,8 @@ async function seedRest(org: Record<string, string>, uid: Record<string, string>
     ['production_order', '生产工单审批', 'Production Order Approval', [leader]],
     ['production_issue', '生产领料审批', 'Production Issue Approval', [leader]],
     ['production_return', '生产退料审批', 'Production Return Approval', [leader]],
+    ['daily_settlement', '销售日结审批', 'Daily Settlement Approval', [leader, fin]],
+    ['member_topup', '会员储值审批', 'Member Top-up Approval', [leader]],
     ['work_report', '报工审批', 'Work Report Approval', [leader]],
     ['cost_allocation', '成本分摊审批', 'Cost Allocation Approval', [leader]],
     ['production_receipt', '完工入库审批', 'Production Receipt Approval', [leader, fin]],
@@ -467,6 +515,10 @@ async function seedFinance() {
   // [编码, 名称, 英文, 类别, 方向, 末级, 辅助核算(d 部门 p 项目 b 往来 e 员工 c 合同)]
   const A: [string, string, string, string, string, boolean, string][] = [
     ['1001', '库存现金', 'Cash on hand', 'asset', 'debit', true, ''],
+    ['1012', '其他货币资金-收单待结算', 'Card & mobile settlements in transit', 'asset', 'debit', true, ''],
+    ['2205', '合同负债-会员储值', 'Contract liabilities - member balances', 'liability', 'credit', true, ''],
+    ['6001.03', '主营业务收入-门店经营', 'Revenue - store operations', 'income', 'credit', true, 'p'],
+    ['6601.09', '销售费用-会员赠送', 'Selling - member bonuses', 'expense', 'debit', true, 'd'],
     ['1002', '银行存款', 'Bank deposits', 'asset', 'debit', true, ''],
     ['1122', '应收账款', 'Accounts receivable', 'asset', 'debit', true, 'pbc'],
     ['1123', '预付账款', 'Prepayments', 'asset', 'debit', true, 'pbc'],
@@ -647,7 +699,7 @@ async function seedFinance() {
     create: { code: 'HQ', nameZh: '工程公司帐套', nameEn: 'Engineering Co. Ledger', type: 'company', isDefault: true, companyId: (await prisma.org.findUnique({ where: { code: 'HQ' } }))?.id, startPeriod: '2026-01' },
   });
   // 每家公司一个默认帐套:集团(共享服务部门的费用)、贸易公司
-  for (const [code, nameZh, nameEn] of [['GROUP', '集团帐套', 'Group Ledger'], ['TRDCO', '贸易公司帐套', 'Trading Co. Ledger'], ['CTMFG', '制造公司帐套', 'Manufacturing Co. Ledger']]) {
+  for (const [code, nameZh, nameEn] of [['GROUP', '集团帐套', 'Group Ledger'], ['TRDCO', '贸易公司帐套', 'Trading Co. Ledger'], ['CTMFG', '制造公司帐套', 'Manufacturing Co. Ledger'], ['CTSVC', '商业公司帐套', 'Retail & Catering Co. Ledger']]) {
     await prisma.accountBook.upsert({
       where: { code }, update: {},
       create: { code, nameZh, nameEn, type: 'company', isDefault: true, companyId: (await prisma.org.findUnique({ where: { code } }))?.id, startPeriod: '2026-01' },

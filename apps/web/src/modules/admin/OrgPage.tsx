@@ -18,7 +18,7 @@ interface UserLite { id: string; username: string; nameZh: string; nameEn: strin
 interface FormValues { code: string; nameZh: string; nameEn: string; type: 'company' | 'dept'; parentId?: string | null; leaderId?: string | null; sort: number; industries?: string[] }
 
 // 可开通的行业
-const INDUSTRIES = ['engineering', 'trade', 'manufacturing', 'retail'] as const;
+const INDUSTRIES = ['engineering', 'trade', 'manufacturing', 'retail', 'catering', 'hospitality', 'logistics'] as const;
 
 export default function OrgPage() {
   const { t } = useTranslation();
