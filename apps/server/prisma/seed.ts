@@ -55,6 +55,12 @@ const RETAIL_ALL = [...RETAIL_VIEW, ...RETAIL_DOCS.map((d) => `retail:${d}:creat
 const CAT_DOCS = ['jg', 'ly', 'tc'];
 const CAT_VIEW = [...CAT_DOCS.map((d) => `catering:${d}:view`), 'catering:report:view'];
 const CAT_ALL = [...CAT_VIEW, ...CAT_DOCS.map((d) => `catering:${d}:create`), 'catering:master:manage'];
+// 酒店(酒店):夜审日报;酒店经营指标;客房房型维护
+const HOTEL_VIEW = ['hotel:ys:view', 'hotel:report:view'];
+const HOTEL_ALL = [...HOTEL_VIEW, 'hotel:ys:create', 'hotel:master:manage'];
+// 员工公寓(各行业通用):入住登记、退宿;床位看板与住宿费清单;宿舍房间维护
+const DORM_VIEW = ['dorm:rz:view', 'dorm:ts:view', 'dorm:report:view'];
+const DORM_ALL = [...DORM_VIEW, 'dorm:rz:create', 'dorm:ts:create', 'dorm:master:manage'];
 // 运输:运单、派车单、回单签收单、出车费用单、车辆维修保养单;车队看板与单车单趟利润;车辆 / 证照 / 运价维护
 const LOG_DOCS = ['yd', 'pc', 'hd', 'fy', 'by'];
 const LOG_VIEW = [...LOG_DOCS.map((d) => `logistics:${d}:view`), 'logistics:report:view'];
@@ -78,12 +84,12 @@ const ROLES = [
   { code: 'secadmin', nameZh: '安全管理员', nameEn: 'Security Administrator', description: '三员之一:定义角色、为用户分配角色', permissions: ['system:role:manage', 'system:role:assign'], dataScope: 'self', sort: 2 },
   { code: 'auditor', nameZh: '审计管理员', nameEn: 'Auditor', description: '三员之一:只读审计日志', permissions: ['system:audit'], dataScope: 'self', sort: 3 },
   { code: 'employee', nameZh: '普通员工', nameEn: 'Employee', description: '填报本人单据', permissions: EMP, dataScope: 'self', sort: 10 },
-  { code: 'dept_manager', nameZh: '部门经理', nameEn: 'Department Manager', description: '审批并查看本部门及下级数据', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, ...MFG_VIEW, ...STORE_VIEW, ...RETAIL_VIEW, ...CAT_VIEW, ...LOG_VIEW, ...MARKET_VIEW, 'eng:member:manage'], dataScope: 'deptTree', sort: 11 },
-  { code: 'finance', nameZh: '财务人员', nameEn: 'Finance Staff', description: '财务审核,收付款,查看全部报销,维护基础数据与知识库', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, ...MFG_VIEW, ...STORE_VIEW, ...RETAIL_VIEW, ...CAT_VIEW, ...LOG_VIEW, 'store:member:manage', 'trade:receipt:create', 'trade:payment:create', 'trade:yj:create', 'trade:ts:create', 'mfg:ft:create', ...FIN_ALL, ...INVOICE_ALL, 'masterdata:view', 'masterdata:manage', 'kb:manage', 'hr:payroll:view', 'payroll:manage'], dataScope: 'company', dataScopes: { expense_claim: 'all', travel_claim: 'all', loan_bill: 'all', payment_request: 'all', deposit_payment: 'all' }, sort: 12 },
+  { code: 'dept_manager', nameZh: '部门经理', nameEn: 'Department Manager', description: '审批并查看本部门及下级数据', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, ...MFG_VIEW, ...STORE_VIEW, ...RETAIL_VIEW, ...CAT_VIEW, ...HOTEL_VIEW, ...DORM_VIEW, ...LOG_VIEW, ...MARKET_VIEW, 'eng:member:manage'], dataScope: 'deptTree', sort: 11 },
+  { code: 'finance', nameZh: '财务人员', nameEn: 'Finance Staff', description: '财务审核,收付款,查看全部报销,维护基础数据与知识库', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, ...MFG_VIEW, ...STORE_VIEW, ...RETAIL_VIEW, ...CAT_VIEW, ...HOTEL_VIEW, ...DORM_VIEW, ...LOG_VIEW, 'store:member:manage', 'trade:receipt:create', 'trade:payment:create', 'trade:yj:create', 'trade:ts:create', 'mfg:ft:create', ...FIN_ALL, ...INVOICE_ALL, 'masterdata:view', 'masterdata:manage', 'kb:manage', 'hr:payroll:view', 'payroll:manage'], dataScope: 'company', dataScopes: { expense_claim: 'all', travel_claim: 'all', loan_bill: 'all', payment_request: 'all', deposit_payment: 'all' }, sort: 12 },
   // 出纳:管钱不管账——日记账、银行对账、收付款,能看凭证但不能审核(不相容岗位分离)
   { code: 'cashier', nameZh: '出纳', nameEn: 'Cashier', description: '资金日报、日记账、银行流水导入与对账、收付款;不能审核凭证', permissions: [...EMP, 'trade:receipt:view', 'trade:receipt:create', 'trade:payment:view', 'trade:payment:create', 'finance:cashier', 'finance:voucher:view', 'masterdata:view'], dataScope: 'company', sort: 12 },
-  { code: 'hr', nameZh: '人事专员', nameEn: 'HR Officer', description: '维护员工工资档案、生成并提交工资表、标记发放、导出银行文件;入职/调岗/离职、岗位任职、员工证件、印章台账', permissions: [...EMP, ...HR_DOCS_ALL, 'hr:employee:manage', 'office:seal:manage', 'hr:payroll:view', 'hr:payroll:create', 'payroll:manage', 'masterdata:view'], dataScope: 'self', dataScopes: Object.fromEntries(['payroll', 'hiring_request', 'leave_request', 'business_trip', 'overseas_trip', 'hr_onboard', 'hr_transfer', 'hr_resign'].map((d) => [d, 'all'])), sort: 15 },
-  { code: 'executive', nameZh: '公司领导', nameEn: 'Executive', description: '查看全公司数据与分析', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, ...MFG_VIEW, ...STORE_VIEW, ...RETAIL_VIEW, ...CAT_VIEW, ...LOG_VIEW, ...MARKET_VIEW, 'finance:voucher:view', 'finance:invoice:view'], dataScope: 'all', sort: 13 },
+  { code: 'hr', nameZh: '人事专员', nameEn: 'HR Officer', description: '维护员工工资档案、生成并提交工资表、标记发放、导出银行文件;入职/调岗/离职、岗位任职、员工证件、印章台账;员工公寓入住退宿', permissions: [...DORM_ALL, ...EMP, ...HR_DOCS_ALL, 'hr:employee:manage', 'office:seal:manage', 'hr:payroll:view', 'hr:payroll:create', 'payroll:manage', 'masterdata:view'], dataScope: 'self', dataScopes: Object.fromEntries(['payroll', 'hiring_request', 'leave_request', 'business_trip', 'overseas_trip', 'hr_onboard', 'hr_transfer', 'hr_resign'].map((d) => [d, 'all'])), sort: 15 },
+  { code: 'executive', nameZh: '公司领导', nameEn: 'Executive', description: '查看全公司数据与分析', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, ...MFG_VIEW, ...STORE_VIEW, ...RETAIL_VIEW, ...CAT_VIEW, ...HOTEL_VIEW, ...DORM_VIEW, ...LOG_VIEW, ...MARKET_VIEW, 'finance:voucher:view', 'finance:invoice:view'], dataScope: 'all', sort: 13 },
   // 工程单据按「参与项目」共享(项目成员互相可见,不论所在部门);其他单据(如报销)仍只看本人
   {
     code: 'eng_staff', nameZh: '工程项目人员', nameEn: 'Project Staff', description: '立项、投标、合同、计量、变更签证、分包结算、领料与进度;工程单据在项目成员间共享',
@@ -99,7 +105,7 @@ const ROLES = [
   // 门店店员:做日结、收储值、维护会员、看门店日报与库存;日结 / 储值单在本部门共享
   {
     code: 'store_staff', nameZh: '门店店员', nameEn: 'Store Staff', description: '销售日结、会员储值与会员档案、门店日报、库存查询;调价、促销、门店要货与调拨、商品毛利;菜品配方、中央厨房加工、厨房领用、团餐结算、餐饮成本分析',
-    permissions: [...STORE_ALL, ...RETAIL_ALL, ...CAT_ALL, 'mfg:bom:view', 'mfg:bom:create', 'trade:stock:view', 'trade:tr:view', 'trade:tr:create', 'trade:pd:view', 'trade:pd:create', 'masterdata:view'], dataScope: 'dept', sort: 18,
+    permissions: [...STORE_ALL, ...RETAIL_ALL, ...CAT_ALL, ...HOTEL_ALL, 'mfg:bom:view', 'mfg:bom:create', 'trade:stock:view', 'trade:tr:view', 'trade:tr:create', 'trade:pd:view', 'trade:pd:create', 'masterdata:view'], dataScope: 'dept', sort: 18,
   },
   // 车队调度:运单、派车、回单、出车费用、维修保养,维护车辆 / 证照 / 运价;运输单据在本部门共享
   {
@@ -269,7 +275,8 @@ async function seedRest(org: Record<string, string>, uid: Record<string, string>
   // 餐饮经营项目:中餐厅、工地食堂(团餐)
   const restProject = { nameZh: '阿布贾中餐厅经营', nameEn: 'Abuja Chinese Restaurant Operations', kind: 'store' };
   const canteenProject = { nameZh: '工地食堂团餐经营', nameEn: 'Site Canteen Operations', kind: 'store' };
-  for (const p of [mfgProject, storeProject, fleetProject, restProject, canteenProject]) {
+  const hotelProject = { nameZh: '阿布贾商务酒店经营', nameEn: 'Abuja Business Hotel Operations', kind: 'store' };
+  for (const p of [mfgProject, storeProject, fleetProject, restProject, canteenProject, hotelProject]) {
     if (await prisma.project.findFirst({ where: { nameZh: p.nameZh, kind: p.kind } })) continue;
     pjSeq += 1;
     await prisma.project.create({ data: { ...p, code: `PJ2026${String(pjSeq).padStart(4, '0')}` } });
@@ -366,6 +373,36 @@ async function seedRest(org: Record<string, string>, uid: Record<string, string>
         data: [['breakfast', 1500], ['lunch', 3000], ['dinner', 3000]].map(([mealType, price]) => ({ customerId: camp.id, storeId: canteen.id, mealType: String(mealType), price: Number(price), currency: 'NGN', startDate: new Date('2026-01-01') })),
       });
     }
+  }
+  // —— 酒店:商业公司加开酒店行业;演示酒店、房费服务项目、房型 ——
+  const svcOrg = await prisma.org.findUnique({ where: { code: 'CTSVC' } });
+  if (svcOrg && !svcOrg.industries.includes('hospitality')) await prisma.org.update({ where: { id: svcOrg.id }, data: { industries: [...svcOrg.industries, 'hospitality'] } });
+  const hotelPj = await prisma.project.findFirst({ where: { nameZh: '阿布贾商务酒店经营', kind: 'store' } });
+  if (hotelPj && org['CTSVC-STORE']) {
+    const hotel = await prisma.store.upsert({
+      where: { code: 'HOTEL01' }, update: {},
+      create: { code: 'HOTEL01', nameZh: '阿布贾商务酒店', nameEn: 'Abuja Business Hotel', kind: 'hotel', deptId: org['CTSVC-STORE'], projectId: hotelPj.id, consume: 'none', address: 'Central Business District, Abuja' },
+    });
+    const types = [
+      { code: 'STD', nameZh: '标准间', nameEn: 'Standard Room', roomCount: 40, rackRate: 65000, sort: 1 },
+      { code: 'DLX', nameZh: '豪华间', nameEn: 'Deluxe Room', roomCount: 12, rackRate: 95000, sort: 2 },
+      { code: 'STE', nameZh: '套房', nameEn: 'Suite', roomCount: 4, rackRate: 180000, sort: 3 },
+    ];
+    for (const t of types) {
+      const item = await prisma.item.upsert({
+        where: { code: `RM-${t.code}` }, update: {},
+        create: { code: `RM-${t.code}`, nameZh: `${t.nameZh}房费`, nameEn: `${t.nameEn} Charge`, uom: 'night', isService: true },
+      });
+      await prisma.roomType.upsert({ where: { storeId_code: { storeId: hotel.id, code: t.code } }, update: {}, create: { ...t, storeId: hotel.id, itemId: item.id } });
+    }
+  }
+  // —— 员工公寓:阿布贾营地 A 栋(综合办公室管理)——
+  if (org.OFF && !(await prisma.dormRoom.count())) {
+    await prisma.dormRoom.createMany({
+      data: [['A101', 4, 'male'], ['A102', 4, 'male'], ['A103', 2, 'female']].map(([roomNo, beds, gender]) => ({
+        building: '阿布贾营地 A 栋', roomNo: String(roomNo), beds: Number(beds), gender: String(gender), monthlyRate: 30000, currency: 'NGN', deptId: org.OFF,
+      })),
+    });
   }
   const channels = [
     { code: 'CASH', nameZh: '现金', nameEn: 'Cash', kind: 'cash', accountCode: '1001', feeRate: 0, sort: 1 },
@@ -498,6 +535,9 @@ async function seedRest(org: Record<string, string>, uid: Record<string, string>
     ['kitchen_production', '中央厨房加工审批', 'Kitchen Production Approval', [leader]],
     ['kitchen_issue', '厨房领用审批', 'Kitchen Issue Approval', [leader]],
     ['group_meal', '团餐结算审批', 'Group Meal Billing Approval', [leader, fin]],
+    ['night_audit', '夜审日报审批', 'Night Audit Approval', [leader]],
+    ['dorm_checkin', '宿舍入住审批', 'Dorm Check-in Approval', [leader]],
+    ['dorm_checkout', '宿舍退宿审批', 'Dorm Check-out Approval', [leader]],
     ['waybill', '运单审批', 'Waybill Approval', [leader]],
     ['trip', '派车审批', 'Dispatch Approval', [leader]],
     ['trip_pod', '回单签收审批', 'Proof of Delivery Approval', [leader, fin]],

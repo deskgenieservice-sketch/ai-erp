@@ -14,7 +14,7 @@ import type { AuthUser } from '../../common/auth';
 export type FieldType = 'text' | 'textarea' | 'number' | 'money' | 'date' | 'datetime' | 'select' | 'ref' | 'boolean' | 'json';
 
 /** 引用类型:主数据或上游单据;'doc:@字段名' 表示单据类型取自该字段(如收付款单的 sourceType) */
-export type RefType = 'partner' | 'item' | 'project' | 'warehouse' | 'dept' | 'company' | 'user' | 'position' | 'currency' | 'expenseAccount' | 'bankAccount' | 'taxCode' | 'userBankCard' | 'laborTeam' | 'equipment' | 'store' | 'paymentChannel' | 'member' | 'vehicle' | `doc:${string}`;
+export type RefType = 'partner' | 'item' | 'project' | 'warehouse' | 'dept' | 'company' | 'user' | 'position' | 'currency' | 'expenseAccount' | 'bankAccount' | 'taxCode' | 'userBankCard' | 'laborTeam' | 'equipment' | 'store' | 'paymentChannel' | 'member' | 'vehicle' | 'roomType' | 'dormRoom' | `doc:${string}`;
 
 export interface FieldMeta {
   key: string;

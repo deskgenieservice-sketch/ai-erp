@@ -70,7 +70,9 @@ check("合计未实现损益 = 各币种之和", abs(fx["totalUnrealized"] - sum
 
 # 取一笔外币销售合同手算:敞口 = 合同金额 − 已收款;差额 = 敞口 ×(最新汇率 − 单据汇率)
 scs = ok(call("GET", "/biz/sales_contract?scope=all&status=approved&pageSize=200", T["zhoushi"]))["items"]
-cand = next((s for s in scs if s["currency"] != fx["baseCurrency"] and float(s["totalAmount"]) - float(s.get("receivedAmount") or 0) > 0.005), None)
+# 取未收余额最大的一张:明细只返回金额最大的 200 条,测试数据多了以后随便取一张可能落在 200 条之外
+open_scs = [s for s in scs if s["currency"] != fx["baseCurrency"] and float(s["totalAmount"]) - float(s.get("receivedAmount") or 0) > 0.005]
+cand = max(open_scs, key=lambda s: float(s["totalAmount"]) - float(s.get("receivedAmount") or 0), default=None)
 if not cand:
     skip("没有未收完款的外币销售合同(先跑 trade-test.py)")
 else:

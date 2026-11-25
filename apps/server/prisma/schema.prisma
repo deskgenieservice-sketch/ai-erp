@@ -5033,3 +5033,155 @@ model GroupMealLine {
 
   @@index([docId])
 }
+
+// ============ 酒店行业包 ============
+
+/// 客房房型:属于某个酒店(门店),房间数用于算出租率;房费收入项目 = 日结单里记这类房费的服务项目(夜审与日结核对房费用)
+model RoomType {
+  id        String   @id @default(cuid())
+  storeId   String
+  code      String
+  nameZh    String
+  nameEn    String
+  roomCount Int // 房间数
+  itemId    String? // 房费收入项目(服务项目)
+  rackRate  Decimal? @db.Decimal(18, 4) // 门市价
+  sort      Int      @default(0)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([storeId, code])
+}
+
+/// 夜审日报:每个营业日从前台系统导入的客房统计(按房型:可售、维修停用、售出、免费、自用、房费);
+/// 收入与收款仍走销售日结单,夜审只做经营统计并与日结单的房费核对
+model NightAudit {
+  id             String           @id @default(cuid())
+  docNo          String           @unique
+  docDate        DateTime         @db.Date // 营业日期
+  status         String           @default("draft")
+  deptId         String
+  ownerId        String
+  createdById    String
+  wfInstanceId   String?
+  storeId        String
+  guests         Int              @default(0) // 在住客人数
+  roomsAvailable Int              @default(0)
+  roomsSold      Int              @default(0)
+  occupancy      Decimal          @default(0) @db.Decimal(6, 2) // 出租率 %
+  adr            Decimal          @default(0) @db.Decimal(18, 2) // 平均房价
+  revpar         Decimal          @default(0) @db.Decimal(18, 2) // 每间可售房收入
+  roomRevenue    Decimal          @default(0) @db.Decimal(18, 2) // 房费合计(含税,前台系统口径)
+  currency       String
+  rate           Decimal          @db.Decimal(18, 6)
+  totalAmount    Decimal          @default(0) @db.Decimal(18, 2)
+  baseAmount     Decimal          @default(0) @db.Decimal(18, 2)
+  remark         String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  lines          NightAuditLine[]
+
+  @@index([storeId, docDate])
+}
+
+model NightAuditLine {
+  id            String     @id @default(cuid())
+  docId         String
+  doc           NightAudit @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq           Int
+  roomTypeId    String
+  available     Int // 可售房(空 = 房型房间数 − 维修停用)
+  outOfOrder    Int        @default(0) // 维修停用
+  sold          Int        @default(0) // 售出(付费)
+  complimentary Int        @default(0) // 免费房
+  houseUse      Int        @default(0) // 自用房
+  roomRevenue   Decimal    @default(0) @db.Decimal(18, 2) // 房费(含税)
+  remark        String?
+
+  @@index([docId])
+}
+
+// ============ 员工公寓(各行业通用) ============
+
+/// 宿舍房间:楼栋 + 房号 + 床位数;月租为每床每月(住宿费分摊 / 扣费用);成本归属部门 / 项目
+model DormRoom {
+  id          String   @id @default(cuid())
+  building    String // 楼栋 / 营地
+  roomNo      String
+  beds        Int
+  gender      String   @default("any") // male / female / any
+  monthlyRate Decimal  @default(0) @db.Decimal(18, 2) // 每床每月
+  currency    String   @default("CNY")
+  deptId      String? // 管理部门
+  remark      String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([building, roomNo])
+}
+
+/// 宿舍入住登记单:员工(或外来人员填姓名)入住某房某床;审批后占用床位,退宿单审批后释放
+model DormCheckin {
+  id           String    @id @default(cuid())
+  docNo        String    @unique
+  docDate      DateTime  @db.Date
+  status       String    @default("draft")
+  deptId       String
+  ownerId      String
+  createdById  String
+  wfInstanceId String?
+  occupantId   String? // 员工
+  occupantName String // 入住人姓名(员工带出,外来人员手填)
+  roomId       String
+  bedNo        String
+  checkinDate  DateTime  @db.Date
+  expectedOut  DateTime? @db.Date
+  monthlyRate  Decimal   @default(0) @db.Decimal(18, 2) // 每月住宿费(空 = 房间月租)
+  costDeptId   String? // 住宿费归属部门(空 = 入住人部门)
+  projectId    String? // 住宿费归属项目
+  deposit      Decimal   @default(0) @db.Decimal(18, 2) // 押金
+  keyNo        String?
+  // 退宿单审批后回写
+  checkoutId   String?
+  checkoutDate DateTime? @db.Date
+  currency     String
+  rate         Decimal   @db.Decimal(18, 6)
+  totalAmount  Decimal   @default(0) @db.Decimal(18, 2)
+  baseAmount   Decimal   @default(0) @db.Decimal(18, 2)
+  remark       String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([roomId, checkinDate])
+  @@index([occupantId])
+}
+
+/// 宿舍退宿单:由入住登记单下推;退宿日期、物品与卫生检查、赔偿金额、押金退还
+model DormCheckout {
+  id            String   @id @default(cuid())
+  docNo         String   @unique
+  docDate       DateTime @db.Date
+  status        String   @default("draft")
+  deptId        String
+  ownerId       String
+  createdById   String
+  wfInstanceId  String?
+  checkinId     String
+  roomId        String
+  occupantName  String
+  checkoutDate  DateTime @db.Date
+  inspection    String? // 检查情况
+  damage        Decimal  @default(0) @db.Decimal(18, 2) // 赔偿 / 扣押金
+  depositRefund Decimal  @default(0) @db.Decimal(18, 2) // 退还押金 = 押金 − 赔偿
+  currency      String
+  rate          Decimal  @db.Decimal(18, 6)
+  totalAmount   Decimal  @default(0) @db.Decimal(18, 2)
+  baseAmount    Decimal  @default(0) @db.Decimal(18, 2)
+  remark        String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([checkinId])
+}

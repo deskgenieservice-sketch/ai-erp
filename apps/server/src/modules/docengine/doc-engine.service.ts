@@ -863,7 +863,7 @@ export class DocEngineService {
       }
     }
     const list = [...ids];
-    const [partners, items, projects, warehouses, orgs, users, accounts, banks, taxCodes, positions, laborTeams, equipments, stores, channels, members, vehicles] = await Promise.all([
+    const [partners, items, projects, warehouses, orgs, users, accounts, banks, taxCodes, positions, laborTeams, equipments, stores, channels, members, vehicles, roomTypes, dormRooms] = await Promise.all([
       this.prisma.partner.findMany({ where: { id: { in: list } }, select: { id: true, code: true, nameZh: true, nameEn: true } }),
       this.prisma.item.findMany({ where: { id: { in: list } }, select: { id: true, code: true, nameZh: true, nameEn: true } }),
       this.prisma.project.findMany({ where: { id: { in: list } }, select: { id: true, code: true, nameZh: true, nameEn: true } }),
@@ -880,12 +880,17 @@ export class DocEngineService {
       this.prisma.paymentChannel.findMany({ where: { id: { in: list } }, select: { id: true, code: true, nameZh: true, nameEn: true } }),
       this.prisma.member.findMany({ where: { id: { in: list } }, select: { id: true, code: true, nameZh: true, nameEn: true } }),
       this.prisma.vehicle.findMany({ where: { id: { in: list } }, select: { id: true, code: true, plateNo: true, nameZh: true, nameEn: true } }),
+      this.prisma.roomType.findMany({ where: { id: { in: list } }, select: { id: true, code: true, nameZh: true, nameEn: true } }),
+      this.prisma.dormRoom.findMany({ where: { id: { in: list } }, select: { id: true, building: true, roomNo: true } }),
     ]);
     type Row = { code?: string; nameZh: string; nameEn: string };
     const m = new Map<string, Row>();
     for (const x of [...partners, ...items, ...projects, ...warehouses, ...banks, ...laborTeams, ...equipments, ...stores, ...channels, ...members]) m.set(x.id, { code: x.code, nameZh: x.nameZh, nameEn: x.nameEn });
     // 车辆显示车牌号
     for (const x of vehicles) m.set(x.id, { code: x.plateNo, nameZh: x.nameZh, nameEn: x.nameEn });
+    for (const x of roomTypes) m.set(x.id, { code: x.code, nameZh: x.nameZh, nameEn: x.nameEn });
+    // 宿舍房间显示「楼栋 房号」
+    for (const x of dormRooms) m.set(x.id, { nameZh: `${x.building} ${x.roomNo}`, nameEn: `${x.building} ${x.roomNo}` });
     // 部门 / 人员 / 岗位只显示名称
     for (const x of [...orgs, ...users, ...positions]) m.set(x.id, { nameZh: x.nameZh, nameEn: x.nameEn });
     for (const x of accounts) m.set(x.code, { code: x.code, nameZh: `${x.code} ${x.nameZh}`, nameEn: `${x.code} ${x.nameEn}` });

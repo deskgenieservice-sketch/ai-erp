@@ -116,6 +116,18 @@ class MasterdataLookupController {
     });
   }
 
+  /** 客房房型下拉(夜审日报引用 roomType):带所属酒店与房间数 */
+  @Get('room-types')
+  roomTypes() {
+    return this.prisma.roomType.findMany({ where: { isActive: true }, orderBy: [{ storeId: 'asc' }, { sort: 'asc' }, { code: 'asc' }], select: { id: true, storeId: true, code: true, nameZh: true, nameEn: true, roomCount: true } });
+  }
+
+  /** 宿舍房间下拉(入住登记引用 dormRoom):带床位数与月租 */
+  @Get('dorm-rooms')
+  dormRooms() {
+    return this.prisma.dormRoom.findMany({ where: { isActive: true }, orderBy: [{ building: 'asc' }, { roomNo: 'asc' }], select: { id: true, building: true, roomNo: true, beds: true, gender: true, monthlyRate: true, currency: true } });
+  }
+
   /** 劳务班组下拉(单据引用 laborTeam):带默认单价与币种,前端可预填日单价 */
   @Get('labor-teams')
   laborTeams() {

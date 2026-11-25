@@ -10,7 +10,7 @@
 // ============================================================
 import {
   AccountBookOutlined, ApartmentOutlined, AppstoreOutlined, BarChartOutlined, BuildOutlined, CalculatorOutlined,
-  CarOutlined, CheckSquareOutlined, CoffeeOutlined, ControlOutlined, DatabaseOutlined, FileDoneOutlined, GlobalOutlined, HddOutlined,
+  BankOutlined, CarOutlined, CheckSquareOutlined, CoffeeOutlined, ControlOutlined, DatabaseOutlined, FileDoneOutlined, GlobalOutlined, HddOutlined,
   HomeOutlined, InboxOutlined, KeyOutlined, LineChartOutlined, MessageOutlined, PayCircleOutlined, ProfileOutlined,
   ReadOutlined, RiseOutlined, SafetyCertificateOutlined, SendOutlined,
   SettingOutlined, ShopOutlined, TagsOutlined, ShoppingCartOutlined, TeamOutlined, ToolOutlined, UserOutlined, WalletOutlined,
@@ -187,6 +187,20 @@ export const NAV: SpaceDef[] = [
         page('/catering/cost', 'nav.foodCost', 'catering:report:view'),
         md('meal-rate', 'nav.mdMealRate'),
       ], ['catering', 'hospitality']),
+      // 酒店:夜审日报(收入与收款走门店运营的销售日结单)、经营指标、客房房型
+      board('hotel', 'nav.hotel', <BankOutlined />, [
+        doc('night_audit', 'hotel:ys'),
+        { ...doc('daily_settlement', 'store:rj'), key: 'hotel-settlement' },
+        page('/hotel/kpi', 'nav.hotelKpi', 'hotel:report:view'),
+        md('room-type', 'nav.mdRoomType'),
+      ], 'hospitality'),
+      // 员工公寓:各行业通用(工程营地、工厂宿舍、酒店员工宿舍)
+      board('dorm', 'nav.dorm', <HomeOutlined />, [
+        doc('dorm_checkin', 'dorm:rz'),
+        doc('dorm_checkout', 'dorm:ts'),
+        page('/dorm/board', 'nav.dormBoard', 'dorm:report:view'),
+        md('dorm-room', 'nav.mdDormRoom'),
+      ]),
       // 运输:运单 → 派车 → 回单签收;出车费用、维修保养;车队看板与单车单趟利润;车辆 / 证照 / 运价
       board('logistics', 'nav.logistics', <CarOutlined />, [
         doc('waybill', 'logistics:yd'),

@@ -32,6 +32,8 @@ export function refOptions(md: Masterdata | undefined, f: FieldMeta) {
     case 'store': return md.stores.map((x) => ({ value: x.id, label: label(x) }));
     case 'paymentChannel': return md.paymentChannels.map((x) => ({ value: x.id, label: label(x) }));
     case 'member': return md.members.map((x) => ({ value: x.id, label: `${label(x)}${x.phone ? ` · ${x.phone}` : ''} · ${x.currency} ${Number(x.balance).toFixed(2)}` }));
+    case 'roomType': return md.roomTypes.map((x) => ({ value: x.id, label: `${pickName(md.stores.find((s) => s.id === x.storeId))} · ${label(x)}` }));
+    case 'dormRoom': return md.dormRooms.map((x) => ({ value: x.id, label: `${x.building} ${x.roomNo} · ${x.beds}` }));
     case 'vehicle': return md.vehicles.map((x) => ({ value: x.id, label: `${vehicleLabel(x)}${x.capacity ? ` · ${Number(x.capacity)}t` : ''}` }));
     case 'taxCode': return md.taxCodes.filter((c) => !f.refFilter?.kind || c.kind === f.refFilter.kind).map((c) => ({ value: c.code, label: `${c.code} ${pickName(c)}` }));
     case 'bankAccount': return md.bankAccounts.filter((b) => b.kind === 'bank').map((b) => ({ value: b.id, label: `${label(b)} · ${b.currency}${b.accountNo ? ` · ${b.accountNo}` : ''}` }));

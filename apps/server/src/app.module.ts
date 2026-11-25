@@ -35,6 +35,7 @@ import { StoreModule } from './modules/store/store.module';
 import { RetailModule } from './modules/retail/retail.module';
 import { LogisticsModule } from './modules/logistics/logistics.module';
 import { CateringModule } from './modules/catering/catering.module';
+import { HotelModule } from './modules/hotel/hotel.module';
 import { WorkbenchModule } from './modules/workbench/workbench.module';
 import { WorkflowModule } from './modules/workflow/workflow.module';
 
@@ -69,6 +70,7 @@ import { WorkflowModule } from './modules/workflow/workflow.module';
     RetailModule,
     LogisticsModule,
     CateringModule,
+    HotelModule,
     EngineeringModule,
     OaModule,
     MarketModule,

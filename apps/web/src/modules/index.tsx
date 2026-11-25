@@ -48,6 +48,8 @@ const StoreDailyPage = lazy(() => import('./store/StoreDailyPage'));
 const ItemMarginPage = lazy(() => import('./retail/ItemMarginPage'));
 const FleetPage = lazy(() => import('./logistics/FleetPage'));
 const FoodCostPage = lazy(() => import('./catering/FoodCostPage'));
+const HotelKpiPage = lazy(() => import('./hotel/HotelKpiPage'));
+const DormPage = lazy(() => import('./hotel/DormPage'));
 const TripProfitPage = lazy(() => import('./logistics/TripProfitPage'));
 const VoucherPage = lazy(() => import('./finance/VoucherPage'));
 const TrialBalancePage = lazy(() => import('./finance/TrialBalancePage'));
@@ -241,6 +243,8 @@ const store: FrontModule = {
   routes: [
     { path: '/store/daily', element: <StoreDailyPage />, titleKey: 'nav.storeDaily', perm: 'store:report:view' },
     { path: '/retail/margin', element: <ItemMarginPage />, titleKey: 'nav.itemMargin', perm: 'retail:report:view' },
+    { path: '/hotel/kpi', element: <HotelKpiPage />, titleKey: 'nav.hotelKpi', perm: 'hotel:report:view' },
+    { path: '/dorm/board', element: <DormPage />, titleKey: 'nav.dormBoard', perm: 'dorm:report:view' },
     { path: '/catering/cost', element: <FoodCostPage />, titleKey: 'nav.foodCost', perm: 'catering:report:view' },
     { path: '/logistics/fleet', element: <FleetPage />, titleKey: 'nav.fleet', perm: 'logistics:report:view' },
     { path: '/logistics/profit', element: <TripProfitPage />, titleKey: 'nav.tripProfit', perm: 'logistics:report:view' },

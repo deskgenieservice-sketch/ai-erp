@@ -44,7 +44,7 @@ export interface FieldDef {
 export interface EntityDef {
   key: string;
   /** Prisma 模型的 delegate 名 */
-  model: 'currency' | 'exchangeRate' | 'project' | 'partner' | 'item' | 'warehouse' | 'account' | 'bankAccount' | 'taxCode' | 'laborTeam' | 'equipment' | 'store' | 'paymentChannel' | 'member' | 'storeStockLevel' | 'vehicle' | 'vehicleLicense' | 'freightRate' | 'mealRate';
+  model: 'currency' | 'exchangeRate' | 'project' | 'partner' | 'item' | 'warehouse' | 'account' | 'bankAccount' | 'taxCode' | 'laborTeam' | 'equipment' | 'store' | 'paymentChannel' | 'member' | 'storeStockLevel' | 'vehicle' | 'vehicleLicense' | 'freightRate' | 'mealRate' | 'roomType' | 'dormRoom';
   /** 维护权限(默认 masterdata:manage),如会计科目只允许财务维护 */
   managePerm?: string;
   /** 只要求 managePerm、不要求通用的 masterdata:manage(如会员档案交给门店店员维护) */
@@ -552,6 +552,47 @@ export const ENTITIES: EntityDef[] = [
       customerId: optId, storeId: optId, mealType: z.enum(['breakfast', 'lunch', 'dinner', 'supper', 'other']).optional(),
       price: z.coerce.number().positive().max(1e9).optional(), currency: z.string().trim().toUpperCase().length(3).optional(),
       startDate: dateField.optional(), endDate: dateField.nullish().transform((v) => v ?? null), remark: opt(500),
+    }),
+  },
+  {
+    // 酒店:客房房型(属于类型为「酒店」的门店;房费收入项目 = 日结单记这类房费的服务项目)
+    key: 'room-type', model: 'roomType', idField: 'id', nameZh: '客房房型', nameEn: 'Room Types', managePerm: 'hotel:master:manage', manageByPermOnly: true,
+    activeField: { key: 'isActive', activeValue: true, inactiveValue: false },
+    searchFields: ['code', 'nameZh', 'nameEn'], orderBy: { sort: 'asc' }, matchKey: ['storeId', 'code'],
+    fields: [
+      { key: 'storeId', type: 'ref', ref: 'store', labelZh: '酒店', labelEn: 'Hotel', required: true, immutable: true, list: true, width: 180 },
+      { key: 'code', type: 'text', labelZh: '房型编码', labelEn: 'Code', required: true, immutable: true, list: true, width: 100 },
+      { key: 'nameZh', type: 'text', labelZh: '中文名称', labelEn: 'Name (ZH)', required: true, list: true, translateTo: 'nameEn' },
+      { key: 'nameEn', type: 'text', labelZh: '英文名称', labelEn: 'Name (EN)', required: true },
+      { key: 'roomCount', type: 'number', labelZh: '房间数', labelEn: 'Rooms', required: true, list: true, width: 90 },
+      { key: 'itemId', type: 'ref', ref: 'item', labelZh: '房费收入项目(服务项目)', labelEn: 'Room Revenue Item', list: true, width: 200 },
+      { key: 'rackRate', type: 'number', labelZh: '门市价', labelEn: 'Rack Rate', list: true, width: 110 },
+      { key: 'sort', type: 'number', labelZh: '排序', labelEn: 'Sort', width: 70 },
+    ],
+    schema: z.object({
+      storeId: optId, code: codeField, nameZh: str(80).min(1), nameEn: str(160).min(1), roomCount: z.coerce.number().int().min(0).max(100000).optional(),
+      itemId: optId, rackRate: z.coerce.number().min(0).max(1e9).nullish(), sort: z.coerce.number().int().min(0).max(9999).optional(),
+    }),
+  },
+  {
+    // 员工公寓:宿舍房间(楼栋 + 房号 + 床位;月租为每床每月)
+    key: 'dorm-room', model: 'dormRoom', idField: 'id', nameZh: '宿舍房间', nameEn: 'Dorm Rooms', managePerm: 'dorm:master:manage', manageByPermOnly: true,
+    activeField: { key: 'isActive', activeValue: true, inactiveValue: false },
+    searchFields: ['building', 'roomNo', 'remark'], orderBy: { building: 'asc' }, matchKey: ['building', 'roomNo'],
+    fields: [
+      { key: 'building', type: 'text', labelZh: '楼栋 / 营地', labelEn: 'Building / Camp', required: true, list: true, width: 160 },
+      { key: 'roomNo', type: 'text', labelZh: '房号', labelEn: 'Room No.', required: true, list: true, width: 90 },
+      { key: 'beds', type: 'number', labelZh: '床位数', labelEn: 'Beds', required: true, list: true, width: 80 },
+      { key: 'gender', type: 'select', labelZh: '入住限制', labelEn: 'Gender', required: true, list: true, width: 90,
+        options: [{ value: 'any', labelZh: '不限', labelEn: 'Any' }, { value: 'male', labelZh: '男', labelEn: 'Male' }, { value: 'female', labelZh: '女', labelEn: 'Female' }] },
+      { key: 'monthlyRate', type: 'number', labelZh: '每床月租', labelEn: 'Monthly Rate / Bed', list: true, width: 110 },
+      { key: 'currency', type: 'ref', ref: 'currency', labelZh: '币种', labelEn: 'Currency', required: true, list: true, width: 80 },
+      { key: 'deptId', type: 'ref', ref: 'dept', labelZh: '管理部门', labelEn: 'Managing Dept', list: true, width: 150 },
+      { key: 'remark', type: 'textarea', labelZh: '备注', labelEn: 'Remark' },
+    ],
+    schema: z.object({
+      building: str(60).min(1), roomNo: str(20).min(1), beds: z.coerce.number().int().min(1).max(100).optional(), gender: z.enum(['any', 'male', 'female']).optional(),
+      monthlyRate: z.coerce.number().min(0).max(1e9).optional(), currency: z.string().trim().toUpperCase().length(3).optional(), deptId: optId, remark: opt(500),
     }),
   },
 ];

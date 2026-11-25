@@ -27,6 +27,10 @@ export interface StoreLite extends Named { id: string; code: string; kind: strin
 export interface PaymentChannelLite extends Named { id: string; code: string; kind: 'cash' | 'card' | 'transfer' | 'mobile' | 'credit' | 'prepaid'; feeRate: string }
 /** 车辆(单据引用 vehicle):车牌、车型、载重、自有 / 外协、默认司机 */
 export interface VehicleLite extends Named { id: string; code: string; plateNo: string; vehicleType: string; capacity: string | null; ownership: 'own' | 'hired'; ownerPartnerId: string | null; driverId: string | null; deptId: string; status: string; odometer: string }
+/** 客房房型(夜审日报引用 roomType) */
+export interface RoomTypeLite extends Named { id: string; storeId: string; code: string; roomCount: number }
+/** 宿舍房间(入住登记引用 dormRoom) */
+export interface DormRoomLite { id: string; building: string; roomNo: string; beds: number; gender: string; monthlyRate: string; currency: string }
 /** 会员(带余额) */
 export interface MemberLite extends Named { id: string; code: string; phone: string | null; currency: string; balance: string }
 export interface BankAccountLite extends Named { id: string; code: string; kind: 'bank' | 'cash'; bankName: string | null; accountNo: string | null; currency: string }
@@ -36,7 +40,7 @@ export interface Masterdata {
   partners: Partner[]; positions: PositionLite[]; items: ItemLite[]; warehouses: Warehouse[]; bankAccounts: BankAccountLite[]; taxCodes: TaxCodeLite[];
   laborTeams: LaborTeamLite[]; equipments: EquipmentLite[];
   stores: StoreLite[]; paymentChannels: PaymentChannelLite[]; members: MemberLite[];
-  vehicles: VehicleLite[];
+  vehicles: VehicleLite[]; roomTypes: RoomTypeLite[]; dormRooms: DormRoomLite[];
 }
 
 let cache: Promise<Masterdata> | null = null;
@@ -60,7 +64,9 @@ function load(): Promise<Masterdata> {
     api<PaymentChannelLite[]>('/masterdata/payment-channels'),
     api<MemberLite[]>('/masterdata/members'),
     api<VehicleLite[]>('/masterdata/vehicles'),
-  ]).then(([currencies, expenseAccounts, projects, orgs, users, partners, positions, items, warehouses, bankAccounts, taxCodes, laborTeams, equipments, stores, paymentChannels, members, vehicles]) => ({ currencies, expenseAccounts, projects, orgs, users, partners, positions, items, warehouses, bankAccounts, taxCodes, laborTeams, equipments, stores, paymentChannels, members, vehicles }))
+    api<RoomTypeLite[]>('/masterdata/room-types'),
+    api<DormRoomLite[]>('/masterdata/dorm-rooms'),
+  ]).then(([currencies, expenseAccounts, projects, orgs, users, partners, positions, items, warehouses, bankAccounts, taxCodes, laborTeams, equipments, stores, paymentChannels, members, vehicles, roomTypes, dormRooms]) => ({ currencies, expenseAccounts, projects, orgs, users, partners, positions, items, warehouses, bankAccounts, taxCodes, laborTeams, equipments, stores, paymentChannels, members, vehicles, roomTypes, dormRooms }))
     .catch((e) => { cache = null; throw e; });
   return cache;
 }
@@ -120,6 +126,8 @@ function refLabelRaw(md: Masterdata | undefined, ref: string | undefined, id: un
     case 'paymentChannel': return named(find(md.paymentChannels));
     case 'member': return named(find(md.members));
     case 'vehicle': { const v = find(md.vehicles); return v ? vehicleLabel(v) : key; }
+    case 'roomType': return named(find(md.roomTypes));
+    case 'dormRoom': { const r = find(md.dormRooms); return r ? `${r.building} ${r.roomNo}` : key; }
     case 'expenseAccount': { const a = md.expenseAccounts.find((x) => x.code === key); return a ? `${a.code} ${pickName(a)}` : key; }
     case 'taxCode': { const c = md.taxCodes.find((x) => x.code === key); return c ? `${c.code} ${pickName(c)}` : key; }
     case 'bankAccount': { const b = find(md.bankAccounts); return b ? `${named(b)} · ${b.currency}` : key; }
