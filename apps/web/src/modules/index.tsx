@@ -46,6 +46,8 @@ const EquipmentLedgerPage = lazy(() => import('./engineering/EquipmentLedgerPage
 const MrpPage = lazy(() => import('./manufacturing/MrpPage'));
 const StoreDailyPage = lazy(() => import('./store/StoreDailyPage'));
 const ItemMarginPage = lazy(() => import('./retail/ItemMarginPage'));
+const FleetPage = lazy(() => import('./logistics/FleetPage'));
+const TripProfitPage = lazy(() => import('./logistics/TripProfitPage'));
 const VoucherPage = lazy(() => import('./finance/VoucherPage'));
 const TrialBalancePage = lazy(() => import('./finance/TrialBalancePage'));
 const FxRevaluationPage = lazy(() => import('./finance/FxRevaluationPage'));
@@ -238,6 +240,8 @@ const store: FrontModule = {
   routes: [
     { path: '/store/daily', element: <StoreDailyPage />, titleKey: 'nav.storeDaily', perm: 'store:report:view' },
     { path: '/retail/margin', element: <ItemMarginPage />, titleKey: 'nav.itemMargin', perm: 'retail:report:view' },
+    { path: '/logistics/fleet', element: <FleetPage />, titleKey: 'nav.fleet', perm: 'logistics:report:view' },
+    { path: '/logistics/profit', element: <TripProfitPage />, titleKey: 'nav.tripProfit', perm: 'logistics:report:view' },
   ],
   docRoutes: Object.fromEntries(['daily_settlement', 'member_topup', 'price_change', 'promotion', 'store_requisition'].map((c) => [c, (id: string) => `/biz/${c}/${id}`])),
 };

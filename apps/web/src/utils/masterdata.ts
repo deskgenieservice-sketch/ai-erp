@@ -25,6 +25,8 @@ export interface TaxCodeLite extends Named { id: string; code: string; jurisdict
 export interface StoreLite extends Named { id: string; code: string; kind: string; deptId: string; warehouseId: string | null; projectId: string; consume: string }
 /** 收款渠道(日结 / 储值) */
 export interface PaymentChannelLite extends Named { id: string; code: string; kind: 'cash' | 'card' | 'transfer' | 'mobile' | 'credit' | 'prepaid'; feeRate: string }
+/** 车辆(单据引用 vehicle):车牌、车型、载重、自有 / 外协、默认司机 */
+export interface VehicleLite extends Named { id: string; code: string; plateNo: string; vehicleType: string; capacity: string | null; ownership: 'own' | 'hired'; ownerPartnerId: string | null; driverId: string | null; deptId: string; status: string; odometer: string }
 /** 会员(带余额) */
 export interface MemberLite extends Named { id: string; code: string; phone: string | null; currency: string; balance: string }
 export interface BankAccountLite extends Named { id: string; code: string; kind: 'bank' | 'cash'; bankName: string | null; accountNo: string | null; currency: string }
@@ -34,6 +36,7 @@ export interface Masterdata {
   partners: Partner[]; positions: PositionLite[]; items: ItemLite[]; warehouses: Warehouse[]; bankAccounts: BankAccountLite[]; taxCodes: TaxCodeLite[];
   laborTeams: LaborTeamLite[]; equipments: EquipmentLite[];
   stores: StoreLite[]; paymentChannels: PaymentChannelLite[]; members: MemberLite[];
+  vehicles: VehicleLite[];
 }
 
 let cache: Promise<Masterdata> | null = null;
@@ -56,7 +59,8 @@ function load(): Promise<Masterdata> {
     api<StoreLite[]>('/masterdata/stores'),
     api<PaymentChannelLite[]>('/masterdata/payment-channels'),
     api<MemberLite[]>('/masterdata/members'),
-  ]).then(([currencies, expenseAccounts, projects, orgs, users, partners, positions, items, warehouses, bankAccounts, taxCodes, laborTeams, equipments, stores, paymentChannels, members]) => ({ currencies, expenseAccounts, projects, orgs, users, partners, positions, items, warehouses, bankAccounts, taxCodes, laborTeams, equipments, stores, paymentChannels, members }))
+    api<VehicleLite[]>('/masterdata/vehicles'),
+  ]).then(([currencies, expenseAccounts, projects, orgs, users, partners, positions, items, warehouses, bankAccounts, taxCodes, laborTeams, equipments, stores, paymentChannels, members, vehicles]) => ({ currencies, expenseAccounts, projects, orgs, users, partners, positions, items, warehouses, bankAccounts, taxCodes, laborTeams, equipments, stores, paymentChannels, members, vehicles }))
     .catch((e) => { cache = null; throw e; });
   return cache;
 }
@@ -88,6 +92,12 @@ export function memoRefName(id: unknown): string | undefined {
   return x && `${x.code && !x.nameZh.startsWith(x.code) ? `${x.code} ` : ''}${pickName(x)}`;
 }
 
+/** 车辆显示:车牌 + 名称(名称就是车牌时只显示一次) */
+export function vehicleLabel(v: { plateNo: string; nameZh: string; nameEn: string }) {
+  const name = pickName(v);
+  return name && name !== v.plateNo ? `${v.plateNo} ${name}` : v.plateNo;
+}
+
 /** 引用字段 id → 显示名 */
 export function refLabel(md: Masterdata | undefined, ref: string | undefined, id: unknown): string {
   const label = refLabelRaw(md, ref, id);
@@ -109,6 +119,7 @@ function refLabelRaw(md: Masterdata | undefined, ref: string | undefined, id: un
     case 'store': return named(find(md.stores));
     case 'paymentChannel': return named(find(md.paymentChannels));
     case 'member': return named(find(md.members));
+    case 'vehicle': { const v = find(md.vehicles); return v ? vehicleLabel(v) : key; }
     case 'expenseAccount': { const a = md.expenseAccounts.find((x) => x.code === key); return a ? `${a.code} ${pickName(a)}` : key; }
     case 'taxCode': { const c = md.taxCodes.find((x) => x.code === key); return c ? `${c.code} ${pickName(c)}` : key; }
     case 'bankAccount': { const b = find(md.bankAccounts); return b ? `${named(b)} · ${b.currency}` : key; }

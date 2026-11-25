@@ -107,6 +107,15 @@ class MasterdataLookupController {
     return this.prisma.member.findMany({ where: { isActive: true }, orderBy: { code: 'asc' }, select: { id: true, code: true, nameZh: true, nameEn: true, phone: true, currency: true, balance: true } });
   }
 
+  /** 车辆下拉(单据引用 vehicle):带车牌、车型、载重、自有 / 外协、默认司机、状态 */
+  @Get('vehicles')
+  vehicles() {
+    return this.prisma.vehicle.findMany({
+      where: { isActive: true, status: { not: 'retired' } }, orderBy: { code: 'asc' },
+      select: { id: true, code: true, plateNo: true, nameZh: true, nameEn: true, vehicleType: true, capacity: true, ownership: true, ownerPartnerId: true, driverId: true, deptId: true, status: true, odometer: true },
+    });
+  }
+
   /** 劳务班组下拉(单据引用 laborTeam):带默认单价与币种,前端可预填日单价 */
   @Get('labor-teams')
   laborTeams() {
@@ -237,6 +246,13 @@ class MasterdataAdminController {
   private async assertRefs(e: EntityDef, data: Record<string, unknown>) {
     // 会员英文名可不填,取中文名
     if (e.model === 'member' && 'nameZh' in data && !data.nameEn) data.nameEn = data.nameZh;
+    // 车辆名称可不填,取车牌号;外协车须有车主;证照属于车辆或司机(二选一)
+    if (e.model === 'vehicle') {
+      if (data.plateNo && !data.nameZh) data.nameZh = data.plateNo;
+      if (data.nameZh && !data.nameEn) data.nameEn = data.nameZh;
+      if (data.ownership === 'hired' && !data.ownerPartnerId) throw new BizException('masterdata.vehicleOwner');
+    }
+    if (e.model === 'vehicleLicense' && ('vehicleId' in data || 'driverId' in data) && !data.vehicleId === !data.driverId) throw new BizException('masterdata.licenseOwner');
     if (e.model === 'storeStockLevel' && data.minQty !== undefined && data.maxQty !== undefined && Number(data.minQty) > Number(data.maxQty)) throw new BizException('masterdata.minMax');
     for (const f of e.fields) {
       if (f.account && data[f.key]) {
@@ -253,7 +269,9 @@ class MasterdataAdminController {
               : f.ref === 'warehouse' ? await this.prisma.warehouse.count({ where: { id } })
                 : f.ref === 'store' ? await this.prisma.store.count({ where: { id } })
                   : f.ref === 'item' ? await this.prisma.item.count({ where: { id } })
-                  : await this.prisma.fixedAsset.count({ where: { id } });
+                    : f.ref === 'user' ? await this.prisma.user.count({ where: { id } })
+                      : f.ref === 'vehicle' ? await this.prisma.vehicle.count({ where: { id } })
+                        : await this.prisma.fixedAsset.count({ where: { id } });
       if (!n) throw new BizException('masterdata.invalidRef');
     }
   }
@@ -261,7 +279,7 @@ class MasterdataAdminController {
   /** 导出用:ref 字段的 id 换成「编码 名称」 */
   private async refTexts(fields: FieldDef[], rows: Record<string, unknown>[]) {
     const out = new Map<string, string>();
-    for (const kind of ['project', 'partner', 'fixedAsset', 'dept', 'warehouse', 'store', 'item'] as const) {
+    for (const kind of ['project', 'partner', 'fixedAsset', 'dept', 'warehouse', 'store', 'item', 'user', 'vehicle'] as const) {
       const ids = [...new Set(rows.flatMap((r) => fields.filter((f) => f.ref === kind).map((f) => r[f.key]).filter((v): v is string => typeof v === 'string' && !!v)))];
       if (!ids.length) continue;
       const list = kind === 'project' ? await this.prisma.project.findMany({ where: { id: { in: ids } }, select: { id: true, code: true, nameZh: true } })
@@ -270,6 +288,8 @@ class MasterdataAdminController {
             : kind === 'warehouse' ? await this.prisma.warehouse.findMany({ where: { id: { in: ids } }, select: { id: true, code: true, nameZh: true } })
               : kind === 'store' ? await this.prisma.store.findMany({ where: { id: { in: ids } }, select: { id: true, code: true, nameZh: true } })
                 : kind === 'item' ? await this.prisma.item.findMany({ where: { id: { in: ids } }, select: { id: true, code: true, nameZh: true } })
+                  : kind === 'user' ? (await this.prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, username: true, nameZh: true } })).map((x) => ({ id: x.id, code: x.username, nameZh: x.nameZh }))
+                    : kind === 'vehicle' ? (await this.prisma.vehicle.findMany({ where: { id: { in: ids } }, select: { id: true, plateNo: true, nameZh: true } })).map((x) => ({ id: x.id, code: x.plateNo, nameZh: x.nameZh }))
                 : (await this.prisma.fixedAsset.findMany({ where: { id: { in: ids } }, select: { id: true, docNo: true, assetName: true } })).map((x) => ({ id: x.id, code: x.docNo, nameZh: x.assetName }));
       for (const x of list) out.set(`${kind}:${x.id}`, `${x.code} ${x.nameZh}`);
     }

@@ -33,6 +33,7 @@ import { TradeModule } from './modules/trade/trade.module';
 import { MfgModule } from './modules/manufacturing/mfg.module';
 import { StoreModule } from './modules/store/store.module';
 import { RetailModule } from './modules/retail/retail.module';
+import { LogisticsModule } from './modules/logistics/logistics.module';
 import { WorkbenchModule } from './modules/workbench/workbench.module';
 import { WorkflowModule } from './modules/workflow/workflow.module';
 
@@ -65,6 +66,7 @@ import { WorkflowModule } from './modules/workflow/workflow.module';
     MfgModule,
     StoreModule,
     RetailModule,
+    LogisticsModule,
     EngineeringModule,
     OaModule,
     MarketModule,

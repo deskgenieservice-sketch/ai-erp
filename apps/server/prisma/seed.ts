@@ -51,6 +51,10 @@ const STORE_ALL = [...STORE_VIEW, ...STORE_DOCS.map((d) => `store:${d}:create`),
 const RETAIL_DOCS = ['tj', 'cx', 'yh'];
 const RETAIL_VIEW = [...RETAIL_DOCS.map((d) => `retail:${d}:view`), 'retail:report:view'];
 const RETAIL_ALL = [...RETAIL_VIEW, ...RETAIL_DOCS.map((d) => `retail:${d}:create`)];
+// 运输:运单、派车单、回单签收单、出车费用单、车辆维修保养单;车队看板与单车单趟利润;车辆 / 证照 / 运价维护
+const LOG_DOCS = ['yd', 'pc', 'hd', 'fy', 'by'];
+const LOG_VIEW = [...LOG_DOCS.map((d) => `logistics:${d}:view`), 'logistics:report:view'];
+const LOG_ALL = [...LOG_VIEW, ...LOG_DOCS.map((d) => `logistics:${d}:create`), 'logistics:master:manage'];
 // 市场运营:商机、市场活动、客服工单(工程 / 贸易业务人员都可发起,部门经理与领导查看)
 const MARKET_DOCS = ['opp', 'act', 'svc'];
 const MARKET_VIEW = MARKET_DOCS.map((d) => `market:${d}:view`);
@@ -70,12 +74,12 @@ const ROLES = [
   { code: 'secadmin', nameZh: '安全管理员', nameEn: 'Security Administrator', description: '三员之一:定义角色、为用户分配角色', permissions: ['system:role:manage', 'system:role:assign'], dataScope: 'self', sort: 2 },
   { code: 'auditor', nameZh: '审计管理员', nameEn: 'Auditor', description: '三员之一:只读审计日志', permissions: ['system:audit'], dataScope: 'self', sort: 3 },
   { code: 'employee', nameZh: '普通员工', nameEn: 'Employee', description: '填报本人单据', permissions: EMP, dataScope: 'self', sort: 10 },
-  { code: 'dept_manager', nameZh: '部门经理', nameEn: 'Department Manager', description: '审批并查看本部门及下级数据', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, ...MFG_VIEW, ...STORE_VIEW, ...RETAIL_VIEW, ...MARKET_VIEW, 'eng:member:manage'], dataScope: 'deptTree', sort: 11 },
-  { code: 'finance', nameZh: '财务人员', nameEn: 'Finance Staff', description: '财务审核,收付款,查看全部报销,维护基础数据与知识库', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, ...MFG_VIEW, ...STORE_VIEW, ...RETAIL_VIEW, 'store:member:manage', 'trade:receipt:create', 'trade:payment:create', 'trade:yj:create', 'trade:ts:create', 'mfg:ft:create', ...FIN_ALL, ...INVOICE_ALL, 'masterdata:view', 'masterdata:manage', 'kb:manage', 'hr:payroll:view', 'payroll:manage'], dataScope: 'company', dataScopes: { expense_claim: 'all', travel_claim: 'all', loan_bill: 'all', payment_request: 'all', deposit_payment: 'all' }, sort: 12 },
+  { code: 'dept_manager', nameZh: '部门经理', nameEn: 'Department Manager', description: '审批并查看本部门及下级数据', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, ...MFG_VIEW, ...STORE_VIEW, ...RETAIL_VIEW, ...LOG_VIEW, ...MARKET_VIEW, 'eng:member:manage'], dataScope: 'deptTree', sort: 11 },
+  { code: 'finance', nameZh: '财务人员', nameEn: 'Finance Staff', description: '财务审核,收付款,查看全部报销,维护基础数据与知识库', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, ...MFG_VIEW, ...STORE_VIEW, ...RETAIL_VIEW, ...LOG_VIEW, 'store:member:manage', 'trade:receipt:create', 'trade:payment:create', 'trade:yj:create', 'trade:ts:create', 'mfg:ft:create', ...FIN_ALL, ...INVOICE_ALL, 'masterdata:view', 'masterdata:manage', 'kb:manage', 'hr:payroll:view', 'payroll:manage'], dataScope: 'company', dataScopes: { expense_claim: 'all', travel_claim: 'all', loan_bill: 'all', payment_request: 'all', deposit_payment: 'all' }, sort: 12 },
   // 出纳:管钱不管账——日记账、银行对账、收付款,能看凭证但不能审核(不相容岗位分离)
   { code: 'cashier', nameZh: '出纳', nameEn: 'Cashier', description: '资金日报、日记账、银行流水导入与对账、收付款;不能审核凭证', permissions: [...EMP, 'trade:receipt:view', 'trade:receipt:create', 'trade:payment:view', 'trade:payment:create', 'finance:cashier', 'finance:voucher:view', 'masterdata:view'], dataScope: 'company', sort: 12 },
   { code: 'hr', nameZh: '人事专员', nameEn: 'HR Officer', description: '维护员工工资档案、生成并提交工资表、标记发放、导出银行文件;入职/调岗/离职、岗位任职、员工证件、印章台账', permissions: [...EMP, ...HR_DOCS_ALL, 'hr:employee:manage', 'office:seal:manage', 'hr:payroll:view', 'hr:payroll:create', 'payroll:manage', 'masterdata:view'], dataScope: 'self', dataScopes: Object.fromEntries(['payroll', 'hiring_request', 'leave_request', 'business_trip', 'overseas_trip', 'hr_onboard', 'hr_transfer', 'hr_resign'].map((d) => [d, 'all'])), sort: 15 },
-  { code: 'executive', nameZh: '公司领导', nameEn: 'Executive', description: '查看全公司数据与分析', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, ...MFG_VIEW, ...STORE_VIEW, ...RETAIL_VIEW, ...MARKET_VIEW, 'finance:voucher:view', 'finance:invoice:view'], dataScope: 'all', sort: 13 },
+  { code: 'executive', nameZh: '公司领导', nameEn: 'Executive', description: '查看全公司数据与分析', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, ...MFG_VIEW, ...STORE_VIEW, ...RETAIL_VIEW, ...LOG_VIEW, ...MARKET_VIEW, 'finance:voucher:view', 'finance:invoice:view'], dataScope: 'all', sort: 13 },
   // 工程单据按「参与项目」共享(项目成员互相可见,不论所在部门);其他单据(如报销)仍只看本人
   {
     code: 'eng_staff', nameZh: '工程项目人员', nameEn: 'Project Staff', description: '立项、投标、合同、计量、变更签证、分包结算、领料与进度;工程单据在项目成员间共享',
@@ -93,6 +97,13 @@ const ROLES = [
     code: 'store_staff', nameZh: '门店店员', nameEn: 'Store Staff', description: '销售日结、会员储值与会员档案、门店日报、库存查询;调价、促销、门店要货与调拨、商品毛利',
     permissions: [...STORE_ALL, ...RETAIL_ALL, 'trade:stock:view', 'trade:tr:view', 'trade:tr:create', 'trade:pd:view', 'trade:pd:create', 'masterdata:view'], dataScope: 'dept', sort: 18,
   },
+  // 车队调度:运单、派车、回单、出车费用、维修保养,维护车辆 / 证照 / 运价;运输单据在本部门共享
+  {
+    code: 'fleet_staff', nameZh: '车队调度', nameEn: 'Fleet Dispatcher', description: '运单、派车、回单签收、出车费用、车辆维修保养;车辆 / 证照 / 运价维护;车队看板与单车单趟利润',
+    permissions: [...LOG_ALL, 'masterdata:view'], dataScope: 'dept', sort: 19,
+  },
+  // 司机:只记出车费用(冲借支 / 垫付报销),看本人单据
+  { code: 'fleet_driver', nameZh: '司机', nameEn: 'Driver', description: '记出车费用(油费、路桥费等)', permissions: ['logistics:fy:view', 'logistics:fy:create', 'logistics:pc:view'], dataScope: 'self', sort: 20 },
   { code: 'trade_staff', nameZh: '贸易业务员', nameEn: 'Trade Staff', description: '报价、销售合同、采购、出入库、收付款全流程', permissions: [...TRADE_ALL, ...MARKET_ALL, ...INVOICE_ALL, 'masterdata:view'], dataScope: 'self', sort: 14 },
   { code: 'warehouse_keeper', nameZh: '库管员', nameEn: 'Warehouse Keeper', description: '出入库、工程领料发料确认与库存查询;看不到价格金额(字段权限)', permissions: ['trade:gr:view', 'trade:gr:create', 'trade:dn:view', 'trade:dn:create', 'trade:sr:view', 'trade:pt:view', 'trade:pd:view', 'trade:pd:create', 'trade:tr:view', 'trade:tr:create', 'trade:stock:view', 'eng:mi:view', 'eng:mr:view', 'mfg:ll:view', 'mfg:tl:view', 'mfg:wg:view'], dataScope: 'dept', dataScopes: { material_issue: 'all', material_return: 'all', production_issue: 'all', production_return: 'all', production_receipt: 'all' }, fieldPerms: KEEPER_FIELDS, sort: 15 },
 ];
@@ -123,6 +134,11 @@ const USERS = [
   { username: 'huashijiu', nameZh: '华十九', nameEn: 'Hua Shijiu', dept: 'CTSVC-STORE', position: '店员', roles: ['employee', 'store_staff'] },
   { username: 'jinershi', nameZh: '金二十', nameEn: 'Jin Ershi', dept: 'CTSVC-FIN', position: '会计', roles: ['finance'] },
   { username: 'wuershiyi', nameZh: '吴二十一', nameEn: 'Wu Ershiyi', dept: 'CTSVC-STORE', position: '配送中心库管', roles: ['employee', 'warehouse_keeper'] },
+  // 运输公司(独立公司):车队长审批,公司自己的会计做财务审核
+  { username: 'shenershier', nameZh: '沈二十二', nameEn: 'Shen Ershier', dept: 'CTLOG-FLEET', position: '车队长', roles: ['dept_manager', 'fleet_staff'] },
+  { username: 'hanershisan', nameZh: '韩二十三', nameEn: 'Han Ershisan', dept: 'CTLOG-FLEET', position: '调度员', roles: ['employee', 'fleet_staff'] },
+  { username: 'yangershisi', nameZh: '杨二十四', nameEn: 'Yang Ershisi', dept: 'CTLOG-FLEET', position: '司机', roles: ['employee', 'fleet_driver'] },
+  { username: 'zhuershiwu', nameZh: '朱二十五', nameEn: 'Zhu Ershiwu', dept: 'CTLOG-FIN', position: '会计', roles: ['finance'] },
 ];
 
 async function main() {
@@ -151,6 +167,10 @@ async function main() {
     where: { code: 'CTSVC' }, update: {},
     create: { code: 'CTSVC', type: 'company', industries: ['retail', 'catering'], nameZh: '示例商业有限公司', nameEn: 'Demo Retail & Catering Co., Ltd.', sort: 60 },
   });
+  const logCo = await prisma.org.upsert({
+    where: { code: 'CTLOG' }, update: {},
+    create: { code: 'CTLOG', type: 'company', industries: ['logistics'], nameZh: '示例物流运输有限公司', nameEn: 'Demo Haulage & Logistics Co., Ltd.', sort: 70 },
+  });
   const deptDefs = [
     { code: 'ENG', nameZh: '海外工程部', nameEn: 'Overseas Engineering Dept.', sort: 1, parent: 'HQ' },
     { code: 'ENG-ABJ', nameZh: '阿布贾项目部', nameEn: 'Abuja Project Office', sort: 1, parent: 'ENG' },
@@ -161,8 +181,10 @@ async function main() {
     { code: 'CTMFG-FIN', nameZh: '财务部', nameEn: 'Finance', sort: 2, parent: 'CTMFG' },
     { code: 'CTSVC-STORE', nameZh: '门店运营部', nameEn: 'Store Operations', sort: 1, parent: 'CTSVC' },
     { code: 'CTSVC-FIN', nameZh: '财务部', nameEn: 'Finance', sort: 2, parent: 'CTSVC' },
+    { code: 'CTLOG-FLEET', nameZh: '车队', nameEn: 'Fleet', sort: 1, parent: 'CTLOG' },
+    { code: 'CTLOG-FIN', nameZh: '财务部', nameEn: 'Finance', sort: 2, parent: 'CTLOG' },
   ];
-  const org: Record<string, string> = { GROUP: group.id, HQ: company.id, TRDCO: tradeCo.id, CTMFG: mfgCo.id, CTSVC: svcCo.id };
+  const org: Record<string, string> = { GROUP: group.id, HQ: company.id, TRDCO: tradeCo.id, CTMFG: mfgCo.id, CTSVC: svcCo.id, CTLOG: logCo.id };
   for (const d of deptDefs) {
     const { parent, ...data } = d;
     const o = await prisma.org.upsert({ where: { code: d.code }, update: { parentId: org[parent] }, create: { ...data, type: 'dept', parentId: org[parent] } });
@@ -195,7 +217,7 @@ async function main() {
     await prisma.userRole.deleteMany({ where: { userId: row.id } });
     await prisma.userRole.createMany({ data: roleRows.map((r) => ({ userId: row.id, roleId: r.id })) });
   }
-  const leaders: Record<string, string> = { GROUP: 'zhoushi', HQ: 'zhoushi', TRDCO: 'zhaoliu', ENG: 'lisi', 'ENG-ABJ': 'lisi', TRD: 'zhaoliu', FIN: 'wangwu', OFF: 'zhoushi', CTMFG: 'chushiliu', 'CTMFG-PRD': 'chushiliu', 'CTMFG-FIN': 'weishiqi', CTSVC: 'yanshiba', 'CTSVC-STORE': 'yanshiba', 'CTSVC-FIN': 'jinershi' };
+  const leaders: Record<string, string> = { GROUP: 'zhoushi', HQ: 'zhoushi', TRDCO: 'zhaoliu', ENG: 'lisi', 'ENG-ABJ': 'lisi', TRD: 'zhaoliu', FIN: 'wangwu', OFF: 'zhoushi', CTMFG: 'chushiliu', 'CTMFG-PRD': 'chushiliu', 'CTMFG-FIN': 'weishiqi', CTSVC: 'yanshiba', 'CTSVC-STORE': 'yanshiba', 'CTSVC-FIN': 'jinershi', CTLOG: 'shenershier', 'CTLOG-FLEET': 'shenershier', 'CTLOG-FIN': 'zhuershiwu' };
   for (const [code, user] of Object.entries(leaders)) await prisma.org.update({ where: { id: org[code] }, data: { leaderId: uid[user] } });
 
   // —— 币种(汇率为演示值)——
@@ -238,7 +260,9 @@ async function seedRest(org: Record<string, string>, uid: Record<string, string>
   const mfgProject = { nameZh: '配电箱批量生产(2026)', nameEn: 'Distribution Box Production (2026)', kind: 'manufacturing' };
   // 门店经营项目(门店日结、储值的凭证挂这里核算)
   const storeProject = { nameZh: '阿布贾一号店经营', nameEn: 'Abuja Store 1 Operations', kind: 'store' };
-  for (const p of [mfgProject, storeProject]) {
+  // 运输经营项目(车队的运费收入与运输成本挂这里核算)
+  const fleetProject = { nameZh: '阿布贾车队运输经营', nameEn: 'Abuja Fleet Operations', kind: 'logistics' };
+  for (const p of [mfgProject, storeProject, fleetProject]) {
     if (await prisma.project.findFirst({ where: { nameZh: p.nameZh, kind: p.kind } })) continue;
     pjSeq += 1;
     await prisma.project.create({ data: { ...p, code: `PJ2026${String(pjSeq).padStart(4, '0')}` } });
@@ -320,6 +344,50 @@ async function seedRest(org: Record<string, string>, uid: Record<string, string>
   ];
   for (const c of channels) await prisma.paymentChannel.upsert({ where: { code: c.code }, update: {}, create: c });
 
+  // —— 运输:演示车辆(2 台自有 + 1 台外协)、证照、运价、客户与修理厂 ——
+  const fleetPj = await prisma.project.findFirst({ where: { nameZh: '阿布贾车队运输经营', kind: 'logistics' } });
+  if (fleetPj && org['CTLOG-FLEET']) {
+    const owner = await prisma.partner.upsert({
+      where: { code: 'S-NG-010' }, update: {},
+      create: { code: 'S-NG-010', nameZh: 'Musa 个体车主', nameEn: 'Musa Haulage (owner-driver)', kinds: ['supplier'], country: 'Nigeria', contact: 'Musa Ibrahim' },
+    });
+    await prisma.partner.upsert({
+      where: { code: 'S-NG-011' }, update: {},
+      create: { code: 'S-NG-011', nameZh: '阿布贾卡车修理厂', nameEn: 'Abuja Truck Workshop', kinds: ['supplier'], country: 'Nigeria', contact: 'Emeka Obi' },
+    });
+    const shipper = await prisma.partner.upsert({
+      where: { code: 'C-NG-010' }, update: {},
+      create: { code: 'C-NG-010', nameZh: '阿布贾水泥经销公司', nameEn: 'Abuja Cement Distributors Ltd.', kinds: ['customer'], country: 'Nigeria', contact: 'Aisha Bello' },
+    });
+    const driver = await prisma.user.findUnique({ where: { username: 'yangershisi' } });
+    const vehicles = [
+      { code: 'VH001', plateNo: 'ABJ-123-XA', nameZh: '30 吨货车 1 号', nameEn: '30t Truck No.1', vehicleType: 'truck', capacity: 30, ownership: 'own', driverId: driver?.id ?? null, odometer: 85200, nextServiceKm: 90000 },
+      { code: 'VH002', plateNo: 'ABJ-456-XB', nameZh: '30 吨货车 2 号', nameEn: '30t Truck No.2', vehicleType: 'truck', capacity: 30, ownership: 'own', driverId: null, odometer: 41000, nextServiceKm: 45000 },
+      { code: 'VH003', plateNo: 'KAN-789-ZC', nameZh: '外协平板车(Musa)', nameEn: 'Hired Flatbed (Musa)', vehicleType: 'flatbed', capacity: 40, ownership: 'hired', ownerPartnerId: owner.id, driverId: null, odometer: 0 },
+    ];
+    for (const v of vehicles) await prisma.vehicle.upsert({ where: { code: v.code }, update: {}, create: { ...v, deptId: org['CTLOG-FLEET'], projectId: fleetPj.id } });
+    const vh1 = await prisma.vehicle.findUnique({ where: { code: 'VH001' } });
+    if (vh1 && !(await prisma.vehicleLicense.count())) {
+      const inDays = (n: number) => new Date(`${new Date(Date.now() + n * 864e5).toISOString().slice(0, 10)}T00:00:00.000Z`);
+      await prisma.vehicleLicense.createMany({
+        data: [
+          { vehicleId: vh1.id, kind: 'insurance', number: 'AXA-2026-00871', expiryDate: inDays(20) },
+          { vehicleId: vh1.id, kind: 'roadworthiness', number: 'RW-FCT-55120', expiryDate: inDays(160) },
+          ...(driver ? [{ driverId: driver.id, kind: 'driver_license', number: 'FRSC-ABJ-998877', expiryDate: inDays(-3) }] : []),
+        ],
+      });
+    }
+    if (!(await prisma.freightRate.count())) {
+      await prisma.freightRate.createMany({
+        data: [
+          { origin: 'Obajana', destination: 'Abuja', chargeUnit: 'ton', price: 18000, currency: 'NGN', startDate: new Date('2026-01-01') },
+          { customerId: shipper.id, origin: 'Obajana', destination: 'Abuja', chargeUnit: 'ton', price: 16500, currency: 'NGN', startDate: new Date('2026-01-01') },
+          { origin: 'Lagos', destination: 'Abuja', chargeUnit: 'trip', price: 1350000, currency: 'NGN', startDate: new Date('2026-01-01') },
+        ],
+      });
+    }
+  }
+
   // —— 劳务班组与机械设备(演示):班组挂阿布贾住宅项目,一个关联劳务分包单位;设备 1 台自有 + 2 台租赁(出租方为机械租赁公司)——
   const lessor = await prisma.partner.upsert({
     where: { code: 'S-NG-002' }, update: {},
@@ -394,6 +462,11 @@ async function seedRest(org: Record<string, string>, uid: Record<string, string>
     ['price_change', '调价审批', 'Price Change Approval', [leader, fin]],
     ['promotion', '促销审批', 'Promotion Approval', [leader]],
     ['store_requisition', '门店要货审批', 'Store Requisition Approval', [leader]],
+    ['waybill', '运单审批', 'Waybill Approval', [leader]],
+    ['trip', '派车审批', 'Dispatch Approval', [leader]],
+    ['trip_pod', '回单签收审批', 'Proof of Delivery Approval', [leader, fin]],
+    ['trip_expense', '出车费用审批', 'Trip Expense Approval', [leader, fin]],
+    ['vehicle_service', '车辆维修保养审批', 'Vehicle Service Approval', [leader, fin]],
     ['work_report', '报工审批', 'Work Report Approval', [leader]],
     ['cost_allocation', '成本分摊审批', 'Cost Allocation Approval', [leader]],
     ['production_receipt', '完工入库审批', 'Production Receipt Approval', [leader, fin]],
@@ -527,6 +600,7 @@ async function seedFinance() {
     ['1012', '其他货币资金-收单待结算', 'Card & mobile settlements in transit', 'asset', 'debit', true, ''],
     ['2205', '合同负债-会员储值', 'Contract liabilities - member balances', 'liability', 'credit', true, ''],
     ['6001.03', '主营业务收入-门店经营', 'Revenue - store operations', 'income', 'credit', true, 'p'],
+    ['6001.04', '主营业务收入-运输', 'Revenue - transport', 'income', 'credit', true, 'p'],
     ['6601.09', '销售费用-会员赠送', 'Selling - member bonuses', 'expense', 'debit', true, 'd'],
     ['1002', '银行存款', 'Bank deposits', 'asset', 'debit', true, ''],
     ['1122', '应收账款', 'Accounts receivable', 'asset', 'debit', true, 'pbc'],
@@ -708,7 +782,7 @@ async function seedFinance() {
     create: { code: 'HQ', nameZh: '工程公司帐套', nameEn: 'Engineering Co. Ledger', type: 'company', isDefault: true, companyId: (await prisma.org.findUnique({ where: { code: 'HQ' } }))?.id, startPeriod: '2026-01' },
   });
   // 每家公司一个默认帐套:集团(共享服务部门的费用)、贸易公司
-  for (const [code, nameZh, nameEn] of [['GROUP', '集团帐套', 'Group Ledger'], ['TRDCO', '贸易公司帐套', 'Trading Co. Ledger'], ['CTMFG', '制造公司帐套', 'Manufacturing Co. Ledger'], ['CTSVC', '商业公司帐套', 'Retail & Catering Co. Ledger']]) {
+  for (const [code, nameZh, nameEn] of [['GROUP', '集团帐套', 'Group Ledger'], ['TRDCO', '贸易公司帐套', 'Trading Co. Ledger'], ['CTMFG', '制造公司帐套', 'Manufacturing Co. Ledger'], ['CTSVC', '商业公司帐套', 'Retail & Catering Co. Ledger'], ['CTLOG', '运输公司帐套', 'Transport Co. Ledger']]) {
     await prisma.accountBook.upsert({
       where: { code }, update: {},
       create: { code, nameZh, nameEn, type: 'company', isDefault: true, companyId: (await prisma.org.findUnique({ where: { code } }))?.id, startPeriod: '2026-01' },

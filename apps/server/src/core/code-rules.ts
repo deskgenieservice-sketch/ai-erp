@@ -29,6 +29,7 @@ export const DEFAULT_CODE_RULES: CodeRule[] = [
   { key: 'equipment', nameZh: '机械设备编码', nameEn: 'Equipment code', prefix: 'EQ', datePart: 'none', seqWidth: 3 },
   { key: 'store', nameZh: '门店编码', nameEn: 'Store code', prefix: 'ST', datePart: 'none', seqWidth: 3 },
   { key: 'member', nameZh: '会员号', nameEn: 'Member number', prefix: 'VIP', datePart: 'yyyy', seqWidth: 5 },
+  { key: 'vehicle', nameZh: '车辆编码', nameEn: 'Vehicle code', prefix: 'VH', datePart: 'none', seqWidth: 3 },
 ];
 
 /** 业务单据的默认规则:前缀取单据定义,日期段按日 */

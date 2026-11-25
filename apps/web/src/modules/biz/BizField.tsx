@@ -4,7 +4,7 @@ import i18n from '../../i18n';
 import { useTranslation } from 'react-i18next';
 import dayjs from 'dayjs';
 import { money, pickName } from '../../utils/format';
-import { Masterdata, memoRefName, refLabel, userLabel } from '../../utils/masterdata';
+import { Masterdata, memoRefName, refLabel, userLabel, vehicleLabel } from '../../utils/masterdata';
 import { CatalogPicker, CatalogItem } from '../../components/CatalogPicker';
 import { expenseAccountItems, itemItems, partnerItems, projectItems } from '../../utils/catalog';
 import type { FieldMeta } from './types';
@@ -32,6 +32,7 @@ export function refOptions(md: Masterdata | undefined, f: FieldMeta) {
     case 'store': return md.stores.map((x) => ({ value: x.id, label: label(x) }));
     case 'paymentChannel': return md.paymentChannels.map((x) => ({ value: x.id, label: label(x) }));
     case 'member': return md.members.map((x) => ({ value: x.id, label: `${label(x)}${x.phone ? ` · ${x.phone}` : ''} · ${x.currency} ${Number(x.balance).toFixed(2)}` }));
+    case 'vehicle': return md.vehicles.map((x) => ({ value: x.id, label: `${vehicleLabel(x)}${x.capacity ? ` · ${Number(x.capacity)}t` : ''}` }));
     case 'taxCode': return md.taxCodes.filter((c) => !f.refFilter?.kind || c.kind === f.refFilter.kind).map((c) => ({ value: c.code, label: `${c.code} ${pickName(c)}` }));
     case 'bankAccount': return md.bankAccounts.filter((b) => b.kind === 'bank').map((b) => ({ value: b.id, label: `${label(b)} · ${b.currency}${b.accountNo ? ` · ${b.accountNo}` : ''}` }));
     case 'position': return md.positions.map((p) => ({ value: p.id, label: `${pickName(p)} · ${pickName(md.orgs.find((o) => o.id === p.deptId))}` }));
