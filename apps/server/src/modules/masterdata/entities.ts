@@ -5,6 +5,11 @@
 // ============================================================
 import { z } from 'zod';
 import { CHARGE_UNIT_VALUES, CHARGE_UNITS, LICENSE_KIND_VALUES, LICENSE_KINDS, VEHICLE_OWNERSHIP, VEHICLE_STATUS, VEHICLE_TYPE_VALUES, VEHICLE_TYPES } from '../logistics/logistics.options';
+/** 团餐餐别(与 catering.defs.ts MEAL_TYPES 一致) */
+const MEAL_TYPES = [
+  { value: 'breakfast', labelZh: '早餐', labelEn: 'Breakfast' }, { value: 'lunch', labelZh: '午餐', labelEn: 'Lunch' }, { value: 'dinner', labelZh: '晚餐', labelEn: 'Dinner' },
+  { value: 'supper', labelZh: '夜宵', labelEn: 'Supper' }, { value: 'other', labelZh: '其他', labelEn: 'Other' },
+];
 
 export type FieldType = 'text' | 'textarea' | 'number' | 'boolean' | 'select' | 'multiselect' | 'date' | 'ref';
 
@@ -39,7 +44,7 @@ export interface FieldDef {
 export interface EntityDef {
   key: string;
   /** Prisma 模型的 delegate 名 */
-  model: 'currency' | 'exchangeRate' | 'project' | 'partner' | 'item' | 'warehouse' | 'account' | 'bankAccount' | 'taxCode' | 'laborTeam' | 'equipment' | 'store' | 'paymentChannel' | 'member' | 'storeStockLevel' | 'vehicle' | 'vehicleLicense' | 'freightRate';
+  model: 'currency' | 'exchangeRate' | 'project' | 'partner' | 'item' | 'warehouse' | 'account' | 'bankAccount' | 'taxCode' | 'laborTeam' | 'equipment' | 'store' | 'paymentChannel' | 'member' | 'storeStockLevel' | 'vehicle' | 'vehicleLicense' | 'freightRate' | 'mealRate';
   /** 维护权限(默认 masterdata:manage),如会计科目只允许财务维护 */
   managePerm?: string;
   /** 只要求 managePerm、不要求通用的 masterdata:manage(如会员档案交给门店店员维护) */
@@ -98,7 +103,7 @@ const EQUIPMENT_STATUS = [
 
 const STORE_KINDS = [
   { value: 'retail', labelZh: '零售门店', labelEn: 'Retail Store' }, { value: 'catering', labelZh: '餐厅', labelEn: 'Restaurant' },
-  { value: 'hotel', labelZh: '酒店 / 公寓', labelEn: 'Hotel' }, { value: 'fleet', labelZh: '车队', labelEn: 'Fleet' }, { value: 'other', labelZh: '其他', labelEn: 'Other' },
+  { value: 'hotel', labelZh: '酒店 / 公寓', labelEn: 'Hotel' }, { value: 'canteen', labelZh: '食堂(团餐)', labelEn: 'Canteen' }, { value: 'fleet', labelZh: '车队', labelEn: 'Fleet' }, { value: 'other', labelZh: '其他', labelEn: 'Other' },
 ];
 const CONSUME_MODES = [
   { value: 'item', labelZh: '按商品扣库存', labelEn: 'Deduct items sold' },
@@ -397,7 +402,7 @@ export const ENTITIES: EntityDef[] = [
       { key: 'address', type: 'text', labelZh: '地址', labelEn: 'Address' },
     ],
     schema: z.object({
-      code: codeField, nameZh: str(80).min(1), nameEn: str(160).min(1), kind: z.enum(['retail', 'catering', 'hotel', 'fleet', 'other']).optional(),
+      code: codeField, nameZh: str(80).min(1), nameEn: str(160).min(1), kind: z.enum(['retail', 'catering', 'canteen', 'hotel', 'fleet', 'other']).optional(),
       deptId: optId, warehouseId: optId, projectId: optId, consume: z.enum(['item', 'recipe', 'none']).optional(), address: opt(200),
     }),
   },
@@ -524,6 +529,27 @@ export const ENTITIES: EntityDef[] = [
     schema: z.object({
       customerId: optId, origin: str(100).min(1).optional(), destination: str(100).min(1).optional(),
       vehicleType: z.enum(VEHICLE_TYPE_VALUES).nullish().transform((v) => v ?? null), chargeUnit: z.enum(CHARGE_UNIT_VALUES).optional(),
+      price: z.coerce.number().positive().max(1e9).optional(), currency: z.string().trim().toUpperCase().length(3).optional(),
+      startDate: dateField.optional(), endDate: dateField.nullish().transform((v) => v ?? null), remark: opt(500),
+    }),
+  },
+  {
+    // 餐饮:团餐餐标(客户 + 餐别 → 每份单价;食堂为空 = 不限食堂)
+    key: 'meal-rate', model: 'mealRate', idField: 'id', nameZh: '团餐餐标', nameEn: 'Group Meal Rates', managePerm: 'catering:master:manage', manageByPermOnly: true,
+    activeField: { key: 'isActive', activeValue: true, inactiveValue: false },
+    searchFields: ['remark'], orderBy: { startDate: 'desc' }, matchKey: ['customerId', 'storeId', 'mealType', 'startDate'],
+    fields: [
+      { key: 'customerId', type: 'ref', ref: 'partner', refFilter: { kind: 'customer' }, labelZh: '客户(用餐单位)', labelEn: 'Customer', required: true, list: true, width: 220 },
+      { key: 'storeId', type: 'ref', ref: 'store', labelZh: '食堂(空 = 不限)', labelEn: 'Canteen (blank = any)', list: true, width: 180 },
+      { key: 'mealType', type: 'select', labelZh: '餐别', labelEn: 'Meal', required: true, list: true, width: 90, options: MEAL_TYPES },
+      { key: 'price', type: 'number', labelZh: '每份单价', labelEn: 'Price per Serving', required: true, list: true, width: 110 },
+      { key: 'currency', type: 'ref', ref: 'currency', labelZh: '币种', labelEn: 'Currency', required: true, list: true, width: 80 },
+      { key: 'startDate', type: 'date', labelZh: '生效日', labelEn: 'From', required: true, list: true, width: 110 },
+      { key: 'endDate', type: 'date', labelZh: '截止日(空 = 长期)', labelEn: 'To (blank = open)', list: true, width: 120 },
+      { key: 'remark', type: 'textarea', labelZh: '备注', labelEn: 'Remark' },
+    ],
+    schema: z.object({
+      customerId: optId, storeId: optId, mealType: z.enum(['breakfast', 'lunch', 'dinner', 'supper', 'other']).optional(),
       price: z.coerce.number().positive().max(1e9).optional(), currency: z.string().trim().toUpperCase().length(3).optional(),
       startDate: dateField.optional(), endDate: dateField.nullish().transform((v) => v ?? null), remark: opt(500),
     }),

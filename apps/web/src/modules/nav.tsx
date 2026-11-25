@@ -10,7 +10,7 @@
 // ============================================================
 import {
   AccountBookOutlined, ApartmentOutlined, AppstoreOutlined, BarChartOutlined, BuildOutlined, CalculatorOutlined,
-  CarOutlined, CheckSquareOutlined, ControlOutlined, DatabaseOutlined, FileDoneOutlined, GlobalOutlined, HddOutlined,
+  CarOutlined, CheckSquareOutlined, CoffeeOutlined, ControlOutlined, DatabaseOutlined, FileDoneOutlined, GlobalOutlined, HddOutlined,
   HomeOutlined, InboxOutlined, KeyOutlined, LineChartOutlined, MessageOutlined, PayCircleOutlined, ProfileOutlined,
   ReadOutlined, RiseOutlined, SafetyCertificateOutlined, SendOutlined,
   SettingOutlined, ShopOutlined, TagsOutlined, ShoppingCartOutlined, TeamOutlined, ToolOutlined, UserOutlined, WalletOutlined,
@@ -178,6 +178,15 @@ export const NAV: SpaceDef[] = [
         page('/retail/margin', 'nav.itemMargin', 'retail:report:view'),
         md('store-stock-level', 'nav.mdStockLevel'),
       ], ['retail', 'catering']),
+      // 餐饮(餐饮 / 酒店):菜品配方(BOM)、中央厨房加工、厨房领用、团餐结算、成本分析;配送用零售板块的门店要货与调拨
+      board('catering', 'nav.catering', <CoffeeOutlined />, [
+        { ...doc('bom', 'mfg:bom', 'nav.recipe'), key: 'catering-bom' },
+        doc('kitchen_production', 'catering:jg'),
+        doc('kitchen_issue', 'catering:ly'),
+        doc('group_meal', 'catering:tc'),
+        page('/catering/cost', 'nav.foodCost', 'catering:report:view'),
+        md('meal-rate', 'nav.mdMealRate'),
+      ], ['catering', 'hospitality']),
       // 运输:运单 → 派车 → 回单签收;出车费用、维修保养;车队看板与单车单趟利润;车辆 / 证照 / 运价
       board('logistics', 'nav.logistics', <CarOutlined />, [
         doc('waybill', 'logistics:yd'),

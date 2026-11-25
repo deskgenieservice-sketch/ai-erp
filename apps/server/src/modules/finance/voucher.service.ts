@@ -339,6 +339,8 @@ export class VoucherService {
       trip_pod: () => this.prisma.tripPod.findMany({ where: { status: 'approved' }, select: { id: true } }),
       trip_expense: () => this.prisma.tripExpense.findMany({ where: { status: 'approved' }, select: { id: true } }),
       vehicle_service: () => this.prisma.vehicleService.findMany({ where: { status: 'approved' }, select: { id: true } }),
+      kitchen_issue: () => this.prisma.kitchenIssue.findMany({ where: { status: 'approved' }, select: { id: true } }),
+      group_meal: () => this.prisma.groupMeal.findMany({ where: { status: 'approved' }, select: { id: true } }),
       cost_allocation: () => this.prisma.costAllocation.findMany({ where: { status: 'approved' }, select: { id: true } }),
       production_receipt: () => this.prisma.productionReceipt.findMany({ where: { status: 'approved' }, select: { id: true } }),
       payment_request: () => this.prisma.paymentRequest.findMany({ where: { status: 'approved' }, select: { id: true } }),

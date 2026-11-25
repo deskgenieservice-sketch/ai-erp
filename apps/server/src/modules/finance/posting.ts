@@ -99,7 +99,7 @@ export interface FinanceSettings {
 export const DEFAULT_FINANCE_SETTINGS: FinanceSettings = {
   accounts: Object.fromEntries(Object.entries(DEFAULT_ACCOUNT_KEYS).map(([k, v]) => [k, v.code])),
   projectExpenseToContractCost: true,
-  enabledDocTypes: ['expense_claim', 'travel_claim', 'loan_bill', 'goods_receipt', 'delivery_note', 'receipt', 'payment', 'owner_measurement', 'sub_settlement', 'final_settlement', 'sub_final_settlement', 'retention_release', 'sub_retention_release', 'labor_timesheet', 'equipment_usage', 'material_issue', 'material_return', 'sales_return', 'purchase_return', 'stock_count', 'landed_cost', 'commission_settlement', 'export_refund', 'production_issue', 'production_return', 'production_receipt', 'cost_allocation', 'daily_settlement', 'member_topup', 'trip_pod', 'trip_expense', 'vehicle_service', 'payment_request', 'deposit_payment', 'fixed_asset', 'asset_change', 'payroll'],
+  enabledDocTypes: ['expense_claim', 'travel_claim', 'loan_bill', 'goods_receipt', 'delivery_note', 'receipt', 'payment', 'owner_measurement', 'sub_settlement', 'final_settlement', 'sub_final_settlement', 'retention_release', 'sub_retention_release', 'labor_timesheet', 'equipment_usage', 'material_issue', 'material_return', 'sales_return', 'purchase_return', 'stock_count', 'landed_cost', 'commission_settlement', 'export_refund', 'production_issue', 'production_return', 'production_receipt', 'cost_allocation', 'daily_settlement', 'member_topup', 'trip_pod', 'trip_expense', 'vehicle_service', 'kitchen_issue', 'group_meal', 'payment_request', 'deposit_payment', 'fixed_asset', 'asset_change', 'payroll'],
   autoApprove: false,
   autoPush: false,
   connector: 'manual',
@@ -516,6 +516,35 @@ export const POSTING_RULES: Record<string, PostingRule> = {
     const lines = [ctx.dr(s, ctx.account('transportCost'), x.totalAmount, cur, aux)];
     lines.push(x.payMode === 'payable' ? ctx.cr(`${s} - 应付修理费`, ctx.account('ap'), x.totalAmount, cur, { ...aux, partnerId: x.vendorId }) : ctx.cr(`${s} - 付款`, await ctx.bank(x.currency), x.totalAmount, cur, { projectId: x.projectId }));
     return { date: x.docDate, summary: s, sourceNo: x.docNo, attachments: 0, groups: [{ projectId: x.projectId, lines }] };
+  },
+
+  /** 厨房领用:借 主营业务成本  贷 库存商品(本位币,取出库成本);项目 = 门店经营项目,部门 = 门店部门 */
+  kitchen_issue: async (ctx, id) => {
+    const k = await ctx.db.kitchenIssue.findUnique({ where: { id } });
+    if (!k || k.costAmount.lte(0)) return null;
+    const store = await ctx.db.store.findUnique({ where: { id: k.storeId }, select: { deptId: true, nameZh: true } });
+    const base = await ctx.db.currency.findFirst({ where: { isBase: true }, select: { code: true } });
+    const cur = { currency: base?.code ?? 'CNY', rate: 1 };
+    const aux = { projectId: k.projectId, deptId: store?.deptId ?? null };
+    const PURPOSE: Record<string, string> = { group_meal: '团餐耗用', kitchen: '厨房耗用', waste: '报损' };
+    const s = `厨房领用 ${store?.nameZh ?? ''} ${PURPOSE[k.purpose] ?? ''} ${k.docNo}`.replace(/\s+/g, ' ').trim();
+    return {
+      date: k.docDate, summary: s, sourceNo: k.docNo, attachments: 0,
+      groups: [{ projectId: k.projectId, lines: [ctx.dr(s, ctx.account('costOfSales'), k.costAmount, cur, aux), ctx.cr(s, ctx.account('inventory'), k.costAmount, cur, aux)] }],
+    };
+  },
+
+  /** 团餐结算:借 应收账款(客户)  贷 主营业务收入-门店经营(不含税)+ 销项税 */
+  group_meal: async (ctx, id) => {
+    const g = await ctx.db.groupMeal.findUnique({ where: { id }, include: { lines: true } });
+    if (!g || g.totalAmount.lte(0)) return null;
+    const store = await ctx.db.store.findUnique({ where: { id: g.storeId }, select: { deptId: true, nameZh: true } });
+    const cur = { currency: g.currency, rate: g.rate };
+    const aux = { projectId: g.projectId, deptId: store?.deptId ?? null };
+    const s = `团餐结算 ${store?.nameZh ?? ''} ${g.periodFrom.toISOString().slice(0, 10)}~${g.periodTo.toISOString().slice(0, 10)}`;
+    const lines = [ctx.dr(`${s} - 应收`, ctx.account('ar'), g.totalAmount, cur, { ...aux, partnerId: g.customerId, contractCode: g.docNo }), ...(await taxLines(ctx, g.lines, cur, aux, 'cr', `${s} - 销项税`))];
+    lines.push(balancing(ctx.cr(`${s} - 收入`, ctx.account('revenueStore'), g.netAmount, cur, aux), lines));
+    return { date: g.docDate, summary: s, sourceNo: g.docNo, attachments: 0, groups: [{ projectId: g.projectId, lines }] };
   },
 
   /** 成本分摊:制造费用 借 生产成本-制造费用(各工单项目) 贷 制造费用(车间);按项目分组,人工只记到工单不出凭证 */

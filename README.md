@@ -48,6 +48,7 @@ python3 scripts/tax-test.py          # 税务:税码、凭证带税码、增值�
 python3 scripts/mfg-test.py          # 制造:BOM、工单按 BOM 展开、缺料分析生成采购申请、生产领料限额、超领 / 退料、多级 BOM、委外加工、报工与成本分摊、完工入库按剩余在制品结转、凭证 100 项
 python3 scripts/store-test.py        # 门店运营底座:门店 / 渠道 / 会员、储值、销售日结(扣库存 / 按配方 / 会员消费)、门店日报、凭证 35 项
 python3 scripts/retail-test.py       # 零售:调价 / 价格表、促销、门店上下限、要货 → 调拨、日结取价与让利、商品毛利 35 项
+python3 scripts/catering-test.py     # 餐饮:配方、中央厨房加工(同单用前行半成品)、配送、日结按配方扣料、盘点差异、厨房领用、团餐餐标与结算、凭证、菜品成本卡与菜单分析、食材成本率 41 项
 python3 scripts/logistics-test.py    # 运输:车辆 / 证照 / 运价、运单 → 派车 → 回单、出车费用(冲借支)、维修保养、凭证、单车单趟利润、车队看板、到期提醒 76 项
 ```
 

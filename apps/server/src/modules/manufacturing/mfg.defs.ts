@@ -72,7 +72,7 @@ export async function lockOrder(db: Prisma.TransactionClient, d: DocRecord) {
 export const bom: DocDef = {
   code: 'bom', nameZh: '物料清单', nameEn: 'Bill of Materials', prefix: 'BM', perm: 'mfg:bom',
   // 餐饮的菜品配方同样用 BOM(日结按配方扣原料)
-  model: 'bom', lineModel: 'bomLine', sections: MFG_SECTIONS, industry: [MFG_INDUSTRY, 'catering'],
+  model: 'bom', lineModel: 'bomLine', sections: MFG_SECTIONS, industry: [MFG_INDUSTRY, 'catering', 'hospitality'],
   amountLabel: { zh: '参考材料成本', en: 'Reference Material Cost' },
   linesTitle: { titleZh: '用料明细(用量 = 生产「基准数量」个产品所需)', titleEn: 'Components (qty per base quantity of product)' },
   fields: [
