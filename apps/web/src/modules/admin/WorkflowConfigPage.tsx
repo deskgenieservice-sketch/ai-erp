@@ -13,6 +13,7 @@ import { BilingualInput } from '../../components/BilingualInput';
 import { Named, pickName } from '../../utils/format';
 import { useMasterdata, userLabel } from '../../utils/masterdata';
 import { useApi } from '../../utils/useApi';
+import { useTabParam } from '../../utils/useTabParam';
 import { BranchGroupEditor } from './BranchGroupEditor';
 import { EditorCtx, StepEditor } from './StepEditor';
 import { useUndo } from './useUndo';
@@ -391,8 +392,10 @@ function DefinitionsTab() {
 
 export default function WorkflowConfigPage() {
   const { t } = useTranslation();
+  const [tab, setTab] = useTabParam(['defs', 'reminder', 'rules', 'reassign']);
   return (
     <Tabs
+      activeKey={tab} onChange={setTab}
       items={[
         { key: 'defs', label: t('wfx.tabDefs'), children: <DefinitionsTab /> },
         { key: 'reminder', label: t('wfx.tabReminder'), children: <ReminderTab /> },

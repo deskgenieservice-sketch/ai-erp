@@ -12,6 +12,7 @@ import { api, ApiError, download } from '../../api/client';
 import { Named, pickName } from '../../utils/format';
 import { useMasterdata } from '../../utils/masterdata';
 import { useApi } from '../../utils/useApi';
+import { useTabParam } from '../../utils/useTabParam';
 import { EInvoiceSettings } from './EInvoiceSettings';
 
 type Connector = 'manual' | 'webhook' | 'kingdee' | 'yonyou' | 'sap';
@@ -84,10 +85,14 @@ const SAMPLE_PAYLOAD = JSON.stringify({
   ],
 }, null, 2);
 
+/** 页签 key(顺序即显示顺序,第一个为默认);顶栏搜索的子入口在 nav.tsx 登记,改动时同步 */
+const TAB_KEYS = ['accounts', 'budget', 'books', 'connector', 'mapping', 'einvoice'] as const;
+
 export default function FinanceSettingsPage() {
   const { t } = useTranslation();
   const { message, modal } = App.useApp();
   const md = useMasterdata();
+  const [tab, setTab] = useTabParam(TAB_KEYS);
 
   const settingsApi = useApi(() => api<SettingsResult>('/finance/settings'), []);
   const books = useApi(() => api<BookRow[]>('/finance/books'), []);
@@ -488,6 +493,7 @@ export default function FinanceSettingsPage() {
   return (
     <Card size="small" title={t('fin.title')} loading={settingsApi.loading && !settings}>
       <Tabs
+        activeKey={tab} onChange={setTab}
         items={[
           { key: 'accounts', label: t('fin.tabAccounts'), children: accountTab },
           { key: 'budget', label: t('fplan.budgetSet'), children: budgetTab },

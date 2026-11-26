@@ -165,7 +165,7 @@ export class HotelModule implements OnModuleInit {
       ],
       apps: [
         ...apps(HOTEL_DEFS),
-        { code: 'hotel_kpi', category: 'hotel', nameZh: '酒店经营指标', nameEn: 'Hotel KPIs', icon: 'LineChartOutlined', color: '#722ed1', route: '/hotel/kpi', status: 'ready', perm: 'hotel:report:view', sort: 2 },
+        { code: 'hotel_kpi', category: 'hotel', nameZh: '酒店经营指标', nameEn: 'Hotel KPIs', icon: 'LineChartOutlined', color: '#722ed1', route: '/hotel/kpi', status: 'ready', perm: 'hotel:report:view', industry: 'hospitality', sort: 2 },
       ],
     });
     this.registry.registerModule({

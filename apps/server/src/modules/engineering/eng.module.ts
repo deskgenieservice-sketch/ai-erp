@@ -611,7 +611,7 @@ export class EngineeringModule implements OnModuleInit {
           code: d.code, category: d.app.category, nameZh: d.nameZh, nameEn: d.nameEn, icon: d.app.icon, color: d.app.color,
           route: `/biz/${d.code}`, status: 'ready' as const, perm: `${d.perm}:view`, sort: d.app.sort,
         })),
-        { code: 'eng-dashboard', category: 'engineering', nameZh: '项目看板', nameEn: 'Project Dashboard', icon: 'FundOutlined', color: '#52c41a', route: '/eng/dashboard', status: 'ready', perm: 'eng:dashboard:view', sort: 7 },
+        { code: 'eng-dashboard', category: 'engineering', nameZh: '项目看板', nameEn: 'Project Dashboard', icon: 'FundOutlined', color: '#52c41a', route: '/eng/dashboard', status: 'ready', perm: 'eng:dashboard:view', industry: 'engineering', sort: 7 },
       ],
     });
   }

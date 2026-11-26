@@ -103,7 +103,7 @@ export class RetailModule implements OnModuleInit {
           code: d.code, category: d.app.category, nameZh: d.nameZh, nameEn: d.nameEn, icon: d.app.icon, color: d.app.color,
           route: `/biz/${d.code}`, status: 'ready' as const, perm: `${d.perm}:view`, sort: d.app.sort,
         })),
-        { code: 'retail_margin', category: 'retail', nameZh: '商品毛利', nameEn: 'Item Margin', icon: 'LineChartOutlined', color: '#fa541c', route: '/retail/margin', status: 'ready', perm: 'retail:report:view', sort: 4 },
+        { code: 'retail_margin', category: 'retail', nameZh: '商品毛利', nameEn: 'Item Margin', icon: 'LineChartOutlined', color: '#fa541c', route: '/retail/margin', status: 'ready', perm: 'retail:report:view', industry: ['retail', 'catering'], sort: 4 },
       ],
     });
   }

@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { api, ApiError, Paged } from '../../api/client';
 import { dateTime } from '../../utils/format';
 import { useApi } from '../../utils/useApi';
+import { useTabParam } from '../../utils/useTabParam';
 
 interface Hook { url: string; events: string[]; enabled: boolean }
 interface Delivery {
@@ -136,8 +137,10 @@ function DeliveriesTab() {
 
 export default function IntegrationPage() {
   const { t } = useTranslation();
+  const [tab, setTab] = useTabParam(['config', 'deliveries']);
   return (
     <Tabs
+      activeKey={tab} onChange={setTab}
       items={[
         { key: 'config', label: t('wfx.hook.tabConfig'), children: <ConfigTab /> },
         { key: 'deliveries', label: t('wfx.hook.tabDeliveries'), children: <DeliveriesTab /> },

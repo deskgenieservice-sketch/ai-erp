@@ -5,7 +5,7 @@
 //   本人(ownerIds)∪ 数据范围内部门 ∪ 审批参与/被抄送/被@
 // - 同时检索应用目录与知识库(知识库按可见范围过滤)
 // ============================================================
-import { Controller, Get, Global, Injectable, Logger, Module, Post, Query } from '@nestjs/common';
+import { Controller, forwardRef, Get, Global, Inject, Injectable, Logger, Module, Post, Query } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, hasPerm, RequirePerm } from '../../common/auth';
@@ -13,7 +13,8 @@ import { ZodPipe } from '../../common/http';
 import { PrismaService } from '../../common/prisma';
 import { AuditService } from '../../core/core.module';
 import { DataScopeService } from '../../core/datascope';
-import { Registry } from '../../core/registry';
+import { DocEngineService } from '../docengine/doc-engine.service';
+import { AppEntry, Registry } from '../../core/registry';
 
 @Injectable()
 export class SearchService {
@@ -118,7 +119,16 @@ class SearchController {
     private readonly registry: Registry,
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    // 与单据引擎互相引用(引擎调用检索索引),用 forwardRef 避开循环导入
+    @Inject(forwardRef(() => DocEngineService)) private readonly engine: DocEngineService,
   ) {}
+
+  /** 当前公司开通的行业;null = 不限制(未选公司,或公司未设置行业,与前端 nav.tsx industryOn 一致) */
+  private async companyIndustries(u: AuthUser): Promise<string[] | null> {
+    if (!u.companyId) return null;
+    const org = await this.prisma.org.findUnique({ where: { id: u.companyId }, select: { industries: true } });
+    return org?.industries.length ? org.industries : null;
+  }
 
   @Get()
   async query(@CurrentUser() u: AuthUser, @Query(new ZodPipe(searchQuery)) q: z.infer<typeof searchQuery>) {
@@ -127,9 +137,16 @@ class SearchController {
 
     const docs = wants('docs') ? await this.search.searchDocs(u, q.q, q.limit, q.docType) : [];
 
+    // 应用目录按当前公司开通的行业过滤:单据应用取单据定义的 industry,其余应用取目录里标的 industry
+    const industries = wants('apps') ? await this.companyIndustries(u) : null;
+    const docIndustry = new Map(this.engine.listDefs().map((d) => [d.code, d.industry]));
+    const industryOn = (a: AppEntry) => {
+      const industry = a.industry ?? (a.route?.startsWith('/biz/') ? docIndustry.get(a.route.slice(5)) : undefined);
+      return !industry || !industries || (Array.isArray(industry) ? industry : [industry]).some((x) => industries.includes(x));
+    };
     const apps = wants('apps')
       ? this.registry.catalog().apps
-        .filter((a) => (!a.perm || hasPerm(u, a.perm)) && (a.nameZh.includes(q.q) || a.nameEn.toLowerCase().includes(lower)))
+        .filter((a) => (!a.perm || hasPerm(u, a.perm)) && industryOn(a) && (a.nameZh.includes(q.q) || a.nameEn.toLowerCase().includes(lower)))
         .slice(0, q.limit)
       : [];
 

@@ -32,6 +32,8 @@ export interface AppEntry {
   phase?: string;
   /** 需要的权限点;不填 = 所有登录用户可见 */
   perm?: string;
+  /** 所属行业:当前公司未开通时全局搜索不返回(口径同前端 nav.tsx industryOn);不填 = 各行业通用 */
+  industry?: string | string[];
   sort?: number;
 }
 

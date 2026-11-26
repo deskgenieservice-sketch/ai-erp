@@ -33,7 +33,7 @@ const pack = {
       kind: { todo: '待办', result: '审批结果', cc: '抄送', mention: '@我', system: '系统', remind: '催办' },
     },
     search: {
-      placeholder: '搜索单据号、事由、应用、知识库…', docs: '单据', apps: '应用', kb: '知识库', empty: '没有找到相关内容', resultTitle: '“{{q}}” 的搜索结果',
+      placeholder: '搜索功能、设置、单据号、事由、知识库…(支持拼音)', nav: '功能', navSub: '页签', docs: '单据', apps: '应用', kb: '知识库', empty: '没有找到相关内容', resultTitle: '“{{q}}” 的搜索结果',
       scopeTip: '只显示你有权查看的数据',
     },
     kb: {
@@ -84,7 +84,7 @@ const pack = {
       kind: { todo: 'To-do', result: 'Result', cc: 'CC', mention: 'Mention', system: 'System', remind: 'Reminder' },
     },
     search: {
-      placeholder: 'Search documents, apps, knowledge…', docs: 'Documents', apps: 'Apps', kb: 'Knowledge', empty: 'Nothing found', resultTitle: 'Results for “{{q}}”',
+      placeholder: 'Search features, settings, documents, knowledge…', nav: 'Features', navSub: 'Tab', docs: 'Documents', apps: 'Apps', kb: 'Knowledge', empty: 'Nothing found', resultTitle: 'Results for “{{q}}”',
       scopeTip: 'Only data you are allowed to see is shown',
     },
     kb: {

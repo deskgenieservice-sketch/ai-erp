@@ -29,7 +29,21 @@ export interface MenuDef {
   group?: boolean;
   /** 所属行业(engineering / trade / manufacturing / retail):当前公司未开通该行业时整项隐藏 */
   industry?: string | string[];
+  /** 顶栏搜索的同义词(中英文,不求全,放最常搜的几个) */
+  keywords?: string[];
+  /** 菜单页内的页签(设置类页面),顶栏搜索可直达:path = 菜单 path + ?tab=<tab>;页面须用 useTabParam 支持 ?tab= */
+  sections?: MenuSection[];
   children?: MenuDef[];
+}
+
+export interface MenuSection {
+  key: string;
+  /** 页签名词条(复用页面已有的 i18n key) */
+  labelKey: string;
+  tab: string;
+  /** 不填 = 继承菜单的权限 */
+  perm?: string;
+  keywords?: string[];
 }
 
 export interface SpaceDef {
@@ -73,13 +87,13 @@ export const NAV: SpaceDef[] = [
   {
     key: 'work', labelKey: 'nav.work', titleKey: 'nav.work', icon: <HomeOutlined />,
     menus: [
-      page('/workbench', 'nav.home', undefined, { icon: <HomeOutlined /> }),
-      page('/flow/launch', 'menu.launch', undefined, { icon: <SendOutlined /> }),
+      page('/workbench', 'nav.home', undefined, { icon: <HomeOutlined />, keywords: ['工作台', '首页', 'home', 'workbench'] }),
+      page('/flow/launch', 'menu.launch', undefined, { icon: <SendOutlined />, keywords: ['发起', '申请', '新建审批', 'launch'] }),
       // 待办 / 已办 / 我的申请 / 待阅 / 未完成填报 / 审批代理 都是流程中心里的页签
-      page('/flow/todo', 'menu.flow', undefined, { icon: <CheckSquareOutlined />, match: ['/flow/', '/drafts/'] }),
-      page('/payroll/my', 'payroll.menuMy', undefined, { icon: <WalletOutlined /> }),
+      page('/flow/todo', 'menu.flow', undefined, { icon: <CheckSquareOutlined />, match: ['/flow/', '/drafts/'], keywords: ['待办', '已办', '审批', '待阅', '审批代理', 'approval', 'todo'] }),
+      page('/payroll/my', 'payroll.menuMy', undefined, { icon: <WalletOutlined />, keywords: ['工资条', '薪资', '工资', 'payslip', 'salary'] }),
       // 知识库(制度 / 手册):人人可看,只显示当前界面语言的文档
-      page('/kb', 'menu.kb', 'kb:view', { icon: <ReadOutlined /> }),
+      page('/kb', 'menu.kb', 'kb:view', { keywords: ['制度', '手册', '知识库', 'knowledge'], icon: <ReadOutlined /> }),
       // 申请开通未授权的功能(临时兼任岗位),也可在「全部应用」点上锁的功能直接申请
       page('/biz/perm_request', 'nav.permRequest', 'iam:permreq:view', { icon: <KeyOutlined /> }),
     ],
@@ -105,7 +119,7 @@ export const NAV: SpaceDef[] = [
           doc('owner_measurement', 'eng:om'),
           doc('final_settlement', 'eng:fs'),
           doc('retention_release', 'eng:rr'),
-          page('/eng/retention', 'nav.retentionLedger', 'eng:rr:view'),
+          page('/eng/retention', 'nav.retentionLedger', 'eng:rr:view', { keywords: ['质保金', 'retention'] }),
         ]),
         group('eng-sub', 'nav.engSub', [
           doc('sub_contract', 'eng:sub'),
@@ -122,7 +136,7 @@ export const NAV: SpaceDef[] = [
         group('eng-schedule', 'nav.engSchedule', [
           doc('schedule_plan', 'eng:sp'),
           doc('progress_report', 'eng:pr'),
-          page('/eng/gantt', 'menu.gantt', 'eng:sp:view'),
+          page('/eng/gantt', 'menu.gantt', 'eng:sp:view', { keywords: ['甘特', '进度计划', 'gantt'] }),
           doc('construction_log', 'eng:cl'),
         ]),
         group('eng-material', 'nav.engMaterial', [
@@ -131,7 +145,7 @@ export const NAV: SpaceDef[] = [
           { ...doc('goods_receipt', 'trade:gr', 'nav.materialReceipt'), key: 'eng-goods-receipt' },
           doc('material_issue', 'eng:mi'),
           doc('material_return', 'eng:mr'),
-          { ...page('/trade/stock', 'menu.stock', 'trade:stock:view'), key: 'eng-stock' },
+          { ...page('/trade/stock', 'menu.stock', 'trade:stock:view', { keywords: ['库存', '仓库', 'stock'] }), key: 'eng-stock' },
         ]),
         group('eng-resource', 'nav.engResource', [
           md('labor-team', 'nav.mdLaborTeam'),
@@ -145,7 +159,7 @@ export const NAV: SpaceDef[] = [
           doc('safety_inspection', 'eng:si'),
         ]),
         group('eng-analysis', 'nav.engAnalysis', [
-          page('/eng/dashboard', 'menu.engDashboard', 'eng:dashboard:view'),
+          page('/eng/dashboard', 'menu.engDashboard', 'eng:dashboard:view', { keywords: ['看板', 'dashboard'] }),
           page('/eng/relations', 'menu.projectRelations', 'eng:dashboard:view'),
           page('/eng/cost-budget', 'nav.costBudget', 'eng:cb:view'),
           md('project', 'menu.mdProject'),
@@ -167,7 +181,7 @@ export const NAV: SpaceDef[] = [
         doc('production_receipt', 'mfg:wg'),
         doc('work_report', 'mfg:bg'),
         doc('cost_allocation', 'mfg:ft'),
-        page('/mfg/mrp', 'nav.mrp', 'mfg:mo:view'),
+        page('/mfg/mrp', 'nav.mrp', 'mfg:mo:view', { keywords: ['MRP', '缺料', '物料需求'] }),
       ], 'manufacturing'),
       // 零售(零售 / 餐饮):价格与促销、门店要货、商品毛利
       board('retail', 'nav.retail', <TagsOutlined />, [
@@ -231,7 +245,7 @@ export const NAV: SpaceDef[] = [
         doc('goods_receipt', 'trade:gr'),
         doc('purchase_return', 'trade:pt'),
         doc('landed_cost', 'trade:lc'),
-        page('/trade/shipments', 'nav.shipments', 'trade:po:view'),
+        page('/trade/shipments', 'nav.shipments', 'trade:po:view', { keywords: ['物流', '在途', 'shipment'] }),
         doc('stock_transfer', 'trade:tr'),
         doc('stock_count', 'trade:pd'),
         page('/trade/stock', 'menu.stock', 'trade:stock:view'),
@@ -245,7 +259,7 @@ export const NAV: SpaceDef[] = [
     key: 'fin', labelKey: 'nav.fin', titleKey: 'nav.finTitle', icon: <AccountBookOutlined />,
     menus: [
       board('fin-claim', 'nav.finClaim', <FileDoneOutlined />, [
-        page('/expense/claims', 'menu.expenseClaim', 'expense:claim:view'),
+        page('/expense/claims', 'menu.expenseClaim', 'expense:claim:view', { keywords: ['报销', '费用', 'expense'] }),
         doc('travel_claim', 'finance:travel'),
         doc('loan_bill', 'finance:loan'),
         doc('payment_request', 'finance:payreq'),
@@ -254,37 +268,37 @@ export const NAV: SpaceDef[] = [
       board('fin-fund', 'nav.finFund', <WalletOutlined />, [
         doc('receipt', 'trade:receipt'),
         doc('payment', 'trade:payment'),
-        page('/finance/cashier', 'menu.cashier', 'finance:cashier'),
-        page('/finance/cash-forecast', 'fplan.menuForecast', 'finance:fundplan:view'),
-        page('/finance/budget-execution', 'fplan.menuBudget', 'finance:budget:view'),
+        page('/finance/cashier', 'menu.cashier', 'finance:cashier', { keywords: ['出纳', '银行', '日记账', 'cash'] }),
+        page('/finance/cash-forecast', 'fplan.menuForecast', 'finance:fundplan:view', { keywords: ['资金预测', '现金流', 'forecast'] }),
+        page('/finance/budget-execution', 'fplan.menuBudget', 'finance:budget:view', { keywords: ['预算', 'budget'] }),
       ]),
       board('fin-gl', 'nav.finGl', <CalculatorOutlined />, [
-        page('/finance/alerts', 'falert.menu', VOUCHER),
-        page('/finance/vouchers', 'menu.vouchers', VOUCHER),
-        page('/finance/trial-balance', 'menu.trialBalance', VOUCHER),
-        page('/finance/ledger', 'menu.ledger', VOUCHER),
-        page('/finance/arap', 'menu.arap', VOUCHER),
-        page('/finance/opening', 'menu.openingBalance', VOUCHER),
+        page('/finance/alerts', 'falert.menu', VOUCHER, { keywords: ['预警', '告警', '风险', 'alert', 'warning'] }),
+        page('/finance/vouchers', 'menu.vouchers', VOUCHER, { keywords: ['记账凭证', 'voucher', 'journal'] }),
+        page('/finance/trial-balance', 'menu.trialBalance', VOUCHER, { keywords: ['试算平衡', '余额表'] }),
+        page('/finance/ledger', 'menu.ledger', VOUCHER, { keywords: ['明细账', '总账', 'ledger'] }),
+        page('/finance/arap', 'menu.arap', VOUCHER, { keywords: ['应收', '应付', '往来', 'AR', 'AP'] }),
+        page('/finance/opening', 'menu.openingBalance', VOUCHER, { keywords: ['期初', '开账', '期初余额'] }),
       ]),
       board('fin-asset', 'nav.finAsset', <HddOutlined />, [
         doc('fixed_asset', 'finance:asset'),
         doc('asset_change', 'finance:asset'),
-        page('/finance/assets', 'menu.assets', 'finance:asset:view'),
+        page('/finance/assets', 'menu.assets', 'finance:asset:view', { keywords: ['折旧', '固定资产', 'depreciation'] }),
       ]),
       board('fin-tax', 'nav.finTax', <ProfileOutlined />, [
         doc('sales_invoice', 'finance:invoice'),
         doc('purchase_invoice', 'finance:invoice'),
-        page('/finance/tax', 'menu.tax', VOUCHER),
-        page('/finance/einvoice', 'ngpack.menuEinv', VOUCHER),
-        page('/finance/tax-calendar', 'ngpack.menuCalendar', VOUCHER),
-        page('/finance/capital-allowance', 'ngpack.menuCa', VOUCHER),
-        page('/finance/tax-computation', 'ngpack.menuComp', VOUCHER),
+        page('/finance/tax', 'menu.tax', VOUCHER, { keywords: ['增值税', 'VAT', '税务', 'tax'] }),
+        page('/finance/einvoice', 'ngpack.menuEinv', VOUCHER, { keywords: ['电子发票', '发票', 'invoice'] }),
+        page('/finance/tax-calendar', 'ngpack.menuCalendar', VOUCHER, { keywords: ['报税', '申报', '截止', 'deadline', 'filing'] }),
+        page('/finance/capital-allowance', 'ngpack.menuCa', VOUCHER, { keywords: ['资本减免', '折旧抵税'] }),
+        page('/finance/tax-computation', 'ngpack.menuComp', VOUCHER, { keywords: ['税务计算', '所得税', 'tax computation'] }),
         page('/finance/country-params', 'ngpack.menuParams', VOUCHER),
       ]),
       board('fin-close', 'nav.finClose', <LineChartOutlined />, [
-        page('/finance/fx-revaluation', 'menu.fxRevaluation', VOUCHER),
-        page('/finance/close', 'menu.periodClose', VOUCHER),
-        page('/finance/statements', 'menu.statements', VOUCHER),
+        page('/finance/fx-revaluation', 'menu.fxRevaluation', VOUCHER, { keywords: ['汇兑', '汇率重估'] }),
+        page('/finance/close', 'menu.periodClose', VOUCHER, { keywords: ['结账', '月结', 'closing'] }),
+        page('/finance/statements', 'menu.statements', VOUCHER, { keywords: ['资产负债表', '利润表', '现金流量表', 'balance sheet', 'P&L', '报表'] }),
       ]),
       board('fin-base', 'nav.finBase', <DatabaseOutlined />, [
         md('account', 'menu.mdAccount'),
@@ -292,7 +306,17 @@ export const NAV: SpaceDef[] = [
         md('currency', 'menu.mdCurrency'),
         md('exchange-rate', 'menu.mdFxRate'),
         md('tax-code', 'menu.mdTaxCode'),
-        page('/finance/settings', 'menu.financeSettings', 'finance:settings'),
+        page('/finance/settings', 'menu.financeSettings', 'finance:settings', {
+        keywords: ['账套', '科目映射', '财务配置', 'settings'],
+        sections: [
+          { key: 'accounts', labelKey: 'fin.tabAccounts', tab: 'accounts', keywords: ['科目','account'] },
+          { key: 'budget', labelKey: 'fplan.budgetSet', tab: 'budget', keywords: ['预算','budget'] },
+          { key: 'books', labelKey: 'fin.tabBooks', tab: 'books', keywords: ['账套','book'] },
+          { key: 'connector', labelKey: 'fin.tabConnector', tab: 'connector', keywords: ['财务软件','金蝶','用友','kingdee','sap'] },
+          { key: 'mapping', labelKey: 'fin.tabMapping', tab: 'mapping', keywords: ['映射','对照','mapping'] },
+          { key: 'einvoice', labelKey: 'ngpack.einvProviderTitle', tab: 'einvoice', keywords: ['电子发票','服务商','e-invoice'] },
+        ],
+      }),
       ]),
     ],
   },
@@ -312,8 +336,8 @@ export const NAV: SpaceDef[] = [
       ]),
       board('pay', 'nav.pay', <PayCircleOutlined />, [
         doc('payroll', 'hr:payroll'),
-        page('/payroll/profiles', 'payroll.menuProfiles', 'payroll:manage'),
-        page('/payroll/settings', 'payroll.menuSettings', 'payroll:manage'),
+        page('/payroll/profiles', 'payroll.menuProfiles', 'payroll:manage', { keywords: ['薪资档案', '工资'] }),
+        page('/payroll/settings', 'payroll.menuSettings', 'payroll:manage', { keywords: ['薪资设置', '个税', '社保'] }),
       ]),
       board('admin-office', 'nav.office', <InboxOutlined />, [
         doc('seal_request', 'oa:seal'),
@@ -324,7 +348,7 @@ export const NAV: SpaceDef[] = [
       board('legal', 'nav.legal', <SafetyCertificateOutlined />, [
         doc('contract_approval', 'legal:contract'),
         doc('poa_request', 'legal:poa'),
-        page('/contracts/ledger', 'ctr.menuLedger'),
+        page('/contracts/ledger', 'ctr.menuLedger', undefined, { keywords: ['合同台账', '合同', 'contract'] }),
       ]),
     ],
   },
@@ -332,29 +356,65 @@ export const NAV: SpaceDef[] = [
     key: 'sys', labelKey: 'nav.sys', titleKey: 'nav.sysTitle', icon: <SettingOutlined />, bottom: true,
     menus: [
       board('iam', 'nav.iam', <ApartmentOutlined />, [
-        page('/admin/orgs', 'menu.orgs', 'system:org:manage'),
-        page('/admin/positions', 'org2.menuPositions', 'system:org:manage'),
-        page('/admin/users', 'menu.users', 'system:user:manage'),
-        page('/admin/roles', 'menu.roles', 'system:role:manage'),
-        page('/admin/audit', 'menu.audit', 'system:audit'),
+        page('/admin/orgs', 'menu.orgs', 'system:org:manage', { keywords: ['部门', '公司', '组织架构', 'org', 'department'] }),
+        page('/admin/positions', 'org2.menuPositions', 'system:org:manage', { keywords: ['岗位', '职位', 'position'] }),
+        page('/admin/users', 'menu.users', 'system:user:manage', { keywords: ['账号', '用户', '密码', 'user', 'account'] }),
+        page('/admin/roles', 'menu.roles', 'system:role:manage', { keywords: ['权限', '角色', '授权', 'permission', 'role'] }),
+        page('/admin/audit', 'menu.audit', 'system:audit', { keywords: ['日志', '审计', 'log', 'audit'] }),
       ]),
       // 「数据」是超级管理员独有的功能:四项权限都不在任何角色里,其他人在设置里也看不到这一组
       board('data', 'nav.data', <BarChartOutlined />, [
-        page('/data/query', 'dq.title', 'ask:use'),
-        page('/ask', 'menu.ask', 'ask:use'),
-        page('/data-center', 'p6.title', 'data:center'),
-        page('/analytics/expense', 'menu.analytics', 'analytics:view'),
+        page('/data/query', 'dq.title', 'ask:use', { keywords: ['查数', '问数', '取数', '查询'] }),
+        page('/ask', 'menu.ask', 'ask:use', { keywords: ['问答', '提问', 'AI'] }),
+        page('/data-center', 'p6.title', 'data:center', { keywords: ['数据中心', '数据分析'] }),
+        page('/analytics/expense', 'menu.analytics', 'analytics:view', { keywords: ['费用分析', '报销分析'] }),
       ]),
       board('system', 'menu.system', <ControlOutlined />, [
-        page('/admin/workflows', 'menu.workflows', 'system:workflow'),
-        page('/admin/code-rules', 'menu.codeRules', 'system:coderule'),
-        page('/admin/print-templates', 'menu.printTemplates', 'system:print'),
-        page('/admin/theme', 'menu.theme', 'system:theme'),
-        page('/admin/ai', 'menu.ai', 'system:ai'),
-        page('/admin/integration', 'wfx.hook.menu', 'system:integration'),
-        page('/admin/maintenance', 'menu.maintenance', 'system:maintenance'),
+        page('/admin/workflows', 'menu.workflows', 'system:workflow', {
+        keywords: ['审批流', '流程配置', '催办', '改派', 'workflow'],
+        sections: [
+          { key: 'defs', labelKey: 'wfx.tabDefs', tab: 'defs', keywords: ['流程定义','审批流'] },
+          { key: 'reminder', labelKey: 'wfx.tabReminder', tab: 'reminder', keywords: ['催办','提醒','reminder'] },
+          { key: 'rules', labelKey: 'p2.tabRules', tab: 'rules', keywords: ['规则','rules'] },
+          { key: 'reassign', labelKey: 'wfx.tabReassign', tab: 'reassign', keywords: ['改派','转交','reassign'] },
+        ],
+      }),
+        page('/admin/code-rules', 'menu.codeRules', 'system:coderule', { keywords: ['编号', '单号', '编码规则'] }),
+        page('/admin/print-templates', 'menu.printTemplates', 'system:print', { keywords: ['打印', '模板', 'print'] }),
+        page('/admin/theme', 'menu.theme', 'system:theme', { keywords: ['主题', '外观', '颜色', 'logo'] }),
+        page('/admin/ai', 'menu.ai', 'system:ai', { keywords: ['AI', '模型', '大模型'] }),
+        page('/admin/integration', 'wfx.hook.menu', 'system:integration', {
+        keywords: ['集成', 'webhook', '接口', '对接'],
+        sections: [
+          { key: 'config', labelKey: 'wfx.hook.tabConfig', tab: 'config' },
+          { key: 'deliveries', labelKey: 'wfx.hook.tabDeliveries', tab: 'deliveries', keywords: ['推送记录','日志','delivery'] },
+        ],
+      }),
+        page('/admin/maintenance', 'menu.maintenance', 'system:maintenance', { keywords: ['维护', '备份', '索引重建'] }),
       ]),
     ],
+  },
+];
+
+/**
+ * 不在左侧菜单里、但顶栏搜索要能直达的页面(如头像菜单里的个人设置);不参与 NAV 的高亮 / 分类。
+ * crumbKeys:面包屑词条,为空则不显示
+ */
+export const EXTRA_MENUS: { crumbKeys: string[]; menu: MenuDef }[] = [
+  {
+    crumbKeys: [],
+    menu: {
+      key: 'me-settings', labelKey: 'me.title', path: '/me/settings', keywords: ['个人', '设置', '密码', '头像', 'profile', 'settings'],
+      sections: [
+        { key: 'basic', labelKey: 'me.tabBasic', tab: 'basic', keywords: ['姓名', '手机', '邮箱', '工作状态'] },
+        { key: 'cards', labelKey: 'me.tabCards', tab: 'cards', keywords: ['银行卡', '收款账户', 'bank card'] },
+        { key: 'security', labelKey: 'me.tabSecurity', tab: 'security', keywords: ['密码', '修改密码', '登录', 'password'] },
+        { key: 'signature', labelKey: 'me.tabSignature', tab: 'signature', keywords: ['签名', '手写', 'signature'] },
+        { key: 'delegation', labelKey: 'me.tabDelegation', tab: 'delegation', keywords: ['代理', '代审', '休假', 'delegate'] },
+        { key: 'documents', labelKey: 'me.tabDocuments', tab: 'documents', keywords: ['证件', '护照', '证照', 'passport'] },
+        { key: 'notify', labelKey: 'me.tabNotify', tab: 'notify', keywords: ['通知', '邮件提醒', 'notification'] },
+      ],
+    },
   },
 ];
 
