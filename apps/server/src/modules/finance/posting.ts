@@ -128,10 +128,12 @@ export interface AlertSettings {
   fxPending: boolean;
   /** 每日摘要交给 AI 解读(失败回退模板) */
   digestAi: boolean;
+  /** 税务申报距截止日不足该天数预警(逾期为严重) */
+  taxDueDays: number;
 }
 
 export const DEFAULT_ALERT_SETTINGS: AlertSettings = {
-  voucherFailureDays: 1, cashGapWeeks: 8, budgetWarnPct: 80, planOverdueDays: 0, planCriticalDays: 30, reconcile: true, fxPending: true, digestAi: true,
+  voucherFailureDays: 1, cashGapWeeks: 8, budgetWarnPct: 80, planOverdueDays: 0, planCriticalDays: 30, reconcile: true, fxPending: true, digestAi: true, taxDueDays: 7,
 };
 
 export type BudgetAction = 'stop' | 'warn' | 'none';

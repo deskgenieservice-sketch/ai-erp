@@ -27,9 +27,9 @@ interface Settings {
 }
 interface AlertSettings {
   voucherFailureDays: number; cashGapWeeks: number; budgetWarnPct: number; planOverdueDays: number; planCriticalDays: number;
-  reconcile: boolean; fxPending: boolean; digestAi: boolean;
+  reconcile: boolean; fxPending: boolean; digestAi: boolean; taxDueDays: number;
 }
-const DEFAULT_ALERTS: AlertSettings = { voucherFailureDays: 1, cashGapWeeks: 8, budgetWarnPct: 80, planOverdueDays: 0, planCriticalDays: 30, reconcile: true, fxPending: true, digestAi: true };
+const DEFAULT_ALERTS: AlertSettings = { voucherFailureDays: 1, cashGapWeeks: 8, budgetWarnPct: 80, planOverdueDays: 0, planCriticalDays: 30, reconcile: true, fxPending: true, digestAi: true, taxDueDays: 7 };
 type BudgetAction = 'stop' | 'warn' | 'none';
 interface PayTermTemplate { code: string; name: string; terms: { term: string; percent: number; days: number }[] }
 // 预算控制可检查的单据类型
@@ -198,7 +198,7 @@ export default function FinanceSettingsPage() {
       <div>
         <div className="mb-2">{t('falert.setTitle')}</div>
         <Space wrap>
-          {([['voucherFailureDays', 0, 365], ['cashGapWeeks', 1, 26], ['budgetWarnPct', 1, 100], ['planOverdueDays', 0, 365], ['planCriticalDays', 0, 3650]] as const).map(([k, min, max]) => (
+          {([['voucherFailureDays', 0, 365], ['cashGapWeeks', 1, 26], ['budgetWarnPct', 1, 100], ['planOverdueDays', 0, 365], ['planCriticalDays', 0, 3650], ['taxDueDays', 0, 60]] as const).map(([k, min, max]) => (
             <Space key={k} size={4}>
               <span>{t(`falert.${k}`)}</span>
               <InputNumber min={min} max={max} precision={0} style={{ width: 90 }} value={(settings.alerts ?? DEFAULT_ALERTS)[k]} onChange={(v) => v !== null && patch({ alerts: { ...(settings.alerts ?? DEFAULT_ALERTS), [k]: v } })} />

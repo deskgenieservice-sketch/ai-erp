@@ -1,0 +1,53 @@
+// 国家包(P3 尼日利亚第一批底座):国家包参数页 / 税务日历页 / 公司税务档案(顶层 key:ngpack)
+export default {
+  'zh-CN': {
+    ngpack: {
+      menuParams: '国家包参数', menuCalendar: '税务日历', paramsTitle: '国家包参数', calendarTitle: '税务日历', country: '国家',
+      paramsTip: '税率、申报日、门槛都来自当地法规,默认「待确认」:请会计师对照出处核实后点「确认」;修改取值会重新变回待确认。税务日历与公司档案读这里的当前值。',
+      g_vat: '增值税(VAT)', g_wht: '预提税(WHT)', g_paye: '个税(PAYE)', g_cit: '企业所得税与发展税', g_einvoice: '电子发票', g_payroll: '薪酬相关(参考)',
+      name: '名称', value: '取值', status: '状态', source: '出处', remark: '备注', actions: '操作',
+      pending: '待确认', confirmed: '已确认', edit: '修改', confirm: '确认', confirmTitle: '确认该取值与出处一致?', confirmedOk: '已确认', saved: '已保存',
+      editTitle: '修改参数', noteLabel: '备注(可选)', editWarn: '修改取值后状态会变回「待确认」。', defaultValue: '包默认值', confirmedBy: '确认人', confirmedAt: '确认时间',
+      yes: '是', no: '否',
+      // 日历
+      company: '公司', noPack: '该公司没有国家包:请在下方「税务档案」里选择税务国家。', item: '事项', period: '期间', dueDate: '截止日', daysLeft: '剩余',
+      st_filed: '已申报', st_upcoming: '未到期', st_due_soon: '即将到期', st_overdue: '逾期',
+      markFiled: '标记已申报', undo: '撤销', undoTitle: '撤销该申报标记?(仅限标记当月)', filedTitle: '标记已申报', reference: '申报回执 / 编号', filedAt: '申报于', filedOk: '已标记申报', undoOk: '已撤销',
+      calendarTip: '申报只是标记,不影响任何业务单据的提交与审批;标记后对应预警自动关闭。列出上期起及未来 3 个月的截止日。',
+      d_vat: '增值税(VAT)申报', d_wht: '预提税(WHT)汇缴', d_paye: '个税(PAYE)月度汇缴', d_paye_annual: '雇主年度个税申报', d_cit: '企业所得税 + 发展税申报',
+      // 档案
+      profileTitle: '公司税务档案', profileEdit: '编辑档案', profileTip: '每项都是「自动判断 + 可手动覆盖」。自动判断依据上一完整财年的损益类收入与资产净值;手填营业额 / 资产则以手填为准。缺发票不会阻断任何流程,档案只影响税务口径。',
+      taxCountry: '税务国家', smallCompany: '小公司', vatRegistered: '增值税登记', professionalServices: '专业服务公司', einvoiceTier: '电子发票分档', minEtr: '适用最低有效税率',
+      setting: '设置值', auto: '自动判断', effective: '生效结果', auto_: '自动',
+      tier_large: '大型', tier_medium: '中型', tier_emerging: '其他', tier_none: '不适用', tier_auto: '自动',
+      basis: '判断依据', fiscalYear: '参照财年', turnover: '营业额', fixedAssets: '固定资产净值', fromBooks: '账上', override: '手填', used: '采用',
+      turnoverOverride: '手填营业额(本位币)', fixedAssetsOverride: '手填固定资产净值(本位币)', overrideHint: '留空 = 用账上数', note: '备注',
+      einvFrom: '起用日', hasPayeStaff: '有 PAYE 在职员工', usedParams: '用到的参数', noBasis: '尚未设置税务国家,无法自动判断。',
+      confirmWarn: '有参数还是「待确认」状态,判断结果仅供参考。',
+    },
+  },
+  'en-US': {
+    ngpack: {
+      menuParams: 'Country Pack Parameters', menuCalendar: 'Tax Calendar', paramsTitle: 'Country Pack Parameters', calendarTitle: 'Tax Calendar', country: 'Country',
+      paramsTip: 'Rates, due dates and thresholds come from local law and default to "Pending": have an accountant verify them against the source and click Confirm. Changing a value resets it to Pending. The tax calendar and company profile read the current values here.',
+      g_vat: 'VAT', g_wht: 'Withholding tax (WHT)', g_paye: 'PAYE', g_cit: 'Company income tax & development levy', g_einvoice: 'E-invoicing', g_payroll: 'Payroll (reference)',
+      name: 'Name', value: 'Value', status: 'Status', source: 'Source', remark: 'Remark', actions: 'Actions',
+      pending: 'Pending', confirmed: 'Confirmed', edit: 'Edit', confirm: 'Confirm', confirmTitle: 'Confirm the value matches the source?', confirmedOk: 'Confirmed', saved: 'Saved',
+      editTitle: 'Edit parameter', noteLabel: 'Note (optional)', editWarn: 'Changing the value sets the status back to Pending.', defaultValue: 'Pack default', confirmedBy: 'Confirmed by', confirmedAt: 'Confirmed at',
+      yes: 'Yes', no: 'No',
+      company: 'Company', noPack: 'This company has no country pack: choose a tax country in the profile below.', item: 'Item', period: 'Period', dueDate: 'Due date', daysLeft: 'Days left',
+      st_filed: 'Filed', st_upcoming: 'Upcoming', st_due_soon: 'Due soon', st_overdue: 'Overdue',
+      markFiled: 'Mark as filed', undo: 'Undo', undoTitle: 'Undo this filing mark? (only within the month it was made)', filedTitle: 'Mark as filed', reference: 'Filing reference', filedAt: 'Filed on', filedOk: 'Marked as filed', undoOk: 'Undone',
+      calendarTip: 'Filing is only a mark: it never blocks submitting or approving any document, and clears the matching alert. Shows due dates from the previous period to 3 months ahead.',
+      d_vat: 'VAT return', d_wht: 'WHT remittance', d_paye: 'PAYE monthly remittance', d_paye_annual: 'Employer annual PAYE return', d_cit: 'CIT + development levy return',
+      profileTitle: 'Company tax profile', profileEdit: 'Edit profile', profileTip: 'Each item is "auto-detected, manually overridable". Auto-detection uses last full fiscal year income and net fixed assets; a manual turnover / asset figure takes precedence. Missing invoices never block any process; the profile only affects tax treatment.',
+      taxCountry: 'Tax country', smallCompany: 'Small company', vatRegistered: 'VAT registered', professionalServices: 'Professional services firm', einvoiceTier: 'E-invoicing tier', minEtr: 'Minimum effective tax rate applies',
+      setting: 'Setting', auto: 'Auto result', effective: 'In effect', auto_: 'Auto',
+      tier_large: 'Large', tier_medium: 'Medium', tier_emerging: 'Other', tier_none: 'Not applicable', tier_auto: 'Auto',
+      basis: 'Basis', fiscalYear: 'Fiscal year used', turnover: 'Turnover', fixedAssets: 'Net fixed assets', fromBooks: 'Books', override: 'Manual', used: 'Used',
+      turnoverOverride: 'Manual turnover (base currency)', fixedAssetsOverride: 'Manual net fixed assets (base currency)', overrideHint: 'Empty = use books', note: 'Note',
+      einvFrom: 'Effective from', hasPayeStaff: 'Has active PAYE staff', usedParams: 'Parameters used', noBasis: 'No tax country set, cannot auto-detect.',
+      confirmWarn: 'Some parameters are still Pending; treat the results as indicative.',
+    },
+  },
+};

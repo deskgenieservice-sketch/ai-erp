@@ -32,6 +32,10 @@ import { GlService } from './gl.service';
 import { ReconcileService } from './reconcile.service';
 import { FundPlanController, FundPlanService } from './fund-plan';
 import { FinanceAlertController, FinanceAlertService } from './alerts';
+import { TaxCalendarService } from './country/calendar.service';
+import { CountryController } from './country/country.controller';
+import { CountryParamService } from './country/params.service';
+import { CompanyTaxProfileService } from './country/profile.service';
 import { ReminderService } from '../collab/reminders';
 import { budgetGuard, deptBudget } from './budget';
 import { StatementsService } from './statements.service';
@@ -64,6 +68,7 @@ const settingsSchema = z.object({
     reconcile: z.boolean(),
     fxPending: z.boolean(),
     digestAi: z.boolean(),
+    taxDueDays: z.number().int().min(0).max(60).default(7),
   }).default(DEFAULT_ALERT_SETTINGS),
   budget: z.object({
     deptAction: z.enum(['stop', 'warn', 'none']),
@@ -509,7 +514,7 @@ class FinanceController {
   }
 }
 
-@Module({ controllers: [FinanceController, GlController, CashierController, ArapController, AssetController, TaxController, FundPlanController, FinanceAlertController], providers: [VoucherService, FxFetchService, ReconcileService, FundPlanService, FinanceAlertService, GlService, StatementsService, CashierService, ArapService, AssetService, TaxService], exports: [VoucherService, FxFetchService] })
+@Module({ controllers: [FinanceController, GlController, CashierController, ArapController, AssetController, TaxController, FundPlanController, FinanceAlertController, CountryController], providers: [VoucherService, FxFetchService, ReconcileService, FundPlanService, FinanceAlertService, CountryParamService, CompanyTaxProfileService, TaxCalendarService, GlService, StatementsService, CashierService, ArapService, AssetService, TaxService], exports: [VoucherService, FxFetchService] })
 export class FinanceModule implements OnModuleInit {
   private readonly logger = new Logger('Finance');
 
@@ -578,6 +583,8 @@ export class FinanceModule implements OnModuleInit {
         { code: 'cash-forecast', category: 'finance', nameZh: '资金预测', nameEn: 'Cash Forecast', icon: 'LineChartOutlined', color: '#13c2c2', route: '/finance/cash-forecast', status: 'ready', perm: 'finance:fundplan:view', sort: 8 },
         { code: 'budget-execution', category: 'finance', nameZh: '预算执行', nameEn: 'Budget Execution', icon: 'DashboardOutlined', color: '#722ed1', route: '/finance/budget-execution', status: 'ready', perm: 'finance:budget:view', sort: 8 },
         { code: 'finance-alerts', category: 'finance', nameZh: '财务预警', nameEn: 'Finance Alerts', icon: 'AlertOutlined', color: '#cf1322', route: '/finance/alerts', status: 'ready', perm: 'finance:voucher:view', sort: 8 },
+        { code: 'tax-calendar', category: 'finance', nameZh: '税务日历', nameEn: 'Tax Calendar', icon: 'CalendarOutlined', color: '#d4380d', route: '/finance/tax-calendar', status: 'ready', perm: 'finance:voucher:view', sort: 8 },
+        { code: 'country-params', category: 'finance', nameZh: '国家包参数', nameEn: 'Country Pack Parameters', icon: 'GlobalOutlined', color: '#08979c', route: '/finance/country-params', status: 'ready', perm: 'finance:voucher:view', sort: 9 },
         { code: 'arap', category: 'finance', nameZh: '往来核销与账龄', nameEn: 'AR/AP Aging', icon: 'ReconciliationOutlined', color: '#fa8c16', route: '/finance/arap', status: 'ready', perm: 'finance:voucher:view', sort: 8 },
         { code: 'cashier', category: 'finance', nameZh: '出纳管理', nameEn: 'Cashier', icon: 'WalletOutlined', color: '#13c2c2', route: '/finance/cashier', status: 'ready', perm: 'finance:cashier', sort: 8 },
         { code: 'finance-settings', category: 'finance', nameZh: '财务设置与对接', nameEn: 'Finance Settings', icon: 'ApiOutlined', color: '#722ed1', route: '/finance/settings', status: 'ready', perm: 'finance:settings', sort: 9 },

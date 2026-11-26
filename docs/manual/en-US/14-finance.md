@@ -322,6 +322,16 @@ Handling alerts: filter by status, level and rule. "Acknowledge" means you know 
 
 Note: alerts only check; they never change accounting data. The reconciliation check covers last month and each company's default book only.
 
+## Country pack and tax calendar (Nigeria)
+
+Local rates, due dates and thresholds that change and differ by country live in a "country pack": Finance → Tax → Country Pack Parameters. Nigeria is the first pack. Every parameter shows a source link and starts as **Pending**: a local accountant should verify it against the source and click Confirm. Changing a value sets it back to Pending; who confirmed it and when is recorded. Pending parameters are still used, the page just flags them.
+
+**Company tax profile** (top of the Tax Calendar page): pick a company and click "Edit profile" to choose its tax country. Small company, VAT registration, e-invoicing tier and minimum effective tax rate are each "auto-detected, manually overridable": the system uses last full fiscal year income (income accounts) and net fixed assets, and shows its basis. If the books are incomplete you can type in turnover / net fixed assets, or set any single item to Yes / No. Professional services firms are never small companies. **Missing invoices never block any business process**; the profile only affects tax treatment and the calendar.
+
+**Tax calendar**: lists each company's filing deadlines from the previous period to 3 months ahead: VAT return, WHT remittance, monthly PAYE remittance (only when the company has active Nigerian PAYE staff), employer annual PAYE return, and CIT + development levy return. Status is Filed / Upcoming / Due soon / Overdue. After filing, click "Mark as filed" (optionally with a reference); a wrong mark can be undone within the same month. Marking is only a record and never affects any document. Due-soon and overdue items appear in Finance Alerts (rule "Tax filing deadline": warning when due soon, critical when overdue) and the alert closes by itself once filed. The early-warning days are in Finance Settings → Alert thresholds → Tax filing early warning (default 7).
+
+**WHT tax codes** follow the 2024 withholding tax regulations from 2025-01-01: goods / other services / major construction 2%, consultancy / professional / management 5%, dividends / interest / rent / royalties 10%, plus non-resident 5% and 10% codes; one set for withheld and one for credits. The old 2.5% codes are kept for historical documents and now have an end date.
+
 ## Cash flow statement
 
 "Finance → Period End & Reports → Financial Statements → Cash Flow Statement" follows the PRC general-enterprise format (direct method) with this period and year-to-date columns; it is exported to Excel and included in the report package together with the balance sheet and income statement.

@@ -1,7 +1,7 @@
 // ============================================================
 // 财务预警(P2)
 //   ① 代码先算出异常(每条规则一个 collect 函数,纯代码计算,不靠模型):
-//      voucher_failure 凭证生成失败 / reconcile 上月账实核对有差异 / cash_gap 资金缺口 / budget 预算执行率 / plan_overdue 收付款计划逾期 / fx_pending 汇率待确认
+//      voucher_failure 凭证生成失败 / reconcile 上月账实核对有差异 / cash_gap 资金缺口 / budget 预算执行率 / plan_overdue 收付款计划逾期 / fx_pending 汇率待确认 / tax_deadline 税务申报截止日(P3 国家包税务日历)
 //   ② 落表 FinanceAlert:新出现 = open;条件仍在 = 刷新 lastAt / 级别 / 内容;条件消失 = 自动 closed;
 //      已确认(ack)的预警级别升高会改回 open;已关闭的再次出现重新 open(首次时间重置)。
 //   ③ 调度复用提醒服务(每小时一次):finance_alert 先扫描再把未关闭的预警通知财务;finance_digest 每天一份摘要(AI 解读,失败回退模板)。
@@ -22,13 +22,14 @@ import { companyBookWhere, currentCompanyId, setCurrentCompany } from '../../cor
 import { LlmService, withAiTag } from '../ai/llm.service';
 import type { ReminderItem, ReminderService } from '../collab/reminders';
 import { deptExecution } from './budget';
+import { TaxCalendarService } from './country/calendar.service';
 import { financeAdmins } from './fx-fetch';
 import { FundPlanService } from './fund-plan';
 import { AlertSettings, FinanceSettings } from './posting';
 import { ReconcileService } from './reconcile.service';
 import { VoucherService } from './voucher.service';
 
-export const ALERT_RULES = ['voucher_failure', 'reconcile', 'cash_gap', 'budget', 'plan_overdue', 'fx_pending'] as const;
+export const ALERT_RULES = ['voucher_failure', 'reconcile', 'cash_gap', 'budget', 'plan_overdue', 'fx_pending', 'tax_deadline'] as const;
 export type AlertRule = (typeof ALERT_RULES)[number];
 export type AlertLevel = 'info' | 'warn' | 'critical';
 
@@ -60,6 +61,7 @@ export class FinanceAlertService {
     private readonly vouchers: VoucherService,
     private readonly reconcile: ReconcileService,
     private readonly fundPlan: FundPlanService,
+    private readonly taxCalendar: TaxCalendarService,
     private readonly registry: Registry,
     private readonly llm: LlmService,
   ) {}
@@ -183,6 +185,11 @@ export class FinanceAlertService {
     }));
   }
 
+  /** 税务申报截止日:即将到期(≤ taxDueDays 天)warn,逾期 critical;已标记申报的不出候选(预警自动关闭) */
+  private async collectTaxDeadline(): Promise<AlertCandidate[]> {
+    return (await this.taxCalendar.collectCandidates()).map((c) => ({ rule: 'tax_deadline' as const, ...c }));
+  }
+
   // ---------------- 扫描 ----------------
 
   /** 扫描全部规则并落表;串行执行。一条规则失败只记日志、保留其已有预警(不自动关闭) */
@@ -207,6 +214,7 @@ export class FinanceAlertService {
         budget: () => this.collectBudget(st, settings),
         plan_overdue: () => this.collectPlanOverdue(st),
         fx_pending: () => this.collectFxPending(st),
+        tax_deadline: () => this.collectTaxDeadline(),
       };
       const counts: Record<string, number> = {};
       const failedRules: string[] = [];

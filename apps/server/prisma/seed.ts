@@ -816,11 +816,11 @@ async function seedFinance() {
     ['CN-VAT6-IN', '增值税进项 6%', 'PRC VAT input 6%', 'CN', 'vat_input', 6, '2221.01'],
     ['NG-VAT-OUT', '尼日利亚 VAT 销项 7.5%', 'Nigeria output VAT 7.5%', 'NG', 'vat_output', 7.5, '2221.10'],
     ['NG-VAT-IN', '尼日利亚 VAT 进项 7.5%', 'Nigeria input VAT 7.5%', 'NG', 'vat_input', 7.5, '2221.11'],
-    ['NG-WHT5-PAY', 'WHT 代扣 5%(供货 / 合同 / 咨询)', 'WHT deducted 5% (supplies / contracts / consultancy)', 'NG', 'wht_payable', 5, '2221.13'],
-    ['NG-WHT10-PAY', 'WHT 代扣 10%(租金 / 专业服务 / 董事费)', 'WHT deducted 10% (rent / professional / directors)', 'NG', 'wht_payable', 10, '2221.13'],
+    ['NG-WHT5-PAY', 'WHT 代扣 5%(咨询 / 专业 / 管理服务)', 'WHT deducted 5% (consultancy / professional / management)', 'NG', 'wht_payable', 5, '2221.13'],
+    ['NG-WHT10-PAY', 'WHT 代扣 10%(股息 / 利息 / 租金 / 特许权)', 'WHT deducted 10% (dividends / interest / rent / royalties)', 'NG', 'wht_payable', 10, '2221.13'],
     ['NG-WHT2.5-PAY', 'WHT 代扣 2.5%(建筑施工)', 'WHT deducted 2.5% (construction)', 'NG', 'wht_payable', 2.5, '2221.13'],
-    ['NG-WHT5-REC', 'WHT 被扣缴 5%', 'WHT credit 5%', 'NG', 'wht_receivable', 5, '1221.03'],
-    ['NG-WHT10-REC', 'WHT 被扣缴 10%', 'WHT credit 10%', 'NG', 'wht_receivable', 10, '1221.03'],
+    ['NG-WHT5-REC', 'WHT 被扣缴 5%(咨询 / 专业 / 管理服务)', 'WHT credit 5% (consultancy / professional / management)', 'NG', 'wht_receivable', 5, '1221.03'],
+    ['NG-WHT10-REC', 'WHT 被扣缴 10%(股息 / 利息 / 租金 / 特许权)', 'WHT credit 10% (dividends / interest / rent / royalties)', 'NG', 'wht_receivable', 10, '1221.03'],
     ['NG-WHT2.5-REC', 'WHT 被扣缴 2.5%(建筑施工)', 'WHT credit 2.5% (construction)', 'NG', 'wht_receivable', 2.5, '1221.03'],
     // 零税率 / 免税码:销售出口、无票采购等行上显式选择,覆盖物料或设置里的默认税码
     ['CN-VAT0-OUT', '增值税销项 0%(出口零税率 / 免税)', 'PRC VAT output 0% (export / exempt)', 'CN', 'vat_output', 0, '2221.02'],
@@ -828,8 +828,23 @@ async function seedFinance() {
     ['NG-VAT0-OUT', '尼日利亚 VAT 0%(零税率 / 免税)', 'Nigeria VAT 0% (zero-rated / exempt)', 'NG', 'vat_output', 0, '2221.10'],
     ['NG-VAT0-IN', '尼日利亚 VAT 进项 0%(非增值税供应商)', 'Nigeria input VAT 0% (non-VAT supplier)', 'NG', 'vat_input', 0, '2221.11'],
   ] as const;
+  // 尼日利亚预提税按 2024 年预提税条例(2025-01-01 起)校正:旧 2.5% 码设失效日但保留(历史单据仍引用);已有库由迁移 20261126200000_country_pack_ng 处理
+  const whtEffective: Record<string, { effectiveFrom?: Date; effectiveTo?: Date }> = {
+    'NG-WHT5-PAY': { effectiveFrom: new Date('2025-01-01') }, 'NG-WHT10-PAY': { effectiveFrom: new Date('2025-01-01') },
+    'NG-WHT5-REC': { effectiveFrom: new Date('2025-01-01') }, 'NG-WHT10-REC': { effectiveFrom: new Date('2025-01-01') },
+    'NG-WHT2.5-PAY': { effectiveTo: new Date('2024-12-31') }, 'NG-WHT2.5-REC': { effectiveTo: new Date('2024-12-31') },
+  };
   for (const [i, [code, nameZh, nameEn, jurisdiction, kind, rate, glAccountCode]] of taxCodes.entries()) {
-    await prisma.taxCode.upsert({ where: { code }, update: {}, create: { code, nameZh, nameEn, jurisdiction, kind, rate, glAccountCode, sort: i } });
+    await prisma.taxCode.upsert({ where: { code }, update: {}, create: { code, nameZh, nameEn, jurisdiction, kind, rate, glAccountCode, sort: i, ...whtEffective[code] } });
+  }
+  const whtNew = [
+    ['NG-WHT2-PAY', 'WHT 代扣 2%(货物 / 其他服务 / 主要建造)', 'WHT deducted 2% (goods / other services / major construction)', 'wht_payable', 2, '2221.13', '2024 年预提税条例'],
+    ['NG-WHT5NR-PAY', 'WHT 代扣 5%(非居民:其他服务 / 主要建造)', 'WHT deducted 5% (non-resident: other services / major construction)', 'wht_payable', 5, '2221.13', '2024 年预提税条例,非居民'],
+    ['NG-WHT10NR-PAY', 'WHT 代扣 10%(非居民:咨询 / 专业)', 'WHT deducted 10% (non-resident: consultancy / professional)', 'wht_payable', 10, '2221.13', '2024 年预提税条例,非居民'],
+    ['NG-WHT2-REC', 'WHT 被扣缴 2%(货物 / 其他服务 / 主要建造)', 'WHT credit 2% (goods / other services / major construction)', 'wht_receivable', 2, '1221.03', '2024 年预提税条例'],
+  ] as const;
+  for (const [i, [code, nameZh, nameEn, kind, rate, glAccountCode, remark]] of whtNew.entries()) {
+    await prisma.taxCode.upsert({ where: { code }, update: {}, create: { code, nameZh, nameEn, jurisdiction: 'NG', kind, rate, glAccountCode, effectiveFrom: new Date('2025-01-01'), sort: 20 + i, remark } });
   }
 
   // 银行存款不强制项目辅助核算(公司级收付款没有项目;有项目的分录仍会带上项目)

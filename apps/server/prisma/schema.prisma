@@ -1386,40 +1386,40 @@ model Account {
 /// 帐套:公司帐套(默认)+ 项目帐套(工程项目独立核算)
 /// 凭证按帐套归属与编号;推送外部财务系统时带帐套号(externalCode)
 model AccountBook {
-  id           String        @id @default(cuid())
-  code         String        @unique // 如 HQ、P-ENG-001
-  nameZh       String
-  nameEn       String
-  type         String // company 公司帐套 / project 项目帐套
-  projectId    String?       @unique // 项目帐套对应的项目
-  isDefault    Boolean       @default(false) // 本公司未独立核算的业务都记到默认帐套(每家公司一个)
+  id               String        @id @default(cuid())
+  code             String        @unique // 如 HQ、P-ENG-001
+  nameZh           String
+  nameEn           String
+  type             String // company 公司帐套 / project 项目帐套
+  projectId        String?       @unique // 项目帐套对应的项目
+  isDefault        Boolean       @default(false) // 本公司未独立核算的业务都记到默认帐套(每家公司一个)
   /// 所属公司(法人);项目帐套随上级公司帐套
-  companyId    String?
-  company      Org?          @relation("BookCompany", fields: [companyId], references: [id])
+  companyId        String?
+  company          Org?          @relation("BookCompany", fields: [companyId], references: [id])
   // 归集:项目帐套挂在公司帐套下,公司总账 = 本帐套 + 全部下级项目帐套(内部往来科目汇总时自动抵消)
-  parentId     String?
-  parent       AccountBook?  @relation("BookTree", fields: [parentId], references: [id])
-  children     AccountBook[] @relation("BookTree")
+  parentId         String?
+  parent           AccountBook?  @relation("BookTree", fields: [parentId], references: [id])
+  children         AccountBook[] @relation("BookTree")
   // 外部财务系统帐套号(金蝶/用友的账套编码等);项目帐套未填时,凭证推送到上级公司帐套并带项目辅助核算
-  externalCode String?
-  startPeriod  String // 启用期间 YYYY-MM
-  closedPeriod String? // 已关账到的期间(含);落在已关账期间的凭证顺延到下一开放期间
+  externalCode     String?
+  startPeriod      String // 启用期间 YYYY-MM
+  closedPeriod     String? // 已关账到的期间(含);落在已关账期间的凭证顺延到下一开放期间
   // ---- 多国核算底座:每个核算主体各自的口径(core/books.ts 解析继承) ----
   /// 记账本位币;空 = 项目帐套随上级,公司帐套取系统折算基准币。已有凭证后不能修改
   baseCurrency     String?
   /// 会计准则:CAS 中国企业会计准则 / IFRS / IFRS_SME / OHADA / LOCAL 其他当地准则
-  gaap             String  @default("CAS")
+  gaap             String        @default("CAS")
   /// 财年起始月 1-12(1 = 自然年);结转未分配利润、本年累计按它算
-  fiscalStartMonth Int     @default(1)
+  fiscalStartMonth Int           @default(1)
   /// 税务辖区(ISO 两位国家码);空 = 取所属公司注册国家
   jurisdiction     String?
   /// 核算主体类型:legal 法人 / branch 分公司 / pe 常设机构 / project 项目
-  entityType       String  @default("legal")
+  entityType       String        @default("legal")
   /// 当地法定科目表代码(对应 AccountMap.chart);空 = 只用集团科目
   localChart       String?
-  isActive     Boolean       @default(true)
-  createdAt    DateTime      @default(now())
-  vouchers     Voucher[]
+  isActive         Boolean       @default(true)
+  createdAt        DateTime      @default(now())
+  vouchers         Voucher[]
 
   @@index([companyId])
 }
@@ -2559,22 +2559,22 @@ model AssetChange {
 
 /// 税码:税种 + 税率 + 对应科目;凭证分录可带税码与计税依据,税务台账据此汇总
 model TaxCode {
-  id            String   @id @default(cuid())
-  code          String   @unique // 如 CN-VAT13-OUT、NG-VAT-OUT、NG-WHT5-PAY
+  id            String    @id @default(cuid())
+  code          String    @unique // 如 CN-VAT13-OUT、NG-VAT-OUT、NG-WHT5-PAY
   nameZh        String
   nameEn        String
   jurisdiction  String // CN 中国 / NG 尼日利亚
   kind          String // vat_output 销项 / vat_input 进项 / wht_payable 代扣代缴 / wht_receivable 被扣缴(可抵税)/ other
-  rate          Decimal  @db.Decimal(6, 3) // 税率 %
+  rate          Decimal   @db.Decimal(6, 3) // 税率 %
   glAccountCode String
   /// 生效区间(含两端,空 = 不限);各国改税率时新建一条税码,旧税码设失效日
   effectiveFrom DateTime? @db.Date
   effectiveTo   DateTime? @db.Date
-  isActive      Boolean  @default(true)
-  sort          Int      @default(0)
+  isActive      Boolean   @default(true)
+  sort          Int       @default(0)
   remark        String?
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
 }
 
 /// 集团科目 → 当地法定科目映射(一套集团科目记账,出当地报表 / 导出当地账时按帐套 localChart 转换)
@@ -5326,7 +5326,7 @@ model DormCheckout {
 /// 财务预警(P2):代码按规则算出的财务异常,落表后可确认 / 关闭 / 重开;条件消失时自动关闭
 model FinanceAlert {
   id        String    @id @default(cuid())
-  /// 规则:voucher_failure / reconcile / cash_gap / budget / plan_overdue / fx_pending
+  /// 规则:voucher_failure / reconcile / cash_gap / budget / plan_overdue / fx_pending / tax_deadline
   rule      String
   /// 规则内唯一键(同一事项同一键)
   key       String
@@ -5349,4 +5349,61 @@ model FinanceAlert {
 
   @@unique([rule, key])
   @@index([status, level])
+}
+
+// ---------------- 国家包(P3) ----------------
+
+/// 国家包参数:税率 / 申报日 / 门槛等,默认值在代码里(modules/finance/country/*.ts),库里按需懒创建;改值回到待确认,确认单独一个动作
+model CountryParam {
+  id          String    @id @default(cuid())
+  country     String
+  key         String
+  value       Json
+  /// pending 待会计师确认 / confirmed 已确认
+  status      String    @default("pending")
+  source      String?
+  note        String?
+  confirmedBy String?
+  confirmedAt DateTime?
+  updatedBy   String?
+  updatedAt   DateTime  @default(now()) @updatedAt
+
+  @@unique([country, key])
+}
+
+/// 公司税务档案:各项「自动判断 + 可手动覆盖」(auto 表示按营业额 / 资产自动判断)
+model CompanyTaxProfile {
+  id                   String   @id @default(cuid())
+  companyId            String   @unique
+  country              String
+  /// auto / yes / no
+  vatRegistered        String   @default("auto")
+  smallCompany         String   @default("auto")
+  professionalServices Boolean  @default(false)
+  /// auto / large / medium / emerging / none
+  einvoiceTier         String   @default("auto")
+  /// auto / yes / no(最低有效税率 15%)
+  minEtr               String   @default("auto")
+  /// 手填营业额 / 固定资产净值(本位币);有值就不用账上自动取的数
+  turnoverOverride     Decimal? @db.Decimal(18, 2)
+  fixedAssetsOverride  Decimal? @db.Decimal(18, 2)
+  note                 String?
+  updatedBy            String?
+  updatedAt            DateTime @default(now()) @updatedAt
+}
+
+/// 税务申报记录:某公司某事项(国家包截止日 code)某期间已申报;只是标记,不阻断任何业务流程
+model TaxFiling {
+  id        String   @id @default(cuid())
+  companyId String
+  item      String
+  /// 月度 2026-10;年度 FY2025
+  period    String
+  filedAt   DateTime @default(now())
+  filedBy   String?
+  reference String?
+  note      String?
+
+  @@unique([companyId, item, period])
+  @@index([companyId])
 }
