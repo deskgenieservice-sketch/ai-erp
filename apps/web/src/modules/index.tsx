@@ -59,6 +59,7 @@ const LedgerPage = lazy(() => import('./finance/LedgerPage'));
 const PeriodClosePage = lazy(() => import('./finance/PeriodClosePage'));
 const StatementsPage = lazy(() => import('./finance/StatementsPage'));
 const FinanceSettingsPage = lazy(() => import('./finance/FinanceSettingsPage'));
+const FinanceAlertsPage = lazy(() => import('./finance/FinanceAlertsPage'));
 const CashForecastPage = lazy(() => import('./finance/CashForecastPage'));
 const BudgetExecutionPage = lazy(() => import('./finance/BudgetExecutionPage'));
 const CashierPage = lazy(() => import('./finance/CashierPage'));
@@ -145,6 +146,7 @@ const expense: FrontModule = {
     { path: '/payroll/settings', element: <PayrollSettingsPage />, titleKey: 'payroll.menuSettings', perm: 'payroll:manage' },
     { path: '/payroll/my', element: <MyPayslipsPage />, titleKey: 'payroll.menuMy' },
     { path: '/finance/cashier', element: <CashierPage />, titleKey: 'menu.cashier', perm: 'finance:cashier' },
+    { path: '/finance/alerts', element: <FinanceAlertsPage />, titleKey: 'falert.menu', perm: 'finance:voucher:view' },
     { path: '/finance/cash-forecast', element: <CashForecastPage />, titleKey: 'fplan.menuForecast', perm: 'finance:fundplan:view' },
     { path: '/finance/budget-execution', element: <BudgetExecutionPage />, titleKey: 'fplan.menuBudget', perm: 'finance:budget:view' },
     { path: '/finance/settings', element: <FinanceSettingsPage />, titleKey: 'menu.financeSettings', perm: 'finance:settings' },

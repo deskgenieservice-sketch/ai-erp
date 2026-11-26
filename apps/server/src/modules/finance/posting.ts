@@ -100,6 +100,8 @@ export interface FinanceSettings {
   fxAutoFetch: boolean;
   /** 自动抓取的汇率较上次波动超过该百分比时存为停用,待财务确认 */
   fxAlertPct: number;
+  /** 财务预警阈值与开关(规则见 alerts.ts) */
+  alerts: AlertSettings;
   /**
    * 预算控制:部门费用预算 / 项目成本预算超支时 stop 拦截提交、warn 提醒但允许提交、none 不控;
    * docTypes = 提交时检查预算的单据类型(按其凭证规则试算出的费用 / 成本分录判断占用)
@@ -108,6 +110,29 @@ export interface FinanceSettings {
   /** 付款条件模板:合同收付款计划一键生成(天数从合同日期起算) */
   paymentTermTemplates: PaymentTermTemplate[];
 }
+
+export interface AlertSettings {
+  /** 凭证生成失败超过该天数升为严重 */
+  voucherFailureDays: number;
+  /** 资金缺口向前看多少周 */
+  cashGapWeeks: number;
+  /** 预算执行率达到该百分比预警(达到 100% 为严重) */
+  budgetWarnPct: number;
+  /** 收付款计划逾期超过该天数预警 */
+  planOverdueDays: number;
+  /** 收付款计划逾期超过该天数升为严重 */
+  planCriticalDays: number;
+  /** 上月账实核对有差异时预警 */
+  reconcile: boolean;
+  /** 自动抓取的汇率待确认时预警 */
+  fxPending: boolean;
+  /** 每日摘要交给 AI 解读(失败回退模板) */
+  digestAi: boolean;
+}
+
+export const DEFAULT_ALERT_SETTINGS: AlertSettings = {
+  voucherFailureDays: 1, cashGapWeeks: 8, budgetWarnPct: 80, planOverdueDays: 0, planCriticalDays: 30, reconcile: true, fxPending: true, digestAi: true,
+};
 
 export type BudgetAction = 'stop' | 'warn' | 'none';
 export interface BudgetSettings { deptAction: BudgetAction; projectAction: BudgetAction; docTypes: string[] }
@@ -134,6 +159,7 @@ export const DEFAULT_FINANCE_SETTINGS: FinanceSettings = {
   reportCurrency: 'USD',
   fxAutoFetch: true,
   fxAlertPct: 5,
+  alerts: DEFAULT_ALERT_SETTINGS,
   budget: DEFAULT_BUDGET_SETTINGS,
   paymentTermTemplates: [
     { code: 'P30-60-10', name: '预付30% / 交付60% / 质保10%', terms: [{ term: '预付款', percent: 30, days: 0 }, { term: '交付款', percent: 60, days: 60 }, { term: '质保金', percent: 10, days: 425 }] },

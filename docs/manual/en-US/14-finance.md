@@ -310,6 +310,18 @@ Not yet supported: units-of-production or accelerated methods, impairment.
 
 **Over-budget control**: when expense claims, travel claims, payment requests, subcontract settlements, material issues, labour timesheets or equipment usage are submitted, the system works out which expense / cost accounts the document will post to. Available = budget − spent (vouchers) − in progress (approving, or approved but not yet posted). If exceeded, Finance Settings decides: block (default), warn (submit with a warning) or ignore. Costs on engineering projects are controlled by the project cost budget, not the department budget. Finance → Budget Execution shows budget, spent, in progress, available and usage per department; approvers also see the document's budget usage.
 
+## Finance alerts
+
+Every hour the system checks for financial exceptions, turns them into alerts that can be handled, and notifies users who hold the Finance Settings permission. When the underlying problem is gone the alert closes by itself. Open it from Finance → Finance Alerts.
+
+What is checked: voucher generation failures (critical once older than the threshold), differences in last month's reconciliation, cash gaps (a currency whose closing balance goes negative within the look-ahead weeks, critical), department budget usage reaching the threshold (critical at 100%), contract payment plan milestones that are overdue and unsettled (critical when overdue for long), and automatically fetched FX rates awaiting confirmation.
+
+The top of the page shows open counts for critical / warning / info and today's digest. The digest is one per day: the system first counts alerts by level and lists critical and warning items, then asks AI for an interpretation of up to 200 characters (AI only interprets the list the system computed). If AI is unavailable the template digest is shown. Use "Regenerate" to rebuild it.
+
+Handling alerts: filter by status, level and rule. "Acknowledge" means you know about it and are following up (the alert goes back to open if it escalates to a higher level). "Close" means handled; you can add a note. A closed alert that reappears is reopened. Alerts linked to a document open it when you click the title. "Scan now" checks immediately without waiting for the hour. Thresholds and switches are in Finance Settings → Alert thresholds; the first-notice days, repeat interval and number of notices are under Reminder Rules ("Finance alerts" and "Finance alert digest").
+
+Note: alerts only check; they never change accounting data. The reconciliation check covers last month and each company's default book only.
+
 ## Cash flow statement
 
 "Finance → Period End & Reports → Financial Statements → Cash Flow Statement" follows the PRC general-enterprise format (direct method) with this period and year-to-date columns; it is exported to Excel and included in the report package together with the balance sheet and income statement.

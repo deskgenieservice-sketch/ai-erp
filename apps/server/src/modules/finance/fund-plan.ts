@@ -92,7 +92,7 @@ export class FundPlanService {
   }
 
   /** 计划行按到期先后冲抵实际收付:已结清 / 部分 / 逾期 / 未到期 */
-  private allocate(lines: { dueDate: Date; amount: Prisma.Decimal }[], actual: number) {
+  allocate(lines: { dueDate: Date; amount: Prisma.Decimal }[], actual: number) {
     let left = actual;
     const t = today();
     return lines.map((l) => {

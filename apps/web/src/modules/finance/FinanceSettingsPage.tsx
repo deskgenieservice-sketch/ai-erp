@@ -21,9 +21,15 @@ interface Settings {
   allowImpairmentReversal?: boolean;
   reportCurrency?: string;
   fxAutoFetch?: boolean; fxAlertPct?: number;
+  alerts?: AlertSettings;
   budget?: { deptAction: BudgetAction; projectAction: BudgetAction; docTypes: string[] };
   paymentTermTemplates?: PayTermTemplate[];
 }
+interface AlertSettings {
+  voucherFailureDays: number; cashGapWeeks: number; budgetWarnPct: number; planOverdueDays: number; planCriticalDays: number;
+  reconcile: boolean; fxPending: boolean; digestAi: boolean;
+}
+const DEFAULT_ALERTS: AlertSettings = { voucherFailureDays: 1, cashGapWeeks: 8, budgetWarnPct: 80, planOverdueDays: 0, planCriticalDays: 30, reconcile: true, fxPending: true, digestAi: true };
 type BudgetAction = 'stop' | 'warn' | 'none';
 interface PayTermTemplate { code: string; name: string; terms: { term: string; percent: number; days: number }[] }
 // 预算控制可检查的单据类型
@@ -188,6 +194,28 @@ export default function FinanceSettingsPage() {
         </Space>
         <div><Typography.Text type="secondary" style={{ fontSize: 12 }}>{t('fin.fxAutoHint')}</Typography.Text></div>
         <div><Typography.Text type="secondary" style={{ fontSize: 12 }}>Rates by <a href="https://www.exchangerate-api.com" target="_blank" rel="noreferrer">Exchange Rate API</a></Typography.Text></div>
+      </div>
+      <div>
+        <div className="mb-2">{t('falert.setTitle')}</div>
+        <Space wrap>
+          {([['voucherFailureDays', 0, 365], ['cashGapWeeks', 1, 26], ['budgetWarnPct', 1, 100], ['planOverdueDays', 0, 365], ['planCriticalDays', 0, 3650]] as const).map(([k, min, max]) => (
+            <Space key={k} size={4}>
+              <span>{t(`falert.${k}`)}</span>
+              <InputNumber min={min} max={max} precision={0} style={{ width: 90 }} value={(settings.alerts ?? DEFAULT_ALERTS)[k]} onChange={(v) => v !== null && patch({ alerts: { ...(settings.alerts ?? DEFAULT_ALERTS), [k]: v } })} />
+            </Space>
+          ))}
+        </Space>
+        <div className="mt-1">
+          <Space wrap>
+            {(['reconcile', 'fxPending', 'digestAi'] as const).map((k) => (
+              <Space key={k} size={4}>
+                <Switch checked={(settings.alerts ?? DEFAULT_ALERTS)[k]} onChange={(v) => patch({ alerts: { ...(settings.alerts ?? DEFAULT_ALERTS), [k]: v } })} />
+                <span>{t(`falert.s_${k}`)}</span>
+              </Space>
+            ))}
+          </Space>
+        </div>
+        <div><Typography.Text type="secondary" style={{ fontSize: 12 }}>{t('falert.setHint')}</Typography.Text></div>
       </div>
       <div>
         <div className="mb-2">{t('fin.docTypes')}</div>

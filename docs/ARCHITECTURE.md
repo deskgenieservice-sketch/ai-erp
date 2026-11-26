@@ -350,3 +350,11 @@ ponytail:单据编号全集团连续、基础资料与财务设置全集团共�
 - **控制方式**:财务设置 `budget.deptAction / projectAction` = stop(用户定的默认,拦截 `budget.exceeded`)/ warn(允许提交,提交接口返回 warnings)/ none;只在 `budget.docTypes` 列出的单据提交时检查。实现为通用「提交前检查」`Registry.addSubmitGuard`,引擎单据与报销单的提交事务里都会跑。接口:`/finance/budget/execution`(执行表)、`/finance/budget/check/:docType/:id`(审批时看占用)。
 - ponytail:部门预算只按单据部门精确匹配(上级部门预算不汇总下级部门的发生额);在途单据每次检查都重新试算(单据量大时改为缓存占用)。
 
+
+## 16. 财务预警(2026-11,P2)
+
+- **模型** `FinanceAlert`(`@@unique([rule,key])`,`@@index([status,level])`):rule / key / level(info warn critical)/ status(open ack closed)/ firstAt lastAt closedAt / handledBy handledAt note / 单据指针 docType docId / data(结构化参数)。规则与扫描都在 `finance/alerts.ts`。
+- **规则**(每条一个 collect 函数,纯代码计算,单条失败只记日志、不影响其他规则,也不会误关该规则已有预警):`voucher_failure`(VoucherFailure,拖过 `voucherFailureDays` 升 critical)、`reconcile`(`ReconcileService.summary` 上月,每个公司默认帐套;生成失败不重复计)、`cash_gap`(`FundPlanService.forecast` 周粒度,按币种第一个期末余额 < 0 的周,critical)、`budget`(`deptExecution` 当前财年当前期间,rate ≥ `budgetWarnPct` warn、≥ 100 critical)、`plan_overdue`(`ContractPaymentPlan` 用 `FundPlanService.allocate` 判已冲抵,逾期 > `planOverdueDays` warn、> `planCriticalDays` critical)、`fx_pending`(source=auto 且停用的汇率)。阈值在财务设置 `alerts` 对象(`posting.ts AlertSettings`,zod 范围校验)。ponytail:reconcile 只扫上月与公司默认帐套;预算财年按自然年;预警文字按中文落表。
+- **扫描** `FinanceAlertService.scan()`:新出现 → open;仍存在 → 刷新 lastAt / level / content / data;ack 的级别升高 → 改回 open;closed 的再次出现 → 重新 open(firstAt 重置、清处理人与备注);本次没出现的 open / ack → closed,备注「条件已消失,自动关闭」。进程内串行;手动扫描时临时取消请求里的公司限定(预警是全公司口径),结束后恢复。
+- **调度复用 `ReminderService`**(不另起定时器):`finance_alert`(collect 里先 scan,再把 status=open 且非 info 的预警通知财务,key = `预警id:级别`,收件人 = `financeAdmins()`——从 `fx-fetch.ts` 抽出的共用函数,取有 `finance:settings` 权限的在职用户)与 `finance_digest`(key = 当天日期)。摘要存 Setting `finance:alerts:digest`({date,text,ai});digestAi 打开时把代码算好的清单交 `LlmService.chat`(提示词限定只解读、不编造数字,60 秒超时),失败回退纯模板。ponytail:摘要在每天第一次提醒扫描时生成,不限定几点。
+- **接口**(`/finance/alerts`,读 `finance:voucher:view`、改 `finance:voucher:manage`,公司过滤同凭证失败清单:本公司 + 无公司):`GET ?status&level&rule`(返回 list + 各级别 open 计数)、`PUT :id/ack|close|reopen`、`POST scan`、`GET|POST digest`;处理动作写审计日志 `finance.alert.*`。前端 `FinanceAlertsPage`(`/finance/alerts`)与财务设置「预警阈值」一节。

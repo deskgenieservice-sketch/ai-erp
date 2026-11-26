@@ -374,6 +374,7 @@ const messages: Dict = {
   'budget.account': { zh: '科目 {code} 不存在、已停用或不是费用 / 成本类科目', en: 'Account {code} does not exist, is inactive, or is not an expense / cost account' },
   'budget.empty': { zh: '预算金额合计不能为 0', en: 'The budget total cannot be zero' },
   'budget.exceeded': { zh: '超出预算,不能提交:{target} 可用预算 = 预算 {budget} − 已发生 {actual} − 在途 {committed},本单 {current},超出 {over}。请调整金额,或先追加预算(新版本预算审批通过后生效)', en: 'Over budget: {target} budget {budget} − spent {actual} − in progress {committed}; this document {current}, over by {over}. Reduce the amount or raise the budget (a new budget version takes effect once approved)' },
+  'finance.alertState': { zh: '预警当前状态不允许此操作', en: 'This alert cannot be changed from its current status' },
   'fundplan.overTotal': { zh: '计划合计 {total} 超过合同金额 {contract}', en: 'Planned total {total} exceeds the contract amount {contract}' },
   'finance.closeReconcile': { zh: '还有 {failures} 张单据凭证生成失败、{missing} 张已批单据没有凭证,请先在「账实核对」处理;确实无法当期处理时可填写理由强制结账', en: '{failures} documents failed to post and {missing} approved documents have no voucher; resolve them in Reconciliation first, or give a reason to force the close' },
   'finance.fxRateMissing': { zh: '币种 {currency} 没有可用汇率,请先在「币种与汇率 / 日期汇率」维护', en: 'No rate available for {currency}; maintain it under currencies / daily rates first' },

@@ -5322,3 +5322,31 @@ model DormCheckout {
 
   @@index([checkinId])
 }
+
+/// 财务预警(P2):代码按规则算出的财务异常,落表后可确认 / 关闭 / 重开;条件消失时自动关闭
+model FinanceAlert {
+  id        String    @id @default(cuid())
+  /// 规则:voucher_failure / reconcile / cash_gap / budget / plan_overdue / fx_pending
+  rule      String
+  /// 规则内唯一键(同一事项同一键)
+  key       String
+  /// info / warn / critical
+  level     String
+  companyId String?
+  title     String
+  content   String?
+  data      Json?
+  docType   String?
+  docId     String?
+  /// open / ack(已确认,仍在跟进)/ closed
+  status    String    @default("open")
+  firstAt   DateTime  @default(now())
+  lastAt    DateTime  @default(now())
+  closedAt  DateTime?
+  handledBy String?
+  handledAt DateTime?
+  note      String?
+
+  @@unique([rule, key])
+  @@index([status, level])
+}

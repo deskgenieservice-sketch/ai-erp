@@ -259,6 +259,7 @@ export const NAV: SpaceDef[] = [
         page('/finance/budget-execution', 'fplan.menuBudget', 'finance:budget:view'),
       ]),
       board('fin-gl', 'nav.finGl', <CalculatorOutlined />, [
+        page('/finance/alerts', 'falert.menu', VOUCHER),
         page('/finance/vouchers', 'menu.vouchers', VOUCHER),
         page('/finance/trial-balance', 'menu.trialBalance', VOUCHER),
         page('/finance/ledger', 'menu.ledger', VOUCHER),

@@ -124,6 +124,15 @@ export async function activateCurrency(db: Prisma.TransactionClient | PrismaClie
 const STATE_KEY = 'fx-fetch:state';
 interface FetchState { okDate?: string; failNotifiedDate?: string }
 
+/** 有 finance:settings 权限的在职用户(角色权限含通配符,逐角色用 matchPerm 判断);汇率待确认通知与财务预警共用 */
+export async function financeAdmins(prisma: PrismaClient | PrismaService): Promise<string[]> {
+  const roles = await prisma.role.findMany({ select: { id: true, permissions: true } });
+  const ids = roles.filter((r) => r.permissions.some((p) => matchPerm(p, 'finance:settings'))).map((r) => r.id);
+  if (!ids.length) return [];
+  const rows = await prisma.userRole.findMany({ where: { roleId: { in: ids }, user: { isActive: true } }, select: { userId: true } });
+  return [...new Set(rows.map((r) => r.userId))];
+}
+
 @Injectable()
 export class FxFetchService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger('FxFetch');
@@ -205,13 +214,9 @@ export class FxFetchService implements OnModuleInit, OnModuleDestroy {
     void this.run(true).catch((e) => this.logger.warn(`${reason}: 汇率抓取失败: ${e instanceof Error ? e.message : e}`));
   }
 
-  /** 有 finance:settings 权限的在职用户(角色权限含通配符,逐角色用 matchPerm 判断) */
-  async financeAdmins(): Promise<string[]> {
-    const roles = await this.prisma.role.findMany({ select: { id: true, permissions: true } });
-    const ids = roles.filter((r) => r.permissions.some((p) => matchPerm(p, 'finance:settings'))).map((r) => r.id);
-    if (!ids.length) return [];
-    const rows = await this.prisma.userRole.findMany({ where: { roleId: { in: ids }, user: { isActive: true } }, select: { userId: true } });
-    return [...new Set(rows.map((r) => r.userId))];
+  /** 有 finance:settings 权限的在职用户 */
+  financeAdmins(): Promise<string[]> {
+    return financeAdmins(this.prisma);
   }
 
   private async notifyFinance(title: string, content: string) {

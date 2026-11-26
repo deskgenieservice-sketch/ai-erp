@@ -20,7 +20,7 @@ import { INVOICE_DEFS } from './invoice.defs';
 import { CONNECTOR_SECRETS } from './connectors';
 import { revaluationRows } from './fx-revaluation';
 import { activateCurrency, FxFetchService } from './fx-fetch';
-import { DEFAULT_ACCOUNT_KEYS, FinanceSettings, MANUAL_RULES, POSTING_RULES } from './posting';
+import { DEFAULT_ACCOUNT_KEYS, DEFAULT_ALERT_SETTINGS, FinanceSettings, MANUAL_RULES, POSTING_RULES } from './posting';
 import { ArapController } from './arap.controller';
 import { AssetController, AssetService } from './asset.service';
 import { TaxController, TaxService } from './tax.service';
@@ -31,6 +31,8 @@ import { GlController } from './gl.controller';
 import { GlService } from './gl.service';
 import { ReconcileService } from './reconcile.service';
 import { FundPlanController, FundPlanService } from './fund-plan';
+import { FinanceAlertController, FinanceAlertService } from './alerts';
+import { ReminderService } from '../collab/reminders';
 import { budgetGuard, deptBudget } from './budget';
 import { StatementsService } from './statements.service';
 import { VoucherService } from './voucher.service';
@@ -53,6 +55,16 @@ const settingsSchema = z.object({
   reportCurrency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/).default('USD'),
   fxAutoFetch: z.boolean().default(true),
   fxAlertPct: z.number().min(0.1).max(100).default(5),
+  alerts: z.object({
+    voucherFailureDays: z.number().int().min(0).max(365),
+    cashGapWeeks: z.number().int().min(1).max(26),
+    budgetWarnPct: z.number().min(1).max(100),
+    planOverdueDays: z.number().int().min(0).max(365),
+    planCriticalDays: z.number().int().min(0).max(3650),
+    reconcile: z.boolean(),
+    fxPending: z.boolean(),
+    digestAi: z.boolean(),
+  }).default(DEFAULT_ALERT_SETTINGS),
   budget: z.object({
     deptAction: z.enum(['stop', 'warn', 'none']),
     projectAction: z.enum(['stop', 'warn', 'none']),
@@ -497,7 +509,7 @@ class FinanceController {
   }
 }
 
-@Module({ controllers: [FinanceController, GlController, CashierController, ArapController, AssetController, TaxController, FundPlanController], providers: [VoucherService, FxFetchService, ReconcileService, FundPlanService, GlService, StatementsService, CashierService, ArapService, AssetService, TaxService], exports: [VoucherService, FxFetchService] })
+@Module({ controllers: [FinanceController, GlController, CashierController, ArapController, AssetController, TaxController, FundPlanController, FinanceAlertController], providers: [VoucherService, FxFetchService, ReconcileService, FundPlanService, FinanceAlertService, GlService, StatementsService, CashierService, ArapService, AssetService, TaxService], exports: [VoucherService, FxFetchService] })
 export class FinanceModule implements OnModuleInit {
   private readonly logger = new Logger('Finance');
 
@@ -506,9 +518,13 @@ export class FinanceModule implements OnModuleInit {
     private readonly registry: Registry,
     private readonly events: DomainEvents,
     private readonly vouchers: VoucherService,
+    private readonly reminders: ReminderService,
+    private readonly alerts: FinanceAlertService,
   ) {}
 
   onModuleInit() {
+    // 财务预警:每小时扫描并通知财务 + 每日摘要(调度复用提醒服务)
+    this.alerts.registerReminders(this.reminders);
     [...FINANCE_DEFS, ...INVOICE_DEFS, assetChange, deptBudget].forEach((d) => this.engine.register(d));
     // 预算控制:报销 / 差旅 / 付款申请 / 对下结算……提交时按凭证规则试算占用,超支按财务设置拦截或提醒
     this.registry.addSubmitGuard(budgetGuard(this.registry, () => this.vouchers.settings()));
@@ -561,6 +577,7 @@ export class FinanceModule implements OnModuleInit {
         { code: 'tax-ledger', category: 'finance', nameZh: '税务台账', nameEn: 'Tax Ledger', icon: 'FileProtectOutlined', color: '#cf1322', route: '/finance/tax', status: 'ready', perm: 'finance:voucher:view', sort: 8 },
         { code: 'cash-forecast', category: 'finance', nameZh: '资金预测', nameEn: 'Cash Forecast', icon: 'LineChartOutlined', color: '#13c2c2', route: '/finance/cash-forecast', status: 'ready', perm: 'finance:fundplan:view', sort: 8 },
         { code: 'budget-execution', category: 'finance', nameZh: '预算执行', nameEn: 'Budget Execution', icon: 'DashboardOutlined', color: '#722ed1', route: '/finance/budget-execution', status: 'ready', perm: 'finance:budget:view', sort: 8 },
+        { code: 'finance-alerts', category: 'finance', nameZh: '财务预警', nameEn: 'Finance Alerts', icon: 'AlertOutlined', color: '#cf1322', route: '/finance/alerts', status: 'ready', perm: 'finance:voucher:view', sort: 8 },
         { code: 'arap', category: 'finance', nameZh: '往来核销与账龄', nameEn: 'AR/AP Aging', icon: 'ReconciliationOutlined', color: '#fa8c16', route: '/finance/arap', status: 'ready', perm: 'finance:voucher:view', sort: 8 },
         { code: 'cashier', category: 'finance', nameZh: '出纳管理', nameEn: 'Cashier', icon: 'WalletOutlined', color: '#13c2c2', route: '/finance/cashier', status: 'ready', perm: 'finance:cashier', sort: 8 },
         { code: 'finance-settings', category: 'finance', nameZh: '财务设置与对接', nameEn: 'Finance Settings', icon: 'ApiOutlined', color: '#722ed1', route: '/finance/settings', status: 'ready', perm: 'finance:settings', sort: 9 },
