@@ -9,7 +9,7 @@ import { Controller, forwardRef, Get, Global, Inject, Injectable, Logger, Module
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, hasPerm, RequirePerm } from '../../common/auth';
-import { ZodPipe } from '../../common/http';
+import { BizException, ZodPipe } from '../../common/http';
 import { PrismaService } from '../../common/prisma';
 import { AuditService } from '../../core/core.module';
 import { DataScopeService } from '../../core/datascope';
@@ -62,10 +62,11 @@ export class SearchService {
     return count;
   }
 
-  /** 单据检索,已套数据权限 */
-  async searchDocs(user: AuthUser, q: string, limit: number, docType?: string) {
-    const kw = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-    // 先按数据权限算出可见条件,再与关键字组合
+  /**
+   * 单据可见性条件(检索与「解析单据链接」共用,口径唯一):按数据权限算出每种单据的可见条件。
+   * 返回的 Sql 片段针对 "SearchIndex" s,用 OR 连接;空数组 = 没有任何可见单据类型
+   */
+  async visibleConds(user: AuthUser, docType?: string): Promise<Prisma.Sql[]> {
     const conds: Prisma.Sql[] = [];
     for (const dt of this.registry.listDocTypes()) {
       if (docType && dt.code !== docType) continue;
@@ -90,6 +91,13 @@ export class SearchService {
           OR EXISTS (SELECT 1 FROM "DocAccess" a WHERE a."docType" = s."docType" AND a."docId" = s."docId" AND a."userId" = ${user.id})))`);
       }
     }
+    return conds;
+  }
+
+  /** 单据检索,已套数据权限 */
+  async searchDocs(user: AuthUser, q: string, limit: number, docType?: string) {
+    const kw = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    const conds = await this.visibleConds(user, docType);
     if (!conds.length) return [];
     const rows = await this.prisma.$queryRaw<{ docType: string; docId: string; docNo: string | null; title: string; content: string; amount: Prisma.Decimal | null; currency: string | null; status: string | null; docDate: Date | null; updatedAt: Date }[]>`
       SELECT s."docType", s."docId", s."docNo", s."title", left(s."content", 200) AS content, s."amount", s."currency", s."status", s."docDate", s."updatedAt"
@@ -103,6 +111,19 @@ export class SearchService {
       return { ...r, typeNameZh: def?.nameZh, typeNameEn: def?.nameEn, route: def?.route(r.docId) };
     });
   }
+
+  /** 解析单据链接:仅当该单据对当前用户可见(与检索同一口径)才返回路由,否则 null(不区分不存在与无权) */
+  async resolveDoc(user: AuthUser, docType: string, docId: string) {
+    const def = this.registry.docType(docType);
+    if (!def) return null;
+    const conds = await this.visibleConds(user, docType);
+    if (!conds.length) return null;
+    const rows = await this.prisma.$queryRaw<{ docNo: string | null; title: string }[]>`
+      SELECT s."docNo", s."title" FROM "SearchIndex" s
+      WHERE s."docType" = ${docType} AND s."docId" = ${docId} AND (${Prisma.join(conds, ' OR ')})
+      LIMIT 1`;
+    return rows[0] ? { route: def.route(docId), docNo: rows[0].docNo, title: rows[0].title } : null;
+  }
 }
 
 const searchQuery = z.object({
@@ -110,6 +131,11 @@ const searchQuery = z.object({
   scope: z.enum(['all', 'docs', 'apps', 'kb']).default('all'),
   docType: z.string().max(64).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(10),
+});
+
+const resolveDocQuery = z.object({
+  docType: z.string().regex(/^[\w.:-]{1,64}$/),
+  docId: z.string().min(1).max(64),
 });
 
 @Controller('search')
@@ -128,6 +154,14 @@ class SearchController {
     if (!u.companyId) return null;
     const org = await this.prisma.org.findUnique({ where: { id: u.companyId }, select: { industries: true } });
     return org?.industries.length ? org.industries : null;
+  }
+
+  /** AI 助手回答里的单据链接校验:可见返回 {route, docNo, title},不可见或不存在一律 404 */
+  @Get('resolve-doc')
+  async resolveDoc(@CurrentUser() u: AuthUser, @Query(new ZodPipe(resolveDocQuery)) q: z.infer<typeof resolveDocQuery>) {
+    const r = await this.search.resolveDoc(u, q.docType, q.docId);
+    if (!r) throw new BizException('common.notFound', 404);
+    return r;
   }
 
   @Get()

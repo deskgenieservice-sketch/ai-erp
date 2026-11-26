@@ -28,11 +28,24 @@ import { AiAssistController } from './ai-assist';
 import { AiFillService } from './ai-fill';
 import { bizToday } from '../../core/biz-date';
 
+const CAND_KEY = /^[\w.:-]{1,64}$/;
 const chatSchema = z.object({
   messages: z.array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().max(8000) })).min(1).max(40),
   page: z.string().max(200).optional(),
   /** 当前页面内容摘要(单据名称、状态、已填字段、待补字段),让回答对应用户正在看的页面 */
   context: z.string().max(6000).optional(),
+  /** 前端随提问带来的站内链接候选(功能入口 / 单据):模型只能用这些生成链接标记,前端显示时还会再校验 */
+  navCandidates: z.array(z.object({
+    key: z.string().regex(CAND_KEY),
+    label: z.string().transform((s) => s.slice(0, 80)),
+    crumb: z.string().optional().transform((s) => s?.slice(0, 80)),
+  })).max(10).optional(),
+  docCandidates: z.array(z.object({
+    docType: z.string().regex(CAND_KEY),
+    docId: z.string().min(1).max(64),
+    docNo: z.string().nullish().transform((s) => s?.slice(0, 80)),
+    title: z.string().transform((s) => s.slice(0, 80)),
+  })).max(10).optional(),
 });
 const parseSchema = z.object({ text: z.string().trim().min(1).max(4000) });
 const reviewSchema = z.object({ docType: z.string().max(64), docId: z.string().max(64) });
@@ -168,8 +181,24 @@ class AiController {
       ...(useful.length
         ? ['以下是从知识库检索到的资料,优先依据资料回答,并在引用处标注 [编号]:', ...useful.map((s) => `[${s.n}] ${s.heading}\n${s.snippet}`)]
         : []),
+      ...this.linkPrompt(dto),
     ].join('\n');
     return { system, useful };
+  }
+
+  /** 站内链接候选段:候选为空整段省略。标记由前端在显示时再校验,模型不能自编网址 */
+  private linkPrompt(dto: z.infer<typeof chatSchema>): string[] {
+    const navs = dto.navCandidates ?? [];
+    const docs = dto.docCandidates ?? [];
+    if (!navs.length && !docs.length) return [];
+    // 候选文本来自前端,换行压成空格,避免伪造提示行
+    const one = (s?: string | null) => (s ?? '').replace(/\s+/g, ' ').trim();
+    return [
+      '以下是可供用户点击跳转的站内链接候选。需要指引用户去某个功能/设置页或某张单据时,在回答里原样输出对应标记(标记会被系统渲染为可点击链接);'
+        + '只能使用下面列表里的标记,严禁输出任何网址或页面路径;没有合适的候选就用文字描述位置,不要编造标记。',
+      ...navs.map((n) => `[[nav:${n.key}]] ${one(n.label)}${n.crumb ? `(${one(n.crumb)})` : ''}`),
+      ...docs.map((d) => `[[doc:${d.docType}:${d.docId}]] ${[one(d.docNo), one(d.title)].filter(Boolean).join(' ')}`),
+    ];
   }
 
   /** 报销智能填单:一段口语/行程/发票文字 → 费用明细行 */

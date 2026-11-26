@@ -3,7 +3,7 @@
 //   已显示的字位置不变,React 不会重建它们;只有新到的字挂载时播放「由浅到深」的显现动画(样式见 index.css)。
 //   输出结束后去掉 streaming,恢复为普通 Markdown(不留多余标签)
 import { memo } from 'react';
-import ReactMarkdown from 'react-markdown';
+import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
 // 最小的 hast 结构(不为此引入类型依赖)
@@ -34,10 +34,19 @@ function splitTokens(nodes: HNode[]): HNode[] {
 }
 const rehypeTokens = () => (tree: { children: HNode[] }) => { tree.children = splitTokens(tree.children); };
 
-export const Markdown = memo(function Markdown({ children, streaming }: { children: string; streaming?: boolean }) {
+/** urlTransform / components 为可选扩展(AI 助手的受控站内链接用);不传时行为与以前完全一致 */
+interface MarkdownProps {
+  children: string;
+  streaming?: boolean;
+  urlTransform?: (url: string) => string | null | undefined;
+  components?: Components;
+}
+
+export const Markdown = memo(function Markdown({ children, streaming, urlTransform, components }: MarkdownProps) {
   return (
     <div className={`erp-markdown${streaming ? ' erp-streaming' : ''}`}>
-      <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={streaming ? [rehypeTokens] : []}>{children}</ReactMarkdown>
+      <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={streaming ? [rehypeTokens] : []}
+        {...(urlTransform ? { urlTransform } : {})} {...(components ? { components } : {})}>{children}</ReactMarkdown>
     </div>
   );
 });

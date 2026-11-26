@@ -2,15 +2,19 @@
 // 跟随当前页面:顶部显示正在看的单据;单据在编辑时可上传照片 / 扫描件 / 文档或粘贴文字,由 AI 识别后填入当前表单,
 // 填完提醒还缺的必填项(表单上标红,人工补充);对话时把当前单据内容一并告诉 AI,回答对应这张单据。
 // 问答走流式(/ai/chat/stream):边生成边显示,新字由浅到深显现;生成中发送键变「停止」,点了立即断开、模型随之停止。
-import { CheckOutlined, ClearOutlined, CopyOutlined, FileSearchOutlined, RightOutlined, RobotOutlined, SendOutlined, UploadOutlined } from '@ant-design/icons';
+import { CheckOutlined, ClearOutlined, CopyOutlined, FileSearchOutlined, LinkOutlined, RightOutlined, RobotOutlined, SendOutlined, UploadOutlined } from '@ant-design/icons';
 import { Alert, Button, Card, Drawer, Input, Space, Tooltip, Typography, Upload } from 'antd';
-import { memo, useEffect, useRef, useState } from 'react';
+import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import type { Components } from 'react-markdown';
 import { useTranslation } from 'react-i18next';
 import { useMobile } from '../utils/useMobile';
 import { useLocation, useNavigate } from 'react-router';
 import { api, ApiError, apiStream } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { Markdown } from '../components/Markdown';
+import { findNavById, navId, parseHref, resolveRelative, safeUrl, transformMarkers } from './aiLinks';
+import { searchNav, useNavIndex } from './navIndex';
+import type { NavEntry } from './navIndex';
 import { usePageCtx } from './pageContext';
 import type { FillReport } from './pageContext';
 
@@ -39,8 +43,15 @@ const QUESTION = /[?？]|怎么|如何|为什么|为啥|是否|能不能|可不�
 const HAS_DATA = /\d{1,2}\s*[月号日]|\d{4}[-/.]\d{1,2}|\d+(\.\d+)?\s*(元|万|块|天|小时|人民币|美元|奈拉|CNY|USD|NGN|RMB)/i;
 export const wantsFill = (text: string) => FILL_WORDS.test(text) || (!QUESTION.test(text) && HAS_DATA.test(text));
 
+/** 回答里的站内链接:候选来自导航索引与单据检索,点击后跳转;窄屏助手占满全宽,跳转后需收起 */
+interface LinkCtx { index: NavEntry[]; en: boolean; go: (path: string) => void }
+const LinkContext = createContext<LinkCtx>({ index: [], en: false, go: () => {} });
+/** 同一条消息内按 docType:docId 缓存单据解析结果(null = 无权或不存在) */
+type DocInfo = { route: string; docNo: string | null; title: string } | null;
+const DocCacheContext = createContext<Map<string, Promise<DocInfo>> | null>(null);
+
 export function AiAssistant() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const loc = useLocation();
   const [open, setOpen] = useState(false);
   const [msgs, setMsgs] = useState<Msg[]>([]);
@@ -54,6 +65,8 @@ export function AiAssistant() {
   const ctx = usePageCtx();
   const navigate = useNavigate();
   const { me } = useAuth();
+  const navIndex = useNavIndex();
+  const en = i18n.language === 'en-US';
   const [files, setFiles] = useState<File[]>([]);
   const [note, setNote] = useState('');
   const lastFillAt = useRef(0);
@@ -193,9 +206,16 @@ export function AiAssistant() {
       });
     };
     try {
+      // 站内链接候选:本地功能索引(已按权限 / 行业过滤)+ 服务端单据检索(已按数据权限 / 公司过滤);模型只能从中挑
+      // ponytail: 用整句提问做单据关键字检索,长句多半搜不到(只是少了单据候选);要更准可先抽关键词
+      const navCandidates = searchNav(navIndex, text, 8).map((e) => ({ key: navId(e.key), label: en ? e.labelEn : e.labelZh, crumb: en ? e.crumbEn : e.crumbZh }));
+      const docCandidates = await api<{ docs: { docType: string; docId: string; docNo: string | null; title: string }[] }>('/search', { query: { q: text.slice(0, 100), scope: 'docs', limit: 5 } })
+        .then((r) => r.docs.map(({ docType, docId, docNo, title }) => ({ docType, docId, docNo, title })))
+        .catch(() => []);
+      if (run !== runRef.current) return;
       // 只带最近 20 条有内容的消息,控制上下文长度
       const history = next.filter((m) => m.content.trim()).slice(-20).map(({ role, content }) => ({ role, content }));
-      await apiStream('/ai/chat/stream', { messages: history, page: loc.pathname, context: ctx?.summary?.() }, (e) => {
+      await apiStream('/ai/chat/stream', { messages: history, page: loc.pathname, context: ctx?.summary?.(), navCandidates, docCandidates }, (e) => {
         if (typeof e.delta === 'string') acc += e.delta;
         else if (typeof e.error === 'string') acc += `${acc ? '\n\n' : ''}⚠️ ${e.error}`;
         if (!frame) frame = requestAnimationFrame(flush);
@@ -215,8 +235,15 @@ export function AiAssistant() {
     }
   };
 
+  // 点站内链接跳转:抽屉本身无遮罩不挡内容区,宽屏保持打开;窄屏抽屉占满全宽会挡住页面,跳转后收起
+  const go = useCallback((path: string) => {
+    navigate(path);
+    if (!wide) setOpen(false);
+  }, [navigate, wide]);
+  const linkCtx = useMemo(() => ({ index: navIndex, en, go }), [navIndex, en, go]);
+
   return (
-    <>
+    <LinkContext.Provider value={linkCtx}>
       <Drawer
         title={<span><RobotOutlined style={{ color: 'var(--erp-primary)' }} /> {t('ai.assistant')}</span>}
         open={open}
@@ -294,7 +321,7 @@ export function AiAssistant() {
           </button>
         </Tooltip>
       )}
-    </>
+    </LinkContext.Provider>
   );
 }
 
@@ -327,6 +354,7 @@ const Bubble = memo(function Bubble({ role, content, streaming, stopped, noActio
       </div>
     );
   }
+  const docCache = useRef(new Map<string, Promise<DocInfo>>());
   if (streaming && !content) return <Thinking />;
   const copy = () => {
     void navigator.clipboard?.writeText(content).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 1500); }).catch(() => {});
@@ -334,7 +362,13 @@ const Bubble = memo(function Bubble({ role, content, streaming, stopped, noActio
   return (
     <div className="flex mb-3 justify-start erp-ai-in">
       <div className="erp-ai-bubble">
-        {content && <Markdown streaming={streaming}>{streaming || stopped ? balanceMd(content) : content}</Markdown>}
+        {content && (
+          <DocCacheContext.Provider value={docCache.current}>
+            <Markdown streaming={streaming} urlTransform={safeUrl} components={MD_COMPONENTS}>
+              {transformMarkers(streaming || stopped ? balanceMd(content) : content, !!streaming)}
+            </Markdown>
+          </DocCacheContext.Provider>
+        )}
         {!noActions && (stopped || (!streaming && content)) && (
           <div className="erp-ai-meta">
             {stopped && <span className="erp-ai-stopped">{t('ai.stopped')}</span>}
@@ -349,3 +383,55 @@ const Bubble = memo(function Bubble({ role, content, streaming, stopped, noActio
     </div>
   );
 });
+
+/** 站内链接外观:小图标 + 名称 */
+function InnerLink({ path, label, onGo }: { path: string; label: React.ReactNode; onGo: (path: string) => void }) {
+  return (
+    <a href={path} className="erp-ai-link" onClick={(e) => {
+      // 带修饰键 / 中键保留浏览器默认(新标签打开),普通点击走单页跳转
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      onGo(path);
+    }}>
+      <LinkOutlined style={{ fontSize: 12, marginRight: 2 }} />{label}
+    </a>
+  );
+}
+
+/** 单据链接:向服务端校验(与检索同一权限口径);无权 / 不存在只显示文字 */
+function DocLink({ docType, docId, children }: { docType: string; docId: string; children: React.ReactNode }) {
+  const { go } = useContext(LinkContext);
+  const cache = useContext(DocCacheContext);
+  const [info, setInfo] = useState<DocInfo | undefined>(undefined);
+  useEffect(() => {
+    let alive = true;
+    const k = `${docType}:${docId}`;
+    let p = cache?.get(k);
+    if (!p) {
+      p = api<NonNullable<DocInfo>>('/search/resolve-doc', { query: { docType, docId } }).catch(() => null);
+      cache?.set(k, p);
+    }
+    void p.then((r) => { if (alive) setInfo(r); });
+    return () => { alive = false; };
+  }, [docType, docId, cache]);
+  if (!info) return <>{children}</>;
+  return <InnerLink path={info.route} label={[info.docNo, info.title].filter(Boolean).join(' ')} onGo={go} />;
+}
+
+/** AI 回答里的 <a>:只有通过校验的才成为链接,其余只显示文字 */
+function AiAnchor({ href, children }: { href?: string; children?: React.ReactNode }) {
+  const { index, en, go } = useContext(LinkContext);
+  const p = parseHref(href);
+  if (p.kind === 'nav') {
+    const e = findNavById(index, p.key);
+    return e ? <InnerLink path={e.path} label={en ? e.labelEn : e.labelZh} onGo={go} /> : <>{children}</>;
+  }
+  if (p.kind === 'rel') {
+    const e = resolveRelative(index, p.path);
+    return e ? <InnerLink path={e.path} label={children || (en ? e.labelEn : e.labelZh)} onGo={go} /> : <>{children}</>;
+  }
+  if (p.kind === 'doc') return <DocLink docType={p.docType} docId={p.docId}>{children}</DocLink>;
+  if (p.kind === 'ext') return <a href={p.href} target="_blank" rel="noopener noreferrer">{children}</a>;
+  return <>{children}</>;
+}
+const MD_COMPONENTS: Components = { a: ({ href, children }) => <AiAnchor href={href}>{children}</AiAnchor> };

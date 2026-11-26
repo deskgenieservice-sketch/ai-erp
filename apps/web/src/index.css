@@ -287,6 +287,8 @@ html.erp-nav-open .erp-ai-dock { opacity: 0; pointer-events: none; }
 .erp-ai-meta { display: flex; align-items: center; gap: 10px; margin-top: 8px; padding-top: 6px; border-top: 1px dashed #edf0f4; font-size: 12px; }
 .erp-ai-stopped { color: #d46b08; }
 .erp-ai-copy { margin-left: auto; padding: 0; border: 0; background: none; color: #8a8f99; font-size: 12px; cursor: pointer; }
+.erp-ai-link { color: var(--erp-primary); cursor: pointer; }
+.erp-ai-link:hover { text-decoration: underline; }
 .erp-ai-copy:hover { color: var(--erp-primary); }
 .erp-ai-copy:focus-visible { outline: 2px solid var(--erp-primary); outline-offset: 2px; border-radius: 3px; }
 
