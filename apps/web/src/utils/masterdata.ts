@@ -128,6 +128,7 @@ function refLabelRaw(md: Masterdata | undefined, ref: string | undefined, id: un
     case 'vehicle': { const v = find(md.vehicles); return v ? vehicleLabel(v) : key; }
     case 'roomType': return named(find(md.roomTypes));
     case 'dormRoom': { const r = find(md.dormRooms); return r ? `${r.building} ${r.roomNo}` : key; }
+    case 'budgetAccount':
     case 'expenseAccount': { const a = md.expenseAccounts.find((x) => x.code === key); return a ? `${a.code} ${pickName(a)}` : key; }
     case 'taxCode': { const c = md.taxCodes.find((x) => x.code === key); return c ? `${c.code} ${pickName(c)}` : key; }
     case 'bankAccount': { const b = find(md.bankAccounts); return b ? `${named(b)} · ${b.currency}` : key; }

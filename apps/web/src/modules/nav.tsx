@@ -255,6 +255,8 @@ export const NAV: SpaceDef[] = [
         doc('receipt', 'trade:receipt'),
         doc('payment', 'trade:payment'),
         page('/finance/cashier', 'menu.cashier', 'finance:cashier'),
+        page('/finance/cash-forecast', 'fplan.menuForecast', 'finance:fundplan:view'),
+        page('/finance/budget-execution', 'fplan.menuBudget', 'finance:budget:view'),
       ]),
       board('fin-gl', 'nav.finGl', <CalculatorOutlined />, [
         page('/finance/vouchers', 'menu.vouchers', VOUCHER),

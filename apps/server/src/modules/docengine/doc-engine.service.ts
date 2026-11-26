@@ -659,6 +659,7 @@ export class DocEngineService {
   async submit(def: DocDef, user: AuthUser, id: string, ccUserIds: string[]) {
     this.assertPerm(user, def, 'create');
     await this.assertIndustry(def);
+    let warnings: string[] = [];
     await this.prisma.$transaction(async (tx) => {
       // 锁单据行:双击 / 网关重试同时提交两次时,第二次会看到「审批中」而被拒绝,不会生成两个流程
       await lockRow(tx, def.model, id);
@@ -680,6 +681,8 @@ export class DocEngineService {
         const lacking = required.filter((a) => !have.has(a.key));
         if (lacking.length) throw new BizException('doc.attachmentRequired', 400, { names: lacking.map((a) => a.labelZh).join('、') });
       }
+      // 跨模块提交前检查(如预算控制):拦截直接抛错,提醒随提交结果返回
+      warnings = await this.registry.runSubmitGuards(tx, def.code, id);
       // 流程金额条件统一按折算基准币比较(单据 baseAmount 是所属公司本位币,不同本位币的公司共用一套审批阈值)
       const pivot = await pivotCurrency(tx);
       const docCur = await deptCurrency(tx, String(doc.deptId));
@@ -695,8 +698,8 @@ export class DocEngineService {
     }, { timeout: 120_000 }).then((inst) => {
       if (inst.approvedAt) this.events.emit('workflow.finished', { instanceId: inst.id, docType: def.code, docId: id, result: 'approved' });
     });
-    await this.afterChange(def, user, id, `${def.code}.submit`, { ccUserIds });
-    return true;
+    await this.afterChange(def, user, id, `${def.code}.submit`, { ccUserIds, ...(warnings.length ? { warnings } : {}) });
+    return warnings.length ? { ok: true, warnings } : true;
   }
 
   async withdraw(def: DocDef, user: AuthUser, id: string) {

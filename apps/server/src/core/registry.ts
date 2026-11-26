@@ -119,10 +119,28 @@ export interface DocTypeDef {
   conditionFields?: { key: string; nameZh: string; nameEn: string }[];
 }
 
+/**
+ * 提交前检查(在提交事务里、流程启动前执行):抛 BizException 拦截提交;返回提醒文字则允许提交并把提醒带回前端。
+ * 用于跨模块的通用控制(如财务的预算控制),各单据模块不用知道有哪些检查。
+ */
+export type SubmitGuard = (db: Db, docType: string, docId: string) => Promise<string[] | void>;
+
 @Injectable()
 export class Registry {
   private readonly modules = new Map<string, ModuleManifest>();
   private readonly docTypes = new Map<string, DocTypeDef>();
+  private readonly submitGuards: SubmitGuard[] = [];
+
+  addSubmitGuard(g: SubmitGuard) {
+    this.submitGuards.push(g);
+  }
+
+  /** 依次执行提交前检查,汇总提醒 */
+  async runSubmitGuards(db: Db, docType: string, docId: string): Promise<string[]> {
+    const out: string[] = [];
+    for (const g of this.submitGuards) out.push(...((await g(db, docType, docId)) ?? []));
+    return out;
+  }
 
   registerModule(m: ModuleManifest) {
     this.modules.set(m.code, m);

@@ -41,7 +41,11 @@ export class VoucherService {
   async settings(): Promise<FinanceSettings> {
     const row = await this.prisma.setting.findUnique({ where: { key: 'finance' } });
     const saved = (row?.value ?? {}) as Partial<FinanceSettings>;
-    const merged = { ...DEFAULT_FINANCE_SETTINGS, ...saved, accounts: { ...DEFAULT_FINANCE_SETTINGS.accounts, ...(saved.accounts ?? {}) } };
+    const merged = {
+      ...DEFAULT_FINANCE_SETTINGS, ...saved,
+      accounts: { ...DEFAULT_FINANCE_SETTINGS.accounts, ...(saved.accounts ?? {}) },
+      budget: { ...DEFAULT_FINANCE_SETTINGS.budget, ...(saved.budget ?? {}) },
+    };
     // 保存设置之后新增的凭证规则默认启用(早期保存的设置没有 knownDocTypes,视为当时只有最初 9 类)
     if (saved.enabledDocTypes) {
       const known = new Set(saved.knownDocTypes ?? LEGACY_DOC_TYPES);
@@ -63,7 +67,12 @@ export class VoucherService {
   }
 
   async saveSettings(input: FinanceSettings, userId: string) {
-    const s = { ...input, knownDocTypes: Object.keys(POSTING_RULES).filter((k) => !MANUAL_RULES.has(k)) };
+    // 预算控制、付款条件模板没传时保留原值(旧版设置页不带这两项)
+    const cur = await this.settings();
+    const s = {
+      ...input, budget: input.budget ?? cur.budget, paymentTermTemplates: input.paymentTermTemplates ?? cur.paymentTermTemplates,
+      knownDocTypes: Object.keys(POSTING_RULES).filter((k) => !MANUAL_RULES.has(k)),
+    };
     await this.prisma.setting.upsert({
       where: { key: 'finance' },
       create: { key: 'finance', value: s as unknown as Prisma.InputJsonValue, updatedBy: userId },

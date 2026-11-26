@@ -46,6 +46,8 @@ import { fieldShown } from './types';
 import { AiApplyPayload, AiFillDrawer } from './AiFillDrawer';
 import { CustomColumnModal, ExtraColumn, LineImportModal } from './LineImportModal';
 import { TravelAllocations } from './TravelAllocations';
+import { BUDGET_CHECK_DOC_TYPES, BudgetCheckPanel } from '../finance/BudgetCheckPanel';
+import { PLAN_DOC_TYPES, PaymentPlanPanel } from '../finance/PaymentPlanPanel';
 import { SettlementPayments } from './SettlementPayments';
 import { DocRefSelect } from './DocRefSelect';
 import { clearPageCtx, setPageCtx } from '../../layout/pageContext';
@@ -599,8 +601,12 @@ export default function BizFormPage() {
     if (!docId) return;
     setBusy('submit');
     try {
-      await api(`/biz/${docType}/${docId}/submit`, { body: { ccUserIds } });
+      const r = await api<{ warnings?: string[] } | undefined>(`/biz/${docType}/${docId}/submit`, { body: { ccUserIds } });
       message.success(t('doc.submitted'));
+      // 预算「提醒」模式:已提交,逐条提示超支情况
+      if (Array.isArray(r?.warnings) && r.warnings.length) {
+        modal.warning({ title: t('fplan.warnTitle'), content: <div><div>{t('fplan.warnHint')}</div>{r.warnings.map((w, i) => <div key={i}>· {w}</div>)}</div> });
+      }
       releaseTab(location.pathname);
       setCcOpen(false);
       setCcUserIds([]);
@@ -927,6 +933,9 @@ export default function BizFormPage() {
       {!isNew && docType === 'material_plan' && doc.status === 'approved' && <PlanOverviewPanel id={id!} refreshKey={version} />}
       {!isNew && docType === 'material_issue' && <IssueBatchesPanel id={id!} editable={!!a?.edit && !editing} refreshKey={version} />}
       {!isNew && docType === 'goods_receipt' && doc.status === 'approved' && <ReceiptBatchesPanel id={id!} refreshKey={version} />}
+      {/* 合同收付款计划(草稿也能排)/ 审批中单据的预算占用 */}
+      {!isNew && PLAN_DOC_TYPES.includes(docType) && <PaymentPlanPanel docType={docType} id={id!} refreshKey={version} />}
+      {!isNew && doc.status === 'approving' && BUDGET_CHECK_DOC_TYPES.includes(docType) && <BudgetCheckPanel docType={docType} id={id!} refreshKey={version} />}
       {/* 物流节点:进口挂采购订单、出口挂发货单,审批通过后登记 */}
       {!isNew && (docType === 'purchase_order' || docType === 'delivery_note') && doc.status === 'approved' && (
         <ShipmentPanel docType={docType} id={id!} refreshKey={version} info={doc as unknown as ShipInfo} onChanged={() => void load()} />

@@ -30,6 +30,8 @@ import { CashierService } from './cashier.service';
 import { GlController } from './gl.controller';
 import { GlService } from './gl.service';
 import { ReconcileService } from './reconcile.service';
+import { FundPlanController, FundPlanService } from './fund-plan';
+import { budgetGuard, deptBudget } from './budget';
 import { StatementsService } from './statements.service';
 import { VoucherService } from './voucher.service';
 
@@ -51,6 +53,16 @@ const settingsSchema = z.object({
   reportCurrency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/).default('USD'),
   fxAutoFetch: z.boolean().default(true),
   fxAlertPct: z.number().min(0.1).max(100).default(5),
+  budget: z.object({
+    deptAction: z.enum(['stop', 'warn', 'none']),
+    projectAction: z.enum(['stop', 'warn', 'none']),
+    docTypes: z.array(z.string().max(40)).max(50),
+  }).optional(),
+  paymentTermTemplates: z.array(z.object({
+    code: z.string().trim().min(1).max(30),
+    name: z.string().trim().min(1).max(100),
+    terms: z.array(z.object({ term: z.string().trim().min(1).max(60), percent: z.number().min(0).max(100), days: z.number().int().min(0).max(3650) })).min(1).max(20),
+  })).max(50).optional(),
 });
 
 const bookSchema = z.object({
@@ -485,7 +497,7 @@ class FinanceController {
   }
 }
 
-@Module({ controllers: [FinanceController, GlController, CashierController, ArapController, AssetController, TaxController], providers: [VoucherService, FxFetchService, ReconcileService, GlService, StatementsService, CashierService, ArapService, AssetService, TaxService], exports: [VoucherService, FxFetchService] })
+@Module({ controllers: [FinanceController, GlController, CashierController, ArapController, AssetController, TaxController, FundPlanController], providers: [VoucherService, FxFetchService, ReconcileService, FundPlanService, GlService, StatementsService, CashierService, ArapService, AssetService, TaxService], exports: [VoucherService, FxFetchService] })
 export class FinanceModule implements OnModuleInit {
   private readonly logger = new Logger('Finance');
 
@@ -497,7 +509,9 @@ export class FinanceModule implements OnModuleInit {
   ) {}
 
   onModuleInit() {
-    [...FINANCE_DEFS, ...INVOICE_DEFS, assetChange].forEach((d) => this.engine.register(d));
+    [...FINANCE_DEFS, ...INVOICE_DEFS, assetChange, deptBudget].forEach((d) => this.engine.register(d));
+    // 预算控制:报销 / 差旅 / 付款申请 / 对下结算……提交时按凭证规则试算占用,超支按财务设置拦截或提醒
+    this.registry.addSubmitGuard(budgetGuard(this.registry, () => this.vouchers.settings()));
 
     // 业务单据审批通过 → 自动生成凭证(失败只记日志,可在凭证管理里「补生成」)
     // 记账时点:默认批复即生成;单据定义了 postOn(如付款类 = 出纳付款里程碑)时,到该里程碑才生成
@@ -525,7 +539,7 @@ export class FinanceModule implements OnModuleInit {
       nameZh: '财务协同',
       nameEn: 'Finance',
       permissions: [
-        ...[...FINANCE_DEFS, ...INVOICE_DEFS, assetChange].flatMap((d) => [
+        ...[...FINANCE_DEFS, ...INVOICE_DEFS, assetChange, deptBudget].flatMap((d) => [
           { code: `${d.perm}:view`, nameZh: `${d.nameZh}-查看`, nameEn: `${d.nameEn} - view` },
           { code: `${d.perm}:create`, nameZh: `${d.nameZh}-新建/提交`, nameEn: `${d.nameEn} - create & submit` },
         ]),
@@ -533,9 +547,11 @@ export class FinanceModule implements OnModuleInit {
         { code: 'finance:voucher:manage', nameZh: '凭证审核与推送', nameEn: 'Review & push vouchers' },
         { code: 'finance:settings', nameZh: '财务设置(科目、帐套、对接)', nameEn: 'Finance settings' },
         { code: 'finance:cashier', nameZh: '出纳(资金日报、日记账、银行对账)', nameEn: 'Cashier (fund report, journals, bank reconciliation)' },
+        { code: 'finance:fundplan:view', nameZh: '资金预测查看', nameEn: 'View cash forecast' },
+        { code: 'finance:fundplan:edit', nameZh: '维护全部合同收付款计划', nameEn: 'Edit all contract payment plans' },
       ],
       apps: [
-        ...[...FINANCE_DEFS, ...INVOICE_DEFS, assetChange].map((d) => ({
+        ...[...FINANCE_DEFS, ...INVOICE_DEFS, assetChange, deptBudget].map((d) => ({
           code: d.code, category: d.app.category, nameZh: d.nameZh, nameEn: d.nameEn, icon: d.app.icon, color: d.app.color,
           route: `/biz/${d.code}`, status: 'ready' as const, perm: `${d.perm}:view`, sort: d.app.sort,
         })),
@@ -543,6 +559,8 @@ export class FinanceModule implements OnModuleInit {
         { code: 'trial-balance', category: 'finance', nameZh: '科目余额表', nameEn: 'Trial Balance', icon: 'FundOutlined', color: '#52c41a', route: '/finance/trial-balance', status: 'ready', perm: 'finance:voucher:view', sort: 8 },
         { code: 'asset-register', category: 'finance', nameZh: '资产清单与折旧', nameEn: 'Asset Register & Depreciation', icon: 'CalculatorOutlined', color: '#2f54eb', route: '/finance/assets', status: 'ready', perm: 'finance:asset:view', sort: 8 },
         { code: 'tax-ledger', category: 'finance', nameZh: '税务台账', nameEn: 'Tax Ledger', icon: 'FileProtectOutlined', color: '#cf1322', route: '/finance/tax', status: 'ready', perm: 'finance:voucher:view', sort: 8 },
+        { code: 'cash-forecast', category: 'finance', nameZh: '资金预测', nameEn: 'Cash Forecast', icon: 'LineChartOutlined', color: '#13c2c2', route: '/finance/cash-forecast', status: 'ready', perm: 'finance:fundplan:view', sort: 8 },
+        { code: 'budget-execution', category: 'finance', nameZh: '预算执行', nameEn: 'Budget Execution', icon: 'DashboardOutlined', color: '#722ed1', route: '/finance/budget-execution', status: 'ready', perm: 'finance:budget:view', sort: 8 },
         { code: 'arap', category: 'finance', nameZh: '往来核销与账龄', nameEn: 'AR/AP Aging', icon: 'ReconciliationOutlined', color: '#fa8c16', route: '/finance/arap', status: 'ready', perm: 'finance:voucher:view', sort: 8 },
         { code: 'cashier', category: 'finance', nameZh: '出纳管理', nameEn: 'Cashier', icon: 'WalletOutlined', color: '#13c2c2', route: '/finance/cashier', status: 'ready', perm: 'finance:cashier', sort: 8 },
         { code: 'finance-settings', category: 'finance', nameZh: '财务设置与对接', nameEn: 'Finance Settings', icon: 'ApiOutlined', color: '#722ed1', route: '/finance/settings', status: 'ready', perm: 'finance:settings', sort: 9 },

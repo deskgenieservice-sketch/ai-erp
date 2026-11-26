@@ -12,7 +12,7 @@ import { DocAccessService } from '../../core/doc-access';
 import { DomainEvents } from '../../core/events';
 import { ratesOn } from '../../core/fx';
 import { deptCurrency } from '../../core/books';
-import { SearchDoc, WfResult } from '../../core/registry';
+import { Registry, SearchDoc, WfResult } from '../../core/registry';
 import { SearchService } from '../search/search.module';
 import { WorkflowService } from '../workflow/workflow.service';
 import { findDuplicate } from '../ai/invoice';
@@ -76,6 +76,7 @@ export class ExpenseService {
     private readonly access: DocAccessService,
     private readonly search: SearchService,
     private readonly cards: BankCardService,
+    private readonly registry: Registry,
   ) {}
 
   /**
@@ -240,6 +241,7 @@ export class ExpenseService {
   }
 
   async submit(id: string, user: AuthUser, ccUserIds: string[] = []) {
+    let warnings: string[] = [];
     const inst = await this.prisma.$transaction(async (tx) => {
       const c = await tx.expenseClaim.findUnique({ where: { id }, include: { lines: true } });
       if (!c) throw new BizException('common.notFound', 404);
@@ -257,6 +259,8 @@ export class ExpenseService {
         const dup = await findDuplicate(tx, l.invoiceNo, c.id);
         if (dup) throw new BizException('expense.dupInvoice', 400, { invoiceNo: l.invoiceNo, docNo: dup.docNo });
       }
+      // 跨模块提交前检查(如预算控制)
+      warnings = await this.registry.runSubmitGuards(tx, DOC_TYPE, c.id);
       const instance = await this.wf.start(tx, {
         docType: DOC_TYPE, docId: c.id, docNo: c.docNo, title: c.reason,
         amount: c.totalAmount, currency: c.currency, initiator: user, deptId: c.deptId, ccUserIds,
@@ -270,7 +274,7 @@ export class ExpenseService {
     this.events.emit(`${DOC_TYPE}.submitted`, { id, instanceId: inst.id });
     this.events.emit('workflow.task_created', { instanceId: inst.id, docType: DOC_TYPE, docId: id });
     if (inst.approvedAt) this.events.emit('workflow.finished', { instanceId: inst.id, docType: DOC_TYPE, docId: id, result: 'approved' });
-    return { instanceId: inst.id };
+    return { instanceId: inst.id, ...(warnings.length ? { warnings } : {}) };
   }
 
   async withdraw(id: string, user: AuthUser) {

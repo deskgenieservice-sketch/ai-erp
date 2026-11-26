@@ -33,6 +33,7 @@ import type { FillReport } from '../../layout/pageContext';
 import { useTheme } from '../../theme/ThemeProvider';
 import { money, pickName } from '../../utils/format';
 import { expenseAccountItems, projectItems } from '../../utils/catalog';
+import { BudgetCheckPanel } from '../finance/BudgetCheckPanel';
 import { accountNeedsProject, useFxRates, useMasterdata, userLabel } from '../../utils/masterdata';
 
 const DOC_TYPE = 'expense_claim';
@@ -320,8 +321,12 @@ export default function ExpenseFormPage() {
     if (!docId) return;
     setBusy('submit');
     try {
-      await api(`/expense/claims/${docId}/submit`, { body: { ccUserIds } });
+      const r = await api<{ warnings?: string[] } | undefined>(`/expense/claims/${docId}/submit`, { body: { ccUserIds } });
       message.success(t('doc.submitted'));
+      // 预算「提醒」模式:已提交,逐条提示超支情况
+      if (Array.isArray(r?.warnings) && r.warnings.length) {
+        modal.warning({ title: t('fplan.warnTitle'), content: <div><div>{t('fplan.warnHint')}</div>{r.warnings.map((w, i) => <div key={i}>· {w}</div>)}</div> });
+      }
       releaseTab(pathname);
       setCcOpen(false);
       setCcUserIds([]);
@@ -555,6 +560,9 @@ export default function ExpenseFormPage() {
           ]}
         />
       </Form>
+
+      {/* 审批中:预算占用 */}
+      {!isNew && doc?.status === 'approving' && <BudgetCheckPanel docType={DOC_TYPE} id={id!} refreshKey={version} />}
 
       <Drawer title={t('flow.viewFlow')} open={flowOpen} onClose={() => setFlowOpen(false)} size={420}>
         {id && <ApprovalTimeline docType={DOC_TYPE} docId={id} refreshKey={version} />}

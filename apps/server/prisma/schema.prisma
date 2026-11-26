@@ -1424,6 +1424,77 @@ model AccountBook {
   @@index([companyId])
 }
 
+/// 合同收付款计划(P1 资金计划):销售合同 / 主合同 = 收款计划,采购订单 / 分包合同 = 付款计划。
+/// 不走审批(计划只是预测依据,不改合同金额),财务或合同经办人直接维护,改动记审计日志。
+/// 已收付不回写到计划行:按合同实际收付款按到期先后自动冲抵(见 finance/payment-plan.ts)
+model ContractPaymentPlan {
+  id           String   @id @default(cuid())
+  contractType String // sales_contract / purchase_order / main_contract / sub_contract
+  contractId   String
+  seq          Int
+  term         String // 节点名称:预付款 / 进度款 / 验收款 / 质保金……
+  dueDate      DateTime @db.Date
+  percent      Decimal? @db.Decimal(7, 4) // 占合同额比例 %(可空:按金额录入)
+  amount       Decimal  @db.Decimal(18, 2) // 原币(合同币种)
+  remark       String?
+  updatedById  String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([contractType, contractId])
+  @@index([dueDate])
+}
+
+/// 部门费用预算(P1):部门 × 费用科目 × 财年 12 个月;审批通过后成为该部门该财年的当前预算(新版本审批通过即替换旧版 = 预算调整)
+model DeptBudget {
+  id           String           @id @default(cuid())
+  docNo        String           @unique
+  docDate      DateTime         @db.Date
+  status       String           @default("draft")
+  deptId       String // 预算部门(= 表头部门)
+  ownerId      String
+  createdById  String
+  wfInstanceId String?
+  fiscalYear   Int // 财年(财年起始月所在的公历年)
+  version      String?
+  isActive     Boolean          @default(false)
+  currency     String // 所属公司本位币
+  rate         Decimal          @db.Decimal(18, 10)
+  totalAmount  Decimal          @default(0) @db.Decimal(18, 2)
+  baseAmount   Decimal          @default(0) @db.Decimal(18, 2)
+  remark       String?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+  lines        DeptBudgetLine[]
+
+  @@index([deptId, fiscalYear])
+}
+
+model DeptBudgetLine {
+  id          String     @id @default(cuid())
+  docId       String
+  doc         DeptBudget @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq         Int
+  accountCode String // 费用科目(可选上级科目,含全部下级)
+  control     String     @default("year") // year 年度累计到当月 / month 当月
+  m1          Decimal    @default(0) @db.Decimal(18, 2) // 财年第 1 个月(不一定是 1 月)
+  m2          Decimal    @default(0) @db.Decimal(18, 2)
+  m3          Decimal    @default(0) @db.Decimal(18, 2)
+  m4          Decimal    @default(0) @db.Decimal(18, 2)
+  m5          Decimal    @default(0) @db.Decimal(18, 2)
+  m6          Decimal    @default(0) @db.Decimal(18, 2)
+  m7          Decimal    @default(0) @db.Decimal(18, 2)
+  m8          Decimal    @default(0) @db.Decimal(18, 2)
+  m9          Decimal    @default(0) @db.Decimal(18, 2)
+  m10         Decimal    @default(0) @db.Decimal(18, 2)
+  m11         Decimal    @default(0) @db.Decimal(18, 2)
+  m12         Decimal    @default(0) @db.Decimal(18, 2)
+  amount      Decimal    @default(0) @db.Decimal(18, 2) // 全年合计
+  remark      String?
+
+  @@index([docId])
+}
+
 /// 凭证生成失败:单据审批 / 到达记账里程碑后自动生成凭证失败时记一条(同一单据只留一条,重试成功即删除)
 /// 有未处理的失败时不能结账,保证「批了的单据都进了账」
 model VoucherFailure {

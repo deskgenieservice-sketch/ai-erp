@@ -43,6 +43,8 @@ export function refOptions(md: Masterdata | undefined, f: FieldMeta) {
     case 'user': return md.users.map((u) => ({ value: u.id, label: userLabel(u, md) }));
     case 'currency': return md.currencies.map((c) => ({ value: c.code, label: `${c.code}-${pickName(c)}` }));
     case 'expenseAccount': return md.expenseAccounts.filter((a) => a.isLeaf).map((a) => ({ value: a.code, label: `${a.code} ${pickName(a)}` }));
+    // 部门费用预算明细:含上级科目(可按大类编预算)
+    case 'budgetAccount': return md.expenseAccounts.map((a) => ({ value: a.code, label: `${a.code} ${pickName(a)}` }));
     default: return [];
   }
 }

@@ -300,6 +300,16 @@ Enter assets bought before go-live as opening assets with their accumulated depr
 
 Not yet supported: units-of-production or accelerated methods, impairment.
 
+## Fund planning and budgets
+
+**Contract payment plans**: sales contracts and main contracts (receipts), purchase orders and subcontracts (payments) have a "Payment plan" panel. Enter milestones with due dates and amounts, or apply a template (maintained in Finance Settings, e.g. 30% advance / 60% on delivery / 10% retention; days count from the contract date). Plans are not approved; finance or the contract owner edits them directly and changes are logged. Nothing has to be matched by hand: actual receipts / payments on the contract (including approved ones awaiting the cashier) are applied to milestones in due-date order, showing settled / partial / overdue / open.
+
+**Cash forecast** (Finance → Cash Forecast): per currency, monthly or weekly. Opening = fund account balances; the first column "Overdue / now" holds approved receipts and payments awaiting the cashier, posted but unpaid reimbursements, and overdue milestones; later columns hold unsettled contract milestones. Negative closing balances are shown in red with a warning naming the currency and period. Contract balances without a plan are listed as "Unscheduled" and kept out of the running balance. A total converted to the group reporting currency is shown at the end. Day-to-day items without a contract (payroll, taxes, rent) are not included.
+
+**Department budgets** (Finance → Department Budget): by department, expense account and the 12 fiscal months (M1 = first fiscal month), in the company base currency. Each account controls either year-to-date (default) or the single month. It takes effect once approved; to raise or change it, approve a new version, which replaces the old one.
+
+**Over-budget control**: when expense claims, travel claims, payment requests, subcontract settlements, material issues, labour timesheets or equipment usage are submitted, the system works out which expense / cost accounts the document will post to. Available = budget − spent (vouchers) − in progress (approving, or approved but not yet posted). If exceeded, Finance Settings decides: block (default), warn (submit with a warning) or ignore. Costs on engineering projects are controlled by the project cost budget, not the department budget. Finance → Budget Execution shows budget, spent, in progress, available and usage per department; approvers also see the document's budget usage.
+
 ## Cash flow statement
 
 "Finance → Period End & Reports → Financial Statements → Cash Flow Statement" follows the PRC general-enterprise format (direct method) with this period and year-to-date columns; it is exported to Excel and included in the report package together with the balance sheet and income statement.

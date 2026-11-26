@@ -1,5 +1,5 @@
 // 财务设置与对接:科目设置、帐套、财务系统对接方式、主数据对照
-import { DownloadOutlined, PlusOutlined, SaveOutlined, SyncOutlined } from '@ant-design/icons';
+import { DeleteOutlined, DownloadOutlined, PlusOutlined, SaveOutlined, SyncOutlined } from '@ant-design/icons';
 import {
   Alert, App, Button, Card, Checkbox, Collapse, Form, Input, InputNumber, Modal, Radio, Segmented, Select, Space, Switch, Table, Tabs, Tag, Typography,
 } from 'antd';
@@ -21,7 +21,13 @@ interface Settings {
   allowImpairmentReversal?: boolean;
   reportCurrency?: string;
   fxAutoFetch?: boolean; fxAlertPct?: number;
+  budget?: { deptAction: BudgetAction; projectAction: BudgetAction; docTypes: string[] };
+  paymentTermTemplates?: PayTermTemplate[];
 }
+type BudgetAction = 'stop' | 'warn' | 'none';
+interface PayTermTemplate { code: string; name: string; terms: { term: string; percent: number; days: number }[] }
+// 预算控制可检查的单据类型
+const BUDGET_DOC_TYPES = ['expense_claim', 'travel_claim', 'payment_request', 'sub_settlement', 'material_issue', 'labor_timesheet', 'equipment_usage'];
 interface FxFetchResult { date: string; inserted: number; updated: number; skippedManual: number; pending: string[]; missing: string[] }
 interface SettingsResult {
   settings: Settings; accountKeys: (Named & { key: string; defaultCode: string })[]; docTypes: (Named & { code: string })[];
@@ -125,6 +131,8 @@ export default function FinanceSettingsPage() {
     setSaving(true);
     try {
       // 自动推送依赖自动审核:关闭自动审核时一并关闭自动推送
+      const tpls = settings.paymentTermTemplates ?? [];
+      if (tpls.some((x) => !x.code.trim() || !x.name.trim() || x.terms.some((m) => !m.term.trim()))) { message.warning(t('fplan.tplInvalid')); setSaving(false); return; }
       await api('/finance/settings', { method: 'PUT', body: { ...settings, autoPush: settings.autoApprove && settings.autoPush } });
       message.success(t('fin.saved'));
       await settingsApi.reload();
@@ -201,6 +209,61 @@ export default function FinanceSettingsPage() {
           ))}
         </Space>
         <div><Typography.Text type="secondary" style={{ fontSize: 12 }}>{t('taxDoc.defaultsHint')}</Typography.Text></div>
+      </div>
+      <div>{saveButton}</div>
+    </Space>
+  );
+
+  // ---------- a2) 预算控制与付款条件模板 ----------
+  const budget = settings?.budget ?? { deptAction: 'none' as BudgetAction, projectAction: 'none' as BudgetAction, docTypes: [] as string[] };
+  const patchBudget = (p: Partial<NonNullable<Settings['budget']>>) => patch({ budget: { ...budget, ...p } });
+  const actionOptions = (['stop', 'warn', 'none'] as const).map((a) => ({ value: a, label: t(`fplan.act${a[0].toUpperCase()}${a.slice(1)}`) }));
+  const tpls = settings?.paymentTermTemplates ?? [];
+  const patchTpl = (i: number, p: Partial<PayTermTemplate>) => patch({ paymentTermTemplates: tpls.map((x, j) => (j === i ? { ...x, ...p } : x)) });
+  const patchTerm = (i: number, k: number, p: Partial<PayTermTemplate['terms'][number]>) => patchTpl(i, { terms: tpls[i].terms.map((m, j) => (j === k ? { ...m, ...p } : m)) });
+  const budgetTab = settings && (
+    <Space orientation="vertical" style={{ width: '100%' }} size="middle">
+      <div>
+        <div className="mb-2"><b>{t('fplan.budgetSet')}</b></div>
+        <Space wrap size="large">
+          <Space><span>{t('fplan.deptAction')}</span><Select style={{ width: 120 }} value={budget.deptAction} options={actionOptions} onChange={(v) => patchBudget({ deptAction: v })} /></Space>
+          <Space><span>{t('fplan.projectAction')}</span><Select style={{ width: 120 }} value={budget.projectAction} options={actionOptions} onChange={(v) => patchBudget({ projectAction: v })} /></Space>
+        </Space>
+        <div className="mt-2 mb-1">{t('fplan.docTypes')}</div>
+        <Select
+          mode="multiple" style={{ width: '100%', maxWidth: 720 }} value={budget.docTypes} onChange={(v) => patchBudget({ docTypes: v })}
+          options={BUDGET_DOC_TYPES.map((x) => ({ value: x, label: t(`doctype.${x}`, { defaultValue: x }) }))}
+        />
+        <div><Typography.Text type="secondary" style={{ fontSize: 12 }}>{t('fplan.budgetSetHint')}</Typography.Text></div>
+      </div>
+      <div>
+        <div className="mb-1"><b>{t('fplan.tplSet')}</b></div>
+        <div className="mb-2"><Typography.Text type="secondary" style={{ fontSize: 12 }}>{t('fplan.tplHint')}</Typography.Text></div>
+        <Space orientation="vertical" style={{ width: '100%' }}>
+          {tpls.map((tp, i) => (
+            <Card
+              key={i} size="small"
+              title={<Space>
+                <Input style={{ width: 140 }} placeholder={t('fplan.tplCode')} maxLength={30} value={tp.code} status={tp.code.trim() ? undefined : 'error'} onChange={(e) => patchTpl(i, { code: e.target.value })} />
+                <Input style={{ width: 240 }} placeholder={t('fplan.tplName')} maxLength={60} value={tp.name} status={tp.name.trim() ? undefined : 'error'} onChange={(e) => patchTpl(i, { name: e.target.value })} />
+              </Space>}
+              extra={<Button size="small" danger icon={<DeleteOutlined />} aria-label={t('common.delete')} onClick={() => patch({ paymentTermTemplates: tpls.filter((_, j) => j !== i) })} />}
+            >
+              <Table
+                rowKey="_k" size="small" pagination={false} dataSource={tp.terms.map((m, k) => ({ ...m, _k: k }))}
+                columns={[
+                  { title: t('fplan.termName'), render: (_, m, k) => <Input size="small" maxLength={100} value={m.term} status={m.term.trim() ? undefined : 'error'} onChange={(e) => patchTerm(i, k, { term: e.target.value })} /> },
+                  { title: t('fplan.termPercent'), width: 140, render: (_, m, k) => <InputNumber size="small" min={0} max={100} precision={2} value={m.percent} onChange={(v) => patchTerm(i, k, { percent: v ?? 0 })} /> },
+                  { title: t('fplan.termDays'), width: 200, render: (_, m, k) => <InputNumber size="small" min={0} max={3650} precision={0} value={m.days} onChange={(v) => patchTerm(i, k, { days: v ?? 0 })} /> },
+                  { title: '', width: 50, render: (_, __, k) => <Button size="small" type="text" danger icon={<DeleteOutlined />} aria-label={t('common.delete')} onClick={() => patchTpl(i, { terms: tp.terms.filter((_x, j) => j !== k) })} /> },
+                ]}
+                summary={() => <Table.Summary.Row><Table.Summary.Cell index={0}>{t('common.total')}</Table.Summary.Cell><Table.Summary.Cell index={1}><Typography.Text type={Math.abs(tp.terms.reduce((a, m) => a + Number(m.percent), 0) - 100) > 0.005 ? 'warning' : undefined}>{tp.terms.reduce((a, m) => a + Number(m.percent), 0)}%</Typography.Text></Table.Summary.Cell><Table.Summary.Cell index={2} colSpan={2} /></Table.Summary.Row>}
+              />
+              <Button size="small" className="mt-2" icon={<PlusOutlined />} onClick={() => patchTpl(i, { terms: [...tp.terms, { term: '', percent: 0, days: 0 }] })}>{t('fplan.addTerm')}</Button>
+            </Card>
+          ))}
+          <Button icon={<PlusOutlined />} onClick={() => patch({ paymentTermTemplates: [...tpls, { code: '', name: '', terms: [{ term: '', percent: 100, days: 0 }] }] })}>{t('fplan.addTpl')}</Button>
+        </Space>
       </div>
       <div>{saveButton}</div>
     </Space>
@@ -398,6 +461,7 @@ export default function FinanceSettingsPage() {
       <Tabs
         items={[
           { key: 'accounts', label: t('fin.tabAccounts'), children: accountTab },
+          { key: 'budget', label: t('fplan.budgetSet'), children: budgetTab },
           { key: 'books', label: t('fin.tabBooks'), children: bookTab },
           { key: 'connector', label: t('fin.tabConnector'), children: connectorTab },
           { key: 'mapping', label: t('fin.tabMapping'), children: mappingTab },

@@ -100,7 +100,23 @@ export interface FinanceSettings {
   fxAutoFetch: boolean;
   /** 自动抓取的汇率较上次波动超过该百分比时存为停用,待财务确认 */
   fxAlertPct: number;
+  /**
+   * 预算控制:部门费用预算 / 项目成本预算超支时 stop 拦截提交、warn 提醒但允许提交、none 不控;
+   * docTypes = 提交时检查预算的单据类型(按其凭证规则试算出的费用 / 成本分录判断占用)
+   */
+  budget: BudgetSettings;
+  /** 付款条件模板:合同收付款计划一键生成(天数从合同日期起算) */
+  paymentTermTemplates: PaymentTermTemplate[];
 }
+
+export type BudgetAction = 'stop' | 'warn' | 'none';
+export interface BudgetSettings { deptAction: BudgetAction; projectAction: BudgetAction; docTypes: string[] }
+export interface PaymentTermTemplate { code: string; name: string; terms: { term: string; percent: number; days: number }[] }
+
+export const DEFAULT_BUDGET_SETTINGS: BudgetSettings = {
+  deptAction: 'stop', projectAction: 'stop',
+  docTypes: ['expense_claim', 'travel_claim', 'payment_request', 'sub_settlement', 'material_issue', 'labor_timesheet', 'equipment_usage'],
+};
 
 export const DEFAULT_FINANCE_SETTINGS: FinanceSettings = {
   accounts: Object.fromEntries(Object.entries(DEFAULT_ACCOUNT_KEYS).map(([k, v]) => [k, v.code])),
@@ -118,6 +134,11 @@ export const DEFAULT_FINANCE_SETTINGS: FinanceSettings = {
   reportCurrency: 'USD',
   fxAutoFetch: true,
   fxAlertPct: 5,
+  budget: DEFAULT_BUDGET_SETTINGS,
+  paymentTermTemplates: [
+    { code: 'P30-60-10', name: '预付30% / 交付60% / 质保10%', terms: [{ term: '预付款', percent: 30, days: 0 }, { term: '交付款', percent: 60, days: 60 }, { term: '质保金', percent: 10, days: 425 }] },
+    { code: 'NET30', name: '月结 30 天', terms: [{ term: '全款', percent: 100, days: 30 }] },
+  ],
 };
 
 export interface DraftLine {
