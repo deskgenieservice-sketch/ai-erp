@@ -27,6 +27,7 @@ async function planOfOrder(db: Prisma.TransactionClient, orderId: string): Promi
   return req?.sourceId ?? null;
 }
 import { invoicePush } from '../finance/invoice.defs';
+import { assertTaxCodeUsable, dayOf } from '../finance/tax-code';
 import { assertProjectActive, assignContractCode, CONTRACT_CODE_FIELD } from '../engineering/contract-code';
 import { ATT, BID_RESULT_STAGE, contractAttachments, INSPECT_STAGE, ISSUE_STAGE, LEAVE_BACK_STAGE, OWNER_CONFIRM_STAGE, OWNER_REPLY_STAGE, PAY_ATTACHMENTS, PAY_STAGE, POA_ISSUE_STAGE, POD_STAGE, RECEIVE_FUND_STAGE, SIGN_STAGE, SUB_CONFIRM_STAGE, TRIP_BACK_STAGE, TRIP_READY_STAGE } from '../docengine/stage-kits';
 import { issueCost, lockStock, stockBalance, unitCostOf } from './stock-cost';
@@ -672,8 +673,8 @@ function fundBill(kind: 'receipt' | 'payment'): DocDef {
     },
     validate: async (db, d) => {
       if (d.whtCode) {
-        const tc = await db.taxCode.findUnique({ where: { code: String(d.whtCode) } });
-        if (!tc || !tc.isActive || tc.kind !== (isReceipt ? 'wht_receivable' : 'wht_payable')) throw new BizException('finance.taxCodeInvalid', 400, { code: String(d.whtCode) });
+        // 预提税码须启用、方向对,且在单据日期有效(共享校验)
+        await assertTaxCodeUsable(db, String(d.whtCode), isReceipt ? 'wht_receivable' : 'wht_payable', dayOf(d.docDate));
       }
       if (d.bankAccountId) {
         const bank = await db.bankAccount.findUnique({ where: { id: String(d.bankAccountId) } });

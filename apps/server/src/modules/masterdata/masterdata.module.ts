@@ -22,6 +22,7 @@ import { AuditService } from '../../core/core.module';
 import { ratesOn } from '../../core/fx';
 import { Registry } from '../../core/registry';
 import { taxDefaults } from '../docengine/doc-tax';
+import { taxCodeDateWhere } from '../finance/tax-code';
 import { EntityDef, entityByKey, ENTITIES, FieldDef } from './entities';
 
 /** Prisma delegate 的最小公共接口(各主数据表结构不同,统一按这几个方法调用) */
@@ -163,8 +164,8 @@ class MasterdataLookupController {
   }
 
   @Get('tax-codes')
-  taxCodes() {
-    return this.prisma.taxCode.findMany({ where: { isActive: true }, orderBy: [{ sort: 'asc' }, { code: 'asc' }] });
+  taxCodes(@Query(new ZodPipe(z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }))) q: { date?: string }) {
+    return this.prisma.taxCode.findMany({ where: { isActive: true, ...taxCodeDateWhere(q.date) }, orderBy: [{ sort: 'asc' }, { code: 'asc' }] });
   }
 
   /** 财务设置里的默认税码(销售 / 采购单据没选税码时用;前端预览税额用) */

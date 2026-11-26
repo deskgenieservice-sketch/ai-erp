@@ -18,8 +18,12 @@ const CATALOG_REFS: Record<string, { title: string; items: (md: Masterdata | und
   project: { title: 'catalog.project', items: (md) => projectItems(md) },
 };
 
+function taxCodeEffectiveOn(c: { effectiveFrom?: string | null; effectiveTo?: string | null }, day: string) {
+  return (!c.effectiveFrom || day >= c.effectiveFrom.slice(0, 10)) && (!c.effectiveTo || day <= c.effectiveTo.slice(0, 10));
+}
+
 /** 引用字段的下拉选项(按 refFilter 过滤,如只列客户) */
-export function refOptions(md: Masterdata | undefined, f: FieldMeta) {
+export function refOptions(md: Masterdata | undefined, f: FieldMeta, docDate?: string) {
   if (!md) return [];
   const label = (x: { code?: string } & { nameZh: string; nameEn: string }) => `${x.code ? `${x.code} ` : ''}${pickName(x)}`;
   switch (f.ref) {
@@ -35,7 +39,8 @@ export function refOptions(md: Masterdata | undefined, f: FieldMeta) {
     case 'roomType': return md.roomTypes.map((x) => ({ value: x.id, label: `${pickName(md.stores.find((s) => s.id === x.storeId))} · ${label(x)}` }));
     case 'dormRoom': return md.dormRooms.map((x) => ({ value: x.id, label: `${x.building} ${x.roomNo} · ${x.beds}` }));
     case 'vehicle': return md.vehicles.map((x) => ({ value: x.id, label: `${vehicleLabel(x)}${x.capacity ? ` · ${Number(x.capacity)}t` : ''}` }));
-    case 'taxCode': return md.taxCodes.filter((c) => !f.refFilter?.kind || c.kind === f.refFilter.kind).map((c) => ({ value: c.code, label: `${c.code} ${pickName(c)}` }));
+    // 税码按单据日期过滤生效期(不传日期 = 当天);服务端保存 / 提交时仍会校验
+    case 'taxCode': return md.taxCodes.filter((c) => (!f.refFilter?.kind || c.kind === f.refFilter.kind) && taxCodeEffectiveOn(c, docDate ?? dayjs().format('YYYY-MM-DD'))).map((c) => ({ value: c.code, label: `${c.code} ${pickName(c)}` }));
     case 'bankAccount': return md.bankAccounts.filter((b) => b.kind === 'bank').map((b) => ({ value: b.id, label: `${label(b)} · ${b.currency}${b.accountNo ? ` · ${b.accountNo}` : ''}` }));
     case 'position': return md.positions.map((p) => ({ value: p.id, label: `${pickName(p)} · ${pickName(md.orgs.find((o) => o.id === p.deptId))}` }));
     case 'dept': return md.orgs.filter((o) => o.type === 'dept').map((o) => ({ value: o.id, label: pickName(o) }));
@@ -98,6 +103,12 @@ export function FieldInput({ f, md, value, onChange, disabled, size, status, pla
   const userField = f.ref === 'userBankCard' ? f.refFilter?.userField : undefined;
   const userValue = Form.useWatch(userField ? [userField] : ['__noUserFilter__'], form) as string | undefined;
   const currencyValue = Form.useWatch(userField ? ['currency'] : ['__noCurrency__'], form) as string | undefined;
+  // 税码按同表单的单据日期 / 开票日期过滤生效期
+  const taxDay = f.ref === 'taxCode';
+  const docDateV = Form.useWatch(taxDay ? ['docDate'] : ['__noDocDate__'], form) as string | undefined;
+  const invoiceDateV = Form.useWatch(taxDay ? ['invoiceDate'] : ['__noInvoiceDate__'], form) as string | undefined;
+  const taxDate = taxDay ? (invoiceDateV || docDateV) : undefined;
+  const taxDayStr = taxDate && dayjs(taxDate).isValid() ? dayjs(taxDate).format('YYYY-MM-DD') : undefined;
   // 只在需要禁用时传 true;传 false 会覆盖表单整体的只读状态
   const { t } = useTranslation();
   const common = { disabled: disabled || f.readonly ? true : undefined, size, status, className: 'w-full' };
@@ -126,7 +137,7 @@ export function FieldInput({ f, md, value, onChange, disabled, size, status, pla
           />
         );
       }
-      return <Select {...common} showSearch allowClear={!f.required} optionFilterProp="label" placeholder={placeholder} value={value ?? undefined} onChange={(v) => onChange?.(v ?? null)} options={withCurrent(f.ref === 'dept' && ownDeptIds ? deptSelectOptions(md, ownDeptIds) : refOptions(md, f).filter((o) => !deptField || !deptValue || md?.positions.find((p) => p.id === o.value)?.deptId === deptValue), value)} />;
+      return <Select {...common} showSearch allowClear={!f.required} optionFilterProp="label" placeholder={placeholder} value={value ?? undefined} onChange={(v) => onChange?.(v ?? null)} options={withCurrent(f.ref === 'dept' && ownDeptIds ? deptSelectOptions(md, ownDeptIds) : refOptions(md, f, taxDayStr).filter((o) => !deptField || !deptValue || md?.positions.find((p) => p.id === o.value)?.deptId === deptValue), value)} />;
     case 'select':
       return <Select {...common} allowClear={!f.required} value={value ?? undefined} onChange={(v) => onChange?.(v ?? null)} options={f.options?.map((o) => ({ value: o.value, label: pickName({ nameZh: o.labelZh, nameEn: o.labelEn }) }))} />;
     case 'boolean':

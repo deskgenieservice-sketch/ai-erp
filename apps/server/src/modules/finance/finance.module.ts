@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { AuthUser, CurrentUser, RequirePerm } from '../../common/auth';
 import { BizException, pageQuery, ZodPipe } from '../../common/http';
 import { PrismaService } from '../../common/prisma';
+import { bizToday } from '../../core/biz-date';
 import { companyBookWhere } from '../../core/request-context';
 import { AuditService } from '../../core/core.module';
 import { DomainEvents } from '../../core/events';
@@ -24,6 +25,7 @@ import { DEFAULT_ACCOUNT_KEYS, DEFAULT_ALERT_SETTINGS, FinanceSettings, MANUAL_R
 import { ArapController } from './arap.controller';
 import { AssetController, AssetService } from './asset.service';
 import { TaxController, TaxService } from './tax.service';
+import { assertTaxCodeUsable } from './tax-code';
 import { ArapService } from './arap.service';
 import { CashierController } from './cashier.controller';
 import { CashierService } from './cashier.service';
@@ -36,6 +38,9 @@ import { TaxCalendarService } from './country/calendar.service';
 import { CountryController } from './country/country.controller';
 import { CountryParamService } from './country/params.service';
 import { CompanyTaxProfileService } from './country/profile.service';
+import { AnnualPackService } from './country/annual-pack.service';
+import { CapitalAllowanceService } from './country/capital-allowance.service';
+import { TaxComputationService } from './country/tax-computation.service';
 import { ReminderService } from '../collab/reminders';
 import { budgetGuard, deptBudget } from './budget';
 import { StatementsService } from './statements.service';
@@ -229,8 +234,7 @@ class FinanceController {
     for (const [side, kind] of [['sales', 'vat_output'], ['purchase', 'vat_input']] as const) {
       const code = dto.taxDefaults[side];
       if (!code) continue;
-      const tc = await this.prisma.taxCode.findUnique({ where: { code } });
-      if (!tc || !tc.isActive || tc.kind !== kind) throw new BizException('finance.taxCodeInvalid', 400, { code });
+      await assertTaxCodeUsable(this.prisma, code, kind, bizToday());
     }
     await this.vouchers.saveSettings(dto, u.id);
     return this.settings();
@@ -514,7 +518,7 @@ class FinanceController {
   }
 }
 
-@Module({ controllers: [FinanceController, GlController, CashierController, ArapController, AssetController, TaxController, FundPlanController, FinanceAlertController, CountryController], providers: [VoucherService, FxFetchService, ReconcileService, FundPlanService, FinanceAlertService, CountryParamService, CompanyTaxProfileService, TaxCalendarService, GlService, StatementsService, CashierService, ArapService, AssetService, TaxService], exports: [VoucherService, FxFetchService] })
+@Module({ controllers: [FinanceController, GlController, CashierController, ArapController, AssetController, TaxController, FundPlanController, FinanceAlertController, CountryController], providers: [VoucherService, FxFetchService, ReconcileService, FundPlanService, FinanceAlertService, CountryParamService, CompanyTaxProfileService, TaxCalendarService, CapitalAllowanceService, TaxComputationService, AnnualPackService, GlService, StatementsService, CashierService, ArapService, AssetService, TaxService], exports: [VoucherService, FxFetchService] })
 export class FinanceModule implements OnModuleInit {
   private readonly logger = new Logger('Finance');
 

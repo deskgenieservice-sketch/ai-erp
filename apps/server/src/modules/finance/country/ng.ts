@@ -14,8 +14,18 @@ const PWC_OTHER = 'https://taxsummaries.pwc.com/nigeria/individual/other-taxes';
 const SOVOS = 'https://sovos.com/regulatory-updates/vat/nigeria-nrs-publishes-e-invoicing-timeline/';
 const ALUKO = 'https://aluko-oyebode.com/insights/deduction-of-tax-at-source-regulations-2024/';
 
+const NTA_GAZETTE = 'https://www.lirs.gov.ng/assets/docs/Gazette%20-%20NIGERIA%20TAX%20ACT,%202025.pdf';
 const DATE_RE = '^\\d{4}-\\d{2}-\\d{2}$';
 const MD_RE = '^(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$';
+
+/** 资本免税额类别:[编码, 中文, 英文, 默认年率%];10% 建筑 / 农业开支 / 桅杆 / 无形资产 / 重型运输,20% 厂房设备类,25% 车辆 / 软件 / 其他资本支出 */
+const CA_CLASSES: [string, string, string, number][] = [
+  ['buildings', '建筑物', 'Buildings', 10], ['agriExpense', '农业开支', 'Agricultural expenditure', 10], ['masts', '桅杆(通信塔)', 'Masts', 10],
+  ['intangibles', '无形资产', 'Intangible assets', 10], ['heavyTransport', '重型运输设备', 'Heavy transport', 10],
+  ['plant', '厂房设备', 'Plant and machinery', 20], ['agriEquipment', '农业设备', 'Agricultural equipment', 20], ['furniture', '家具配件', 'Furniture and fittings', 20],
+  ['mining', '采矿设备', 'Mining', 20], ['otherEquipment', '其他设备', 'Other equipment', 20],
+  ['motorVehicles', '机动车', 'Motor vehicles', 25], ['software', '软件', 'Software', 25], ['otherCapex', '其他资本支出', 'Other capital expenditure', 25],
+];
 
 const PARAMS: ParamDef[] = [
   { key: 'vatRate', group: 'vat', nameZh: '增值税税率', nameEn: 'VAT rate', type: 'percent', default: 7.5, unit: '%', source: TAT, sourceNote: 'NTAA s.22' },
@@ -41,6 +51,15 @@ const PARAMS: ParamDef[] = [
   { key: 'pensionEe', group: 'payroll', nameZh: '养老金雇员缴费率(参考)', nameEn: 'Pension employee rate (reference)', type: 'percent', default: 8, unit: '%', source: PWC_OTHER },
   { key: 'nhfRate', group: 'payroll', nameZh: '国民住房基金费率(参考)', nameEn: 'NHF rate (reference)', type: 'percent', default: 2.5, unit: '%', source: PWC_OTHER },
   { key: 'nsitfRate', group: 'payroll', nameZh: 'NSITF 雇主费率(参考)', nameEn: 'NSITF employer rate (reference)', type: 'percent', default: 1, unit: '%', source: PWC_OTHER },
+  // 资本免税额(NTA 2025 第一附表):直线法单一年率,无初始免税额;年内使用不足一年按月份比例;账面保留名义值至处置;
+  // 未申请的免税额结转,利润不足抵扣的余额无限期结转;只有已缴 VAT / 进口税费的资本支出可计提(NTA s.27(2))。
+  ...CA_CLASSES.map(([key, nameZh, nameEn, rate]): ParamDef => ({
+    key: `caRate_${key}`, group: 'capitalAllowance', nameZh: `资本免税额年率:${nameZh}`, nameEn: `Capital allowance annual rate: ${nameEn}`,
+    type: 'percent', default: rate, unit: '%', source: NTA_GAZETTE, sourceNote: 'NTA 2025 第一附表(Schedule 1)',
+  })),
+  { key: 'caRequireVatProof', group: 'capitalAllowance', nameZh: '资本免税额须有已缴 VAT 证明', nameEn: 'Capital allowance requires VAT paid proof', type: 'bool', default: true, source: NTA_GAZETTE, sourceNote: 'NTA s.27(2):VAT 缴纳情况「未知」时按不可计提处理并列为待核实' },
+  { key: 'caNominalPct', group: 'capitalAllowance', nameZh: '账面保留名义值(占成本)', nameEn: 'Nominal value retained (% of cost)', type: 'percent', default: 1, unit: '%', source: NTA_GAZETTE, sourceNote: '免税额计提到只剩成本的 1%,保留至处置' },
+  { key: 'caProfitCapPct', group: 'capitalAllowance', nameZh: '资本免税额抵扣上限(占可评税利润)', nameEn: 'Capital allowance cap (% of assessable profit)', type: 'percent', default: 100, unit: '%', source: NTA_GAZETTE, sourceNote: '新法未见利润比例限制,待确认' },
 ];
 
 // ---------------- 截止日规则 ----------------
@@ -107,5 +126,7 @@ const DEADLINES: DeadlineDef[] = [
     appliesTo: () => true,
   },
 ];
+
+
 
 export const NG_PACK: CountryPack = { code: 'NG', nameZh: '尼日利亚', nameEn: 'Nigeria', params: PARAMS, deadlines: DEADLINES };

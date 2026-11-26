@@ -14,7 +14,7 @@ interface ParamRow {
   confirmedBy: string | null; confirmedAt: string | null;
 }
 interface PackLite { code: string; nameZh: string; nameEn: string }
-const GROUP_ORDER = ['vat', 'wht', 'paye', 'cit', 'einvoice', 'payroll'];
+const GROUP_ORDER = ['vat', 'wht', 'paye', 'cit', 'einvoice', 'payroll', 'capitalAllowance'];
 
 export default function CountryParamsPage() {
   const { t } = useTranslation();

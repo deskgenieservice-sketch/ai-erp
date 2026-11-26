@@ -20,7 +20,7 @@ export interface Warehouse extends Named { id: string; code: string; location: s
 export interface LaborTeamLite extends Named { id: string; code: string; projectId: string | null; partnerId: string | null; dailyRate: string; currency: string }
 /** 机械设备(单据引用 ref:'equipment') */
 export interface EquipmentLite extends Named { id: string; code: string; model: string | null; ownership: 'own' | 'rented'; ownerPartnerId: string | null; rateUnit: string; rate: string; currency: string; projectId: string | null; status: string }
-export interface TaxCodeLite extends Named { id: string; code: string; jurisdiction: string; kind: string; rate: string; glAccountCode: string }
+export interface TaxCodeLite extends Named { id: string; code: string; jurisdiction: string; kind: string; rate: string; glAccountCode: string; effectiveFrom?: string | null; effectiveTo?: string | null }
 /** 门店(单据引用 store) */
 export interface StoreLite extends Named { id: string; code: string; kind: string; deptId: string; warehouseId: string | null; projectId: string; consume: string }
 /** 收款渠道(日结 / 储值) */

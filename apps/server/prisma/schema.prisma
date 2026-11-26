@@ -2499,6 +2499,13 @@ model FixedAsset {
   totalAmount      Decimal   @default(0) @db.Decimal(18, 2)
   baseAmount       Decimal   @default(0) @db.Decimal(18, 2)
   remark           String?
+  /// 税务(尼日利亚资本免税额):类别取自国家包 capitalAllowance 分组;缺失不阻断任何流程,只影响税务口径
+  taxClass         String?
+  /// 进项 VAT / 进口税费是否已缴:yes / no / unknown(NTA s.27(2) 只有已缴的资本支出可计提)
+  taxVatPaid       String    @default("unknown")
+  /// 系统上线前已在用的旧资产:上线时的税务净值与已用年数
+  taxOpeningWdv    Decimal?  @db.Decimal(18, 2)
+  taxOpeningYearsUsed Int?
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
@@ -5406,4 +5413,46 @@ model TaxFiling {
 
   @@unique([companyId, item, period])
   @@index([companyId])
+}
+
+/// 资本免税额计算结果(公司 + 财年):草稿可重算,定稿锁定;财年 = 财年结束所在年份
+model CapitalAllowanceRun {
+  id          String    @id @default(cuid())
+  companyId   String
+  fiscalYear  Int
+  /// draft / final
+  status      String    @default("draft")
+  periodFrom  String
+  periodTo    String
+  lines       Json
+  summary     Json
+  params      Json
+  createdBy   String?
+  finalizedBy String?
+  finalizedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @default(now()) @updatedAt
+
+  @@unique([companyId, fiscalYear])
+}
+
+/// 年度税务计算表(公司 + 财年):手工调整行 + 计算结果快照;定稿锁定
+model TaxComputation {
+  id                  String    @id @default(cuid())
+  companyId           String
+  fiscalYear          Int
+  /// draft / final
+  status              String    @default("draft")
+  /// [{desc, amount, type:'add'|'deduct'}]
+  adjustments         Json
+  result              Json
+  caBroughtForward    Decimal?  @db.Decimal(18, 2)
+  lossBroughtForward  Decimal?  @db.Decimal(18, 2)
+  createdBy           String?
+  finalizedBy         String?
+  finalizedAt         DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @default(now()) @updatedAt
+
+  @@unique([companyId, fiscalYear])
 }

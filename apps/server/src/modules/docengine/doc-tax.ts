@@ -10,6 +10,7 @@
 import { Prisma } from '@prisma/client';
 import { BizException } from '../../common/http';
 import { companyOfOrg } from '../../core/books';
+import { checkTaxCode } from '../finance/tax-code';
 
 type Db = Prisma.TransactionClient;
 const D = (v: unknown) => new Prisma.Decimal(String(v ?? 0));
@@ -64,13 +65,10 @@ export async function applyTax(db: Db, side: TaxSide, inclusive: boolean, lines:
       gross = gross.add(amount);
       return { ...l, taxCode: null, taxRate: D(0), taxAmount: D(0), netAmount: amount };
     }
-    const tc = codes.get(code);
+    const tc0 = codes.get(code);
     // 行上手选的税码必须有效且方向对(销售选销项、采购选进项);默认来源失效同样报错,提示去改物料或设置
-    if (!tc || !tc.isActive || tc.kind !== kind) throw new BizException('finance.taxCodeInvalid', 400, { code });
-    // 生效期:单据日期须在 [effectiveFrom, effectiveTo] 内(为空 = 不限)
-    if (day && ((tc.effectiveFrom && day < tc.effectiveFrom.toISOString().slice(0, 10)) || (tc.effectiveTo && day > tc.effectiveTo.toISOString().slice(0, 10)))) {
-      throw new BizException('finance.taxCodeNotEffective', 400, { code, date: day });
-    }
+    // 启用 / 方向 / 生效期(单据日期须在 [effectiveFrom, effectiveTo] 内)走共享校验
+    const tc = checkTaxCode(tc0, code, kind, day);
     // 辖区:公司有注册国家、税码也有辖区时必须一致
     if (country && tc.jurisdiction && tc.jurisdiction !== country) {
       throw new BizException('finance.taxCodeJurisdiction', 400, { code, jurisdiction: tc.jurisdiction, country });

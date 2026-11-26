@@ -1,15 +1,24 @@
 // 固定资产:资产清单(按期间的原值 / 累计折旧 / 净值)、计提折旧、处置
-import { Body, Controller, Get, Injectable, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Injectable, Param, Post, Put, Query } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, RequirePerm } from '../../common/auth';
 import { BizException, ZodPipe } from '../../common/http';
 import { PrismaService } from '../../common/prisma';
 import { AuditService } from '../../core/core.module';
 import { accumTo, costAt, depFor, holderAt, impairmentTo, netAt, plan, withChanges } from './assets';
+import { capitalClasses } from './country/registry';
 import { VoucherService } from './voucher.service';
 
 const period = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
 const disposeSchema = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), reason: z.string().trim().min(1).max(200) });
+/** 资产税务字段(尼日利亚资本免税额):缺失不阻断任何操作,只影响税务口径 */
+export const assetTaxSchema = z.object({
+  taxClass: z.string().trim().max(40).nullable(),
+  taxVatPaid: z.enum(['yes', 'no', 'unknown']),
+  taxOpeningWdv: z.number().finite().min(0).max(1e15).nullable(),
+  taxOpeningYearsUsed: z.number().int().min(0).max(200).nullable(),
+});
 const r2 = (v: number) => Math.round(v * 100) / 100;
 
 @Injectable()
@@ -38,6 +47,7 @@ export class AssetService {
         start: pl.start, end: pl.end, monthly: pl.monthly / 100, current: depFor(a, p), accum, net: netAt(a, p),
         state: disposed ? 'disposed' : done ? 'done' : p < pl.start ? 'pending' : 'active',
         disposalDate: a.disposalDate?.toISOString().slice(0, 10) ?? null, disposalReason: a.disposalReason,
+        taxClass: a.taxClass, taxVatPaid: a.taxVatPaid, taxOpeningWdv: a.taxOpeningWdv === null ? null : Number(a.taxOpeningWdv), taxOpeningYearsUsed: a.taxOpeningYearsUsed,
       };
     });
     const vouchers = await this.prisma.voucher.findMany({
@@ -60,6 +70,22 @@ export class AssetService {
     if (ids.length) await this.prisma.voucher.updateMany({ where: { id: { in: ids } }, data: { createdById: user.id } });
     await this.audit.log(user.id, 'finance.asset.depreciate', `period:${p}`, { vouchers: ids, amount: reg.total.current });
     return { ids, amount: reg.total.current };
+  }
+
+  /** 改资产税务字段(类别须是国家包里的资本免税额类别);不影响折旧与凭证 */
+  async setTax(user: AuthUser, id: string, input: z.infer<typeof assetTaxSchema>) {
+    const a = await this.prisma.fixedAsset.findUnique({ where: { id } });
+    if (!a) throw new BizException('common.notFound', 404);
+    if (input.taxClass && !capitalClasses().some((c) => c.key === input.taxClass)) throw new BizException('finance.assetTaxClassInvalid', 400, { key: input.taxClass });
+    const data = {
+      taxClass: input.taxClass || null, taxVatPaid: input.taxVatPaid,
+      taxOpeningWdv: input.taxOpeningWdv === null ? null : new Prisma.Decimal(input.taxOpeningWdv), taxOpeningYearsUsed: input.taxOpeningYearsUsed,
+    };
+    await this.prisma.fixedAsset.update({ where: { id }, data });
+    await this.audit.log(user.id, 'finance.asset.tax', `fixed_asset:${id}`, {
+      from: { taxClass: a.taxClass, taxVatPaid: a.taxVatPaid, taxOpeningWdv: a.taxOpeningWdv?.toString() ?? null, taxOpeningYearsUsed: a.taxOpeningYearsUsed }, to: input,
+    });
+    return { id, ...input };
   }
 
   /** 处置(报废 / 出售):记处置日期并生成处置凭证;处置当月照提折旧 */
@@ -91,6 +117,12 @@ export class AssetController {
   @RequirePerm('finance:voucher:manage')
   depreciate(@CurrentUser() u: AuthUser, @Body(new ZodPipe(z.object({ period }))) dto: { period: string }) {
     return this.assets.depreciate(u, dto.period);
+  }
+
+  @Put(':id/tax')
+  @RequirePerm('finance:settings')
+  setTax(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body(new ZodPipe(assetTaxSchema)) dto: z.infer<typeof assetTaxSchema>) {
+    return this.assets.setTax(u, id, dto);
   }
 
   @Post(':id/dispose')

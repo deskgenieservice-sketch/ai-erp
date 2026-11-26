@@ -12,6 +12,7 @@ import { z } from 'zod';
 import { BizException } from '../../common/http';
 import { DocDef, DocRecord } from '../docengine/doc-def';
 import { bizToday } from '../../core/biz-date';
+import { assertTaxCodeUsable, dayOf } from './tax-code';
 
 const D = (v: unknown) => new Prisma.Decimal(String(v ?? 0));
 const num = (v: unknown) => Number(v ?? 0);
@@ -94,8 +95,8 @@ function invoiceDef(direction: InvoiceDirection): DocDef {
       const tax = D(d.taxAmount);
       if (tax.gt(total)) throw new BizException('invoice.taxOverTotal');
       if (d.taxCode) {
-        const tc = await db.taxCode.findUnique({ where: { code: String(d.taxCode) } });
-        if (!tc || !tc.isActive || tc.kind !== (out ? 'vat_output' : 'vat_input')) throw new BizException('finance.taxCodeInvalid', 400, { code: String(d.taxCode) });
+        // 税码须启用、方向对,且在开票日期有效(共享校验)
+        const tc = await assertTaxCodeUsable(db, String(d.taxCode), out ? 'vat_output' : 'vat_input', dayOf(d.invoiceDate));
         const expect = total.sub(tax).mul(tc.rate).div(100).toDecimalPlaces(2);
         if (expect.sub(tax).abs().gt(TOLERANCE)) throw new BizException('invoice.taxMismatch', 400, { expect: expect.toString(), actual: tax.toString() });
       } else if (tax.gt(0)) {

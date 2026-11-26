@@ -1,6 +1,6 @@
 // 资产清单与折旧:按期间看原值 / 本期折旧 / 累计折旧 / 净值,一键计提本期折旧,资产处置
 import { PlusOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Card, DatePicker, Form, Input, Modal, Popconfirm, Space, Table, Tag, Typography } from 'antd';
+import { Alert, App, Button, Card, DatePicker, Form, Input, InputNumber, Modal, Select, Popconfirm, Space, Table, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs, { Dayjs } from 'dayjs';
 import { useState } from 'react';
@@ -16,7 +16,9 @@ interface Row {
   id: string; docNo: string; assetName: string; category: string; spec: string | null; docDate: string; dept: Named | null; project: (Named & { code: string }) | null;
   original: number; impairment: number; salvageRate: number; usefulLifeMonths: number; start: string; end: string | null; monthly: number; current: number; accum: number; net: number;
   state: 'pending' | 'active' | 'done' | 'disposed'; disposalDate: string | null; disposalReason: string | null;
+  taxClass: string | null; taxVatPaid: 'yes' | 'no' | 'unknown'; taxOpeningWdv: number | null; taxOpeningYearsUsed: number | null;
 }
+interface CapClass { key: string; nameZh: string; nameEn: string }
 interface Register { rows: Row[]; total: { original: number; impairment: number; current: number; accum: number; net: number }; vouchers: { id: string; voucherNo: string; status: string; amount: number; book: string }[] }
 
 const STATE_COLOR: Record<Row['state'], string> = { pending: 'default', active: 'green', done: 'blue', disposed: 'red' };
@@ -33,6 +35,12 @@ export default function AssetRegisterPage() {
   const [disposing, setDisposing] = useState<Row>();
   const [form] = Form.useForm();
   const canManage = hasPerm('finance:voucher:manage');
+  // 资产税务字段(尼日利亚资本免税额):缺失不阻断任何操作
+  const canTax = hasPerm('finance:settings');
+  const classes = useApi(() => api<CapClass[]>('/finance/country/capital-classes'), []);
+  const [taxing, setTaxing] = useState<Row>();
+  const [taxForm] = Form.useForm<{ taxClass: string | null; taxVatPaid: string; taxOpeningWdv: number | null; taxOpeningYearsUsed: number | null }>();
+  const clsName = (k: string | null) => { const c = classes.data?.find((x) => x.key === k); return c ? pickName(c) : k ?? t('ngpack.taxNone'); };
 
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
@@ -50,6 +58,12 @@ export default function AssetRegisterPage() {
     { title: t('asset.current'), dataIndex: 'current', align: 'right', width: 110, render: (v: number) => (v ? <b>{money(v)}</b> : '') },
     { title: t('asset.accum'), dataIndex: 'accum', align: 'right', width: 120, render: (v: number) => money(v) },
     { title: t('asset.net'), dataIndex: 'net', align: 'right', width: 120, render: (v: number) => money(v) },
+    { title: t('ngpack.assetTax'), width: 190, render: (_, r) => (
+      <Space size={4}>
+        <Tag color={r.taxVatPaid === 'yes' ? 'green' : r.taxVatPaid === 'no' ? 'red' : 'default'}>{clsName(r.taxClass)} · {t(`ngpack.vat_${r.taxVatPaid}`)}</Tag>
+        {canTax && <Typography.Link onClick={() => { taxForm.setFieldsValue({ taxClass: r.taxClass, taxVatPaid: r.taxVatPaid, taxOpeningWdv: r.taxOpeningWdv, taxOpeningYearsUsed: r.taxOpeningYearsUsed }); setTaxing(r); }}>{t('ngpack.edit')}</Typography.Link>}
+      </Space>
+    ) },
     { title: t('asset.state'), width: 100, render: (_, r) => <Tag color={STATE_COLOR[r.state]} title={r.disposalReason ?? undefined}>{t(`asset.st.${r.state}`)}{r.disposalDate ? ` ${r.disposalDate}` : ''}</Tag> },
     ...(canManage ? [{
       title: '', width: 80, render: (_: unknown, r: Row) => (r.state !== 'disposed' && !r.disposalDate
@@ -77,7 +91,7 @@ export default function AssetRegisterPage() {
         ))}
       </Space>
       <Table<Row>
-        rowKey="id" size="small" loading={reg.loading} dataSource={reg.data?.rows} columns={cols} pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 1500 }}
+        rowKey="id" size="small" loading={reg.loading} dataSource={reg.data?.rows} columns={cols} pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 1700 }}
         summary={() => reg.data && reg.data.rows.length > 0 && (
           <Table.Summary.Row>
             <Table.Summary.Cell index={0} colSpan={3}><b>{t('asset.totalInUse')}</b></Table.Summary.Cell>
@@ -92,6 +106,25 @@ export default function AssetRegisterPage() {
         )}
       />
       <Typography.Paragraph type="secondary" className="mt-2 mb-0" style={{ fontSize: 12 }}>{t('asset.note')}</Typography.Paragraph>
+      <Modal
+        open={!!taxing} title={`${t('ngpack.assetTaxTitle')}:${taxing?.assetName ?? ''}`} confirmLoading={busy} onCancel={() => setTaxing(undefined)} destroyOnHidden
+        onOk={async () => {
+          const v = await taxForm.validateFields();
+          await run(async () => {
+            await api(`/finance/assets/${taxing!.id}/tax`, { method: 'PUT', body: { taxClass: v.taxClass ?? null, taxVatPaid: v.taxVatPaid, taxOpeningWdv: v.taxOpeningWdv ?? null, taxOpeningYearsUsed: v.taxOpeningYearsUsed ?? null } });
+            message.success(t('ngpack.saved'));
+            setTaxing(undefined);
+          });
+        }}
+      >
+        <Alert type="info" className="mb-3" title={t('ngpack.assetTaxTip')} />
+        <Form form={taxForm} layout="vertical">
+          <Form.Item name="taxClass" label={t('ngpack.taxClass')}><Select allowClear options={(classes.data ?? []).map((c) => ({ value: c.key, label: pickName(c) }))} /></Form.Item>
+          <Form.Item name="taxVatPaid" label={t('ngpack.vatPaid')}><Select options={(['yes', 'no', 'unknown'] as const).map((v) => ({ value: v, label: t(`ngpack.vat_${v}`) }))} /></Form.Item>
+          <Form.Item name="taxOpeningWdv" label={t('ngpack.openingWdv')}><InputNumber min={0} style={{ width: '100%' }} /></Form.Item>
+          <Form.Item name="taxOpeningYearsUsed" label={t('ngpack.yearsUsed')}><InputNumber min={0} max={200} precision={0} style={{ width: '100%' }} /></Form.Item>
+        </Form>
+      </Modal>
       <Modal
         open={!!disposing} title={t('asset.disposeTitle', { name: disposing?.assetName })} confirmLoading={busy} onCancel={() => setDisposing(undefined)} destroyOnHidden
         onOk={async () => {

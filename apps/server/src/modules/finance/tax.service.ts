@@ -19,6 +19,7 @@ import { companyBookWhere } from '../../core/request-context';
 import { AuditService } from '../../core/core.module';
 import { GlService } from './gl.service';
 import { POSTED } from './pl-closing';
+import { taxCodeDateWhere } from './tax-code';
 import { VoucherService } from './voucher.service';
 
 type Kind = 'vat_output' | 'vat_input' | 'wht_payable' | 'wht_receivable' | 'other';
@@ -38,8 +39,9 @@ interface TaxLine {
 export class TaxService {
   constructor(private readonly prisma: PrismaService, private readonly gl: GlService, private readonly vouchers: VoucherService, private readonly audit: AuditService) {}
 
-  codes() {
-    return this.prisma.taxCode.findMany({ orderBy: [{ sort: 'asc' }, { code: 'asc' }] });
+  /** 税码列表;传 date 时只留当天在生效期内的(选择器按单据日期过滤;台账内部取数不传,历史税码照常参与) */
+  codes(date?: string | null) {
+    return this.prisma.taxCode.findMany({ where: taxCodeDateWhere(date), orderBy: [{ sort: 'asc' }, { code: 'asc' }] });
   }
 
   /** 期间内的计税分录与缴纳 / 结转分录 */
@@ -265,6 +267,7 @@ export class TaxService {
 
 const period = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
 const flag = z.enum(['1', '0']).default('0').transform((v) => v === '1');
+const dateQ = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const rangeQ = z.object({ bookId: z.string().min(1).max(40), from: period, to: period, includeChildren: flag });
 
 @Controller('finance/tax')
@@ -273,8 +276,8 @@ export class TaxController {
 
   @Get('codes')
   @RequirePerm('finance:voucher:view')
-  codes() {
-    return this.tax.codes();
+  codes(@Query(new ZodPipe(z.object({ date: dateQ.optional() }))) q: { date?: string }) {
+    return this.tax.codes(q.date);
   }
 
   @Get('ledger')

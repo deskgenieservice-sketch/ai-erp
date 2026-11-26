@@ -276,6 +276,8 @@ export const NAV: SpaceDef[] = [
         doc('purchase_invoice', 'finance:invoice'),
         page('/finance/tax', 'menu.tax', VOUCHER),
         page('/finance/tax-calendar', 'ngpack.menuCalendar', VOUCHER),
+        page('/finance/capital-allowance', 'ngpack.menuCa', VOUCHER),
+        page('/finance/tax-computation', 'ngpack.menuComp', VOUCHER),
         page('/finance/country-params', 'ngpack.menuParams', VOUCHER),
       ]),
       board('fin-close', 'nav.finClose', <LineChartOutlined />, [
