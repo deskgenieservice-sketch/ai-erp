@@ -36,6 +36,11 @@ export const profileSchema = z.object({
   turnoverOverride: z.number().min(0).max(1e15).nullable().default(null),
   fixedAssetsOverride: z.number().min(0).max(1e15).nullable().default(null),
   note: z.string().trim().max(500).nullish().transform((v) => v || null),
+  // 电子发票供方信息:未传(undefined)保持原值,传空串 / null 清空
+  tin: z.string().trim().max(40).nullish().transform((v) => (v === undefined ? undefined : v || null)),
+  rcNumber: z.string().trim().max(40).nullish().transform((v) => (v === undefined ? undefined : v || null)),
+  vatNo: z.string().trim().max(40).nullish().transform((v) => (v === undefined ? undefined : v || null)),
+  registeredAddress: z.string().trim().max(300).nullish().transform((v) => (v === undefined ? undefined : v || null)),
 });
 export type ProfileInput = z.infer<typeof profileSchema>;
 
@@ -120,6 +125,7 @@ export class CompanyTaxProfileService {
       professionalServices: row?.professionalServices ?? false, einvoiceTier: row?.einvoiceTier ?? 'auto', minEtr: row?.minEtr ?? 'auto',
       turnoverOverride: row?.turnoverOverride == null ? null : Number(row.turnoverOverride),
       fixedAssetsOverride: row?.fixedAssetsOverride == null ? null : Number(row.fixedAssetsOverride),
+      tin: row?.tin ?? null, rcNumber: row?.rcNumber ?? null, vatNo: row?.vatNo ?? null, registeredAddress: row?.registeredAddress ?? null,
       note: row?.note ?? null, updatedBy: row?.updatedBy ?? null, updatedAt: row?.updatedAt ?? null,
     };
     const base = { companyId, nameZh: org.nameZh, nameEn: org.nameEn, orgCountry: org.country, packAvailable: !!pack, profile };
@@ -179,6 +185,7 @@ export class CompanyTaxProfileService {
     const data = {
       country: dto.country, vatRegistered: dto.vatRegistered, smallCompany: dto.smallCompany, professionalServices: dto.professionalServices,
       einvoiceTier: dto.einvoiceTier, minEtr: dto.minEtr, note: dto.note, updatedBy: userId,
+      tin: dto.tin, rcNumber: dto.rcNumber, vatNo: dto.vatNo, registeredAddress: dto.registeredAddress,
       turnoverOverride: dto.turnoverOverride === null ? null : new Prisma.Decimal(dto.turnoverOverride),
       fixedAssetsOverride: dto.fixedAssetsOverride === null ? null : new Prisma.Decimal(dto.fixedAssetsOverride),
     };

@@ -1,7 +1,7 @@
 // ============================================================
 // 财务预警(P2)
 //   ① 代码先算出异常(每条规则一个 collect 函数,纯代码计算,不靠模型):
-//      voucher_failure 凭证生成失败 / reconcile 上月账实核对有差异 / cash_gap 资金缺口 / budget 预算执行率 / plan_overdue 收付款计划逾期 / fx_pending 汇率待确认 / tax_deadline 税务申报截止日(P3 国家包税务日历)
+//      voucher_failure 凭证生成失败 / reconcile 上月账实核对有差异 / cash_gap 资金缺口 / budget 预算执行率 / plan_overdue 收付款计划逾期 / fx_pending 汇率待确认 / tax_deadline 税务申报截止日(P3 国家包税务日历) / einvoice_missing 销项发票电子发票未完成(P3 国家包,只预警不阻断)
 //   ② 落表 FinanceAlert:新出现 = open;条件仍在 = 刷新 lastAt / 级别 / 内容;条件消失 = 自动 closed;
 //      已确认(ack)的预警级别升高会改回 open;已关闭的再次出现重新 open(首次时间重置)。
 //   ③ 调度复用提醒服务(每小时一次):finance_alert 先扫描再把未关闭的预警通知财务;finance_digest 每天一份摘要(AI 解读,失败回退模板)。
@@ -23,13 +23,14 @@ import { LlmService, withAiTag } from '../ai/llm.service';
 import type { ReminderItem, ReminderService } from '../collab/reminders';
 import { deptExecution } from './budget';
 import { TaxCalendarService } from './country/calendar.service';
+import { EInvoiceService } from './country/einvoice.service';
 import { financeAdmins } from './fx-fetch';
 import { FundPlanService } from './fund-plan';
 import { AlertSettings, FinanceSettings } from './posting';
 import { ReconcileService } from './reconcile.service';
 import { VoucherService } from './voucher.service';
 
-export const ALERT_RULES = ['voucher_failure', 'reconcile', 'cash_gap', 'budget', 'plan_overdue', 'fx_pending', 'tax_deadline'] as const;
+export const ALERT_RULES = ['voucher_failure', 'reconcile', 'cash_gap', 'budget', 'plan_overdue', 'fx_pending', 'tax_deadline', 'einvoice_missing'] as const;
 export type AlertRule = (typeof ALERT_RULES)[number];
 export type AlertLevel = 'info' | 'warn' | 'critical';
 
@@ -62,6 +63,7 @@ export class FinanceAlertService {
     private readonly reconcile: ReconcileService,
     private readonly fundPlan: FundPlanService,
     private readonly taxCalendar: TaxCalendarService,
+    private readonly einvoice: EInvoiceService,
     private readonly registry: Registry,
     private readonly llm: LlmService,
   ) {}
@@ -190,6 +192,35 @@ export class FinanceAlertService {
     return (await this.taxCalendar.collectCandidates()).map((c) => ({ rule: 'tax_deadline' as const, ...c }));
   }
 
+  /**
+   * 电子发票未完成:已审批、按国家包需要电子发票、且状态不是 validated / reported 的销项发票。
+   * B2B / B2G:开票日起即 warn,超过 7 天 critical;B2C:超过 24 小时 warn,超过 7 天 critical;被拒(rejected)直接 critical。
+   * ponytail: 开票日只有日期没有时刻,B2C「24 小时」按开票日次日起算;要精确到小时时在发票上记开票时刻。
+   */
+  private async collectEinvoiceMissing(): Promise<AlertCandidate[]> {
+    const today = bizTodayDate();
+    const rows = await this.prisma.invoice.findMany({ where: { direction: 'out', status: 'approved', einvStatus: { notIn: ['validated', 'reported'] } }, orderBy: { invoiceDate: 'asc' } });
+    const cache: Parameters<EInvoiceService['einvRequired']>[2] = new Map();
+    const comp = new Map<string, string | null>();
+    const out: AlertCandidate[] = [];
+    for (const r of rows) {
+      if (!comp.has(r.deptId)) comp.set(r.deptId, await companyOfOrg(this.prisma, r.deptId));
+      const companyId = comp.get(r.deptId) ?? null;
+      if (!(await this.einvoice.einvRequired(companyId, r.invoiceDate, cache))) continue;
+      const days = Math.floor((today.getTime() - r.invoiceDate.getTime()) / 864e5);
+      const rejected = r.einvStatus === 'rejected';
+      if (r.einvB2c && !rejected && days < 1) continue;
+      const level: AlertLevel = rejected || days > 7 ? 'critical' : 'warn';
+      out.push({
+        rule: 'einvoice_missing', key: r.id, level, companyId,
+        title: `${rejected ? '电子发票被拒' : '电子发票未完成'}:${r.invoiceNo}`,
+        content: `${r.einvB2c ? 'B2C' : 'B2B/B2G'} 销项发票 ${r.invoiceNo}(${r.docNo},开票日 ${r.invoiceDate.toISOString().slice(0, 10)})尚未取得 NRS 校验回执,已拖 ${Math.max(days, 0)} 天${rejected ? `;接入商返回:${r.einvMessage ?? '被拒'}` : ''}。请在发票详情「电子发票」面板提交或回填。`,
+        data: { invoiceId: r.id, invoiceNo: r.invoiceNo, einvStatus: r.einvStatus, b2c: r.einvB2c, days }, docType: 'sales_invoice', docId: r.id,
+      });
+    }
+    return out;
+  }
+
   // ---------------- 扫描 ----------------
 
   /** 扫描全部规则并落表;串行执行。一条规则失败只记日志、保留其已有预警(不自动关闭) */
@@ -215,6 +246,7 @@ export class FinanceAlertService {
         plan_overdue: () => this.collectPlanOverdue(st),
         fx_pending: () => this.collectFxPending(st),
         tax_deadline: () => this.collectTaxDeadline(),
+        einvoice_missing: () => this.collectEinvoiceMissing(),
       };
       const counts: Record<string, number> = {};
       const failedRules: string[] = [];

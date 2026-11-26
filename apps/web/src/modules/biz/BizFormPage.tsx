@@ -48,6 +48,7 @@ import { CustomColumnModal, ExtraColumn, LineImportModal } from './LineImportMod
 import { TravelAllocations } from './TravelAllocations';
 import { BUDGET_CHECK_DOC_TYPES, BudgetCheckPanel } from '../finance/BudgetCheckPanel';
 import { PLAN_DOC_TYPES, PaymentPlanPanel } from '../finance/PaymentPlanPanel';
+import { EInvoicePanel } from '../finance/EInvoicePanel';
 import { SettlementPayments } from './SettlementPayments';
 import { DocRefSelect } from './DocRefSelect';
 import { clearPageCtx, setPageCtx } from '../../layout/pageContext';
@@ -935,6 +936,8 @@ export default function BizFormPage() {
       {!isNew && docType === 'goods_receipt' && doc.status === 'approved' && <ReceiptBatchesPanel id={id!} refreshKey={version} />}
       {/* 合同收付款计划(草稿也能排)/ 审批中单据的预算占用 */}
       {!isNew && PLAN_DOC_TYPES.includes(docType) && <PaymentPlanPanel docType={docType} id={id!} refreshKey={version} />}
+      {/* 销项发票的电子发票(NRS):只提示、不阻断审批 */}
+      {!isNew && docType === 'sales_invoice' && <EInvoicePanel invoiceId={id!} refreshKey={version} />}
       {!isNew && doc.status === 'approving' && BUDGET_CHECK_DOC_TYPES.includes(docType) && <BudgetCheckPanel docType={docType} id={id!} refreshKey={version} />}
       {/* 物流节点:进口挂采购订单、出口挂发货单,审批通过后登记 */}
       {!isNew && (docType === 'purchase_order' || docType === 'delivery_note') && doc.status === 'approved' && (

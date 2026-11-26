@@ -11,7 +11,7 @@ import { useApi } from '../../utils/useApi';
 
 type Level = 'critical' | 'warn' | 'info';
 type Status = 'open' | 'ack' | 'closed';
-const RULES = ['voucher_failure', 'reconcile', 'cash_gap', 'budget', 'plan_overdue', 'fx_pending', 'tax_deadline'];
+const RULES = ['voucher_failure', 'reconcile', 'cash_gap', 'budget', 'plan_overdue', 'fx_pending', 'tax_deadline', 'einvoice_missing'];
 const LEVEL_COLOR: Record<Level, string> = { critical: 'red', warn: 'orange', info: 'blue' };
 const STATUS_COLOR: Record<Status, string> = { open: 'red', ack: 'gold', closed: 'default' };
 interface AlertRow {

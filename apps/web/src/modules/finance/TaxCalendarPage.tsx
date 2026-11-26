@@ -23,6 +23,7 @@ interface ProfileResult {
   profile: {
     exists: boolean; country: string | null; vatRegistered: Tri; smallCompany: Tri; professionalServices: boolean; einvoiceTier: Tri | 'large' | 'medium' | 'emerging' | 'none' | 'auto'; minEtr: Tri;
     turnoverOverride: number | null; fixedAssetsOverride: number | null; note: string | null;
+    tin: string | null; rcNumber: string | null; vatNo: string | null; registeredAddress: string | null;
   };
   auto: { smallCompany: boolean; vatRegistered: boolean; einvoiceTier: Tier; minEtr: boolean } | null;
   effective: { smallCompany: boolean; vatRegistered: boolean; einvoiceTier: Tier; einvoiceFrom: string | null; minEtr: boolean; hasPayeStaff: boolean } | null;
@@ -36,6 +37,7 @@ interface PackLite { code: string; nameZh: string; nameEn: string }
 type ProfileForm = {
   country: string; vatRegistered: Tri; smallCompany: Tri; professionalServices: boolean; einvoiceTier: string; minEtr: Tri;
   turnoverOverride: number | null; fixedAssetsOverride: number | null; note?: string;
+  tin?: string; rcNumber?: string; vatNo?: string; registeredAddress?: string;
 };
 const STATUS_COLOR: Record<FilingStatus, string> = { filed: 'green', upcoming: 'default', due_soon: 'orange', overdue: 'red' };
 
@@ -82,6 +84,7 @@ export default function TaxCalendarPage() {
     profForm.setFieldsValue({
       country: p?.country ?? packs.data?.[0]?.code ?? 'NG', vatRegistered: p?.vatRegistered ?? 'auto', smallCompany: p?.smallCompany ?? 'auto', professionalServices: p?.professionalServices ?? false,
       einvoiceTier: p?.einvoiceTier ?? 'auto', minEtr: p?.minEtr ?? 'auto', turnoverOverride: p?.turnoverOverride ?? null, fixedAssetsOverride: p?.fixedAssetsOverride ?? null, note: p?.note ?? '',
+      tin: p?.tin ?? '', rcNumber: p?.rcNumber ?? '', vatNo: p?.vatNo ?? '', registeredAddress: p?.registeredAddress ?? '',
     });
     setEditing(true);
   };
@@ -89,7 +92,7 @@ export default function TaxCalendarPage() {
     if (!cid) return;
     const v = await profForm.validateFields();
     setSaving(true);
-    const done = await run(() => api(`/finance/country/profile/${cid}`, { method: 'PUT', body: { ...v, turnoverOverride: v.turnoverOverride ?? null, fixedAssetsOverride: v.fixedAssetsOverride ?? null, note: v.note?.trim() || null } }), t('ngpack.saved'));
+    const done = await run(() => api(`/finance/country/profile/${cid}`, { method: 'PUT', body: { ...v, turnoverOverride: v.turnoverOverride ?? null, fixedAssetsOverride: v.fixedAssetsOverride ?? null, note: v.note?.trim() || null, tin: v.tin?.trim() || null, rcNumber: v.rcNumber?.trim() || null, vatNo: v.vatNo?.trim() || null, registeredAddress: v.registeredAddress?.trim() || null } }), t('ngpack.saved'));
     setSaving(false);
     if (done) setEditing(false);
   };
@@ -141,6 +144,10 @@ export default function TaxCalendarPage() {
                 { key: 'to', label: t('ngpack.turnover'), children: `${t('ngpack.fromBooks')} ${money(p.basis.turnover.auto)} / ${t('ngpack.override')} ${p.basis.turnover.override === null ? '-' : money(p.basis.turnover.override)} / ${t('ngpack.used')} ${money(p.basis.turnover.used)}` },
                 { key: 'fa', label: t('ngpack.fixedAssets'), children: `${t('ngpack.fromBooks')} ${money(p.basis.fixedAssets.auto)} / ${t('ngpack.override')} ${p.basis.fixedAssets.override === null ? '-' : money(p.basis.fixedAssets.override)} / ${t('ngpack.used')} ${money(p.basis.fixedAssets.used)}` },
                 { key: 'paye', label: t('ngpack.hasPayeStaff'), children: yn(p.effective.hasPayeStaff) },
+                { key: 'tin', label: t('ngpack.tin'), children: p.profile.tin || '-' },
+                { key: 'rc', label: t('ngpack.rcNumber'), children: p.profile.rcNumber || '-' },
+                { key: 'vatno', label: t('ngpack.vatNo'), children: p.profile.vatNo || '-' },
+                { key: 'addr', label: t('ngpack.registeredAddress'), children: p.profile.registeredAddress || '-' },
                 { key: 'pm', label: t('ngpack.usedParams'), children: <Space wrap size={[4, 4]}>{p.params.map((x) => <Tag key={x.key} color={x.status === 'confirmed' ? 'green' : 'gold'}>{x.key} = {String(x.value)}</Tag>)}</Space> },
                 ...(p.profile.note ? [{ key: 'note', label: t('ngpack.note'), children: p.profile.note }] : []),
               ]}
@@ -198,6 +205,13 @@ export default function TaxCalendarPage() {
           <Form.Item name="professionalServices" label={t('ngpack.professionalServices')} valuePropName="checked"><Switch /></Form.Item>
           <Form.Item name="turnoverOverride" label={t('ngpack.turnoverOverride')} extra={t('ngpack.overrideHint')}><InputNumber style={{ width: '100%' }} min={0} /></Form.Item>
           <Form.Item name="fixedAssetsOverride" label={t('ngpack.fixedAssetsOverride')} extra={t('ngpack.overrideHint')}><InputNumber style={{ width: '100%' }} min={0} /></Form.Item>
+          <Typography.Text strong>{t('ngpack.einvSupplierInfo')}</Typography.Text>
+          <Space wrap size="middle" align="start" className="mt-2">
+            <Form.Item name="tin" label={t('ngpack.tin')}><Input maxLength={40} style={{ width: 180 }} /></Form.Item>
+            <Form.Item name="rcNumber" label={t('ngpack.rcNumber')}><Input maxLength={40} style={{ width: 180 }} /></Form.Item>
+            <Form.Item name="vatNo" label={t('ngpack.vatNo')}><Input maxLength={40} style={{ width: 180 }} /></Form.Item>
+          </Space>
+          <Form.Item name="registeredAddress" label={t('ngpack.registeredAddress')}><Input maxLength={300} /></Form.Item>
           <Form.Item name="note" label={t('ngpack.note')}><Input.TextArea rows={2} maxLength={500} /></Form.Item>
         </Form>
       </Modal>

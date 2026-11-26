@@ -2720,10 +2720,22 @@ model Invoice {
   totalAmount  Decimal  @default(0) @db.Decimal(18, 2)
   baseAmount   Decimal  @default(0) @db.Decimal(18, 2)
   remark       String?
+  /// 电子发票(P3 国家包):none 无 / pending 已提交待回执 / validated 已校验(拿到 IRN)/ rejected 被拒 / reported 已上报(B2C);只提示与预警,不阻断任何流程
+  einvStatus      String    @default("none")
+  einvIrn         String?
+  einvQr          String?
+  einvSubmittedAt DateTime?
+  einvValidatedAt DateTime?
+  einvMessage     String?
+  /// 最近一次提交的报文快照(UBL BIS Billing 3.0 核心字段)
+  einvPayload     Json?
+  /// B2C 发票:可先开票,24 小时内上报
+  einvB2c         Boolean   @default(false)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
   @@index([direction, partnerId, invoiceNo])
+  @@index([einvStatus])
   @@index([sourceType, sourceId])
   @@index([invoiceDate])
 }
@@ -5394,6 +5406,11 @@ model CompanyTaxProfile {
   /// 手填营业额 / 固定资产净值(本位币);有值就不用账上自动取的数
   turnoverOverride     Decimal? @db.Decimal(18, 2)
   fixedAssetsOverride  Decimal? @db.Decimal(18, 2)
+  /// 电子发票供方信息:税号 TIN / 公司注册号 RC / 增值税号 / 注册地址
+  tin                  String?
+  rcNumber             String?
+  vatNo                String?
+  registeredAddress    String?
   note                 String?
   updatedBy            String?
   updatedAt            DateTime @default(now()) @updatedAt

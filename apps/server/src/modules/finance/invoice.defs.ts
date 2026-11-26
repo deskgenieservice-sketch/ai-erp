@@ -76,6 +76,14 @@ function invoiceDef(direction: InvoiceDirection): DocDef {
       { key: 'taxCode', labelZh: '税码', labelEn: 'Tax Code', type: 'ref', ref: 'taxCode', refFilter: { kind: out ? 'vat_output' : 'vat_input' }, section: 'basic' },
       { key: 'taxAmount', labelZh: '税额(票面)', labelEn: 'Tax Amount (as printed)', type: 'number', precision: 2, section: 'basic', list: true },
       { key: 'netAmount', labelZh: '不含税金额', labelEn: 'Net Amount', type: 'money', readonly: true, section: 'basic' },
+      ...(out ? [
+        { key: 'einvB2c', labelZh: 'B2C 发票(24 小时内上报)', labelEn: 'B2C invoice (report within 24h)', type: 'boolean' as const, section: 'basic' },
+        // 电子发票状态由「电子发票」面板 / 接入商回执回写,这里只读展示
+        { key: 'einvStatus', labelZh: '电子发票状态', labelEn: 'E-invoice Status', type: 'select' as const, readonly: true, section: 'basic', list: true, options: [
+          { value: 'none', labelZh: '无', labelEn: 'None' }, { value: 'pending', labelZh: '待回执', labelEn: 'Pending' }, { value: 'validated', labelZh: '已校验', labelEn: 'Validated' },
+          { value: 'reported', labelZh: '已上报', labelEn: 'Reported' }, { value: 'rejected', labelZh: '被拒', labelEn: 'Rejected' },
+        ] },
+      ] : []),
       { key: 'sourceId', labelZh: '来源单据', labelEn: 'Source Document', type: 'ref', ref: 'doc:@sourceType', readonly: true, section: 'biz' },
     ],
     headerSchema: z.object({
@@ -87,6 +95,7 @@ function invoiceDef(direction: InvoiceDirection): DocDef {
       taxAmount: z.coerce.number().min(0).max(1e12).default(0),
       sourceType: z.enum(sourceTypes).nullish().transform((v) => v || null),
       sourceId: optId,
+      ...(out ? { einvB2c: z.boolean().optional() } : {}),
     }),
     title: (d) => `${out ? '销项' : '进项'}发票 ${d.invoiceNo}`,
     computeHeader: async (_db, h, total) => ({ netAmount: total.sub(D(h.taxAmount)) }),

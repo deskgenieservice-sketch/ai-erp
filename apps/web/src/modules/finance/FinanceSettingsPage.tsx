@@ -12,6 +12,7 @@ import { api, ApiError, download } from '../../api/client';
 import { Named, pickName } from '../../utils/format';
 import { useMasterdata } from '../../utils/masterdata';
 import { useApi } from '../../utils/useApi';
+import { EInvoiceSettings } from './EInvoiceSettings';
 
 type Connector = 'manual' | 'webhook' | 'kingdee' | 'yonyou' | 'sap';
 interface Settings {
@@ -493,6 +494,7 @@ export default function FinanceSettingsPage() {
           { key: 'books', label: t('fin.tabBooks'), children: bookTab },
           { key: 'connector', label: t('fin.tabConnector'), children: connectorTab },
           { key: 'mapping', label: t('fin.tabMapping'), children: mappingTab },
+          { key: 'einvoice', label: t('ngpack.einvProviderTitle'), children: <EInvoiceSettings /> },
         ]}
       />
       <Modal

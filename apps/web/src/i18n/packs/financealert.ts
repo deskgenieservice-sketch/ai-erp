@@ -8,7 +8,7 @@ export default {
       scanDone: '扫描完成:新增 {{created}} 条,重开 {{reopened}} 条,自动关闭 {{closed}} 条', scanFailed: '以下规则执行失败:{{rules}}',
       status: '状态', level: '级别', rule: '规则', company: '公司', titleCol: '标题', firstAt: '首次', lastAt: '最近', actions: '操作', note: '备注',
       st_open: '待处理', st_ack: '已确认', st_closed: '已关闭', st_active: '未关闭',
-      rule_voucher_failure: '凭证生成失败', rule_reconcile: '账实核对', rule_cash_gap: '资金缺口', rule_budget: '预算执行', rule_plan_overdue: '收付款逾期', rule_fx_pending: '汇率待确认', rule_tax_deadline: '税务申报截止',
+      rule_voucher_failure: '凭证生成失败', rule_reconcile: '账实核对', rule_cash_gap: '资金缺口', rule_budget: '预算执行', rule_plan_overdue: '收付款逾期', rule_fx_pending: '汇率待确认', rule_tax_deadline: '税务申报截止', rule_einvoice_missing: '电子发票未完成',
       ack: '确认', close: '关闭', reopen: '重开', notePlaceholder: '处理备注(可选)', ackTitle: '确认预警', closeTitle: '关闭预警', jump: '查看单据',
       done: '已处理',
       // 财务设置
@@ -25,7 +25,7 @@ export default {
       scanDone: 'Scan done: {{created}} new, {{reopened}} reopened, {{closed}} auto-closed', scanFailed: 'These rules failed: {{rules}}',
       status: 'Status', level: 'Level', rule: 'Rule', company: 'Company', titleCol: 'Title', firstAt: 'First seen', lastAt: 'Last seen', actions: 'Actions', note: 'Note',
       st_open: 'Open', st_ack: 'Acknowledged', st_closed: 'Closed', st_active: 'Not closed',
-      rule_voucher_failure: 'Voucher failure', rule_reconcile: 'Reconciliation', rule_cash_gap: 'Cash gap', rule_budget: 'Budget', rule_plan_overdue: 'Payment overdue', rule_fx_pending: 'FX rate pending', rule_tax_deadline: 'Tax filing deadline',
+      rule_voucher_failure: 'Voucher failure', rule_reconcile: 'Reconciliation', rule_cash_gap: 'Cash gap', rule_budget: 'Budget', rule_plan_overdue: 'Payment overdue', rule_fx_pending: 'FX rate pending', rule_tax_deadline: 'Tax filing deadline', rule_einvoice_missing: 'E-invoice incomplete',
       ack: 'Acknowledge', close: 'Close', reopen: 'Reopen', notePlaceholder: 'Note (optional)', ackTitle: 'Acknowledge alert', closeTitle: 'Close alert', jump: 'Open document',
       done: 'Done',
       setTitle: 'Alert thresholds', voucherFailureDays: 'Voucher failure becomes critical after (days)', cashGapWeeks: 'Cash gap look-ahead (weeks)', budgetWarnPct: 'Budget execution warning (%)',
