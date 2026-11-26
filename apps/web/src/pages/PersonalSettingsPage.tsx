@@ -102,10 +102,11 @@ function BasicTab({ p, reload }: { p: Profile; reload: () => Promise<void> }) {
       <h4 className="mb-2" style={{ fontWeight: 600 }}>{t('me.workStatus')}</h4>
       <Form form={statusForm} layout="inline" className="mb-5" style={{ rowGap: 8 }}>
         <Form.Item name="workStatus">
-          <Select style={{ width: 150 }} options={WORK_STATUSES.map((s) => ({ value: s, label: <Space size={6}><span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: '50%', background: STATUS_COLOR[s] }} />{t(`wstatus.${s}`)}</Space> }))} />
+          {/* 选中即保存(与顶栏头像菜单一致):否则用户点页面底部「保存」时状态没存,reloadMe 又把下拉框刷回旧值 */}
+          <Select style={{ width: 150 }} onChange={() => void saveStatus()} disabled={saving} options={WORK_STATUSES.map((s) => ({ value: s, label: <Space size={6}><span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: '50%', background: STATUS_COLOR[s] }} />{t(`wstatus.${s}`)}</Space> }))} />
         </Form.Item>
         <Form.Item name="workStatusNote" rules={[{ max: 60 }]}><Input placeholder={t('me.statusNoteHint')} style={{ width: 240 }} allowClear /></Form.Item>
-        <Button onClick={saveStatus} loading={saving}>{t('common.save')}</Button>
+        <Button onClick={saveStatus} loading={saving}>{t('me.saveStatusNote')}</Button>
       </Form>
 
       <h4 className="mb-2" style={{ fontWeight: 600 }}>{t('me.contact')}</h4>
