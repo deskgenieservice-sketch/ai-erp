@@ -12,8 +12,9 @@ import { useLocation, useNavigate } from 'react-router';
 import { api, ApiError, apiStream } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { Markdown } from '../components/Markdown';
-import { findNavById, navId, parseHref, resolveRelative, safeUrl, transformMarkers } from './aiLinks';
-import { searchNav, useNavIndex } from './navIndex';
+import { extractDocNos, findNavById, navId, parseHref, redactInternals, resolveRelative, safeUrl, transformMarkers } from './aiLinks';
+import { matchNavInText, searchNav, useNavIndex } from './navIndex';
+import { matchRoute } from '../modules';
 import type { NavEntry } from './navIndex';
 import { usePageCtx } from './pageContext';
 import type { FillReport } from './pageContext';
@@ -207,15 +208,22 @@ export function AiAssistant() {
     };
     try {
       // 站内链接候选:本地功能索引(已按权限 / 行业过滤)+ 服务端单据检索(已按数据权限 / 公司过滤);模型只能从中挑
-      // ponytail: 用整句提问做单据关键字检索,长句多半搜不到(只是少了单据候选);要更准可先抽关键词
-      const navCandidates = searchNav(navIndex, text, 8).map((e) => ({ key: navId(e.key), label: en ? e.labelEn : e.labelZh, crumb: en ? e.crumbEn : e.crumbZh }));
-      const docCandidates = await api<{ docs: { docType: string; docId: string; docNo: string | null; title: string }[] }>('/search', { query: { q: text.slice(0, 100), scope: 'docs', limit: 5 } })
-        .then((r) => r.docs.map(({ docType, docId, docNo, title }) => ({ docType, docId, docNo, title })))
-        .catch(() => []);
+      // 功能:找这句话里提到的功能名 / 同义词;短提问(本身就像功能名,如「凭证」)再补上按名称搜索的结果
+      const navHits = [...matchNavInText(navIndex, text, 8), ...(text.trim().length <= 12 ? searchNav(navIndex, text, 4) : [])];
+      const navCandidates = [...new Map(navHits.map((e) => [e.path, e])).values()].slice(0, 8)
+        .map((e) => ({ key: navId(e.key), label: en ? e.labelEn : e.labelZh, crumb: en ? e.crumbEn : e.crumbZh }));
+      // 单据:按提问里的单号检索;没有单号时只有短提问才整句检索(长句基本搜不到,省一次请求)
+      type DocHit = { docType: string; docId: string; docNo: string | null; title: string };
+      const docQueries = extractDocNos(text);
+      if (!docQueries.length && text.trim().length <= 20) docQueries.push(text.trim());
+      const docCandidates = (await Promise.all(docQueries.map((q) => api<{ docs: DocHit[] }>('/search', { query: { q, scope: 'docs', limit: 5 } })
+        .then((r) => r.docs).catch(() => [] as DocHit[]))))
+        .flat().slice(0, 8).map(({ docType, docId, docNo, title }) => ({ docType, docId, docNo, title }));
       if (run !== runRef.current) return;
       // 只带最近 20 条有内容的消息,控制上下文长度
       const history = next.filter((m) => m.content.trim()).slice(-20).map(({ role, content }) => ({ role, content }));
-      await apiStream('/ai/chat/stream', { messages: history, page: loc.pathname, context: ctx?.summary?.(), navCandidates, docCandidates }, (e) => {
+      const pageTitleKey = matchRoute(loc.pathname)?.titleKey;
+      await apiStream('/ai/chat/stream', { messages: history, page: pageTitleKey ? t(pageTitleKey) : undefined, context: ctx?.summary?.(), navCandidates, docCandidates }, (e) => {
         if (typeof e.delta === 'string') acc += e.delta;
         else if (typeof e.error === 'string') acc += `${acc ? '\n\n' : ''}⚠️ ${e.error}`;
         if (!frame) frame = requestAnimationFrame(flush);
@@ -357,7 +365,7 @@ const Bubble = memo(function Bubble({ role, content, streaming, stopped, noActio
   const docCache = useRef(new Map<string, Promise<DocInfo>>());
   if (streaming && !content) return <Thinking />;
   const copy = () => {
-    void navigator.clipboard?.writeText(content).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 1500); }).catch(() => {});
+    void navigator.clipboard?.writeText(redactInternals(content)).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 1500); }).catch(() => {});
   };
   return (
     <div className="flex mb-3 justify-start erp-ai-in">
@@ -365,7 +373,7 @@ const Bubble = memo(function Bubble({ role, content, streaming, stopped, noActio
         {content && (
           <DocCacheContext.Provider value={docCache.current}>
             <Markdown streaming={streaming} urlTransform={safeUrl} components={MD_COMPONENTS}>
-              {transformMarkers(streaming || stopped ? balanceMd(content) : content, !!streaming)}
+              {transformMarkers(redactInternals(streaming || stopped ? balanceMd(content) : content), !!streaming)}
             </Markdown>
           </DocCacheContext.Provider>
         )}

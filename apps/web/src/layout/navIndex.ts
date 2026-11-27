@@ -117,6 +117,54 @@ export function searchNav(index: NavEntry[], q: string, limit = Infinity): NavEn
   return scored.slice(0, limit).map((x) => x.e);
 }
 
+/**
+ * 从一句话里找提到的功能(给 AI 助手做链接候选):与 searchNav 相反,判断「菜单名 / 同义词是否出现在这句话里」。
+ * 例:「差旅费怎么报销」命中「差旅费报销单」的同义词「差旅」、「报销」。匹配越长越靠前;同一页面只留一条
+ * ponytail: 纯子串匹配,不做分词;2 个字的泛词(如「申请」)也会命中,靠长度排序把具体功能排在前面
+ */
+export function matchNavInText(index: NavEntry[], text: string, limit = 8): NavEntry[] {
+  const nt = norm(text);
+  if (!nt) return [];
+  const scored: { e: NavEntry; score: number }[] = [];
+  for (const e of index) {
+    let best = 0;
+    // 菜单名整段出现最可信,加权;英文名太短(如 Tax)容易误中,至少 4 个字符
+    for (const l of [e.labelZh, e.labelEn]) {
+      const n = norm(l);
+      if (n.length >= (hasZh(l) ? 2 : 4) && nt.includes(n)) best = Math.max(best, n.length + 10);
+    }
+    // 口语说法:「差旅费怎么报销」→「差旅费报销单」,「请假单」→「请假审批」。
+    // 中文名去掉末尾的 单 / 单据 / 审批 / 申请 / 表 后取核心词,与问题的最长公共片段 ≥ 2 字且覆盖核心词一半以上才算
+    if (!best && hasZh(e.labelZh)) {
+      const core = norm(e.labelZh).replace(/(单据|审批|申请|单|表)$/, '');
+      const common = longestCommon(core, nt);
+      if (common >= 2 && common * 2 >= core.length) best = common;
+    }
+    for (const k of e.keywords) {
+      const n = norm(k);
+      if (n.length >= (hasZh(k) ? 2 : 4) && nt.includes(n)) best = Math.max(best, n.length);
+    }
+    if (best) scored.push({ e, score: best - (e.sub ? 1 : 0) });
+  }
+  scored.sort((a, b) => b.score - a.score);
+  const seen = new Set<string>();
+  return scored.map((x) => x.e).filter((e) => !seen.has(e.path) && !!seen.add(e.path)).slice(0, limit);
+}
+
+/** 两个短字符串的最长公共子串长度(菜单名 ≤ 20 字,逐格动态规划足够快) */
+function longestCommon(a: string, b: string): number {
+  let best = 0;
+  let prev = new Array<number>(b.length + 1).fill(0);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = new Array<number>(b.length + 1).fill(0);
+    for (let j = 1; j <= b.length; j++) {
+      if (a[i - 1] === b[j - 1]) { cur[j] = prev[j - 1] + 1; if (cur[j] > best) best = cur[j]; }
+    }
+    prev = cur;
+  }
+  return best;
+}
+
 /** 当前用户 / 公司 / 语言下的导航索引 */
 export function useNavIndex(): NavEntry[] {
   const { me, can } = useAuth();

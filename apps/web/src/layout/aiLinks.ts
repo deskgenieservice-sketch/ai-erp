@@ -16,7 +16,9 @@ const PARTIAL_MARK = /\[\[?(?:n(?:a(?:v(?::[\w.:-]*)?)?)?|d(?:o(?:c(?::[\w.:-]*)
  * streaming 为真时,末尾没写完的半截标记先去掉
  */
 export function transformMarkers(text: string, streaming = false): string {
-  const src = streaming ? text.replace(PARTIAL_MARK, '') : text;
+  const src = (streaming ? text.replace(PARTIAL_MARK, '') : text)
+    // 模型有时把候选名称用方括号再写一遍(「[差旅费报销单(业务 > 报账)] [[nav:…]]」),链接本身会显示名称,去掉重复的方括号文字
+    .replace(/\[[^\[\]\n]{1,80}\]\s*(?=\[\[(?:nav|doc):)/g, '');
   return src
     .replace(NAV_MARK, (_, key: string) => `[](${NAV_SCHEME}${key})`)
     .replace(DOC_MARK, (_, type: string, id: string) => `[](${DOC_SCHEME}${type}:${id})`);
@@ -84,4 +86,38 @@ export function resolveRelative(index: NavEntry[], href: string): NavEntry | und
   if (exact) return exact;
   const p = base(want);
   return index.find((e) => base(e.path) === p && !e.sub) ?? index.find((e) => base(e.path) === p);
+}
+
+/** 从提问里取单号(如 XF202611260060、CC202611270012),用来给 AI 找单据候选 */
+export function extractDocNos(text: string): string[] {
+  return [...new Set(text.toUpperCase().match(/\b[A-Z]{2,4}\d{8,}\b/g) ?? [])].slice(0, 5);
+}
+
+// 不对用户展示的系统内部信息:页面路由的一级目录(与前端路由一致)
+const ROUTE_ROOTS = 'api|biz|flow|finance|admin|masterdata|print|drafts|space|me|im|kb|apps|setup|workbench|payroll|hr|office|contracts|eng|trade|mfg|store|hotel|dorm|retail|catering|logistics|search|profile|account|expense|messages|roadmap|ask|data|market|gantt';
+const ROUTE_PATH = new RegExp(`(^|[\\s\`'"(（「:：,，])\\/(?:${ROUTE_ROOTS})(?:\\/[\\w:.-]+)*\\/?(?:\\?[^\\s\`'")）」]*)?(?=$|[\\s\`'")）」,，。;；!！?？])`, 'gim');
+// 权限码(如 finance:voucher:view):三段及以上才算,避免误伤普通「a:b」写法
+const PERM_CODE = /\b[a-z]+(?::[a-z_]+){2,}\b/g;
+// 蛇形内部代码(如 leave_request、dept_budget)
+const SNAKE = /\b[a-z]+(?:_[a-z0-9]+)+\b/g;
+// 反引号里的驼峰字段名(如 `reasonCategory`)
+const CODE_CAMEL = /`[a-z]+[A-Z][A-Za-z0-9]*`/g;
+
+/**
+ * 显示 AI 回答前抹掉系统内部信息:页面路径 / 接口地址、权限码、内部代码与字段名。
+ * 只处理纯文本,站内跳转一律用受控标记 [[nav:…]] / [[doc:…]](不含这些模式,不受影响);
+ * 抹掉后留下的空反引号、空括号一并清理
+ */
+export function redactInternals(text: string): string {
+  // 受控标记(单据标记里本身带 leave_request 这类代码)原样保留,只处理标记之间的文字
+  return text.split(/(\[\[(?:nav|doc):[^\]]*\]\])/).map((part, i) => (i % 2 ? part : part
+    .replace(ROUTE_PATH, '$1')
+    .replace(PERM_CODE, '')
+    .replace(CODE_CAMEL, '')
+    .replace(SNAKE, '')
+    .replace(/``/g, '')
+    // 地址被抹掉的 Markdown 链接 [文字]() 还原成纯文字
+    .replace(/\[([^\]\n]+)\]\(\s*\)/g, '$1')
+    .replace(/[（(]\s*[)）]/g, '')
+    .replace(/[ \t]{2,}/g, ' '))).join('');
 }
