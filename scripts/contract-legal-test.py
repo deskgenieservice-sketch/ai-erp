@@ -120,6 +120,7 @@ try:
         "language": "bilingual", "ourCompanyId": orgs["HQ"], "performancePlace": "Abuja", "disputeMethod": "arbitration",
         "summary": "测试", "keyTerms": "测试条款", "lines": [],
         "contractTypeCode": "service_in", "hasAmount": True, "incomeExpense": "expense", "templateUsage": "standard", "templateId": tpl["id"],
+        "workScope": "软件实施服务", "paymentTerms": "验收后 30 天付清",
     })
     d = ok(call("POST", "/biz/contract_approval", T["zhangsan"], base))
     drafts.append(d["id"])
@@ -142,6 +143,23 @@ try:
     got2 = ok(call("GET", f"/biz/contract_approval/{d2['id']}", T["zhangsan"]))
     check("不涉及金额:收支方向记为 none", got2.get("hasAmount") is False and got2.get("incomeExpense") == "none", {k: got2.get(k) for k in ("hasAmount", "incomeExpense")})
     check("详情带出合同类型名称", "保密协议" in json.dumps(got2.get("refNames") or {}, ensure_ascii=False), got2.get("refNames"))
+
+    print("⑤ 合同要素(第 2 阶段)")
+    check("保存时按类型写入栏目组(技术服务 → service)", got.get("contractProfile") == "service", got.get("contractProfile"))
+    check("不涉及金额:合同金额记 0", float(got2.get("totalAmount") or 0) == 0, got2.get("totalAmount"))
+    submit_bad("服务合同缺工作内容不能提交", {"workScope": None}, "合同要素")
+    st, res = call("POST", "/biz/contract_approval", T["zhangsan"], {**base, "totalAmount": 0})
+    check("涉及金额但金额为 0 不能保存", st == 400, res.get("message"))
+    nda0 = ok(call("POST", "/biz/contract_approval", T["zhangsan"], {**base, "contractTypeCode": "nda", "hasAmount": False, "incomeExpense": None, "templateId": None, "totalAmount": None}))
+    drafts.append(nda0["id"])
+    check("不涉及金额:金额留空也能保存(记 0)", float(ok(call("GET", f"/biz/contract_approval/{nda0['id']}", T["zhangsan"])).get("totalAmount") or 0) == 0)
+    submit_bad("施工合同竣工早于开工不能提交", {"contractTypeCode": "subcontract", "templateId": None, "contractMode": "unit_price",
+                                          "startDate": "2027-03-01", "finishDate": "2027-01-01", "workScope": None}, "竣工日期不能早于开工日期")
+    sub_ok = ok(call("POST", "/biz/contract_approval", T["zhangsan"], {**base, "contractTypeCode": "subcontract", "templateId": None, "contractMode": "unit_price",
+                                                                         "startDate": "2027-01-01", "finishDate": "2027-06-30", "workScope": None, "paymentTerms": None}))
+    drafts.append(sub_ok["id"])
+    got3 = ok(call("GET", f"/biz/contract_approval/{sub_ok['id']}", T["zhangsan"]))
+    check("施工类:栏目组 construction,要素已保存", got3.get("contractProfile") == "construction" and got3.get("contractMode") == "unit_price", {k: got3.get(k) for k in ("contractProfile", "contractMode")})
 
     print("④ 范本删除规则")
     st, res = call("DELETE", f"/contracts/templates/{tpl['id']}", T["admin"])

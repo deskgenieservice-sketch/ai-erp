@@ -62,6 +62,8 @@ export interface SectionMeta {
   titleEn: string;
   /** 排在明细之后显示(如差旅报销的「费用摊销」) */
   afterLines?: boolean;
+  /** 条件显示整个区块(规则同字段 showWhen);隐藏时区块内字段视为不显示:不校验必填、提交 null */
+  showWhen?: { field: string; equals?: unknown; notEquals?: unknown; in?: unknown[] };
 }
 
 /** 带明细的单据数据(读库后) */
@@ -162,6 +164,8 @@ export interface DocDef {
   lineSchema?: z.ZodObject<z.ZodRawShape>;
   /** 无明细的单据(如收付款)金额直接取表头 totalAmount */
   amountFromHeader?: boolean;
+  /** 表头金额在某字段满足条件时允许为 0 / 留空(如合同审批单「不涉及金额」),默认表头金额必须大于 0 */
+  amountOptionalWhen?: { field: string; equals: unknown };
   /** 表头「金额」栏的名称(默认「金额」),如竣工结算的「审定结算金额」、质保金退还的「本次退还金额」 */
   amountLabel?: { zh: string; en: string };
   /** 明细派生计算:返回要覆盖的字段(须含 qty 与 price,金额 = qty × price),如差旅行合计 = 各项费用之和 */

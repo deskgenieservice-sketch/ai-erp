@@ -24,13 +24,22 @@ export interface FieldMeta {
   width?: number;
   precision?: number;
   /** 条件成立才显示该字段(表头字段);隐藏时提交 null */
-  showWhen?: { field: string; equals?: unknown; notEquals?: unknown; in?: unknown[] };
+  showWhen?: ShowWhen;
   /** 天数字段:起止都有时自动算(可手改);起止是 datetime 时按半天计 */
   daysFrom?: [string, string];
   /** datetime 字段只选日期时默认的时刻(HH:mm) */
   defaultTime?: string;
   /** 显示时必填 */
   requiredWhenShown?: boolean;
+}
+
+/** 条件显示:另一字段等于 / 不等于 / 属于某几个值时才显示 */
+export interface ShowWhen { field: string; equals?: unknown; notEquals?: unknown; in?: unknown[] }
+
+/** 条件是否成立(无条件 = 成立) */
+export function whenHolds(w: ShowWhen | undefined, values: Record<string, unknown>): boolean {
+  if (!w) return true;
+  return fieldShown({ showWhen: w } as FieldMeta, values);
 }
 
 /** 字段当前是否显示(按 showWhen 与表单值判断) */
@@ -63,8 +72,8 @@ export interface AttachmentTypeMeta { key: string; labelZh: string; labelEn: str
 export interface DocMeta extends Named {
   code: string;
   prefix: string;
-  /** afterLines:排在明细之后(如费用摊销) */
-  sections: { key: string; titleZh: string; titleEn: string; afterLines?: boolean }[];
+  /** afterLines:排在明细之后(如费用摊销);showWhen:条件显示整个区块(隐藏时区块内字段视为不显示) */
+  sections: { key: string; titleZh: string; titleEn: string; afterLines?: boolean; showWhen?: ShowWhen }[];
   fields: FieldMeta[];
   lineColumns: FieldMeta[];
   /** 明细分区标题(空 = 默认「明细」) */

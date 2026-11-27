@@ -1,0 +1,40 @@
+-- AlterTable
+ALTER TABLE "ContractApproval" ADD COLUMN     "acceptance" TEXT,
+ADD COLUMN     "advancePct" DECIMAL(9,4),
+ADD COLUMN     "contractMode" TEXT,
+ADD COLUMN     "contractProfile" TEXT,
+ADD COLUMN     "defectsMonths" INTEGER,
+ADD COLUMN     "delayPenalty" TEXT,
+ADD COLUMN     "deliveryDate" DATE,
+ADD COLUMN     "deliveryPlace" TEXT,
+ADD COLUMN     "depositAmount" DECIMAL(18,2),
+ADD COLUMN     "durationDays" INTEGER,
+ADD COLUMN     "feeBasis" TEXT,
+ADD COLUMN     "finishDate" DATE,
+ADD COLUMN     "headcount" INTEGER,
+ADD COLUMN     "incoterm" TEXT,
+ADD COLUMN     "inspection" TEXT,
+ADD COLUMN     "leaseEnd" DATE,
+ADD COLUMN     "leaseObject" TEXT,
+ADD COLUMN     "leaseStart" DATE,
+ADD COLUMN     "maintenanceBy" TEXT,
+ADD COLUMN     "paymentMethod" TEXT,
+ADD COLUMN     "paymentTerms" TEXT,
+ADD COLUMN     "periodEnd" DATE,
+ADD COLUMN     "periodStart" DATE,
+ADD COLUMN     "positionName" TEXT,
+ADD COLUMN     "probationMonths" INTEGER,
+ADD COLUMN     "progressPayPct" DECIMAL(9,4),
+ADD COLUMN     "rentCycle" TEXT,
+ADD COLUMN     "rentEscalation" TEXT,
+ADD COLUMN     "retentionPct" DECIMAL(9,4),
+ADD COLUMN     "scopeOfWork" TEXT,
+ADD COLUMN     "startDate" DATE,
+ADD COLUMN     "wageBasis" TEXT,
+ADD COLUMN     "warrantyMonths" INTEGER,
+ADD COLUMN     "workScope" TEXT;
+
+
+-- 存量合同按类型补写栏目组
+UPDATE "ContractApproval" a SET "contractProfile" = t."profile"
+FROM "ContractType" t WHERE t."code" = a."contractTypeCode" AND a."contractProfile" IS NULL;

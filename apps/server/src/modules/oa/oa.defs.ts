@@ -55,6 +55,9 @@ const optId = z.string().max(40).nullish().transform((v) => v || null);
 const optInt = (max: number) => z.coerce.number().int().min(0).max(max).nullish().transform((v) => (v === null || v === undefined ? null : v));
 const opts = (pairs: [string, string, string][]) => pairs.map(([value, labelZh, labelEn]) => ({ value, labelZh, labelEn }));
 const enumOf = (o: { value: string }[]) => z.enum(o.map((x) => x.value) as [string, ...string[]]);
+/** 可空的选项值 / 百分比(合同要素等随条件显示的字段,隐藏时前端提交 null) */
+const optEnum = (o: { value: string }[]) => enumOf(o).nullish().transform((v) => v ?? null);
+const optPct = z.coerce.number().min(0).max(100).nullish().transform((v) => (v === null || v === undefined ? null : v));
 const DAY = 864e5;
 const daysBetween = (a: unknown, b: unknown) => Math.round((new Date(String(b)).getTime() - new Date(String(a)).getTime()) / DAY) + 1;
 
@@ -356,6 +359,27 @@ export const hiringRequest: DocDef = {
 // ---------------- 合同审批单(非业务主链合同:租赁、服务、咨询、框架协议等)----------------
 // 版式参照常见 OA 合同审批单:合同基本信息 / 当事方 / 担保 / 文件 / 合规;审批后可配置 用印 → 签订 → 备案
 
+// 合同要素(随合同类型的栏目组显示,见 ARCHITECTURE §20)
+const CONTRACT_MODES = opts([['lump_sum', '总价合同', 'Lump sum'], ['unit_price', '单价合同', 'Unit price'], ['cost_plus', '成本加酬金', 'Cost plus']]);
+const INCOTERMS = opts(['EXW', 'FCA', 'FAS', 'FOB', 'CFR', 'CIF', 'CPT', 'CIP', 'DAP', 'DPU', 'DDP'].map((x) => [x, x, x] as [string, string, string]));
+const PAY_METHODS = opts([['tt', '电汇(T/T)', 'Telegraphic transfer'], ['lc', '信用证(L/C)', 'Letter of credit'], ['dp', '付款交单(D/P)', 'D/P'], ['da', '承兑交单(D/A)', 'D/A'], ['cheque', '支票', 'Cheque'], ['cash', '现金', 'Cash'], ['other', '其他', 'Other']]);
+const RENT_CYCLES = opts([['monthly', '按月', 'Monthly'], ['quarterly', '按季', 'Quarterly'], ['semiannual', '按半年', 'Semi-annual'], ['annual', '按年', 'Annual'], ['one_off', '一次付清', 'One-off']]);
+const MAINT_BY = opts([['lessor', '出租方', 'Lessor'], ['lessee', '承租方', 'Lessee'], ['shared', '双方分担', 'Shared']]);
+const FEE_BASIS = opts([['fixed', '固定总价', 'Fixed fee'], ['time', '按工时 / 人天', 'Time-based'], ['milestone', '按里程碑', 'Milestones'], ['rate', '按费率 / 比例', 'Rate-based']]);
+const WAGE_BASIS = opts([['monthly', '月薪', 'Monthly'], ['daily', '日薪', 'Daily'], ['hourly', '时薪', 'Hourly'], ['piece', '计件', 'Piece rate'], ['lump', '包干', 'Lump sum']]);
+/** 各栏目组提交时必填的合同要素(与字段 requiredWhenShown 对应) */
+const TERMS_REQUIRED: Record<string, string[]> = {
+  construction: ['contractMode', 'startDate', 'finishDate'],
+  sales: ['paymentMethod', 'paymentTerms'],
+  purchase: ['paymentMethod', 'paymentTerms'],
+  lease: ['leaseObject', 'leaseStart', 'leaseEnd', 'rentCycle'],
+  service: ['workScope', 'paymentTerms'],
+  labor: ['workScope', 'headcount', 'wageBasis', 'paymentTerms'],
+};
+/** 栏目组 → 合同要素字段的显示条件 */
+const ON = (...profiles: string[]) => ({ field: 'contractProfile', in: profiles });
+const PROFILES_WITH_TERMS = ['construction', 'sales', 'purchase', 'lease', 'service', 'labor'];
+
 const LANGS = opts([['zh', '中文', 'Chinese'], ['en', '英文', 'English'], ['bilingual', '中英双语', 'Bilingual'], ['other', '其他', 'Other']]);
 const INCOME_EXPENSE = opts([['income', '收入', 'Income'], ['expense', '支出', 'Expense'], ['none', '无金额', 'No Amount']]);
 const DISPUTE = opts([['litigation', '诉讼', 'Litigation'], ['arbitration', '仲裁', 'Arbitration']]);
@@ -367,11 +391,16 @@ const optMoney = z.coerce.number().min(0).max(1e13).nullish().transform((v) => (
 export const contractApproval: DocDef = {
   code: 'contract_approval', nameZh: '合同审批单', nameEn: 'Contract Approval', prefix: 'HT', perm: 'legal:contract',
   model: 'contractApproval', lineModel: 'contractApprovalLine', plainLines: true, linesOptional: true, amountFromHeader: true,
+  amountOptionalWhen: { field: 'hasAmount', equals: false },
   linesTitle: { titleZh: '当事方信息', titleEn: 'Parties' },
   sections: [
     // 第一栏先定性:合同类型(决定后面弹出哪些专属栏目)、是否涉及金额(决定审批后推不推财务)、是否套用范本
     { key: 'type', titleZh: '合同类型与范本', titleEn: 'Contract Type & Template' },
+    // 币种 / 金额是引擎内置字段(区块 biz);不涉及金额时整块隐藏,保存时金额记 0
+    { key: 'biz', titleZh: '合同金额', titleEn: 'Contract Amount', showWhen: { field: 'hasAmount', equals: true } },
     { key: 'basic', titleZh: '合同基本信息', titleEn: 'Contract Information' },
+    // 合同要素:随合同类型的栏目组显示(施工 / 交货与付款 / 租赁 / 服务与用工);「仅通用栏目」的类型不显示本块
+    { key: 'terms', titleZh: '合同要素', titleEn: 'Contract Terms', showWhen: { field: 'contractProfile', in: PROFILES_WITH_TERMS } },
     { key: 'guarantee', titleZh: '担保信息', titleEn: 'Guarantees' },
     { key: 'compliance', titleZh: '合规文件', titleEn: 'Compliance' },
     { key: 'sign', titleZh: '签订与备案', titleEn: 'Signing & Filing' },
@@ -398,6 +427,45 @@ export const contractApproval: DocDef = {
     { key: 'manageDeptId', labelZh: '管理部门', labelEn: 'Managing Dept', type: 'ref', ref: 'dept', section: 'basic' },
     { key: 'summary', labelZh: '合同概述', labelEn: 'Summary', type: 'textarea', required: true, section: 'basic', span: 24 },
     { key: 'keyTerms', labelZh: '主要条款与风险点', labelEn: 'Key Terms & Risks', type: 'textarea', required: true, section: 'basic', span: 24 },
+    { key: 'contractProfile', labelZh: '栏目组', labelEn: 'Field profile', type: 'text', hidden: true, section: 'type' },
+    // —— 施工 / 分包 ——
+    { key: 'contractMode', labelZh: '承包方式', labelEn: 'Contract Mode', type: 'select', options: CONTRACT_MODES, section: 'terms', showWhen: ON('construction'), requiredWhenShown: true },
+    { key: 'startDate', labelZh: '计划开工日期', labelEn: 'Planned Start', type: 'date', section: 'terms', showWhen: ON('construction'), requiredWhenShown: true },
+    { key: 'finishDate', labelZh: '计划竣工日期', labelEn: 'Planned Completion', type: 'date', section: 'terms', showWhen: ON('construction'), requiredWhenShown: true },
+    { key: 'durationDays', labelZh: '工期(日历天)', labelEn: 'Duration (days)', type: 'number', precision: 0, daysFrom: ['startDate', 'finishDate'], section: 'terms', showWhen: ON('construction') },
+    { key: 'advancePct', labelZh: '预付款比例(%)', labelEn: 'Advance (%)', type: 'number', precision: 2, section: 'terms', showWhen: ON('construction') },
+    { key: 'progressPayPct', labelZh: '进度款支付比例(%)', labelEn: 'Progress Payment (%)', type: 'number', precision: 2, section: 'terms', showWhen: ON('construction') },
+    { key: 'retentionPct', labelZh: '质保金比例(%)', labelEn: 'Retention (%)', type: 'number', precision: 2, section: 'terms', showWhen: ON('construction') },
+    { key: 'defectsMonths', labelZh: '缺陷责任期(月)', labelEn: 'Defects Period (months)', type: 'number', precision: 0, section: 'terms', showWhen: ON('construction') },
+    { key: 'scopeOfWork', labelZh: '承包范围', labelEn: 'Scope of Work', type: 'textarea', section: 'terms', span: 24, showWhen: ON('construction') },
+    { key: 'delayPenalty', labelZh: '误期违约金', labelEn: 'Delay Damages', type: 'text', section: 'terms', span: 12, showWhen: ON('construction') },
+    // —— 交货与付款(销售 / 出口 / 采购)——
+    { key: 'incoterm', labelZh: '交货条款', labelEn: 'Incoterm', type: 'select', options: INCOTERMS, section: 'terms', showWhen: ON('sales', 'purchase') },
+    { key: 'deliveryPlace', labelZh: '交货地点', labelEn: 'Delivery Place', type: 'text', section: 'terms', showWhen: ON('sales', 'purchase') },
+    { key: 'deliveryDate', labelZh: '交货期', labelEn: 'Delivery Date', type: 'date', section: 'terms', showWhen: ON('sales', 'purchase') },
+    { key: 'paymentMethod', labelZh: '付款方式', labelEn: 'Payment Method', type: 'select', options: PAY_METHODS, section: 'terms', showWhen: ON('sales', 'purchase'), requiredWhenShown: true },
+    { key: 'warrantyMonths', labelZh: '质保期(月)', labelEn: 'Warranty (months)', type: 'number', precision: 0, section: 'terms', showWhen: ON('sales', 'purchase') },
+    { key: 'inspection', labelZh: '检验标准', labelEn: 'Inspection Standard', type: 'text', section: 'terms', span: 12, showWhen: ON('sales', 'purchase') },
+    // —— 租赁 ——
+    { key: 'leaseObject', labelZh: '租赁物(地址 / 设备)', labelEn: 'Leased Property / Equipment', type: 'text', section: 'terms', span: 12, showWhen: ON('lease'), requiredWhenShown: true },
+    { key: 'leaseStart', labelZh: '租期起', labelEn: 'Lease Start', type: 'date', section: 'terms', showWhen: ON('lease'), requiredWhenShown: true },
+    { key: 'leaseEnd', labelZh: '租期止', labelEn: 'Lease End', type: 'date', section: 'terms', showWhen: ON('lease'), requiredWhenShown: true },
+    { key: 'rentCycle', labelZh: '租金支付周期', labelEn: 'Rent Cycle', type: 'select', options: RENT_CYCLES, section: 'terms', showWhen: ON('lease'), requiredWhenShown: true },
+    { key: 'depositAmount', labelZh: '押金', labelEn: 'Deposit', type: 'money', section: 'terms', showWhen: ON('lease') },
+    { key: 'maintenanceBy', labelZh: '维修责任', labelEn: 'Maintenance', type: 'select', options: MAINT_BY, section: 'terms', showWhen: ON('lease') },
+    { key: 'rentEscalation', labelZh: '租金递增约定', labelEn: 'Rent Escalation', type: 'text', section: 'terms', span: 12, showWhen: ON('lease') },
+    // —— 服务 / 劳务用工 ——
+    { key: 'workScope', labelZh: '服务 / 工作内容', labelEn: 'Scope of Services / Work', type: 'textarea', section: 'terms', span: 24, showWhen: ON('service', 'labor'), requiredWhenShown: true },
+    { key: 'periodStart', labelZh: '履行期起', labelEn: 'Period Start', type: 'date', section: 'terms', showWhen: ON('service', 'labor') },
+    { key: 'periodEnd', labelZh: '履行期止', labelEn: 'Period End', type: 'date', section: 'terms', showWhen: ON('service', 'labor') },
+    { key: 'feeBasis', labelZh: '计费方式', labelEn: 'Fee Basis', type: 'select', options: FEE_BASIS, section: 'terms', showWhen: ON('service') },
+    { key: 'acceptance', labelZh: '验收标准', labelEn: 'Acceptance Criteria', type: 'text', section: 'terms', span: 12, showWhen: ON('service') },
+    { key: 'positionName', labelZh: '岗位 / 工种', labelEn: 'Position / Trade', type: 'text', section: 'terms', showWhen: ON('labor') },
+    { key: 'headcount', labelZh: '人数', labelEn: 'Headcount', type: 'number', precision: 0, section: 'terms', showWhen: ON('labor'), requiredWhenShown: true },
+    { key: 'wageBasis', labelZh: '计酬方式', labelEn: 'Pay Basis', type: 'select', options: WAGE_BASIS, section: 'terms', showWhen: ON('labor'), requiredWhenShown: true },
+    { key: 'probationMonths', labelZh: '试用期(月)', labelEn: 'Probation (months)', type: 'number', precision: 0, section: 'terms', showWhen: ON('labor') },
+    // 付款条件:销售 / 采购 / 服务 / 用工都要写清
+    { key: 'paymentTerms', labelZh: '付款条件', labelEn: 'Payment Terms', type: 'text', section: 'terms', span: 12, showWhen: ON('sales', 'purchase', 'service', 'labor'), requiredWhenShown: true },
     { key: 'hasDeposit', labelZh: '是否约定保证金 / 担保', labelEn: 'Deposit / Guarantee', type: 'boolean', section: 'guarantee' },
     { key: 'guaranteeType', labelZh: '担保形式', labelEn: 'Guarantee Form', type: 'select', options: GUARANTEE, section: 'guarantee', showWhen: { field: 'hasDeposit', equals: true }, requiredWhenShown: true },
     { key: 'guaranteeRatio', labelZh: '担保比例(%)', labelEn: 'Ratio (%)', type: 'number', precision: 2, section: 'guarantee', showWhen: { field: 'hasDeposit', equals: true } },
@@ -424,6 +492,14 @@ export const contractApproval: DocDef = {
     hasDeposit: z.coerce.boolean().default(false), guaranteeType: optStr(30), guaranteeRatio: z.coerce.number().min(0).max(100).nullish().transform((v) => (v === null || v === undefined ? null : v)),
     guaranteeAmount: optMoney, guaranteeReturn: optStr(500),
     templateUsage: enumOf(TEMPLATE_USAGE),
+    // 合同要素(随类型显示;隐藏的字段前端提交 null)
+    contractMode: optEnum(CONTRACT_MODES), scopeOfWork: optStr(2000), startDate: optDate, finishDate: optDate, durationDays: optInt(100000),
+    advancePct: optPct, progressPayPct: optPct, retentionPct: optPct, defectsMonths: optInt(600), delayPenalty: optStr(300),
+    incoterm: optEnum(INCOTERMS), deliveryPlace: optStr(200), deliveryDate: optDate, paymentMethod: optEnum(PAY_METHODS), paymentTerms: optStr(500),
+    inspection: optStr(300), warrantyMonths: optInt(600),
+    leaseObject: optStr(300), leaseStart: optDate, leaseEnd: optDate, rentCycle: optEnum(RENT_CYCLES), rentEscalation: optStr(300), depositAmount: optMoney, maintenanceBy: optEnum(MAINT_BY),
+    workScope: optStr(2000), periodStart: optDate, periodEnd: optDate, acceptance: optStr(300), feeBasis: optEnum(FEE_BASIS),
+    headcount: optInt(100000), positionName: optStr(100), wageBasis: optEnum(WAGE_BASIS), probationMonths: optInt(24),
     dueDiligenceNA: z.coerce.boolean().default(false), dueDiligenceReason: optStr(500),
   }),
   lineSchema: z.object({
@@ -438,14 +514,28 @@ export const contractApproval: DocDef = {
   title: (d) => `合同审批 ${d.contractName ?? ''}`,
   defaults: () => ({ hasAmount: true, incomeExpense: 'expense', templateUsage: 'standard' }),
   // 旧列 contractType 同步写类型编码(历史报表 / 台账兼容);不涉及金额时收支方向记为 none
-  computeHeader: async (_db, h) => ({
-    contractType: h.contractTypeCode,
-    incomeExpense: h.hasAmount ? h.incomeExpense : 'none',
-  }),
+  // 栏目组按合同类型写入(前端选类型时也会带上,以服务端为准);不涉及金额时合同金额记 0
+  computeHeader: async (db, h) => {
+    const type = h.contractTypeCode ? await db.contractType.findUnique({ where: { code: String(h.contractTypeCode) }, select: { profile: true } }) : null;
+    return {
+      contractType: h.contractTypeCode,
+      contractProfile: type?.profile ?? null,
+      incomeExpense: h.hasAmount ? h.incomeExpense : 'none',
+      ...(h.hasAmount ? {} : { totalAmount: 0 }),
+    };
+  },
   validate: async (db, d) => {
     const type = await db.contractType.findUnique({ where: { code: String(d.contractTypeCode ?? '') }, select: { isActive: true } });
     if (!type?.isActive) throw new BizException('validation.failed', 400, undefined, [{ path: 'contractTypeCode', message: '合同类型不存在或已停用' }]);
     if (d.hasAmount && !['income', 'expense'].includes(String(d.incomeExpense))) throw new BizException('validation.failed', 400, undefined, [{ path: 'incomeExpense', message: '涉及金额的合同须选择收支方向' }]);
+    if (d.hasAmount && !(Number(d.totalAmount) > 0)) throw new BizException('validation.failed', 400, undefined, [{ path: 'totalAmount', message: '涉及金额的合同须填写合同金额' }]);
+    // 合同要素:按栏目组检查必填(与表单 requiredWhenShown 一致)
+    const need = TERMS_REQUIRED[String(d.contractProfile ?? '')] ?? [];
+    const missing = contractApproval.fields.filter((f) => need.includes(f.key) && (d[f.key] === null || d[f.key] === undefined || d[f.key] === ''));
+    if (missing.length) throw new BizException('validation.failed', 400, undefined, missing.map((f) => ({ path: f.key, message: `请填写合同要素:${f.labelZh}` })));
+    for (const [a, b, label] of [['startDate', 'finishDate', '竣工日期不能早于开工日期'], ['leaseStart', 'leaseEnd', '租期止不能早于租期起'], ['periodStart', 'periodEnd', '履行期止不能早于履行期起']] as const) {
+      if (d[a] && d[b] && new Date(String(d[b])) < new Date(String(d[a]))) throw new BizException('validation.failed', 400, undefined, [{ path: b, message: label }]);
+    }
     if (d.templateId) {
       const tpl = await db.contractTemplate.findUnique({ where: { id: String(d.templateId) }, select: { contractTypeCode: true, status: true } });
       if (!tpl || tpl.contractTypeCode !== d.contractTypeCode) throw new BizException('validation.failed', 400, undefined, [{ path: 'templateId', message: '所选范本不属于该合同类型' }]);

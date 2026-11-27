@@ -167,6 +167,7 @@ ca = create("contract_approval", "zhangsan", {
     "currency": "NGN", "totalAmount": 24_000_000, "contractName": "阿布贾营地租赁合同", "contractTypeCode": "property_lease", "counterpartyId": partners["S-NG-001"],
     "termMonths": 24, "keyTerms": "押二付六;提前退租须提前 90 天通知", "language": "en", "incomeExpense": "expense", "ourCompanyId": orgs.get("HQ"),
     "performancePlace": "Abuja", "disputeMethod": "arbitration", "summary": "阿布贾营地两年租赁", "templateUsage": "standard",
+    "leaseObject": "阿布贾营地 A 区仓库", "leaseStart": "2026-12-01", "leaseEnd": "2028-11-30", "rentCycle": "semiannual",
     "lines": [{"partyType": "counterparty", "partnerId": partners["S-NG-001"], "creditNote": "合作两年,履约良好"}],
 })
 st, res = submit("contract_approval", ca, "zhangsan")

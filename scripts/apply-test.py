@@ -136,7 +136,7 @@ try:
     body.update({
         "currency": "NGN", "totalAmount": 3_000_000, "contractName": f"测试服务合同{TAG}", "contractTypeCode": "service_in", "counterpartyId": supplier["id"],
         "language": "bilingual", "incomeExpense": "expense", "ourCompanyId": orgs["HQ"], "performancePlace": "Lagos", "disputeMethod": "arbitration",
-        "summary": "测试", "keyTerms": "测试条款", "templateUsage": "modified", "termMonths": 12, "endDate": (TODAY + timedelta(days=20)).isoformat(),
+        "summary": "测试", "keyTerms": "测试条款", "templateUsage": "modified", "workScope": "测试服务", "paymentTerms": "验收后 30 天付清", "termMonths": 12, "endDate": (TODAY + timedelta(days=20)).isoformat(),
         "hasDeposit": True, "lines": [],
     })
     st, res = call("POST", "/biz/contract_approval", T["zhangsan"], body)

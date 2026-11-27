@@ -509,7 +509,9 @@ export class DocEngineService {
       });
     }
     if (def.amountFromHeader) {
-      total = D(z.coerce.number().positive().parse(merged.totalAmount)).toDecimalPlaces(2);
+      // 条件允许为 0(如合同「不涉及金额」):金额留空或 0 都按 0 记
+      const zeroOk = def.amountOptionalWhen && (merged[def.amountOptionalWhen.field] ?? biz[def.amountOptionalWhen.field]) === def.amountOptionalWhen.equals;
+      total = D(zeroOk ? z.coerce.number().min(0).max(1e13).parse(merged.totalAmount || 0) : z.coerce.number().positive().parse(merged.totalAmount)).toDecimalPlaces(2);
     } else if (!withLines) {
       // 无明细的合同(框架协议填上限金额,意向书 / 普通协议可为 0)
       total = D(z.coerce.number().min(0).max(1e13).parse(merged.totalAmount || 0)).toDecimalPlaces(2);

@@ -42,7 +42,7 @@ import { FieldInput, FieldText } from './BizField';
 import { ChangesTab } from './ChangesTab';
 import { ContractReviewDrawer } from './ContractReviewDrawer';
 import { HandlePanel } from './HandlePanel';
-import { fieldShown } from './types';
+import { fieldShown, whenHolds } from './types';
 import { AiApplyPayload, AiFillDrawer } from './AiFillDrawer';
 import { CustomColumnModal, ExtraColumn, LineImportModal } from './LineImportModal';
 import { TravelAllocations } from './TravelAllocations';
@@ -57,7 +57,7 @@ import { ShipInfo, ShipmentPanel } from '../trade/ShipmentPanel';
 import {
   AiCheck, AiMarks, AiPayload, confirmHeaderKeys, confirmLineFields, emptyMarks, fromAiPayload, hasMarks, lineAllConfirmed, setLineConfirmed, toAiPayload,
 } from './aiFill';
-import type { DocDetail, DocLine, DocMeta, FieldMeta } from './types';
+import type { DocDetail, DocLine, DocMeta, FieldMeta, ShowWhen } from './types';
 
 let keySeq = 0;
 const newKey = () => `l${Date.now()}${keySeq++}`;
@@ -82,7 +82,7 @@ function builtinFields(t: (k: string) => string, amountFromHeader: boolean, amou
 
 /** 按 showWhen 条件显示字段:监听条件字段的值,实时随表单变化 */
 function WhenShown({ form, f, children }: { form: FormInstance; f: FieldMeta; children: ReactNode }) {
-  const v = Form.useWatch(f.showWhen?.field ?? '_', form);
+  const v = Form.useWatch(f.showWhen?.field ?? '_', { form, preserve: true });
   return fieldShown(f, { [f.showWhen?.field ?? '_']: v }) ? <>{children}</> : null;
 }
 
@@ -103,9 +103,24 @@ function WatchNeedProject({ form, md, children }: { form: FormInstance; md?: Mas
   return <>{children(!project && (payType === undefined || payType === 'expense') && accountNeedsProject(md, account))}</>;
 }
 
-/** 提交前把当前不显示的字段(showWhen 不成立)置 null */
-function nullHidden(fields: FieldMeta[], v: Record<string, unknown>) {
-  for (const f of fields) if (f.showWhen && !fieldShown(f, v)) v[f.key] = null;
+/** 区块条件显示:监听条件字段(含未渲染成输入框的派生值,如合同栏目组) */
+function SectionWhen({ form, w, children }: { form: FormInstance; w?: ShowWhen; children: ReactNode }) {
+  const v = Form.useWatch(w?.field ?? '_', { form, preserve: true });
+  return whenHolds(w, { [w?.field ?? '_']: v }) ? <>{children}</> : null;
+}
+
+/** 字段是否显示:自身 showWhen 与所在区块的 showWhen 都成立 */
+function shownIn(sections: { key: string; showWhen?: ShowWhen }[] | undefined, f: FieldMeta, v: Record<string, unknown>) {
+  const sec = sections?.find((s) => s.key === (f.section ?? 'basic'));
+  return fieldShown(f, v) && whenHolds(sec?.showWhen, v);
+}
+
+/** 提交前把当前不显示的字段(自身或所在区块的 showWhen 不成立)置 null;区块隐藏的金额栏不置 null(服务端按规则处理) */
+function nullHidden(fields: FieldMeta[], v: Record<string, unknown>, sections?: { key: string; showWhen?: ShowWhen }[]) {
+  for (const f of fields) {
+    if (shownIn(sections, f, v)) continue;
+    if (f.showWhen || !['currency', 'rate', 'totalAmount', 'baseAmount'].includes(f.key)) v[f.key] = null;
+  }
   return v;
 }
 
@@ -308,7 +323,7 @@ export default function BizFormPage() {
   // —— 保存 / 提交 / 撤回 / 删除 / 下推 ——
   const payload = async () => {
     await form.validateFields();
-    const v = nullHidden(allFields, { ...form.getFieldsValue(true) });
+    const v = nullHidden(allFields, { ...form.getFieldsValue(true) }, meta?.sections);
     const body: Record<string, unknown> = { ...v, lines: linesOn ? lines.map(({ key: _k, amount: _a, ...l }) => l) : [] };
     if (doc?._source) body._source = doc._source;
     if (isNew && draftId) body._draftId = draftId;
@@ -447,7 +462,7 @@ export default function BizFormPage() {
     const v = form.getFieldsValue(true) as Record<string, unknown>;
     const empty = (x: unknown) => x === undefined || x === null || x === '' || (Array.isArray(x) && !x.length);
     const out: { key?: string; label: string }[] = allFields
-      .filter((f) => (f.required || (f.requiredWhenShown && f.showWhen)) && !f.readonly && fp[f.key] !== 'hidden' && fieldShown(f, v) && empty(v[f.key]))
+      .filter((f) => (f.required || (f.requiredWhenShown && f.showWhen)) && !f.readonly && fp[f.key] !== 'hidden' && shownIn(meta.sections, f, v) && empty(v[f.key]))
       .map((f) => ({ key: f.key, label: pickName({ nameZh: f.labelZh, nameEn: f.labelEn }) }));
     if (linesOn && meta.lineColumns.length) {
       if (!lines.length && !meta.plainLines) out.push({ label: t('biz.lines') });
@@ -469,7 +484,7 @@ export default function BizFormPage() {
   const persistDraft = async (): Promise<string | undefined> => {
     setBusy('draft');
     try {
-      const v = nullHidden(allFields, { ...form.getFieldsValue(true) });
+      const v = nullHidden(allFields, { ...form.getFieldsValue(true) }, meta?.sections);
       const data: Record<string, unknown> = { ...v, lines: lines.map(({ key: _k, amount: _a, ...l }) => l) };
       if (doc?._source) data._source = doc._source;
       if (hasMarks(aiMarks)) data._ai = toAiPayload(aiMarks, lines);
@@ -501,7 +516,7 @@ export default function BizFormPage() {
   const ensureDraft = (): Promise<string> => {
     if (draftId) return Promise.resolve(draftId);
     draftPromise.current ??= (async () => {
-      const v = nullHidden(allFields, { ...form.getFieldsValue(true) });
+      const v = nullHidden(allFields, { ...form.getFieldsValue(true) }, meta?.sections);
       const data: Record<string, unknown> = { ...v, lines: lines.map(({ key: _k, amount: _a, ...l }) => l) };
       if (doc?._source) data._source = doc._source;
       const r = await api<{ id: string }>('/drafts', { body: { docType, data } });
@@ -559,7 +574,7 @@ export default function BizFormPage() {
     const seq = ++computeSeq.current;
     const timer = setTimeout(async () => {
       try {
-        const v = nullHidden(allFields, { ...form.getFieldsValue(true) });
+        const v = nullHidden(allFields, { ...form.getFieldsValue(true) }, meta?.sections);
         const body: Record<string, unknown> = { ...v, lines: linesOn ? lines.map(({ key: _k, amount: _a, ...l }) => l) : [] };
         const r = await api<Record<string, unknown> | null>(`/biz/${docType}/compute`, { body });
         if (!r || seq !== computeSeq.current) return;
@@ -866,7 +881,8 @@ export default function BizFormPage() {
       <div className="mt-2">
       <Form form={form} disabled={!editing} onValuesChange={(changed) => { dirtyRef.current = true; autoDays(Object.keys(changed)); setAiMarks((m) => confirmHeaderKeys(m, Object.keys(changed))); setComputeTick((n) => n + 1); }} labelCol={{ flex: '118px' }} labelWrap colon={false} className="erp-doc-form">
         {mainSections.map((s) => (
-          <DocSection key={s.key} title={pickName({ nameZh: s.titleZh, nameEn: s.titleEn })}>
+          <SectionWhen key={s.key} form={form} w={s.showWhen}>
+          <DocSection title={pickName({ nameZh: s.titleZh, nameEn: s.titleEn })}>
             <Row gutter={16}>
               {sectionFields(s.key).map(renderField)}
               {s.key === 'basic' && (
@@ -882,6 +898,7 @@ export default function BizFormPage() {
               )}
             </Row>
           </DocSection>
+          </SectionWhen>
         ))}
         {meta.lineColumns.length > 0 && linesOn && (
           <DocSection title={linesTitleMeta ? pickName({ nameZh: linesTitleMeta.titleZh, nameEn: linesTitleMeta.titleEn }) : t('biz.lines')}>
@@ -923,9 +940,11 @@ export default function BizFormPage() {
           </DocSection>
         )}
         {tailSections.map((s) => (
-          <DocSection key={s.key} title={pickName({ nameZh: s.titleZh, nameEn: s.titleEn })}>
-            <Row gutter={16}>{sectionFields(s.key).map(renderField)}</Row>
-          </DocSection>
+          <SectionWhen key={s.key} form={form} w={s.showWhen}>
+            <DocSection title={pickName({ nameZh: s.titleZh, nameEn: s.titleEn })}>
+              <Row gutter={16}>{sectionFields(s.key).map(renderField)}</Row>
+            </DocSection>
+          </SectionWhen>
         ))}
       </Form>
       </div>

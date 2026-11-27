@@ -2213,6 +2213,51 @@ model ContractApproval {
   hasAmount          Boolean                @default(true)
   /// 选用的合同范本(ContractTemplate.id)
   templateId         String?
+  /// 栏目组(取自合同类型 profile,保存时写入):决定显示哪些「合同要素」
+  contractProfile    String?
+  /// —— 合同要素 · 施工 / 分包 ——
+  /// 承包方式 lump_sum 总价 / unit_price 单价 / cost_plus 成本加酬金
+  contractMode       String?
+  scopeOfWork        String?
+  startDate          DateTime?              @db.Date
+  finishDate         DateTime?              @db.Date
+  durationDays       Int?
+  advancePct         Decimal?               @db.Decimal(9, 4)
+  progressPayPct     Decimal?               @db.Decimal(9, 4)
+  retentionPct       Decimal?               @db.Decimal(9, 4)
+  defectsMonths      Int?
+  delayPenalty       String?
+  /// —— 合同要素 · 交货与付款(销售 / 出口 / 采购)——
+  incoterm           String?
+  deliveryPlace      String?
+  deliveryDate       DateTime?              @db.Date
+  /// 付款方式 tt 电汇 / lc 信用证 / dp / da / cheque / cash / other
+  paymentMethod      String?
+  paymentTerms       String?
+  inspection         String?
+  warrantyMonths     Int?
+  /// —— 合同要素 · 租赁 ——
+  leaseObject        String?
+  leaseStart         DateTime?              @db.Date
+  leaseEnd           DateTime?              @db.Date
+  /// 租金支付周期 monthly / quarterly / semiannual / annual / one_off
+  rentCycle          String?
+  rentEscalation     String?
+  depositAmount      Decimal?               @db.Decimal(18, 2)
+  /// 维修责任 lessor 出租方 / lessee 承租方 / shared 双方分担
+  maintenanceBy      String?
+  /// —— 合同要素 · 服务 / 劳务用工 ——
+  workScope          String?
+  periodStart        DateTime?              @db.Date
+  periodEnd          DateTime?              @db.Date
+  acceptance         String?
+  /// 计费方式 fixed / time / milestone / rate
+  feeBasis           String?
+  headcount          Int?
+  positionName       String?
+  /// 计酬方式 monthly / daily / hourly / piece / lump
+  wageBasis          String?
+  probationMonths    Int?
   /// 我方签约主体(公司)
   ourCompanyId       String?
   performancePlace   String?

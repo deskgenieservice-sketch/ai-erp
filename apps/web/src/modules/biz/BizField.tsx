@@ -150,6 +150,8 @@ export function FieldInput({ f, md, value, onChange, disabled, size, status, pla
           const ty = md?.contractTypes.find((x) => x.code === v);
           if (!ty) return;
           form.setFieldsValue({
+            // 栏目组决定下面弹出哪些专属栏目(合同要素);服务端保存时按类型再写一遍
+            contractProfile: ty.profile,
             hasAmount: ty.hasAmount,
             ...(ty.category === 'income' || ty.category === 'expense' ? { incomeExpense: ty.category } : {}),
           });

@@ -16,7 +16,20 @@ The first section of a Contract Approval is "Contract Type & Template". Classify
 3. **Template usage**: standard / modified / non-standard.
 4. **Template**: only "Current" templates of the chosen type are listed, with a "Download" button next to the selection. Changing the type clears a template that does not belong to the new type.
 
-The rest (contract information, guarantees, compliance, signing & filing) works as before. On submit the system checks that the type is valid, the template belongs to that type, and a contract involving payment has a direction.
+**Contract amount**: when "Involves payment" is Yes, the currency and contract amount are shown and the amount must be greater than 0; when No, the section is hidden, the amount is recorded as 0 and the contract does not go to Finance after approval.
+
+**Contract terms**: once a type is chosen, its terms appear below "Contract Information" (* = required on submit):
+
+| Type | Contract terms |
+|---|---|
+| Main construction, construction subcontract | Contract mode* (lump sum / unit price / cost plus), planned start*, planned completion*, duration (calculated), advance %, progress payment %, retention %, defects period, scope of work, delay damages |
+| Sales, export, purchase | Incoterm, delivery place, delivery date, payment method* (T/T, L/C, …), payment terms*, warranty, inspection standard |
+| Leases (lessor / equipment / property) | Leased property*, lease start*, lease end*, rent cycle*, deposit, maintenance, rent escalation |
+| Service / consulting, transport | Scope of services*, period, fee basis, acceptance criteria, payment terms* |
+| Labour subcontract, employment | Scope of work*, period, position / trade, headcount*, pay basis*, probation, payment terms* |
+| Framework, cooperation, NDA, MOU, other | No type-specific terms |
+
+Guarantees, compliance and signing & filing work as before. On submit the system checks that the type is valid, the template belongs to that type, a contract involving payment has a direction and an amount above 0, the required terms of the type are filled, and end dates are not before start dates.
 
 ## Contract Templates
 
@@ -32,4 +45,5 @@ The rest (contract information, guarantees, compliance, signing & filing) works 
 
 - **Category**: Income / Expense / No amount. **Has amount by default**: the default for "Involves payment" on new contracts.
 - **Module**: leave blank for a common type shown to every company; with a module (e.g. engineering projects, supply chain), the type is shown only when the company has enabled that module.
-- **Field profile** and **Business document after approval** are reserved for the next steps (type-specific sections; pushing approved contracts to Finance and creating main contracts, subcontracts, sales contracts or purchase orders).
+- **Field profile**: which set of contract terms the type shows (construction / sales / purchase / lease / service / labour / common fields only).
+- **Business document after approval** is reserved for the next step (pushing approved contracts to Finance and creating main contracts, subcontracts, sales contracts or purchase orders).
