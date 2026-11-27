@@ -31,7 +31,7 @@ Favorites apply only to you and do not affect your colleagues.
 
 ## Application Tiles by Category
 
-The "All apps" page shows only "Frequently Used" applications by default. Click "All Applications", search, or click "Manage Favorites" to list every application tile, grouped by space and section (for example Finance → Claims). You see only the applications you are authorized to use.
+The "All apps" page shows only "Frequently Used" applications by default. Click "All Applications", search, or click "Manage Favorites" to list every application tile, grouped by space and section (for example Business → Claims). You see only the applications you are authorized to use.
 
 - Normal-colored tiles: live and ready to use. Click to open.
 - Gray tiles marked "Planned Px": the feature has not been released and is still in the planning stage (P1, P2, and so on indicate the planning phase). They cannot be clicked yet.

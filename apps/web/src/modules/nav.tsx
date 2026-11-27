@@ -9,11 +9,11 @@
 // 新增页面:在对应空间 / 板块里加一行即可,路由仍在 modules/index.tsx 注册
 // ============================================================
 import {
-  AccountBookOutlined, ApartmentOutlined, AppstoreOutlined, BarChartOutlined, BuildOutlined, CalculatorOutlined,
+  ApartmentOutlined, AppstoreOutlined, BarChartOutlined, BuildOutlined, CalculatorOutlined,
   BankOutlined, CarOutlined, CoffeeOutlined, ControlOutlined, DatabaseOutlined, FileDoneOutlined, GlobalOutlined, HddOutlined,
   HomeOutlined, InboxOutlined, LineChartOutlined, MessageOutlined, PayCircleOutlined, ProfileOutlined,
-  ReadOutlined, RiseOutlined, SafetyCertificateOutlined, SendOutlined,
-  SettingOutlined, ShopOutlined, TagsOutlined, ShoppingCartOutlined, TeamOutlined, ToolOutlined, UserOutlined, WalletOutlined,
+  RiseOutlined, SafetyCertificateOutlined, SendOutlined,
+  SettingOutlined, ShopOutlined, TagsOutlined, ShoppingCartOutlined, ToolOutlined, UserOutlined, WalletOutlined,
 } from '@ant-design/icons';
 import { ReactNode } from 'react';
 
@@ -27,6 +27,8 @@ export interface MenuDef {
   match?: string[];
   /** true:渲染为阶段小标题(不可折叠),children 为该阶段的页面 */
   group?: boolean;
+  /** true:分区小标题(不可折叠、无 children),把后面的板块归到一个分区下,如业务里的 综合 / 财务 / 通用 / 行业 */
+  heading?: boolean;
   /** 所属业务模块(key 与后端 core/biz-modules.ts 一致):当前公司未开通时整项隐藏;不填 = 常开 */
   module?: string;
   /** 顶栏搜索的同义词(中英文,不求全,放最常搜的几个) */
@@ -59,8 +61,8 @@ export interface SpaceDef {
   path?: string;
   match?: string[];
   menus?: MenuDef[];
-  /** 有二级菜单的空间:点图标时默认打开的页面(不设则内容区留白,等点菜单项) */
-  home?: string;
+  /** 单页空间(无二级菜单)的顶栏搜索同义词 */
+  keywords?: string[];
 }
 
 /** 系统首页 = 工作台首页 = 流程中心「我的待办」(登录后、点 Logo、404 返回都到这里) */
@@ -75,6 +77,8 @@ const md = (entity: string, labelKey: string): MenuDef =>
 const page = (path: string, labelKey: string, perm?: string, extra?: Partial<MenuDef>): MenuDef =>
   ({ key: path, labelKey, path, perm, ...extra });
 const group = (key: string, labelKey: string, children: MenuDef[]): MenuDef => ({ key, labelKey, group: true, children });
+/** 分区小标题:后面的板块(直到下一个分区标题)都属于这个分区 */
+const heading = (key: string, labelKey: string): MenuDef => ({ key, labelKey, heading: true });
 const board = (key: string, labelKey: string, icon: ReactNode, children: MenuDef[], module?: string): MenuDef => ({ key, labelKey, icon, children, module });
 /** 给菜单项 / 阶段分组标模块(板块里只有部分页面属于另一个模块时用) */
 const only = (module: string, m: MenuDef): MenuDef => ({ ...m, module });
@@ -87,20 +91,114 @@ export const NAV: SpaceDef[] = [
     path: '/im', match: ['/im', '/messages'],
   },
   {
-    key: 'work', labelKey: 'nav.work', titleKey: 'nav.work', icon: <HomeOutlined />, home: HOME_PATH,
-    menus: [
-      // 首页 = 流程中心(待办 / 已办 / 我的申请 / 待阅 / 未完成填报 / 审批代理 都是里面的状态)
-      page(HOME_PATH, 'nav.home', undefined, { icon: <HomeOutlined />, match: ['/flow/', '/drafts/'], keywords: ['工作台', '首页', '流程中心', '待办', '已办', '审批', '待阅', '审批代理', 'home', 'workbench', 'approval', 'todo'] }),
-      // 发起申请 = 个人申请(含权限申请);业务单据从「业务」各板块新建
-      page('/flow/launch', 'menu.launch', undefined, { icon: <SendOutlined />, keywords: ['发起', '申请', '新建审批', '权限申请', '报销', '请假', 'launch', 'request'] }),
-      page('/payroll/my', 'payroll.menuMy', undefined, { icon: <WalletOutlined />, keywords: ['工资条', '薪资', '工资', 'payslip', 'salary'], module: 'payroll' }),
-      // 知识库(制度 / 手册):人人可看,只显示当前界面语言的文档
-      page('/kb', 'menu.kb', 'kb:view', { keywords: ['制度', '手册', '知识库', 'knowledge'], icon: <ReadOutlined /> }),
-    ],
+    // 工作台 = 我的流程:单页空间(无二级菜单),点图标直接打开首页(流程中心;待办 / 已办 / 我的申请 / 待阅 / 未完成填报 / 审批代理 是里面的状态)
+    key: 'work', labelKey: 'nav.work', titleKey: 'nav.work', icon: <HomeOutlined />,
+    path: HOME_PATH, match: ['/flow/', '/drafts/'],
+    keywords: ['工作台', '首页', '流程中心', '待办', '已办', '审批', '待阅', '审批代理', 'home', 'workbench', 'approval', 'todo'],
   },
   {
+    // 业务 = 公司的全部办事入口:新建单据 + 各板块的单据与查询。分区顺序:综合(人人都用)→ 财务 → 通用 → 行业
     key: 'biz', labelKey: 'nav.biz', titleKey: 'nav.bizTitle', icon: <AppstoreOutlined />,
     menus: [
+      // 新建单据:按板块列出本人有权新建的全部单据,一点即开
+      page('/flow/launch', 'menu.launch', undefined, { icon: <SendOutlined />, keywords: ['发起', '新建', '申请', '新建审批', '权限申请', '报销', '请假', 'launch', 'new', 'request'] }),
+      heading('sec-org', 'nav.org'),
+      board('hr', 'nav.hr', <UserOutlined />, [
+        doc('hiring_request', 'hr:hiring'),
+        doc('hr_onboard', 'hr:onboard', 'nav.hrOnboard'),
+        doc('hr_transfer', 'hr:transfer', 'nav.hrTransfer'),
+        doc('hr_resign', 'hr:resign', 'nav.hrResign'),
+        doc('leave_request', 'hr:leave'),
+        doc('business_trip', 'hr:btrip'),
+        doc('overseas_trip', 'hr:trip'),
+        page('/hr/employee-documents', 'org2.menuDocs'),
+        // 通讯录不再单列:员工在「消息 → 通讯录」里查人;增删人员、授权在「设置 → 用户管理」(仅管理员)
+      ]),
+      board('pay', 'nav.pay', <PayCircleOutlined />, [
+        doc('payroll', 'hr:payroll'),
+        page('/payroll/profiles', 'payroll.menuProfiles', 'payroll:manage', { keywords: ['薪资档案', '工资'] }),
+        page('/payroll/settings', 'payroll.menuSettings', 'payroll:manage', { keywords: ['薪资设置', '个税', '社保'] }),
+        // 我的工资条:人人可看本人的
+        page('/payroll/my', 'payroll.menuMy', undefined, { keywords: ['工资条', '薪资', '工资', 'payslip', 'salary'] }),
+      ], 'payroll'),
+      board('admin-office', 'nav.office', <InboxOutlined />, [
+        doc('seal_request', 'oa:seal'),
+        page('/office/seals', 'org2.menuSeals'),
+        doc('supplies_request', 'oa:supplies'),
+        doc('asset_request', 'oa:asset'),
+        // 权限申请:员工申请开通功能 / 数据权限
+        doc('perm_request', 'iam:permreq', 'nav.permRequest'),
+        // 知识库(制度 / 手册):人人可看,只显示当前界面语言的文档
+        page('/kb', 'menu.kb', 'kb:view', { keywords: ['制度', '手册', '知识库', 'knowledge'] }),
+      ]),
+      board('legal', 'nav.legal', <SafetyCertificateOutlined />, [
+        doc('contract_approval', 'legal:contract'),
+        doc('poa_request', 'legal:poa'),
+        page('/contracts/ledger', 'ctr.menuLedger', undefined, { keywords: ['合同台账', '合同', 'contract'] }),
+      ]),
+      heading('sec-fin', 'nav.fin'),
+      board('fin-claim', 'nav.finClaim', <FileDoneOutlined />, [
+        page('/expense/claims', 'menu.expenseClaim', 'expense:claim:view', { keywords: ['报销', '费用', 'expense'] }),
+        doc('travel_claim', 'finance:travel'),
+        doc('loan_bill', 'finance:loan'),
+        doc('payment_request', 'finance:payreq'),
+        doc('deposit_payment', 'finance:deposit'),
+      ]),
+      board('fin-fund', 'nav.finFund', <WalletOutlined />, [
+        doc('receipt', 'trade:receipt'),
+        doc('payment', 'trade:payment'),
+        page('/finance/cashier', 'menu.cashier', 'finance:cashier', { keywords: ['出纳', '银行', '日记账', 'cash'] }),
+        page('/finance/cash-forecast', 'fplan.menuForecast', 'finance:fundplan:view', { keywords: ['资金预测', '现金流', 'forecast'] }),
+        doc('dept_budget', 'finance:budget'),
+        page('/finance/budget-execution', 'fplan.menuBudget', 'finance:budget:view', { keywords: ['预算', 'budget'] }),
+      ]),
+      board('fin-gl', 'nav.finGl', <CalculatorOutlined />, [
+        page('/finance/alerts', 'falert.menu', VOUCHER, { keywords: ['预警', '告警', '风险', 'alert', 'warning'] }),
+        page('/finance/vouchers', 'menu.vouchers', VOUCHER, { keywords: ['记账凭证', 'voucher', 'journal'] }),
+        page('/finance/trial-balance', 'menu.trialBalance', VOUCHER, { keywords: ['试算平衡', '余额表'] }),
+        page('/finance/ledger', 'menu.ledger', VOUCHER, { keywords: ['明细账', '总账', 'ledger'] }),
+        page('/finance/arap', 'menu.arap', VOUCHER, { keywords: ['应收', '应付', '往来', 'AR', 'AP'] }),
+        page('/finance/opening', 'menu.openingBalance', VOUCHER, { keywords: ['期初', '开账', '期初余额'] }),
+      ]),
+      board('fin-asset', 'nav.finAsset', <HddOutlined />, [
+        doc('fixed_asset', 'finance:asset'),
+        doc('asset_change', 'finance:asset'),
+        page('/finance/assets', 'menu.assets', 'finance:asset:view', { keywords: ['折旧', '固定资产', 'depreciation'] }),
+      ]),
+      board('fin-tax', 'nav.finTax', <ProfileOutlined />, [
+        doc('sales_invoice', 'finance:invoice'),
+        doc('purchase_invoice', 'finance:invoice'),
+        page('/finance/tax', 'menu.tax', VOUCHER, { keywords: ['增值税', 'VAT', '税务', 'tax'] }),
+        page('/finance/einvoice', 'ngpack.menuEinv', VOUCHER, { keywords: ['电子发票', '发票', 'invoice'] }),
+        page('/finance/tax-calendar', 'ngpack.menuCalendar', VOUCHER, { keywords: ['报税', '申报', '截止', 'deadline', 'filing'] }),
+        page('/finance/capital-allowance', 'ngpack.menuCa', VOUCHER, { keywords: ['资本减免', '折旧抵税'] }),
+        page('/finance/tax-computation', 'ngpack.menuComp', VOUCHER, { keywords: ['税务计算', '所得税', 'tax computation'] }),
+        page('/finance/country-params', 'ngpack.menuParams', VOUCHER),
+      ]),
+      board('fin-close', 'nav.finClose', <LineChartOutlined />, [
+        page('/finance/fx-revaluation', 'menu.fxRevaluation', VOUCHER, { keywords: ['汇兑', '汇率重估'] }),
+        page('/finance/close', 'menu.periodClose', VOUCHER, { keywords: ['结账', '月结', 'closing'] }),
+        page('/finance/statements', 'menu.statements', VOUCHER, { keywords: ['资产负债表', '利润表', '现金流量表', 'balance sheet', 'P&L', '报表'] }),
+      ]),
+      board('fin-base', 'nav.finBase', <DatabaseOutlined />, [
+        md('account', 'menu.mdAccount'),
+        md('bank-account', 'menu.mdBankAccount'),
+        md('currency', 'menu.mdCurrency'),
+        md('exchange-rate', 'menu.mdFxRate'),
+        md('tax-code', 'menu.mdTaxCode'),
+        page('/finance/settings', 'menu.financeSettings', 'finance:settings', {
+        keywords: ['账套', '科目映射', '财务配置', 'settings'],
+        sections: [
+          { key: 'accounts', labelKey: 'fin.tabAccounts', tab: 'accounts', keywords: ['科目','account'] },
+          { key: 'budget', labelKey: 'fplan.budgetSet', tab: 'budget', keywords: ['预算','budget'] },
+          { key: 'books', labelKey: 'fin.tabBooks', tab: 'books', keywords: ['账套','book'] },
+          { key: 'connector', labelKey: 'fin.tabConnector', tab: 'connector', keywords: ['财务软件','金蝶','用友','kingdee','sap'] },
+          { key: 'mapping', labelKey: 'fin.tabMapping', tab: 'mapping', keywords: ['映射','对照','mapping'] },
+          { key: 'einvoice', labelKey: 'ngpack.einvProviderTitle', tab: 'einvoice', keywords: ['电子发票','服务商','e-invoice'] },
+        ],
+      }),
+      ]),
+      heading('sec-general', 'nav.secGeneral'),
       // 签约之前:客户、商机、市场活动、投标、报价;签约之后的客户服务
       board('market', 'nav.market', <RiseOutlined />, [
         md('partner', 'menu.mdPartner'),
@@ -110,7 +208,7 @@ export const NAV: SpaceDef[] = [
         only('sales', doc('quotation', 'trade:qt')),
         only('market', doc('service_ticket', 'market:svc')),
       ]),
-      // —— 以上「市场运营」与下面供应链、员工公寓是通用板块;其后是行业板块 ——
+      // 以上「市场运营」与下面供应链、员工公寓是通用板块;其后是行业板块
       // 各行业共用:采购与库存
       board('supply', 'nav.supply', <ShoppingCartOutlined />, [
         doc('purchase_requisition', 'trade:pq'),
@@ -134,6 +232,7 @@ export const NAV: SpaceDef[] = [
         md('dorm-room', 'nav.mdDormRoom'),
       ], 'dorm'),
       // 工程项目按业务子类分组,方便查找
+      heading('sec-industry', 'nav.secIndustry'),
       board('eng', 'menu.engineering', <BuildOutlined />, [
         group('eng-contract', 'nav.engContract', [
           doc('project_setup', 'eng:ps'),
@@ -257,103 +356,6 @@ export const NAV: SpaceDef[] = [
     ],
   },
   {
-    key: 'fin', labelKey: 'nav.fin', titleKey: 'nav.finTitle', icon: <AccountBookOutlined />,
-    menus: [
-      board('fin-claim', 'nav.finClaim', <FileDoneOutlined />, [
-        page('/expense/claims', 'menu.expenseClaim', 'expense:claim:view', { keywords: ['报销', '费用', 'expense'] }),
-        doc('travel_claim', 'finance:travel'),
-        doc('loan_bill', 'finance:loan'),
-        doc('payment_request', 'finance:payreq'),
-        doc('deposit_payment', 'finance:deposit'),
-      ]),
-      board('fin-fund', 'nav.finFund', <WalletOutlined />, [
-        doc('receipt', 'trade:receipt'),
-        doc('payment', 'trade:payment'),
-        page('/finance/cashier', 'menu.cashier', 'finance:cashier', { keywords: ['出纳', '银行', '日记账', 'cash'] }),
-        page('/finance/cash-forecast', 'fplan.menuForecast', 'finance:fundplan:view', { keywords: ['资金预测', '现金流', 'forecast'] }),
-        page('/finance/budget-execution', 'fplan.menuBudget', 'finance:budget:view', { keywords: ['预算', 'budget'] }),
-      ]),
-      board('fin-gl', 'nav.finGl', <CalculatorOutlined />, [
-        page('/finance/alerts', 'falert.menu', VOUCHER, { keywords: ['预警', '告警', '风险', 'alert', 'warning'] }),
-        page('/finance/vouchers', 'menu.vouchers', VOUCHER, { keywords: ['记账凭证', 'voucher', 'journal'] }),
-        page('/finance/trial-balance', 'menu.trialBalance', VOUCHER, { keywords: ['试算平衡', '余额表'] }),
-        page('/finance/ledger', 'menu.ledger', VOUCHER, { keywords: ['明细账', '总账', 'ledger'] }),
-        page('/finance/arap', 'menu.arap', VOUCHER, { keywords: ['应收', '应付', '往来', 'AR', 'AP'] }),
-        page('/finance/opening', 'menu.openingBalance', VOUCHER, { keywords: ['期初', '开账', '期初余额'] }),
-      ]),
-      board('fin-asset', 'nav.finAsset', <HddOutlined />, [
-        doc('fixed_asset', 'finance:asset'),
-        doc('asset_change', 'finance:asset'),
-        page('/finance/assets', 'menu.assets', 'finance:asset:view', { keywords: ['折旧', '固定资产', 'depreciation'] }),
-      ]),
-      board('fin-tax', 'nav.finTax', <ProfileOutlined />, [
-        doc('sales_invoice', 'finance:invoice'),
-        doc('purchase_invoice', 'finance:invoice'),
-        page('/finance/tax', 'menu.tax', VOUCHER, { keywords: ['增值税', 'VAT', '税务', 'tax'] }),
-        page('/finance/einvoice', 'ngpack.menuEinv', VOUCHER, { keywords: ['电子发票', '发票', 'invoice'] }),
-        page('/finance/tax-calendar', 'ngpack.menuCalendar', VOUCHER, { keywords: ['报税', '申报', '截止', 'deadline', 'filing'] }),
-        page('/finance/capital-allowance', 'ngpack.menuCa', VOUCHER, { keywords: ['资本减免', '折旧抵税'] }),
-        page('/finance/tax-computation', 'ngpack.menuComp', VOUCHER, { keywords: ['税务计算', '所得税', 'tax computation'] }),
-        page('/finance/country-params', 'ngpack.menuParams', VOUCHER),
-      ]),
-      board('fin-close', 'nav.finClose', <LineChartOutlined />, [
-        page('/finance/fx-revaluation', 'menu.fxRevaluation', VOUCHER, { keywords: ['汇兑', '汇率重估'] }),
-        page('/finance/close', 'menu.periodClose', VOUCHER, { keywords: ['结账', '月结', 'closing'] }),
-        page('/finance/statements', 'menu.statements', VOUCHER, { keywords: ['资产负债表', '利润表', '现金流量表', 'balance sheet', 'P&L', '报表'] }),
-      ]),
-      board('fin-base', 'nav.finBase', <DatabaseOutlined />, [
-        md('account', 'menu.mdAccount'),
-        md('bank-account', 'menu.mdBankAccount'),
-        md('currency', 'menu.mdCurrency'),
-        md('exchange-rate', 'menu.mdFxRate'),
-        md('tax-code', 'menu.mdTaxCode'),
-        page('/finance/settings', 'menu.financeSettings', 'finance:settings', {
-        keywords: ['账套', '科目映射', '财务配置', 'settings'],
-        sections: [
-          { key: 'accounts', labelKey: 'fin.tabAccounts', tab: 'accounts', keywords: ['科目','account'] },
-          { key: 'budget', labelKey: 'fplan.budgetSet', tab: 'budget', keywords: ['预算','budget'] },
-          { key: 'books', labelKey: 'fin.tabBooks', tab: 'books', keywords: ['账套','book'] },
-          { key: 'connector', labelKey: 'fin.tabConnector', tab: 'connector', keywords: ['财务软件','金蝶','用友','kingdee','sap'] },
-          { key: 'mapping', labelKey: 'fin.tabMapping', tab: 'mapping', keywords: ['映射','对照','mapping'] },
-          { key: 'einvoice', labelKey: 'ngpack.einvProviderTitle', tab: 'einvoice', keywords: ['电子发票','服务商','e-invoice'] },
-        ],
-      }),
-      ]),
-    ],
-  },
-  {
-    key: 'org', labelKey: 'nav.org', titleKey: 'nav.orgTitle', icon: <TeamOutlined />,
-    menus: [
-      board('hr', 'nav.hr', <UserOutlined />, [
-        doc('hiring_request', 'hr:hiring'),
-        doc('hr_onboard', 'hr:onboard', 'nav.hrOnboard'),
-        doc('hr_transfer', 'hr:transfer', 'nav.hrTransfer'),
-        doc('hr_resign', 'hr:resign', 'nav.hrResign'),
-        doc('leave_request', 'hr:leave'),
-        doc('business_trip', 'hr:btrip'),
-        doc('overseas_trip', 'hr:trip'),
-        page('/hr/employee-documents', 'org2.menuDocs'),
-        // 通讯录不再单列:员工在「消息 → 通讯录」里查人;增删人员、授权在「设置 → 用户管理」(仅管理员)
-      ]),
-      board('pay', 'nav.pay', <PayCircleOutlined />, [
-        doc('payroll', 'hr:payroll'),
-        page('/payroll/profiles', 'payroll.menuProfiles', 'payroll:manage', { keywords: ['薪资档案', '工资'] }),
-        page('/payroll/settings', 'payroll.menuSettings', 'payroll:manage', { keywords: ['薪资设置', '个税', '社保'] }),
-      ], 'payroll'),
-      board('admin-office', 'nav.office', <InboxOutlined />, [
-        doc('seal_request', 'oa:seal'),
-        page('/office/seals', 'org2.menuSeals'),
-        doc('supplies_request', 'oa:supplies'),
-        doc('asset_request', 'oa:asset'),
-      ]),
-      board('legal', 'nav.legal', <SafetyCertificateOutlined />, [
-        doc('contract_approval', 'legal:contract'),
-        doc('poa_request', 'legal:poa'),
-        page('/contracts/ledger', 'ctr.menuLedger', undefined, { keywords: ['合同台账', '合同', 'contract'] }),
-      ]),
-    ],
-  },
-  {
     key: 'sys', labelKey: 'nav.sys', titleKey: 'nav.sysTitle', icon: <SettingOutlined />, bottom: true,
     menus: [
       board('iam', 'nav.iam', <ApartmentOutlined />, [
@@ -430,13 +432,15 @@ export const moduleOn = (module: string | undefined, modules: readonly string[] 
 
 /** 按权限与当前公司开通的模块过滤菜单树:没有可见子项的板块 / 阶段整块去掉 */
 export function visibleMenus(list: MenuDef[], can: (perm: string) => boolean, modules?: readonly string[] | null): MenuDef[] {
-  return list.flatMap((m) => {
+  const kept = list.flatMap((m) => {
     if (m.perm && !can(m.perm)) return [];
     if (!moduleOn(m.module, modules)) return [];
     if (!m.children) return [m];
     const children = visibleMenus(m.children, can, modules);
     return children.length ? [{ ...m, children }] : [];
   });
+  // 分区标题后面(到下一个分区标题前)没有可见项的,标题也不显示
+  return kept.filter((m, i) => !m.heading || (i + 1 < kept.length && !kept[i + 1].heading));
 }
 
 /** 菜单树里的全部页面(深度优先,即显示顺序) */
@@ -521,6 +525,18 @@ export function groupByNav<T>(
     map.get(section.key)!.items.push(x);
   }
   return [...map.values()].sort((a, b) => a.section.order - b.section.order);
+}
+
+/** 板块所在的分区标题 key(如 biz.hr → sec-org);不在分区里的返回 undefined */
+export function sectionHeading(sectionKey: string): string | undefined {
+  const [spaceKey, boardKey] = sectionKey.split('.');
+  const menus = NAV.find((s) => s.key === spaceKey)?.menus ?? [];
+  let heading: string | undefined;
+  for (const m of menus) {
+    if (m.heading) heading = m.key;
+    if (m.key === boardKey) return heading;
+  }
+  return undefined;
 }
 
 /**

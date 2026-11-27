@@ -1,5 +1,5 @@
-// 发起申请(工作台 = 我的事):只列个人申请——普通员工角色能发起的单据(报销、借款、请假、出差、用印、权限申请等);
-// 业务单据(合同、采购、发货…)在「业务」各板块里新建。卡片按左侧导航的 空间 / 板块 分组,顶部彩条
+// 新建单据(业务最上面):列出本人有权新建的全部单据,按左侧导航的板块分组,一点即开新建页;
+// 卡片顶部彩条按分区配色(综合 / 财务 / 通用 / 行业)
 import { FileTextOutlined, SearchOutlined } from '@ant-design/icons';
 import { App, Card, Input, Spin, Tabs, Tag } from 'antd';
 import { useState } from 'react';
@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import { api } from '../../api/client';
 import { useAuth } from '../../auth/AuthProvider';
-import { groupByNav } from '../nav';
+import { groupByNav, sectionHeading } from '../nav';
 import { Named, pickName } from '../../utils/format';
 import { useApi } from '../../utils/useApi';
 
@@ -17,8 +17,8 @@ interface Group extends Named {
   items: (Named & { route?: string; status: 'ready' | 'planned'; phase?: string })[];
 }
 
-/** 各空间的卡片主色 */
-const SPACE_COLORS: Record<string, string> = { work: '#1677ff', biz: '#fa8c16', fin: '#13c2c2', org: '#722ed1', data: '#52c41a' };
+/** 各分区的卡片主色 */
+const SECTION_COLORS: Record<string, string> = { 'sec-org': '#722ed1', 'sec-fin': '#13c2c2', 'sec-general': '#fa8c16', 'sec-industry': '#52c41a' };
 
 export default function LaunchPage() {
   const { t } = useTranslation();
@@ -26,14 +26,15 @@ export default function LaunchPage() {
   const { me } = useAuth();
   const navigate = useNavigate();
   const [q, setQ] = useState('');
-  const { data, loading } = useApi(() => api<Group[]>('/workflow/launch?scope=personal'), []);
+  const { data, loading } = useApi(() => api<Group[]>('/workflow/launch'), []);
 
   const kw = q.trim().toLowerCase();
   const items = (data ?? []).flatMap((g) => g.items).filter((i) => !kw || i.nameZh.includes(kw) || i.nameEn.toLowerCase().includes(kw));
   const groups = groupByNav(items, (i) => i.route, me?.modules).map(({ section, items: list }) => ({
     code: section.key,
-    title: section.titleKeys.map((k) => t(k)).join(' · '),
-    color: SPACE_COLORS[section.key.split('.')[0]] ?? '#8c8c8c',
+    // 都在「业务」下,标题只写板块名
+    title: t(section.titleKeys[section.titleKeys.length - 1]),
+    color: SECTION_COLORS[sectionHeading(section.key) ?? ''] ?? '#8c8c8c',
     items: list,
   }));
 

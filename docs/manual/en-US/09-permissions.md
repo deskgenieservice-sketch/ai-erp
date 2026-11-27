@@ -66,7 +66,7 @@ The responsibilities do not overlap. For example, the system administrator canno
 1. On the Work home page click "All apps". Features you cannot use are grey and marked "Locked". Sensitive features (payroll, ledger, system settings) are not shown at all.
 2. Click a locked feature, choose a position that grants it, enter the period (at most one year) and a reason, then submit.
 3. Approval: department head → security administrator.
-4. Once approved you hold the selected position for the period and get its features; access ends automatically. Requests are listed under "Work → Access Requests".
+4. Once approved you hold the selected position for the period and get its features; access ends automatically. Requests are listed under "Business → Office → Access Requests".
 5. If no position is offered, no position grants that feature yet; contact the system administrator.
 
 ## What to Do If You Cannot See a Menu or Data

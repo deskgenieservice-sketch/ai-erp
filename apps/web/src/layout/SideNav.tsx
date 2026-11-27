@@ -86,12 +86,6 @@ export function SideNav() {
       return;
     }
     setSpaceKey(s.key);
-    if (hasMenu && s.home) {
-      // 设了默认页的空间(工作台):点图标直接打开默认页
-      navigate(s.home);
-      if (collapsed) setCollapsedSaved(false);
-      return;
-    }
     if (hasMenu) {
       // 有二级菜单的空间:切换菜单,内容区留白(不能停在上一个空间的页面上,否则图标和内容对不上),
       // 等用户点具体菜单项再打开页面
@@ -238,6 +232,8 @@ export function SpaceMenu({ space, selected, onPick }: { space: SpaceDef; select
 
   const toItems = (list: MenuDef[]): MenuProps['items'] =>
     list.map((m) => {
+      // 分区标题(业务里的 综合 / 财务 / 通用 / 行业):不可折叠、不可点
+      if (m.heading) return { type: 'group' as const, key: m.key, label: <span className="erp-nav-heading">{t(m.labelKey)}</span> };
       // 子分类:可折叠的下级菜单(默认收起),标题用小号灰字区别于板块
       if (m.group) return { key: m.key, label: <span style={{ fontSize: 13, color: '#5c6370' }}>{t(m.labelKey)}</span>, children: toItems(m.children ?? []) };
       // 大类别(板块)用粗体,与下面的子分类、页面区分

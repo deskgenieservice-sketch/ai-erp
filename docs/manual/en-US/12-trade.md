@@ -5,7 +5,7 @@ order: 12
 
 # Trading
 
-The trading module covers the full chain "Quotation → Sales Contract → Purchasing → Goods Receipt → Delivery & Customs → Receipts & Payments". Open it from the "Business" space in the left icon bar: Sales Quotation is under "Business → Marketing"; Sales Contract and Delivery Note under "Business → Trading"; Purchase Requisition, RFQ, Purchase Order, Goods Receipt and Inventory under "Business → Supply Chain"; Receipt and Payment under "Finance → Treasury". All trading documents work the same way.
+The trading module covers the full chain "Quotation → Sales Contract → Purchasing → Goods Receipt → Delivery & Customs → Receipts & Payments". Open it from the "Business" space in the left icon bar: Sales Quotation is under "Business → Marketing"; Sales Contract and Delivery Note under "Business → Trading"; Purchase Requisition, RFQ, Purchase Order, Goods Receipt and Inventory under "Business → Supply Chain"; Receipt and Payment under "Business → Treasury". All trading documents work the same way.
 
 ## Document chain and "Generate"
 

@@ -76,7 +76,7 @@ export function buildNavIndex(spaces: SpaceDef[], can: Can, modules: readonly st
   for (const s of spaces) {
     const space = [tZh(s.labelKey), tEn(s.labelKey)];
     // 没有二级菜单的空间(如消息)本身就是入口
-    if (s.path) addMenu({ key: `space-${s.key}`, labelKey: s.labelKey, path: s.path }, []);
+    if (s.path) addMenu({ key: `space-${s.key}`, labelKey: s.labelKey, path: s.path, keywords: s.keywords }, []);
     if (s.menus) walk(visibleMenus(s.menus, can, modules), [space]);
   }
   // 不在左侧菜单里的页面(个人设置等):只受自身 perm 限制

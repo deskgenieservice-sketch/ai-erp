@@ -5,7 +5,7 @@ order: 3
 
 # Workflow Center
 
-The Workflow Center ("Work → Home", which opens "My To-dos" by default after sign-in) manages everything related to approvals: to-dos, completed items, requests, items to read, unfinished drafts and approval delegation. Starting new business processes is under "Work → Start a Process"; system notifications are under the top-bar bell → View all.
+The Workflow Center ("Work → Home", which opens "My To-dos" by default after sign-in) manages everything related to approvals: to-dos, completed items, requests, items to read, unfinished drafts and approval delegation. Starting new business processes is under "Business → New Document"; system notifications are under the top-bar bell → View all.
 
 ## Workflow Lists
 
@@ -20,10 +20,10 @@ Click any row to open the document. You can filter by document number, reason, o
 
 ## Starting a Business Process
 
-On the "Initiate Business" page you can start various business processes.
+On the "New Document" page you can start various business processes.
 
-1. Open "Work → Start a Process".
-2. Process cards are grouped by space and section, the same as the left navigation (e.g. "Finance · Claims", "Admin · HR"). Find the business you want, for example "General Expense Claim" under "Finance · Claims", or use the search box at the top right.
+1. Open "Business → New Document".
+2. Cards are grouped by board, the same as the left navigation (e.g. "Claims", "HR"); the colored top bar shows the group (General Affairs / Finance / Common / Industry). Find the business you want, for example "General Expense Claim" under "Claims", or use the search box at the top right.
 3. Click the card to open the new document page.
 
 Gray cards marked "Planned" are processes that have not been released and cannot be started yet.

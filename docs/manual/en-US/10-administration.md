@@ -71,7 +71,7 @@ When AI is not configured, employees see a "Not Configured" message; the "System
 
 ## Master Data Maintenance
 
-Master data includes currencies and exchange rates, expense items, project records, business partners (customers, suppliers, subcontractors), and materials (including HS codes). They now live in their own sections: Chart of Accounts, Bank & Cash Accounts, Currencies, Daily FX Rates and Tax Codes under "Finance → Finance Data"; Partners under "Business → Marketing"; Projects under "Business → Engineering → Analysis"; Materials and Warehouses under "Business → Supply Chain".
+Master data includes currencies and exchange rates, expense items, project records, business partners (customers, suppliers, subcontractors), and materials (including HS codes). They now live in their own sections: Chart of Accounts, Bank & Cash Accounts, Currencies, Daily FX Rates and Tax Codes under "Business → Finance Data"; Partners under "Business → Marketing"; Projects under "Business → Engineering → Analysis"; Materials and Warehouses under "Business → Supply Chain".
 
 - Exchange rates have two layers: "Daily FX Rates" are maintained per effective date (by Finance; Excel import is supported, and importing the same currency and date updates the existing rate). The "Default rate" under Currencies is used only when no daily rate is found.
 - Documents take the rate by **document date**: the latest rate whose effective date is on or before the document date. For example, with USD 7.10 effective 1 Nov and 7.15 effective 15 Nov, a document dated 10 Nov uses 7.10 and one dated 15 Nov or later uses 7.15.

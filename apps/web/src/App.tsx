@@ -56,6 +56,10 @@ const router = createBrowserRouter(createRoutesFromElements(
         <Route key={r.path} path={r.path} element={<Guarded perm={r.perm}>{r.element}</Guarded>} errorElement={<RouteError />} />
       ))}
       {/* 点左侧图标栏(有二级菜单的空间)时的留白页:不生成页签,等点了菜单项再打开页面 */}
+      {/* 财务、综合已并入业务:旧的空间地址转到业务 */}
+      <Route path="/space/fin" element={<Navigate to="/space/biz" replace />} />
+      <Route path="/space/org" element={<Navigate to="/space/biz" replace />} />
+      <Route path="/space/work" element={<Navigate to={HOME_PATH} replace />} />
       <Route path="/space/:key" element={<div style={{ minHeight: '100%' }} />} />
       <Route path="*" element={<NotFound />} />
     </Route>

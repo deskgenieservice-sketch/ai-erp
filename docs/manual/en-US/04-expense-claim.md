@@ -12,8 +12,8 @@ The General Expense Claim is used by employees to claim reimbursement for travel
 There are three entry points for creating an expense claim:
 
 1. Workbench: click the "General Expense Claim" application tile.
-2. "Work → Start a Process": click the "General Expense Claim" card in the "Finance · Claims" group.
-3. "Finance → Claims → General Expense Claim": open the claim list, then create a new one.
+2. "Business → New Document": click the "General Expense Claim" card in the "Claims" group.
+3. "Business → Claims → General Expense Claim": open the claim list, then create a new one.
 
 ## Toolbar Buttons
 
