@@ -9,7 +9,9 @@ import { api, ApiError, download } from '../../api/client';
 import { useAuth } from '../../auth/AuthProvider';
 import { money, pickName } from '../../utils/format';
 import { useApi } from '../../utils/useApi';
+import { useNavigate } from 'react-router';
 
+interface ParamDef { key: string; nameZh: string; nameEn: string; unit: string | null }
 interface Adj { desc: string; amount: number; type: 'add' | 'deduct' }
 interface Result {
   accountingProfit: number; depreciationAddBack: number; adjustments: Adj[]; adjustmentsAdd: number; adjustmentsDeduct: number; assessableProfit: number;
@@ -35,6 +37,7 @@ export default function TaxComputationPage() {
   const [adjs, setAdjs] = useState<Adj[]>([]);
   const [caBf, setCaBf] = useState<number | null>(null);
   const [lossBf, setLossBf] = useState<number | null>(null);
+  const navigate = useNavigate();
   const orgs = useApi(() => api<Org[]>('/masterdata/orgs'), []);
   const companies = (orgs.data ?? []).filter((o) => o.type === 'company');
   const cid = companyId ?? companies[0]?.id;
@@ -42,6 +45,12 @@ export default function TaxComputationPage() {
   const d = q.data;
   const locked = d?.status === 'final';
   const r = d?.result;
+  // 参数显示名:按公司税务国家取国家包参数定义(结果里只存参数键,定稿快照也一样)
+  const prof = useApi(() => (cid ? api<{ profile: { country: string | null } }>(`/finance/country/profile/${cid}`) : Promise.resolve(undefined)), [cid]);
+  const country = prof.data?.profile.country;
+  const pdefs = useApi(() => (country ? api<ParamDef[]>(`/finance/country/params/${country}`) : Promise.resolve(undefined)), [country]);
+  const pdef = (k: string) => pdefs.data?.find((x) => x.key === k);
+  const pname = (k: string) => { const x = pdef(k); return x ? pickName(x) : k; };
 
   // 服务端数据到达(或切换公司 / 财年)后,把输入同步到本地编辑状态
   useEffect(() => {
@@ -112,8 +121,14 @@ export default function TaxComputationPage() {
           {locked && <Popconfirm title={t('ngpack.unfinalizeConfirm')} onConfirm={() => post('unfinalize', t('ngpack.unfinalized'))}><Button danger loading={busy}>{t('ngpack.unfinalize')}</Button></Popconfirm>}
         </Space>
       )}>
+        {q.error && (
+          <Alert className="mb-2" type={q.error instanceof ApiError && q.error.code === 404 ? 'info' : 'error'} showIcon
+            title={q.error instanceof ApiError && q.error.code === 404 ? t('ngpack.noPackHere') : q.error.message}
+            action={q.error instanceof ApiError && q.error.code === 404 && <Button size="small" type="link" onClick={() => navigate('/finance/tax-calendar')}>{t('ngpack.goProfile')}</Button>} />
+        )}
         {locked && <Alert className="mb-2" type="info" showIcon title={t('ngpack.stLocked')} />}
-        {r && r.pendingParams.length > 0 && <Alert className="mb-2" type="warning" showIcon icon={<WarningOutlined />} title={t('ngpack.paramsPendingWarn', { keys: r.pendingParams.join(', ') })} />}
+        {r && r.pendingParams.length > 0 && <Alert className="mb-2" type="warning" showIcon icon={<WarningOutlined />} title={t('ngpack.paramsPendingWarn', { keys: r.pendingParams.map(pname).join(t('ngpack.listSep')) })}
+          action={<Button size="small" type="link" onClick={() => navigate('/finance/country-params')}>{t('ngpack.goConfirm')}</Button>} />}
         {r?.warnings.includes('caNotFinal') && <Alert className="mb-2" type="info" showIcon title={t('ngpack.caNotFinalWarn')} />}
         {r?.warnings.includes('caPendingVerify') && <Alert className="mb-2" type="warning" showIcon title={t('ngpack.caVerifyWarn')} />}
         <Table size="small" bordered pagination={false} rowKey="k" showHeader={false} dataSource={rows} columns={[{ dataIndex: 'label' }, { dataIndex: 'v', align: 'right', width: 200 }]} />
@@ -147,7 +162,7 @@ export default function TaxComputationPage() {
 
       {r && (
         <Card size="small" title={t('ngpack.paramsUsed')}>
-          <Space wrap size={[4, 4]}>{r.params.map((p) => <Tag key={p.key} color={p.status === 'confirmed' ? 'green' : 'gold'}>{p.key} = {String(p.value)}</Tag>)}</Space>
+          <Space wrap size={[4, 4]}>{r.params.map((p) => <Tag key={p.key} color={p.status === 'confirmed' ? 'green' : 'gold'}>{pname(p.key)} {String(p.value)}{pdef(p.key)?.unit ?? ''}</Tag>)}</Space>
         </Card>
       )}
     </Space>

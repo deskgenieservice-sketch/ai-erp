@@ -10,7 +10,7 @@ export default {
       editTitle: '修改参数', noteLabel: '备注(可选)', editWarn: '修改取值后状态会变回「待确认」。', defaultValue: '包默认值', confirmedBy: '确认人', confirmedAt: '确认时间',
       yes: '是', no: '否',
       // 日历
-      company: '公司', noPack: '该公司没有国家包:请在下方「税务档案」里选择税务国家。', item: '事项', period: '期间', dueDate: '截止日', daysLeft: '剩余',
+      company: '公司', noPack: '该公司没有国家包:请在下方「税务档案」里选择税务国家。', noPackHere: '该公司还没有设置税务国家,没有可用的国家包,所以这里没有数据。', goProfile: '去设置税务档案', item: '事项', period: '期间', dueDate: '截止日', daysLeft: '剩余',
       st_filed: '已申报', st_upcoming: '未到期', st_due_soon: '即将到期', st_overdue: '逾期',
       markFiled: '标记已申报', undo: '撤销', undoTitle: '撤销该申报标记?(仅限标记当月)', filedTitle: '标记已申报', reference: '申报回执 / 编号', filedAt: '申报于', filedOk: '已标记申报', undoOk: '已撤销',
       calendarTip: '申报只是标记,不影响任何业务单据的提交与审批;标记后对应预警自动关闭。列出上期起及未来 3 个月的截止日。',
@@ -42,7 +42,7 @@ export default {
       rowCit: '企业所得税(税率 {{rate}}%{{small}})', rowLevy: '发展税(税率 {{rate}}%,依据:应税利润)', rowTotal: '应缴合计', smallTag: ',小公司', caSrcFinal: '取自定稿', caSrcLive: '实时计算',
       etrTitle: '最低有效税率', etrNA: '不适用', etrVal: '有效税率 {{etr}}%,低于最低 {{rate}}%,补税参考额 {{topUp}}(参考,待会计师确认)', etrOk: '有效税率 {{etr}}%,不低于最低 {{rate}}%', etrNoProfit: '会计利润不为正,无法计算有效税率',
       adjTitle: '手工调整行', adjDesc: '说明', adjAmount: '金额', adjType: '方向', adjAdd: '加回', adjDeduct: '扣减', adjAddRow: '添加调整行',
-      caBfLabel: '资本免税额上年结转(留空 = 取上年定稿)', lossBfLabel: '亏损上年结转(留空 = 取上年定稿)', paramsUsed: '用到的参数',
+      caBfLabel: '资本免税额上年结转(留空 = 取上年定稿)', lossBfLabel: '亏损上年结转(留空 = 取上年定稿)', paramsUsed: '用到的参数', listSep: '、', goConfirm: '去确认参数',
       assetTax: '税务', assetTaxTitle: '资产税务字段', assetTaxTip: '用于资本免税额。缺失不阻断任何操作,只让该资产不可计提或待核实。', taxClass: '税务类别', vatPaid: '进项 VAT / 进口税费已缴', vat_yes: '已缴', vat_no: '未缴', vat_unknown: '未知',
       // 第二批 B:电子发票
       menuEinv: '电子发票', einvTitle: '电子发票', einvTip: '销项发票按公司档案的电子发票分档与上线日判断是否需要。系统不直连 NRS:报文交给 NRS 认可的接入商(APP),取回 IRN / 加密印章 / QR。缺票、未完成电子发票不会阻断任何审批与过账,只提示和预警。',
@@ -69,7 +69,7 @@ export default {
       pending: 'Pending', confirmed: 'Confirmed', edit: 'Edit', confirm: 'Confirm', confirmTitle: 'Confirm the value matches the source?', confirmedOk: 'Confirmed', saved: 'Saved',
       editTitle: 'Edit parameter', noteLabel: 'Note (optional)', editWarn: 'Changing the value sets the status back to Pending.', defaultValue: 'Pack default', confirmedBy: 'Confirmed by', confirmedAt: 'Confirmed at',
       yes: 'Yes', no: 'No',
-      company: 'Company', noPack: 'This company has no country pack: choose a tax country in the profile below.', item: 'Item', period: 'Period', dueDate: 'Due date', daysLeft: 'Days left',
+      company: 'Company', noPack: 'This company has no country pack: choose a tax country in the profile below.', noPackHere: 'This company has no tax country set, so no country pack applies and there is nothing to show here.', goProfile: 'Set up tax profile', item: 'Item', period: 'Period', dueDate: 'Due date', daysLeft: 'Days left',
       st_filed: 'Filed', st_upcoming: 'Upcoming', st_due_soon: 'Due soon', st_overdue: 'Overdue',
       markFiled: 'Mark as filed', undo: 'Undo', undoTitle: 'Undo this filing mark? (only within the month it was made)', filedTitle: 'Mark as filed', reference: 'Filing reference', filedAt: 'Filed on', filedOk: 'Marked as filed', undoOk: 'Undone',
       calendarTip: 'Filing is only a mark: it never blocks submitting or approving any document, and clears the matching alert. Shows due dates from the previous period to 3 months ahead.',
@@ -100,7 +100,7 @@ export default {
       rowCit: 'Company income tax (rate {{rate}}%{{small}})', rowLevy: 'Development levy (rate {{rate}}%, basis: taxable profit)', rowTotal: 'Total payable', smallTag: ', small company', caSrcFinal: 'from final run', caSrcLive: 'live',
       etrTitle: 'Minimum effective tax rate', etrNA: 'Not applicable', etrVal: 'ETR {{etr}}% is below the minimum {{rate}}%; top-up reference {{topUp}} (reference only, accountant to confirm)', etrOk: 'ETR {{etr}}% is not below the minimum {{rate}}%', etrNoProfit: 'Accounting profit is not positive; ETR cannot be computed',
       adjTitle: 'Manual adjustments', adjDesc: 'Description', adjAmount: 'Amount', adjType: 'Type', adjAdd: 'Add back', adjDeduct: 'Deduct', adjAddRow: 'Add adjustment',
-      caBfLabel: 'Capital allowances brought forward (blank = from last final)', lossBfLabel: 'Losses brought forward (blank = from last final)', paramsUsed: 'Parameters used',
+      caBfLabel: 'Capital allowances brought forward (blank = from last final)', lossBfLabel: 'Losses brought forward (blank = from last final)', paramsUsed: 'Parameters used', listSep: ', ', goConfirm: 'Review parameters',
       assetTax: 'Tax', assetTaxTitle: 'Asset tax fields', assetTaxTip: 'Used for capital allowances. Missing data never blocks anything; it only makes the asset ineligible or "to verify".', taxClass: 'Tax class', vatPaid: 'Input VAT / import duties paid', vat_yes: 'Paid', vat_no: 'Not paid', vat_unknown: 'Unknown',
       // Batch 2B: e-invoicing
       menuEinv: 'E-Invoicing', einvTitle: 'E-Invoice', einvTip: 'Whether a sales invoice needs e-invoicing follows the company profile tier and its go-live date. The system does not connect to NRS directly: the payload goes to an NRS-accredited integrator (APP), which returns the IRN / cryptographic stamp / QR. Missing or incomplete e-invoices never block approval or posting; they only raise hints and alerts.',

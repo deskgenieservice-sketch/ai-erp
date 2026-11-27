@@ -10,6 +10,7 @@ import { api, ApiError } from '../../api/client';
 import { useAuth } from '../../auth/AuthProvider';
 import { money, pickName } from '../../utils/format';
 import { useApi } from '../../utils/useApi';
+import { useNavigate } from 'react-router';
 
 type CaStatus = 'ok' | 'pending_verify' | 'ineligible' | 'disposed';
 interface CaLine {
@@ -34,6 +35,7 @@ export default function CapitalAllowancePage() {
   const [companyId, setCompanyId] = useState<string>();
   const [fy, setFy] = useState<number>(dayjs().year());
   const [busy, setBusy] = useState(false);
+  const navigate = useNavigate();
   const orgs = useApi(() => api<Org[]>('/masterdata/orgs'), []);
   const classes = useApi(() => api<CapClass[]>('/finance/country/capital-classes'), []);
   const companies = (orgs.data ?? []).filter((o) => o.type === 'company');
@@ -95,6 +97,11 @@ export default function CapitalAllowancePage() {
           {locked && <Popconfirm title={t('ngpack.unfinalizeConfirm')} onConfirm={() => act('unfinalize', t('ngpack.unfinalized'))}><Button danger loading={busy}>{t('ngpack.unfinalize')}</Button></Popconfirm>}
         </Space>
       )}>
+        {q.error && (
+          <Alert className="mb-2" type={q.error instanceof ApiError && q.error.code === 404 ? 'info' : 'error'} showIcon
+            title={q.error instanceof ApiError && q.error.code === 404 ? t('ngpack.noPackHere') : q.error.message}
+            action={q.error instanceof ApiError && q.error.code === 404 && <Button size="small" type="link" onClick={() => navigate('/finance/tax-calendar')}>{t('ngpack.goProfile')}</Button>} />
+        )}
         {locked && <Alert className="mb-2" type="info" showIcon title={t('ngpack.stLocked')} />}
         {d && d.params.some((p) => p.status !== 'confirmed') && <Alert className="mb-2" type="warning" showIcon icon={<WarningOutlined />} title={t('ngpack.caParamWarn')} />}
         {d && d.total.pendingVerifyCount > 0 && <Alert className="mb-2" type="warning" showIcon title={t('ngpack.caPending', { n: d.total.pendingVerifyCount, cost: money(d.total.pendingVerifyCost) })} />}
