@@ -31,6 +31,10 @@ export interface VehicleLite extends Named { id: string; code: string; plateNo: 
 export interface RoomTypeLite extends Named { id: string; storeId: string; code: string; roomCount: number }
 /** 宿舍房间(入住登记引用 dormRoom) */
 export interface DormRoomLite { id: string; building: string; roomNo: string; beds: number; gender: string; monthlyRate: string; currency: string }
+/** 合同类型(合同审批单第一栏引用 contractType,值为编码);module 为空 = 通用类型 */
+export interface ContractTypeLite extends Named { code: string; category: 'income' | 'expense' | 'none'; module: string | null; hasAmount: boolean; profile: string; businessDocType: string | null; sort: number }
+/** 现行合同范本(合同审批单引用 contractTemplate),带最新文件 */
+export interface ContractTemplateLite extends Named { id: string; contractTypeCode: string; language: string; version: string; file: { id: string; fileName: string } | null }
 /** 会员(带余额) */
 export interface MemberLite extends Named { id: string; code: string; phone: string | null; currency: string; balance: string }
 export interface BankAccountLite extends Named { id: string; code: string; kind: 'bank' | 'cash'; bankName: string | null; accountNo: string | null; currency: string }
@@ -41,6 +45,7 @@ export interface Masterdata {
   laborTeams: LaborTeamLite[]; equipments: EquipmentLite[];
   stores: StoreLite[]; paymentChannels: PaymentChannelLite[]; members: MemberLite[];
   vehicles: VehicleLite[]; roomTypes: RoomTypeLite[]; dormRooms: DormRoomLite[];
+  contractTypes: ContractTypeLite[]; contractTemplates: ContractTemplateLite[];
 }
 
 let cache: Promise<Masterdata> | null = null;
@@ -66,7 +71,9 @@ function load(): Promise<Masterdata> {
     api<VehicleLite[]>('/masterdata/vehicles'),
     api<RoomTypeLite[]>('/masterdata/room-types'),
     api<DormRoomLite[]>('/masterdata/dorm-rooms'),
-  ]).then(([currencies, expenseAccounts, projects, orgs, users, partners, positions, items, warehouses, bankAccounts, taxCodes, laborTeams, equipments, stores, paymentChannels, members, vehicles, roomTypes, dormRooms]) => ({ currencies, expenseAccounts, projects, orgs, users, partners, positions, items, warehouses, bankAccounts, taxCodes, laborTeams, equipments, stores, paymentChannels, members, vehicles, roomTypes, dormRooms }))
+    api<ContractTypeLite[]>('/contracts/types'),
+    api<ContractTemplateLite[]>('/contracts/templates/active'),
+  ]).then(([currencies, expenseAccounts, projects, orgs, users, partners, positions, items, warehouses, bankAccounts, taxCodes, laborTeams, equipments, stores, paymentChannels, members, vehicles, roomTypes, dormRooms, contractTypes, contractTemplates]) => ({ currencies, expenseAccounts, projects, orgs, users, partners, positions, items, warehouses, bankAccounts, taxCodes, laborTeams, equipments, stores, paymentChannels, members, vehicles, roomTypes, dormRooms, contractTypes, contractTemplates }))
     .catch((e) => { cache = null; throw e; });
   return cache;
 }
@@ -128,6 +135,8 @@ function refLabelRaw(md: Masterdata | undefined, ref: string | undefined, id: un
     case 'vehicle': { const v = find(md.vehicles); return v ? vehicleLabel(v) : key; }
     case 'roomType': return named(find(md.roomTypes));
     case 'dormRoom': { const r = find(md.dormRooms); return r ? `${r.building} ${r.roomNo}` : key; }
+    case 'contractType': return pickName(md.contractTypes.find((x) => x.code === key)) || key;
+    case 'contractTemplate': { const x = find(md.contractTemplates); return x ? `${pickName(x)} ${x.version}` : key; }
     case 'budgetAccount':
     case 'expenseAccount': { const a = md.expenseAccounts.find((x) => x.code === key); return a ? `${a.code} ${pickName(a)}` : key; }
     case 'taxCode': { const c = md.taxCodes.find((x) => x.code === key); return c ? `${c.code} ${pickName(c)}` : key; }

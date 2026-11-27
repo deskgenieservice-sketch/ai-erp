@@ -82,6 +82,7 @@ const IntegrationPage = lazy(() => import('./admin/IntegrationPage'));
 const PositionPage = lazy(() => import('./admin/PositionPage'));
 const DirectoryPage = lazy(() => import('./office/DirectoryPage'));
 const ContractLedgerPage = lazy(() => import('./contracts/ContractLedgerPage'));
+const ContractTemplatesPage = lazy(() => import('./contracts/ContractTemplatesPage'));
 const DataCenterPage = lazy(() => import('./datacenter/DataCenterPage'));
 const ImPage = lazy(() => import('./im/ImPage'));
 const SealPage = lazy(() => import('./office/SealPage'));
@@ -291,6 +292,7 @@ const office: FrontModule = {
     { path: '/data-center', element: <DataCenterPage />, titleKey: 'p6.title', perm: 'data:center' },
     { path: '/directory', element: <DirectoryPage />, titleKey: 'org2.menuDirectory' },
     { path: '/contracts/ledger', element: <ContractLedgerPage />, titleKey: 'ctr.menuLedger' },
+    { path: '/contracts/templates', element: <ContractTemplatesPage />, titleKey: 'contract.menuTemplates' },
     { path: '/office/seals', element: <SealPage />, titleKey: 'org2.menuSeals' },
     { path: '/hr/employee-documents', element: <EmployeeDocumentPage />, titleKey: 'org2.menuDocs' },
   ],

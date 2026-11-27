@@ -356,7 +356,6 @@ export const hiringRequest: DocDef = {
 // ---------------- 合同审批单(非业务主链合同:租赁、服务、咨询、框架协议等)----------------
 // 版式参照常见 OA 合同审批单:合同基本信息 / 当事方 / 担保 / 文件 / 合规;审批后可配置 用印 → 签订 → 备案
 
-const CONTRACT_TYPES = opts([['lease', '租赁', 'Lease'], ['service', '服务', 'Service'], ['consulting', '咨询', 'Consulting'], ['framework', '框架协议', 'Framework'], ['purchase', '采购', 'Purchase'], ['cooperation', '合作', 'Cooperation'], ['employment', '劳动 / 劳务', 'Employment'], ['other', '其他', 'Other']]);
 const LANGS = opts([['zh', '中文', 'Chinese'], ['en', '英文', 'English'], ['bilingual', '中英双语', 'Bilingual'], ['other', '其他', 'Other']]);
 const INCOME_EXPENSE = opts([['income', '收入', 'Income'], ['expense', '支出', 'Expense'], ['none', '无金额', 'No Amount']]);
 const DISPUTE = opts([['litigation', '诉讼', 'Litigation'], ['arbitration', '仲裁', 'Arbitration']]);
@@ -370,19 +369,23 @@ export const contractApproval: DocDef = {
   model: 'contractApproval', lineModel: 'contractApprovalLine', plainLines: true, linesOptional: true, amountFromHeader: true,
   linesTitle: { titleZh: '当事方信息', titleEn: 'Parties' },
   sections: [
+    // 第一栏先定性:合同类型(决定后面弹出哪些专属栏目)、是否涉及金额(决定审批后推不推财务)、是否套用范本
+    { key: 'type', titleZh: '合同类型与范本', titleEn: 'Contract Type & Template' },
     { key: 'basic', titleZh: '合同基本信息', titleEn: 'Contract Information' },
     { key: 'guarantee', titleZh: '担保信息', titleEn: 'Guarantees' },
-    { key: 'files', titleZh: '文件信息', titleEn: 'Documents' },
     { key: 'compliance', titleZh: '合规文件', titleEn: 'Compliance' },
     { key: 'sign', titleZh: '签订与备案', titleEn: 'Signing & Filing' },
   ],
   fields: [
+    { key: 'contractTypeCode', labelZh: '合同类型', labelEn: 'Contract Type', type: 'ref', ref: 'contractType', required: true, section: 'type', span: 8, list: true },
+    { key: 'hasAmount', labelZh: '是否涉及金额(支付义务)', labelEn: 'Involves payment', type: 'boolean', section: 'type', span: 5 },
+    { key: 'incomeExpense', labelZh: '收支方向', labelEn: 'Income / Expense', type: 'select', options: INCOME_EXPENSE.filter((o) => o.value !== 'none'), section: 'type', span: 5, showWhen: { field: 'hasAmount', equals: true }, requiredWhenShown: true },
+    { key: 'templateUsage', labelZh: '是否套用范本', labelEn: 'Template Usage', type: 'select', options: TEMPLATE_USAGE, required: true, section: 'type', span: 6 },
+    { key: 'templateId', labelZh: '选用范本', labelEn: 'Template', type: 'ref', ref: 'contractTemplate', refFilter: { typeField: 'contractTypeCode' }, section: 'type', span: 12, showWhen: { field: 'templateUsage', notEquals: 'non_standard' } },
     { key: 'isSupplement', labelZh: '是否补充合同', labelEn: 'Supplementary', type: 'boolean', section: 'basic' },
     { key: 'originalId', labelZh: '原合同', labelEn: 'Original Contract', type: 'ref', ref: 'doc:contract_approval', section: 'basic', showWhen: { field: 'isSupplement', equals: true }, requiredWhenShown: true },
     { key: 'contractName', labelZh: '合同名称', labelEn: 'Contract Name', type: 'text', required: true, section: 'basic', span: 12, list: true },
     { key: 'language', labelZh: '合同语言', labelEn: 'Language', type: 'select', options: LANGS, required: true, section: 'basic' },
-    { key: 'contractType', labelZh: '合同类型', labelEn: 'Type', type: 'select', options: CONTRACT_TYPES, required: true, section: 'basic', list: true },
-    { key: 'incomeExpense', labelZh: '收支类型', labelEn: 'Income / Expense', type: 'select', options: INCOME_EXPENSE, required: true, section: 'basic' },
     { key: 'ourCompanyId', labelZh: '我方签约主体', labelEn: 'Our Contracting Entity', type: 'ref', ref: 'company', required: true, section: 'basic' },
     { key: 'counterpartyId', labelZh: '合同相对方', labelEn: 'Counterparty', type: 'ref', ref: 'partner', required: true, section: 'basic', list: true },
     { key: 'projectId', labelZh: '项目(PJ)', labelEn: 'Project (PJ)', type: 'ref', ref: 'project', section: 'basic' },
@@ -400,8 +403,6 @@ export const contractApproval: DocDef = {
     { key: 'guaranteeRatio', labelZh: '担保比例(%)', labelEn: 'Ratio (%)', type: 'number', precision: 2, section: 'guarantee', showWhen: { field: 'hasDeposit', equals: true } },
     { key: 'guaranteeAmount', labelZh: '担保金额', labelEn: 'Guarantee Amount', type: 'money', section: 'guarantee', showWhen: { field: 'hasDeposit', equals: true } },
     { key: 'guaranteeReturn', labelZh: '担保退还条件', labelEn: 'Return Conditions', type: 'text', section: 'guarantee', span: 12, showWhen: { field: 'hasDeposit', equals: true } },
-    { key: 'templateUsage', labelZh: '合同范本使用情况', labelEn: 'Template Usage', type: 'select', options: TEMPLATE_USAGE, required: true, section: 'files' },
-    { key: 'templateName', labelZh: '所用范本', labelEn: 'Template', type: 'text', section: 'files', span: 12, showWhen: { field: 'templateUsage', notEquals: 'non_standard' } },
     { key: 'dueDiligenceNA', labelZh: '合规尽调不适用', labelEn: 'Due Diligence N/A', type: 'boolean', section: 'compliance' },
     { key: 'dueDiligenceReason', labelZh: '不适用原因', labelEn: 'Reason', type: 'text', section: 'compliance', span: 12, showWhen: { field: 'dueDiligenceNA', equals: true }, requiredWhenShown: true },
     { key: 'signedDate', labelZh: '签订日期', labelEn: 'Signed Date', type: 'date', readonly: true, section: 'sign', list: true },
@@ -415,13 +416,14 @@ export const contractApproval: DocDef = {
   ],
   headerSchema: z.object({
     isSupplement: z.coerce.boolean().default(false), originalId: optId,
-    contractName: reqStr(200), language: enumOf(LANGS), contractType: enumOf(CONTRACT_TYPES), incomeExpense: enumOf(INCOME_EXPENSE),
+    contractTypeCode: reqStr(40), hasAmount: z.coerce.boolean().default(true), templateId: optId,
+    contractName: reqStr(200), language: enumOf(LANGS), incomeExpense: enumOf(INCOME_EXPENSE).nullish().transform((v) => v ?? 'none'),
     ourCompanyId: z.string().min(1).max(40), counterpartyId: z.string().min(1).max(40), projectId: optId,
     performancePlace: reqStr(200), signDate: optDate, termMonths: optInt(1200), endDate: optDate,
     disputeMethod: enumOf(DISPUTE), disputePlace: optStr(100), manageDeptId: optId, summary: reqStr(2000), keyTerms: reqStr(2000),
     hasDeposit: z.coerce.boolean().default(false), guaranteeType: optStr(30), guaranteeRatio: z.coerce.number().min(0).max(100).nullish().transform((v) => (v === null || v === undefined ? null : v)),
     guaranteeAmount: optMoney, guaranteeReturn: optStr(500),
-    templateUsage: enumOf(TEMPLATE_USAGE), templateName: optStr(200),
+    templateUsage: enumOf(TEMPLATE_USAGE),
     dueDiligenceNA: z.coerce.boolean().default(false), dueDiligenceReason: optStr(500),
   }),
   lineSchema: z.object({
@@ -434,7 +436,20 @@ export const contractApproval: DocDef = {
     { key: 'compliance', labelZh: '合规条款 / 审查表', labelEn: 'Compliance Clauses / Checklist' },
   ],
   title: (d) => `合同审批 ${d.contractName ?? ''}`,
-  validate: async (_db, d) => {
+  defaults: () => ({ hasAmount: true, incomeExpense: 'expense', templateUsage: 'standard' }),
+  // 旧列 contractType 同步写类型编码(历史报表 / 台账兼容);不涉及金额时收支方向记为 none
+  computeHeader: async (_db, h) => ({
+    contractType: h.contractTypeCode,
+    incomeExpense: h.hasAmount ? h.incomeExpense : 'none',
+  }),
+  validate: async (db, d) => {
+    const type = await db.contractType.findUnique({ where: { code: String(d.contractTypeCode ?? '') }, select: { isActive: true } });
+    if (!type?.isActive) throw new BizException('validation.failed', 400, undefined, [{ path: 'contractTypeCode', message: '合同类型不存在或已停用' }]);
+    if (d.hasAmount && !['income', 'expense'].includes(String(d.incomeExpense))) throw new BizException('validation.failed', 400, undefined, [{ path: 'incomeExpense', message: '涉及金额的合同须选择收支方向' }]);
+    if (d.templateId) {
+      const tpl = await db.contractTemplate.findUnique({ where: { id: String(d.templateId) }, select: { contractTypeCode: true, status: true } });
+      if (!tpl || tpl.contractTypeCode !== d.contractTypeCode) throw new BizException('validation.failed', 400, undefined, [{ path: 'templateId', message: '所选范本不属于该合同类型' }]);
+    }
     if (d.isSupplement && !d.originalId) throw new BizException('validation.failed', 400, undefined, [{ path: 'originalId', message: '补充合同须选择原合同' }]);
     if (d.hasDeposit && !d.guaranteeType) throw new BizException('validation.failed', 400, undefined, [{ path: 'guaranteeType', message: '约定了担保须填写担保形式' }]);
     if (d.dueDiligenceNA && !d.dueDiligenceReason) throw new BizException('validation.failed', 400, undefined, [{ path: 'dueDiligenceReason', message: '尽调不适用须说明原因' }]);
@@ -443,7 +458,8 @@ export const contractApproval: DocDef = {
     }
   },
   conditionFields: [
-    { key: 'baseAmount', nameZh: '本位币金额', nameEn: 'Base amount' }, { key: 'contractType', nameZh: '合同类型', nameEn: 'Type' },
+    { key: 'baseAmount', nameZh: '本位币金额', nameEn: 'Base amount' }, { key: 'contractTypeCode', nameZh: '合同类型', nameEn: 'Type' },
+    { key: 'hasAmount', nameZh: '是否涉及金额', nameEn: 'Involves payment' },
     { key: 'templateUsage', nameZh: '范本使用情况', nameEn: 'Template usage' }, { key: 'incomeExpense', nameZh: '收支类型', nameEn: 'Income / expense' },
   ],
   aiReview: 'trade_purchase',

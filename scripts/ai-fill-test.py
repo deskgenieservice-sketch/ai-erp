@@ -201,7 +201,9 @@ try:
         r = ok((st, res))
         check("合同相对方匹配到往来单位", (field(r, "counterpartyId") or {}).get("status") == "filled", field(r, "counterpartyId"))
         check("争议解决方式 = 仲裁(下拉只取选项值)", (field(r, "disputeMethod") or {}).get("value") == "arbitration", field(r, "disputeMethod"))
-        check("合同类型 = 租赁", (field(r, "contractType") or {}).get("value") == "lease", field(r, "contractType"))
+        # 合同类型是可维护清单:「房屋租赁」应唯一命中;只说「租赁」时会给出候选(出租 / 设备 / 房屋)让用户选
+        ct = field(r, "contractTypeCode") or {}
+        check("合同类型 = 房屋租赁(或在候选里)", ct.get("value") == "property_lease" or any(c.get("value") == "property_lease" for c in ct.get("candidates") or []), ct)
         check("合同金额 1200 万", float((field(r, "totalAmount") or {}).get("value") or 0) == 12_000_000, field(r, "totalAmount"))
         check("我方签约主体匹配到公司", (field(r, "ourCompanyId") or {}).get("status") in ("filled", "ambiguous"), field(r, "ourCompanyId"))
     except AiDown as e:
@@ -231,7 +233,7 @@ try:
         body = ok(call("GET", "/biz/contract_approval/defaults", T["zhangsan"]))
         partners = {x["code"]: x["id"] for x in ok(call("GET", "/masterdata/partners", T["zhangsan"]))}
         orgs = {o["code"]: o["id"] for o in ok(call("GET", "/masterdata/orgs", T["zhangsan"]))}
-        body.update({"currency": "NGN", "totalAmount": 1000, "contractName": f"AI核对测试{TAG}", "contractType": "service", "counterpartyId": partners["S-NG-001"],
+        body.update({"currency": "NGN", "totalAmount": 1000, "contractName": f"AI核对测试{TAG}", "contractTypeCode": "service_in", "counterpartyId": partners["S-NG-001"],
                      "language": "zh", "incomeExpense": "expense", "ourCompanyId": orgs["HQ"], "performancePlace": "Abuja", "disputeMethod": "litigation",
                      "summary": "x", "keyTerms": "x", "templateUsage": "standard", "lines": []})
         st, res = call("POST", "/biz/contract_approval", T["zhangsan"], {**body, "_ai": {"filled": ["contractName", "totalAmount"], "confirmed": ["contractName"]}})

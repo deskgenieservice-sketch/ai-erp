@@ -9,7 +9,7 @@
 // 新增页面:在对应空间 / 板块里加一行即可,路由仍在 modules/index.tsx 注册
 // ============================================================
 import {
-  AccountBookOutlined, ApartmentOutlined, AppstoreOutlined, BlockOutlined, ClusterOutlined, TeamOutlined, BarChartOutlined, BuildOutlined, CalculatorOutlined,
+  AccountBookOutlined, ApartmentOutlined, AuditOutlined, AppstoreOutlined, BlockOutlined, ClusterOutlined, TeamOutlined, BarChartOutlined, BuildOutlined, CalculatorOutlined,
   BankOutlined, CarOutlined, CoffeeOutlined, ControlOutlined, DatabaseOutlined, FileDoneOutlined, GlobalOutlined, HddOutlined,
   HomeOutlined, InboxOutlined, LineChartOutlined, MessageOutlined, PayCircleOutlined, ProfileOutlined,
   RiseOutlined, SafetyCertificateOutlined, SendOutlined,
@@ -140,11 +140,6 @@ export const NAV: SpaceDef[] = [
           md('dorm-room', 'nav.mdDormRoom'),
         ])),
       ]),
-      board('legal', 'nav.legal', <SafetyCertificateOutlined />, [
-        doc('contract_approval', 'legal:contract'),
-        doc('poa_request', 'legal:poa'),
-        page('/contracts/ledger', 'ctr.menuLedger', undefined, { keywords: ['合同台账', '合同', 'contract'] }),
-      ]),
       heading('sec-fin', 'nav.fin', <AccountBookOutlined />, '#08979c'),
       board('fin-claim', 'nav.finClaim', <FileDoneOutlined />, [
         page('/expense/claims', 'menu.expenseClaim', 'expense:claim:view', { keywords: ['报销', '费用', 'expense'] }),
@@ -206,6 +201,15 @@ export const NAV: SpaceDef[] = [
           { key: 'einvoice', labelKey: 'ngpack.einvProviderTitle', tab: 'einvoice', keywords: ['电子发票','服务商','e-invoice'] },
         ],
       }),
+      ]),
+      // 合同商法(ARCHITECTURE §20):合同是经营入口,所有行业都用,独立成区
+      heading('sec-legal', 'contract.secLegal', <AuditOutlined />, '#c41d7f'),
+      board('legal', 'contract.menuManage', <SafetyCertificateOutlined />, [
+        doc('contract_approval', 'legal:contract'),
+        page('/contracts/ledger', 'ctr.menuLedger', undefined, { keywords: ['合同台账', '合同', 'contract'] }),
+        page('/contracts/templates', 'contract.menuTemplates', undefined, { keywords: ['合同范本', '范本', '模板', '合同模板', 'template'] }),
+        { ...md('contract-type', 'contract.menuTypes'), perm: 'legal:template:manage', keywords: ['合同类型', '合同分类', 'contract type'] },
+        doc('poa_request', 'legal:poa'),
       ]),
       heading('sec-general', 'nav.secGeneral', <BlockOutlined />, '#d46b08'),
       // 签约之前:客户、商机、市场活动、投标、报价;签约之后的客户服务

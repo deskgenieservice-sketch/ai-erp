@@ -126,7 +126,7 @@ export class AiFillService {
     if (f.type === 'select') return `${f.key}(${f.labelZh}):选项值之一 [${(f.options ?? []).map((o) => `${o.value}=${o.labelZh}`).join(', ')}]`;
     if (f.type === 'ref') {
       const r = f.ref ?? '';
-      const what = r === 'currency' ? 'ISO 币种代码,如 CNY / NGN / USD' : r === 'expenseAccount' ? '费用科目名称或编码' : r.startsWith('doc:') ? '单据编号' : '名称原文(系统会去目录里匹配,不要编造编码)';
+      const what = r === 'contractType' ? '合同类型名称(如 房屋租赁、技术服务、施工分包、采购、保密协议)' : r === 'contractTemplate' ? '不要填(由用户选择范本)' : r === 'currency' ? 'ISO 币种代码,如 CNY / NGN / USD' : r === 'expenseAccount' ? '费用科目名称或编码' : r.startsWith('doc:') ? '单据编号' : '名称原文(系统会去目录里匹配,不要编造编码)';
       return `${f.key}(${f.labelZh}):${what}`;
     }
     return `${f.key}(${f.labelZh}):${hint[f.type] ?? '文本'}`;
@@ -274,6 +274,10 @@ export class AiFillService {
     } else if (ref === 'taxCode') {
       const r = await this.prisma.taxCode.findMany({ where: { isActive: true, OR: [{ code: { equals: kw, mode: 'insensitive' } }, { nameZh: ci }] }, take: 8 });
       rows = r.map((x) => ({ value: x.code, label: x.nameZh, exact: exact(x.code, x.nameZh) }));
+    } else if (ref === 'contractType') {
+      // 合同类型:按编码 / 中英文名匹配(如「租赁」会命中出租、设备租赁、房屋租赁,多个时让用户从候选里选)
+      const r = await this.prisma.contractType.findMany({ where: { isActive: true, OR: [{ code: { equals: kw, mode: 'insensitive' } }, { nameZh: ci }, { nameEn: ci }] }, take: 8 });
+      rows = r.map((x) => ({ value: x.code, label: x.nameZh, exact: exact(x.code, x.nameZh, x.nameEn) }));
     } else if (ref === 'expenseAccount') {
       const r = await this.prisma.account.findMany({ where: { reimbursable: true, isLeaf: true, isActive: true, OR: [{ code: kw }, { nameZh: ci }] }, take: 8 });
       rows = r.map((x) => ({ value: x.code, label: `${x.code} ${x.nameZh}`, exact: exact(x.code, x.nameZh) }));

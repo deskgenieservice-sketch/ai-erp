@@ -1,0 +1,165 @@
+#!/usr/bin/env python3
+"""合同商法(第 1 阶段)端到端测试(只用标准库):合同类型清单与维护权限、合同范本库(权限 / 上传 / 下载 / 现行筛选 / 删除规则)、
+合同审批单第一栏(合同类型、是否涉及金额、收支方向、选用范本)的保存与校验。
+
+用法:python3 scripts/contract-legal-test.py [API地址]
+前提:已 pnpm db:seed(演示用户 Demo@123:admin 有全部权限,zhangsan 是普通员工),server 已启动,迁移 20261128100000_contract_legal 已执行。
+可重复运行:每次新建带时间戳的测试类型 / 范本;结束时删除本次草稿、停用测试类型、废止或删除本次范本。
+"""
+import json
+import sys
+import time
+import urllib.error
+import urllib.request
+import uuid
+
+API = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:3100/api"
+PWD = "Demo@123"
+TAG = str(int(time.time()))[-6:]
+passed, failed = 0, 0
+
+
+def call(method, path, token=None, body=None):
+    req = urllib.request.Request(
+        API + path, data=json.dumps(body).encode() if body is not None else None, method=method,
+        headers={"Content-Type": "application/json", **({"Authorization": f"Bearer {token}"} if token else {})},
+    )
+    try:
+        with urllib.request.urlopen(req) as r:
+            raw = r.read()
+            return r.status, (json.loads(raw) if raw[:1] in (b"{", b"[") else {"raw": raw})
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b"{}")
+
+
+def upload(token, doc_type, doc_id, name="范本.docx", category=None):
+    boundary = uuid.uuid4().hex
+    parts = [("docType", doc_type), ("docId", doc_id)] + ([("category", category)] if category else [])
+    data = b"".join(f"--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n".encode() for k, v in parts)
+    data += (f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\nContent-Type: application/octet-stream\r\n\r\n".encode("utf-8")
+             + b"PK template body " + TAG.encode() + f"\r\n--{boundary}--\r\n".encode())
+    req = urllib.request.Request(API + "/attachments", data=data, method="POST",
+                                 headers={"Content-Type": f"multipart/form-data; boundary={boundary}", "Authorization": f"Bearer {token}"})
+    try:
+        with urllib.request.urlopen(req) as r:
+            return r.status, json.load(r)
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b"{}")
+
+
+def ok(res):
+    status, body = res
+    if status >= 400:
+        raise RuntimeError(f"HTTP {status}: {body.get('message')} {body.get('data')}")
+    return body["data"]
+
+
+def check(name, cond, detail=""):
+    global passed, failed
+    passed, failed = (passed + 1, failed) if cond else (passed, failed + 1)
+    print(f"  {'✓' if cond else '✗'} {name}  {'' if cond else str(detail)[:400]}")
+
+
+def login(u):
+    return ok(call("POST", "/auth/login", None, {"username": u, "password": PWD}))["token"]
+
+
+T = {u: login(u) for u in ("admin", "zhangsan")}
+drafts, tpl_ids, test_type_id = [], [], None
+
+try:
+    print("① 合同类型清单与维护权限")
+    types = ok(call("GET", "/contracts/types", T["zhangsan"]))
+    codes = {t["code"]: t for t in types}
+    check("预置类型齐全(≥18)", len(types) >= 18, len(types))
+    check("通用类型不挂模块(房屋租赁)", codes.get("property_lease", {}).get("module") is None, codes.get("property_lease"))
+    check("行业类型挂模块(施工分包 → eng_project)", codes.get("subcontract", {}).get("module") == "eng_project", codes.get("subcontract"))
+    check("无金额类默认不涉及金额(保密协议)", codes.get("nda", {}).get("hasAmount") is False, codes.get("nda"))
+    body = {"code": f"t_{TAG}", "nameZh": f"测试类型{TAG}", "nameEn": f"Test {TAG}", "category": "expense", "hasAmount": True, "profile": "general", "sort": 999}
+    st, _ = call("POST", "/masterdata/admin/contract-type", T["zhangsan"], body)
+    check("普通员工不能维护合同类型", st == 403, st)
+    test_type_id = ok(call("POST", "/masterdata/admin/contract-type", T["admin"], body))["id"]
+    check("管理员可新增合同类型", bool(test_type_id))
+    check("新类型出现在下拉清单", any(t["code"] == f"t_{TAG}" for t in ok(call("GET", "/contracts/types", T["zhangsan"]))))
+
+    print("② 合同范本库")
+    lst = ok(call("GET", "/contracts/templates", T["zhangsan"]))
+    check("普通员工可浏览范本库且不可管理", lst["canManage"] is False, lst.get("canManage"))
+    tpl_body = {"contractTypeCode": "service_in", "nameZh": f"技术服务合同范本{TAG}", "nameEn": f"Service Template {TAG}", "language": "bilingual", "version": "v1.0", "status": "pending", "note": "测试"}
+    st, _ = call("POST", "/contracts/templates", T["zhangsan"], tpl_body)
+    check("普通员工不能新建范本", st == 403, st)
+    st, res = call("POST", "/contracts/templates", T["admin"], {**tpl_body, "contractTypeCode": "no_such_type"})
+    check("类型不存在不能建范本", st == 400, res.get("message"))
+    tpl = ok(call("POST", "/contracts/templates", T["admin"], tpl_body))
+    tpl_ids.append(tpl["id"])
+    check("新建范本默认待律师审核", tpl["status"] == "pending", tpl.get("status"))
+    st, res = upload(T["zhangsan"], "contract_template", tpl["id"])
+    check("普通员工不能上传范本文件", st == 403, st)
+    st, res = upload(T["admin"], "contract_template", tpl["id"])
+    check("管理员上传范本文件", st in (200, 201), res.get("message"))
+    file_id = (res.get("data") or {}).get("id")
+    st, res = call("GET", f"/attachments/{file_id}/download", T["zhangsan"])
+    check("普通员工可下载范本文件", st == 200 and b"template body" in (res.get("raw") or b""), st)
+    active = ok(call("GET", "/contracts/templates/active?typeCode=service_in", T["zhangsan"]))
+    check("待审核范本不在可选清单", all(x["id"] != tpl["id"] for x in active))
+    ok(call("PUT", f"/contracts/templates/{tpl['id']}", T["admin"], {**tpl_body, "status": "active", "version": "v1.1"}))
+    active = ok(call("GET", "/contracts/templates/active?typeCode=service_in", T["zhangsan"]))
+    hit = next((x for x in active if x["id"] == tpl["id"]), None)
+    check("改为现行后出现在可选清单,带文件", bool(hit and hit.get("file")), hit)
+    other = ok(call("POST", "/contracts/templates", T["admin"], {**tpl_body, "contractTypeCode": "nda", "nameZh": f"保密协议范本{TAG}", "status": "active"}))
+    tpl_ids.append(other["id"])
+
+    print("③ 合同审批单第一栏")
+    orgs = {o["code"]: o["id"] for o in ok(call("GET", "/masterdata/orgs", T["zhangsan"]))}
+    partners = {p["code"]: p for p in ok(call("GET", "/masterdata/partners", T["zhangsan"]))}
+    base = ok(call("GET", "/biz/contract_approval/defaults", T["zhangsan"]))
+    check("新建默认:涉及金额、支出、套用标准范本", base.get("hasAmount") is True and base.get("incomeExpense") == "expense" and base.get("templateUsage") == "standard",
+          {k: base.get(k) for k in ("hasAmount", "incomeExpense", "templateUsage")})
+    base.update({
+        "currency": "NGN", "totalAmount": 1_500_000, "contractName": f"测试技术服务合同{TAG}", "counterpartyId": partners["S-NG-001"]["id"],
+        "language": "bilingual", "ourCompanyId": orgs["HQ"], "performancePlace": "Abuja", "disputeMethod": "arbitration",
+        "summary": "测试", "keyTerms": "测试条款", "lines": [],
+        "contractTypeCode": "service_in", "hasAmount": True, "incomeExpense": "expense", "templateUsage": "standard", "templateId": tpl["id"],
+    })
+    d = ok(call("POST", "/biz/contract_approval", T["zhangsan"], base))
+    drafts.append(d["id"])
+    got = ok(call("GET", f"/biz/contract_approval/{d['id']}", T["zhangsan"]))
+    check("保存合同类型与所选范本", got.get("contractTypeCode") == "service_in" and got.get("templateId") == tpl["id"], {k: got.get(k) for k in ("contractTypeCode", "templateId")})
+    check("旧列 contractType 同步写类型编码", got.get("contractType") == "service_in", got.get("contractType"))
+    # 引擎约定:草稿保存不做业务校验,提交时校验(先传合同正文,排除缺附件的干扰)
+    def submit_bad(name, patch, expect):
+        bad = ok(call("POST", "/biz/contract_approval", T["zhangsan"], {**base, **patch}))
+        drafts.append(bad["id"])
+        upload(T["zhangsan"], "contract_approval", bad["id"], "合同正文.pdf", "body")
+        st2, res2 = call("POST", f"/biz/contract_approval/{bad['id']}/submit", T["zhangsan"], {})
+        msg = json.dumps(res2, ensure_ascii=False)
+        check(name, st2 == 400 and expect in msg, msg[:300])
+    submit_bad("范本不属于该类型不能提交", {"templateId": other["id"]}, "不属于该合同类型")
+    submit_bad("合同类型不存在不能提交", {"contractTypeCode": "no_such_type", "templateId": None}, "合同类型不存在")
+    submit_bad("涉及金额却没选收支方向不能提交", {"incomeExpense": None}, "收支方向")
+    d2 = ok(call("POST", "/biz/contract_approval", T["zhangsan"], {**base, "contractTypeCode": "nda", "hasAmount": False, "incomeExpense": None, "templateId": other["id"], "contractName": f"测试保密协议{TAG}"}))
+    drafts.append(d2["id"])
+    got2 = ok(call("GET", f"/biz/contract_approval/{d2['id']}", T["zhangsan"]))
+    check("不涉及金额:收支方向记为 none", got2.get("hasAmount") is False and got2.get("incomeExpense") == "none", {k: got2.get(k) for k in ("hasAmount", "incomeExpense")})
+    check("详情带出合同类型名称", "保密协议" in json.dumps(got2.get("refNames") or {}, ensure_ascii=False), got2.get("refNames"))
+
+    print("④ 范本删除规则")
+    st, res = call("DELETE", f"/contracts/templates/{tpl['id']}", T["admin"])
+    check("已被合同引用的范本不能删除", st == 400 and "废止" in (res.get("message") or ""), res.get("message"))
+    ok(call("PUT", f"/contracts/templates/{tpl['id']}", T["admin"], {**tpl_body, "status": "obsolete", "version": "v1.1"}))
+    active = ok(call("GET", "/contracts/templates/active?typeCode=service_in", T["zhangsan"]))
+    check("废止后不再可选", all(x["id"] != tpl["id"] for x in active))
+    loose = ok(call("POST", "/contracts/templates", T["admin"], {**tpl_body, "nameZh": f"临时范本{TAG}"}))
+    st, _ = call("DELETE", f"/contracts/templates/{loose['id']}", T["admin"])
+    check("未被引用的范本可以删除", st == 200, st)
+finally:
+    # 清理:删本次草稿(须先删草稿,范本才不再被引用)、删 / 废止本次范本、停用测试类型
+    for i in drafts:
+        call("DELETE", f"/biz/contract_approval/{i}", T["zhangsan"])
+    for i in tpl_ids:
+        st, _ = call("DELETE", f"/contracts/templates/{i}", T["admin"])
+    if test_type_id:
+        call("PUT", f"/masterdata/admin/contract-type/{test_type_id}/active", T["admin"], {"active": False})
+
+print(f"\n通过 {passed},失败 {failed}")
+sys.exit(1 if failed else 0)

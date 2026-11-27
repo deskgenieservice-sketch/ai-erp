@@ -134,7 +134,7 @@ try:
     print("== a 合同审批单:审批 → 用印 → 签订 → 备案")
     body = ok(call("GET", "/biz/contract_approval/defaults", T["zhangsan"]))
     body.update({
-        "currency": "NGN", "totalAmount": 3_000_000, "contractName": f"测试服务合同{TAG}", "contractType": "service", "counterpartyId": supplier["id"],
+        "currency": "NGN", "totalAmount": 3_000_000, "contractName": f"测试服务合同{TAG}", "contractTypeCode": "service_in", "counterpartyId": supplier["id"],
         "language": "bilingual", "incomeExpense": "expense", "ourCompanyId": orgs["HQ"], "performancePlace": "Lagos", "disputeMethod": "arbitration",
         "summary": "测试", "keyTerms": "测试条款", "templateUsage": "modified", "termMonths": 12, "endDate": (TODAY + timedelta(days=20)).isoformat(),
         "hasDeposit": True, "lines": [],

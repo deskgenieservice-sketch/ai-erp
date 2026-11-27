@@ -4,6 +4,7 @@
 // 维护界面(列表/搜索/新建/编辑/停用/删除)由前端通用页面根据 fields 自动生成。
 // ============================================================
 import { z } from 'zod';
+import { BIZ_MODULES, MODULE_KEYS } from '../../core/biz-modules';
 import { CHARGE_UNIT_VALUES, CHARGE_UNITS, LICENSE_KIND_VALUES, LICENSE_KINDS, VEHICLE_OWNERSHIP, VEHICLE_STATUS, VEHICLE_TYPE_VALUES, VEHICLE_TYPES } from '../logistics/logistics.options';
 /** 团餐餐别(与 catering.defs.ts MEAL_TYPES 一致) */
 const MEAL_TYPES = [
@@ -46,7 +47,7 @@ export interface FieldDef {
 export interface EntityDef {
   key: string;
   /** Prisma 模型的 delegate 名 */
-  model: 'currency' | 'exchangeRate' | 'project' | 'partner' | 'item' | 'warehouse' | 'account' | 'bankAccount' | 'taxCode' | 'laborTeam' | 'equipment' | 'store' | 'paymentChannel' | 'member' | 'storeStockLevel' | 'vehicle' | 'vehicleLicense' | 'freightRate' | 'mealRate' | 'roomType' | 'dormRoom' | 'accountMap';
+  model: 'currency' | 'exchangeRate' | 'project' | 'partner' | 'item' | 'warehouse' | 'account' | 'bankAccount' | 'taxCode' | 'laborTeam' | 'equipment' | 'store' | 'paymentChannel' | 'member' | 'storeStockLevel' | 'vehicle' | 'vehicleLicense' | 'freightRate' | 'mealRate' | 'roomType' | 'dormRoom' | 'accountMap' | 'contractType';
   /** 维护权限(默认 masterdata:manage),如会计科目只允许财务维护 */
   managePerm?: string;
   /** 只要求 managePerm、不要求通用的 masterdata:manage(如会员档案交给门店店员维护) */
@@ -74,6 +75,28 @@ const dateField = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'YYYY-MM-DD').transfor
 // 劳务班组 / 设备的数字与选项字段不写 default(局部修改时 zod 会把缺省值写回);新增时缺省由数据库默认值补
 const optId = z.string().trim().max(40).nullish().transform((v) => v || null);
 const codeField = z.string().trim().min(1).max(40).regex(/^[A-Za-z0-9_.-]+$/, 'letters, digits, _ . -');
+
+/** 合同大类 / 专属栏目组 / 审批后生成的业务单(合同类型基础资料用) */
+const CONTRACT_CATEGORIES = [
+  { value: 'income', labelZh: '收入类', labelEn: 'Income' },
+  { value: 'expense', labelZh: '支出类', labelEn: 'Expense' },
+  { value: 'none', labelZh: '无金额类', labelEn: 'No amount' },
+];
+const CONTRACT_PROFILES = [
+  { value: 'construction', labelZh: '施工', labelEn: 'Construction' },
+  { value: 'sales', labelZh: '销售', labelEn: 'Sales' },
+  { value: 'purchase', labelZh: '采购', labelEn: 'Purchase' },
+  { value: 'lease', labelZh: '租赁', labelEn: 'Lease' },
+  { value: 'service', labelZh: '服务 / 咨询', labelEn: 'Service' },
+  { value: 'labor', labelZh: '劳务 / 用工', labelEn: 'Labour' },
+  { value: 'general', labelZh: '仅通用栏目', labelEn: 'Common fields only' },
+];
+const CONTRACT_BIZ_DOCS = [
+  { value: 'main_contract', labelZh: '主合同', labelEn: 'Main Contract' },
+  { value: 'sub_contract', labelZh: '分包合同', labelEn: 'Subcontract' },
+  { value: 'sales_contract', labelZh: '销售合同', labelEn: 'Sales Contract' },
+  { value: 'purchase_order', labelZh: '采购订单', labelEn: 'Purchase Order' },
+];
 
 const KIND_OPTIONS = [
   { value: 'customer', labelZh: '客户', labelEn: 'Customer' },
@@ -608,6 +631,34 @@ export const ENTITIES: EntityDef[] = [
     schema: z.object({
       building: str(60).min(1), roomNo: str(20).min(1), beds: z.coerce.number().int().min(1).max(100).optional(), gender: z.enum(['any', 'male', 'female']).optional(),
       monthlyRate: z.coerce.number().min(0).max(1e9).optional(), currency: z.string().trim().toUpperCase().length(3).optional(), deptId: optId, remark: opt(500),
+    }),
+  },
+  {
+    // 合同类型(合同商法):合同发起第一栏的类型清单。所属模块留空 = 通用类型(所有公司都显示);
+    // 填了模块的,公司开通该模块才显示。栏目组决定合同表单弹出哪些专属栏目
+    key: 'contract-type', model: 'contractType', idField: 'id', nameZh: '合同类型', nameEn: 'Contract Types', managePerm: 'legal:template:manage', manageByPermOnly: true,
+    activeField: { key: 'isActive', activeValue: true, inactiveValue: false },
+    searchFields: ['code', 'nameZh', 'nameEn'], orderBy: { sort: 'asc' }, matchKey: ['code'],
+    fields: [
+      { key: 'code', type: 'text', labelZh: '编码', labelEn: 'Code', required: true, list: true, width: 150, immutable: true },
+      { key: 'nameZh', type: 'text', labelZh: '名称', labelEn: 'Name (ZH)', required: true, list: true, width: 220, translateTo: 'nameEn' },
+      { key: 'nameEn', type: 'text', labelZh: '英文名称', labelEn: 'Name (EN)', required: true, list: true, width: 220 },
+      { key: 'category', type: 'select', labelZh: '大类', labelEn: 'Category', required: true, list: true, width: 100, options: CONTRACT_CATEGORIES },
+      { key: 'hasAmount', type: 'boolean', labelZh: '默认涉及金额', labelEn: 'Has amount by default', list: true, width: 110 },
+      { key: 'profile', type: 'select', labelZh: '专属栏目组', labelEn: 'Field profile', required: true, list: true, width: 120, options: CONTRACT_PROFILES },
+      { key: 'module', type: 'select', labelZh: '所属业务模块(留空 = 通用)', labelEn: 'Module (blank = common)', list: true, width: 150,
+        options: BIZ_MODULES.map((m) => ({ value: m.key, labelZh: m.nameZh, labelEn: m.nameEn })) },
+      { key: 'businessDocType', type: 'select', labelZh: '审批后生成的业务单', labelEn: 'Business document after approval', width: 160, options: CONTRACT_BIZ_DOCS },
+      { key: 'sort', type: 'number', labelZh: '排序', labelEn: 'Sort', list: true, width: 70 },
+      { key: 'remark', type: 'textarea', labelZh: '说明', labelEn: 'Remark' },
+    ],
+    schema: z.object({
+      code: codeField, nameZh: str(100).min(1), nameEn: str(100).min(1),
+      category: z.enum(['income', 'expense', 'none']).optional(), hasAmount: z.coerce.boolean().optional(),
+      profile: z.enum(CONTRACT_PROFILES.map((o) => o.value) as [string, ...string[]]).optional(),
+      module: z.enum(MODULE_KEYS as [string, ...string[]]).nullish().transform((v) => v || null),
+      businessDocType: z.enum(CONTRACT_BIZ_DOCS.map((o) => o.value) as [string, ...string[]]).nullish().transform((v) => v || null),
+      sort: z.coerce.number().int().min(0).max(9999).optional(), remark: opt(500),
     }),
   },
   {

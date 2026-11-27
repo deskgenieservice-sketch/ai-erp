@@ -2207,6 +2207,12 @@ model ContractApproval {
   language           String                 @default("zh")
   /// 收支类型 income 收入 / expense 支出 / none 无金额
   incomeExpense      String                 @default("expense")
+  /// 合同类型(ContractType.code,合同商法);旧列 contractType 同步写入,供历史数据与流程条件兼容
+  contractTypeCode   String?
+  /// 是否涉及金额(支付义务):有 → 审批后推送财务;无 → 审批 + 签订备案即结束
+  hasAmount          Boolean                @default(true)
+  /// 选用的合同范本(ContractTemplate.id)
+  templateId         String?
   /// 我方签约主体(公司)
   ourCompanyId       String?
   performancePlace   String?
@@ -5479,4 +5485,53 @@ model TaxComputation {
   updatedAt           DateTime  @default(now()) @updatedAt
 
   @@unique([companyId, fiscalYear])
+}
+
+
+// ============ 合同商法(ARCHITECTURE §20) ============
+
+/// 合同类型:可维护清单。module 为空 = 通用类型(永远显示);否则公司开通该业务模块才显示
+model ContractType {
+  id           String   @id @default(cuid())
+  code         String   @unique
+  nameZh       String
+  nameEn       String
+  /// 大类 income 收入类 / expense 支出类 / none 无金额类
+  category     String
+  /// 所属业务模块 key(core/biz-modules.ts);空 = 通用
+  module       String?
+  /// 新建时「是否涉及金额」的默认值
+  hasAmount    Boolean  @default(true)
+  /// 专属栏目组:construction 施工 / sales 销售 / purchase 采购 / lease 租赁 / service 服务 / labor 劳务用工 / general 仅通用栏目
+  profile      String   @default("general")
+  /// 审批通过后下推的业务执行单(第 4 阶段用),如 main_contract / sub_contract / sales_contract / purchase_order
+  businessDocType String?
+  sort         Int      @default(0)
+  isActive     Boolean  @default(true)
+  remark       String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+/// 合同范本:按合同类型归档;文件存附件表(docType = contract_template, docId = 本表 id)
+model ContractTemplate {
+  id               String   @id @default(cuid())
+  /// 适用的合同类型编码(ContractType.code)
+  contractTypeCode String
+  nameZh           String
+  nameEn           String?
+  /// zh 中文 / en 英文 / bilingual 中英双语 / other
+  language         String   @default("zh")
+  version          String   @default("v1.0")
+  /// pending 待律师审核 / active 现行 / obsolete 已废止;合同发起只能选 active
+  status           String   @default("pending")
+  effectiveDate    DateTime? @db.Date
+  /// 适用说明 / 使用注意
+  note             String?
+  createdById      String
+  updatedById      String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([contractTypeCode, status])
 }

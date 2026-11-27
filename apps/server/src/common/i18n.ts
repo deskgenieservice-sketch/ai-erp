@@ -21,6 +21,7 @@ const messages: Dict = {
   'doc.deptNotAllowed': { zh: '只能以本人所属部门(含兼职部门)或有权管理的部门提交单据', en: 'Documents can only be submitted for your own departments (including part-time ones) or departments you are authorized to manage' },
   'iam.orgHasPartTime': { zh: '该部门下还有兼职人员,请先取消其兼职后再删除', en: 'The unit still has part-time members; remove their part-time assignment first' },
   'doc.notOwner': { zh: '只有制单人可以执行此操作', en: 'Only the creator can perform this action' },
+  'contract.templateInUse': { zh: '该范本已被 {n} 份合同引用,不能删除;如不再使用请改为「已废止」', en: 'This template is used by {n} contract(s) and cannot be deleted; mark it obsolete instead' },
   'wf.noDefinition': { zh: '未配置审批流程:{docType}', en: 'No workflow configured for: {docType}' },
   'wf.noAssignee': { zh: '审批节点「{step}」找不到审批人', en: 'No approver found for step "{step}"' },
   'wf.taskNotPending': { zh: '该待办已处理', en: 'This task has already been handled' },

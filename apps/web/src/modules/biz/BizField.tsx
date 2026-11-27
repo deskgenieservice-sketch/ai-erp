@@ -1,5 +1,8 @@
 // 按字段定义渲染输入控件 / 只读文本(表头与明细共用)
-import { DatePicker, Form, Input, InputNumber, Select, Switch } from 'antd';
+import { DownloadOutlined } from '@ant-design/icons';
+import { Button, DatePicker, Form, Input, InputNumber, Select, Switch, Tooltip } from 'antd';
+import { download } from '../../api/client';
+import { useAuth } from '../../auth/AuthProvider';
 import i18n from '../../i18n';
 import { useTranslation } from 'react-i18next';
 import dayjs from 'dayjs';
@@ -38,6 +41,8 @@ export function refOptions(md: Masterdata | undefined, f: FieldMeta, docDate?: s
     case 'member': return md.members.map((x) => ({ value: x.id, label: `${label(x)}${x.phone ? ` · ${x.phone}` : ''} · ${x.currency} ${Number(x.balance).toFixed(2)}` }));
     case 'roomType': return md.roomTypes.map((x) => ({ value: x.id, label: `${pickName(md.stores.find((s) => s.id === x.storeId))} · ${label(x)}` }));
     case 'dormRoom': return md.dormRooms.map((x) => ({ value: x.id, label: `${x.building} ${x.roomNo} · ${x.beds}` }));
+    case 'contractType': return md.contractTypes.map((x) => ({ value: x.code, label: pickName(x) }));
+    case 'contractTemplate': return md.contractTemplates.map((x) => ({ value: x.id, label: `${pickName(x)} ${x.version}` }));
     case 'vehicle': return md.vehicles.map((x) => ({ value: x.id, label: `${vehicleLabel(x)}${x.capacity ? ` · ${Number(x.capacity)}t` : ''}` }));
     // 税码按单据日期过滤生效期(不传日期 = 当天);服务端保存 / 提交时仍会校验
     case 'taxCode': return md.taxCodes.filter((c) => (!f.refFilter?.kind || c.kind === f.refFilter.kind) && taxCodeEffectiveOn(c, docDate ?? dayjs().format('YYYY-MM-DD'))).map((c) => ({ value: c.code, label: `${c.code} ${pickName(c)}` }));
@@ -109,6 +114,10 @@ export function FieldInput({ f, md, value, onChange, disabled, size, status, pla
   const invoiceDateV = Form.useWatch(taxDay ? ['invoiceDate'] : ['__noInvoiceDate__'], form) as string | undefined;
   const taxDate = taxDay ? (invoiceDateV || docDateV) : undefined;
   const taxDayStr = taxDate && dayjs(taxDate).isValid() ? dayjs(taxDate).format('YYYY-MM-DD') : undefined;
+  // 合同范本按同表单里的合同类型过滤(refFilter.typeField,只列该类型的现行范本)
+  const typeField = f.ref === 'contractTemplate' ? f.refFilter?.typeField : undefined;
+  const typeValue = Form.useWatch(typeField ? [typeField] : ['__noTypeFilter__'], form) as string | undefined;
+  const { me } = useAuth();
   // 只在需要禁用时传 true;传 false 会覆盖表单整体的只读状态
   const { t } = useTranslation();
   const common = { disabled: disabled || f.readonly ? true : undefined, size, status, className: 'w-full' };
@@ -127,6 +136,46 @@ export function FieldInput({ f, md, value, onChange, disabled, size, status, pla
           });
         };
         return <BankCardSelect userId={userValue} currency={currencyValue} value={(value as string) ?? null} onChange={pick} disabled={common.disabled} size={size} status={status} />;
+      }
+      if (f.ref === 'contractType') {
+        // 按当前公司开通的模块过滤(通用类型永远显示),按 收入 / 支出 / 无金额 分组;
+        // 选定类型后带出「是否涉及金额」与收支方向的默认值,所选范本不属于新类型时清空
+        const types = (md?.contractTypes ?? []).filter((x) => !x.module || !me?.modules || me.modules.includes(x.module) || x.code === value);
+        const groups = (['income', 'expense', 'none'] as const).map((c) => ({
+          label: t(`contract.cat_${c}`),
+          options: types.filter((x) => x.category === c).map((x) => ({ value: x.code, label: pickName(x) })),
+        })).filter((g) => g.options.length);
+        const pickType = (v: string | null) => {
+          onChange?.(v);
+          const ty = md?.contractTypes.find((x) => x.code === v);
+          if (!ty) return;
+          form.setFieldsValue({
+            hasAmount: ty.hasAmount,
+            ...(ty.category === 'income' || ty.category === 'expense' ? { incomeExpense: ty.category } : {}),
+          });
+          const tpl = form.getFieldValue('templateId') as string | undefined;
+          if (tpl && md?.contractTemplates.find((x) => x.id === tpl)?.contractTypeCode !== v) form.setFieldsValue({ templateId: null });
+        };
+        return <Select {...common} showSearch optionFilterProp="label" placeholder={t('contract.pickType')} value={value ?? undefined} onChange={(v) => pickType((v as string) ?? null)} options={groups} />;
+      }
+      if (f.ref === 'contractTemplate') {
+        // 只列所选类型的现行范本;选中后旁边给下载按钮
+        const list = (md?.contractTemplates ?? []).filter((x) => !typeField || x.contractTypeCode === typeValue);
+        const cur = md?.contractTemplates.find((x) => x.id === value);
+        return (
+          <div className="flex gap-2 w-full">
+            <Select
+              {...common} showSearch allowClear optionFilterProp="label" value={value ?? undefined} onChange={(v) => onChange?.(v ?? null)}
+              placeholder={typeValue ? (list.length ? t('contract.pickTemplate') : t('contract.noTemplate')) : t('contract.pickTypeFirst')}
+              options={withCurrent(list.map((x) => ({ value: x.id, label: `${pickName(x)} ${x.version}` })), value)}
+            />
+            {cur?.file && (
+              <Tooltip title={cur.file.fileName}>
+                <Button size={size} icon={<DownloadOutlined />} onClick={() => void download(`/attachments/${cur.file!.id}/download`, cur.file!.fileName)}>{t('contract.downloadTemplate')}</Button>
+              </Tooltip>
+            )}
+          </div>
+        );
       }
       if (f.ref && CATALOG_REFS[f.ref]) {
         const c = CATALOG_REFS[f.ref];

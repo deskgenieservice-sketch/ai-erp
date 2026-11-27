@@ -5,7 +5,7 @@ order: 15
 
 # Office, HR & Legal Requests
 
-Open them from the "General Affairs" group of "Business" in the left icon bar (HR, Office, Contracts & Legal and Payroll sections), or from "Business → New Document" under General Office, Human Resources and Legal & Compliance. They work like every other document: add → save → submit → approve, with print, export, attachments and discussion.
+Open them from the "General Affairs" group of "Business" in the left icon bar (HR, Payroll and Office sections), or from "Business → New Document". Contract Approval and Power of Attorney have moved to the "Contracts & Legal" group; see the "Contracts & Legal" chapter. They work like every other document: add → save → submit → approve, with print, export, attachments and discussion.
 
 | Document | Purpose | Key checks | Default approval |
 |---|---|---|---|
@@ -15,8 +15,6 @@ Open them from the "General Affairs" group of "Business" in the left icon bar (H
 | Leave Request | Annual, personal, sick, marriage, maternity, bereavement, time off in lieu, home leave | Half-day steps, not more than the days between start and end; handover person cannot be yourself | Department head; more than 3 days also General Manager |
 | Overseas Business Trip | Countries, dates, purpose, companions; amount = budget | Return not before departure; days abroad calculated automatically | Department head → Finance → General Manager |
 | Hiring Request | Position, headcount, employment type, nationality, salary range, project | — | Department head → General Manager |
-| Contract Approval | Leases, services, consulting, framework agreements outside the business chain; amount = contract value | Key terms and risks required | Department head → Finance; above 500,000 base also General Manager |
-| Power of Attorney | Agent, matter, scope, term | Term up to one year | Department head → General Manager |
 
 Approval conditions (e.g. "leave days > 3", "seal type = company") can be changed under Settings → System → Approval Workflows.
 

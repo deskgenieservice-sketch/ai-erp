@@ -15,7 +15,7 @@ import { createReadStream } from 'node:fs';
 import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import { extname, join, resolve } from 'node:path';
 import { z } from 'zod';
-import { AuthUser, CurrentUser, Public } from '../../common/auth';
+import { AuthUser, CurrentUser, hasPerm, Public } from '../../common/auth';
 import { BizException, pageQuery, ZodPipe } from '../../common/http';
 import { PrismaService } from '../../common/prisma';
 import { AuditService } from '../../core/core.module';
@@ -409,6 +409,11 @@ class AttachmentController {
     await this.access.assertCanView(u, docType, docId);
     // 个人签名所有人可看,但只能本人上传
     if (docType === 'user_signature' && docId !== u.id) throw new BizException('common.forbidden', 403);
+    // 合同范本人人可下载,但只有「合同范本管理」权限的人能上传,且范本须存在
+    if (docType === 'contract_template') {
+      if (!hasPerm(u, 'legal:template:manage')) throw new BizException('common.forbidden', 403);
+      if (!(await this.prisma.contractTemplate.count({ where: { id: docId } }))) throw new BizException('common.notFound', 404);
+    }
     // multer 默认按 latin1 解析文件名,中文名需转回 utf8
     const fileName = Buffer.from(file.originalname, 'latin1').toString('utf8').slice(0, 200);
     const ext = extname(fileName).toLowerCase();

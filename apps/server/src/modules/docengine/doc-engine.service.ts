@@ -871,7 +871,7 @@ export class DocEngineService {
       }
     }
     const list = [...ids];
-    const [partners, items, projects, warehouses, orgs, users, accounts, banks, taxCodes, positions, laborTeams, equipments, stores, channels, members, vehicles, roomTypes, dormRooms] = await Promise.all([
+    const [partners, items, projects, warehouses, orgs, users, accounts, banks, taxCodes, positions, laborTeams, equipments, stores, channels, members, vehicles, roomTypes, dormRooms, contractTypes, contractTemplates] = await Promise.all([
       this.prisma.partner.findMany({ where: { id: { in: list } }, select: { id: true, code: true, nameZh: true, nameEn: true } }),
       this.prisma.item.findMany({ where: { id: { in: list } }, select: { id: true, code: true, nameZh: true, nameEn: true } }),
       this.prisma.project.findMany({ where: { id: { in: list } }, select: { id: true, code: true, nameZh: true, nameEn: true } }),
@@ -890,6 +890,8 @@ export class DocEngineService {
       this.prisma.vehicle.findMany({ where: { id: { in: list } }, select: { id: true, code: true, plateNo: true, nameZh: true, nameEn: true } }),
       this.prisma.roomType.findMany({ where: { id: { in: list } }, select: { id: true, code: true, nameZh: true, nameEn: true } }),
       this.prisma.dormRoom.findMany({ where: { id: { in: list } }, select: { id: true, building: true, roomNo: true } }),
+      this.prisma.contractType.findMany({ where: { code: { in: list } }, select: { code: true, nameZh: true, nameEn: true } }),
+      this.prisma.contractTemplate.findMany({ where: { id: { in: list } }, select: { id: true, nameZh: true, nameEn: true, version: true } }),
     ]);
     type Row = { code?: string; nameZh: string; nameEn: string };
     const m = new Map<string, Row>();
@@ -903,6 +905,9 @@ export class DocEngineService {
     for (const x of [...orgs, ...users, ...positions]) m.set(x.id, { nameZh: x.nameZh, nameEn: x.nameEn });
     for (const x of accounts) m.set(x.code, { code: x.code, nameZh: `${x.code} ${x.nameZh}`, nameEn: `${x.code} ${x.nameEn}` });
     for (const x of taxCodes) m.set(x.code, { code: x.code, nameZh: x.nameZh, nameEn: x.nameEn });
+    // 合同类型按编码、合同范本按 id;范本名带版本号
+    for (const x of contractTypes) m.set(x.code, { code: x.code, nameZh: x.nameZh, nameEn: x.nameEn });
+    for (const x of contractTemplates) m.set(x.id, { nameZh: `${x.nameZh} ${x.version}`, nameEn: `${x.nameEn || x.nameZh} ${x.version}` });
     return m;
   }
 

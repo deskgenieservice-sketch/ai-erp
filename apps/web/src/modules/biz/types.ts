@@ -24,7 +24,7 @@ export interface FieldMeta {
   width?: number;
   precision?: number;
   /** 条件成立才显示该字段(表头字段);隐藏时提交 null */
-  showWhen?: { field: string; equals?: unknown; notEquals?: unknown };
+  showWhen?: { field: string; equals?: unknown; notEquals?: unknown; in?: unknown[] };
   /** 天数字段:起止都有时自动算(可手改);起止是 datetime 时按半天计 */
   daysFrom?: [string, string];
   /** datetime 字段只选日期时默认的时刻(HH:mm) */
@@ -40,6 +40,8 @@ export function fieldShown(f: FieldMeta, values: Record<string, unknown>): boole
   const v = values[w.field];
   if (w.equals !== undefined && v !== w.equals) return false;
   if (w.notEquals !== undefined && v === w.notEquals) return false;
+  // 属于某几个值之一才显示(如合同专属栏目:合同类型的栏目组属于 施工 / 分包)
+  if (w.in && !w.in.includes(v)) return false;
   return true;
 }
 

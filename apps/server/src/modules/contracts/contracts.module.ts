@@ -15,6 +15,7 @@ import { ReminderService } from '../collab/reminders';
 import type { DocDef } from '../docengine/doc-def';
 import { DocEngineService } from '../docengine/doc-engine.service';
 import { bizDayEnd, bizDayStart, bizTodayDate } from '../../core/biz-date';
+import { ContractLegalController, TEMPLATE_DOC, TEMPLATE_PERM } from './contract-legal';
 
 /** 合同类单据:相对方字段、执行金额字段(已收 / 已付)、到期字段 */
 const CONTRACTS: { code: string; partner: string; executed?: string; invoiced?: string; end?: string; direction: 'income' | 'expense' | 'mixed' }[] = [
@@ -129,7 +130,7 @@ class ContractController {
   }
 }
 
-@Module({ controllers: [ContractController] })
+@Module({ controllers: [ContractController, ContractLegalController] })
 export class ContractsModule implements OnModuleInit {
   constructor(
     private readonly registry: Registry,
@@ -141,7 +142,17 @@ export class ContractsModule implements OnModuleInit {
   onModuleInit() {
     this.registry.registerModule({
       code: 'contracts', nameZh: '合同台账', nameEn: 'Contract Ledger',
-      apps: [{ code: 'contract-ledger', category: 'office', nameZh: '合同台账', nameEn: 'Contract Ledger', icon: 'ContainerOutlined', color: '#13c2c2', route: '/contracts/ledger', status: 'ready', sort: 15 }],
+      permissions: [{ code: TEMPLATE_PERM, nameZh: '合同范本与合同类型维护', nameEn: 'Maintain contract templates & types' }],
+      apps: [
+        { code: 'contract-ledger', category: 'office', nameZh: '合同台账', nameEn: 'Contract Ledger', icon: 'ContainerOutlined', color: '#13c2c2', route: '/contracts/ledger', status: 'ready', sort: 15 },
+        { code: 'contract-templates', category: 'office', nameZh: '合同范本库', nameEn: 'Contract Templates', icon: 'FileWordOutlined', color: '#13c2c2', route: '/contracts/templates', status: 'ready', sort: 16 },
+      ],
+    });
+    // 合同范本文件挂通用附件:所有登录用户可查看 / 下载;上传要「合同范本管理」权限(附件接口里校验)
+    this.registry.registerDocType({
+      code: TEMPLATE_DOC, nameZh: '合同范本', nameEn: 'Contract Template', prefix: 'FB',
+      route: () => '/contracts/templates',
+      canViewByScope: async () => true,
     });
     // 合同到期提醒:已审批合同到期前 N 天起提醒承办人与制单人
     this.reminders.register({

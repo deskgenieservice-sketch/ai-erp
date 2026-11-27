@@ -14,7 +14,7 @@ import type { AuthUser } from '../../common/auth';
 export type FieldType = 'text' | 'textarea' | 'number' | 'money' | 'date' | 'datetime' | 'select' | 'ref' | 'boolean' | 'json';
 
 /** 引用类型:主数据或上游单据;'doc:@字段名' 表示单据类型取自该字段(如收付款单的 sourceType) */
-export type RefType = 'partner' | 'item' | 'project' | 'warehouse' | 'dept' | 'company' | 'user' | 'position' | 'currency' | 'expenseAccount' | 'budgetAccount' | 'bankAccount' | 'taxCode' | 'userBankCard' | 'laborTeam' | 'equipment' | 'store' | 'paymentChannel' | 'member' | 'vehicle' | 'roomType' | 'dormRoom' | `doc:${string}`;
+export type RefType = 'partner' | 'item' | 'project' | 'warehouse' | 'dept' | 'company' | 'user' | 'position' | 'currency' | 'expenseAccount' | 'budgetAccount' | 'bankAccount' | 'taxCode' | 'userBankCard' | 'laborTeam' | 'equipment' | 'store' | 'paymentChannel' | 'member' | 'vehicle' | 'roomType' | 'dormRoom' | 'contractType' | 'contractTemplate' | `doc:${string}`;
 
 export interface FieldMeta {
   key: string;
@@ -46,7 +46,7 @@ export interface FieldMeta {
   /** datetime 字段只选日期时默认的时刻(HH:mm),如开始 09:00、结束 18:00 */
   defaultTime?: string;
   /** 条件显示:另一字段等于某值时才显示(如勾选「补充合同」才显示原合同);隐藏时前端不提交该字段 */
-  showWhen?: { field: string; equals?: unknown; notEquals?: unknown };
+  showWhen?: { field: string; equals?: unknown; notEquals?: unknown; in?: unknown[] };
   /** 条件必填:与 showWhen 同时使用时,显示即必填(服务端在 validate 里同样校验) */
   requiredWhenShown?: boolean;
   /** 输入框为空时的灰色提示(由 doc-hints.ts 按单据补上) */
