@@ -1,4 +1,4 @@
-// 酒店与员工公寓模块:注册夜审日报、宿舍入住 / 退宿单,权限点与工作台应用;
+// 酒店与员工宿舍模块:注册夜审日报、宿舍入住 / 退宿单,权限点与工作台应用;
 // 酒店经营指标 GET /hotel/kpi;床位看板 GET /dorm/board;按月住宿费清单 GET /dorm/charges
 import { Controller, Get, Module, OnModuleInit, Query } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -169,7 +169,7 @@ export class HotelModule implements OnModuleInit {
       ],
     });
     this.registry.registerModule({
-      code: 'dorm', nameZh: '员工公寓', nameEn: 'Staff Housing',
+      code: 'dorm', nameZh: '员工宿舍', nameEn: 'Staff Dormitory',
       permissions: [
         ...perms(DORM_DEFS),
         { code: 'dorm:report:view', nameZh: '床位看板与住宿费清单', nameEn: 'Bed board & housing charges' },

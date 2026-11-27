@@ -1,4 +1,4 @@
-// 酒店经营指标、员工公寓
+// 酒店经营指标、员工宿舍
 export default {
   'zh-CN': {
     hotel: {

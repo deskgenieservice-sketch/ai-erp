@@ -63,7 +63,7 @@ const CAT_ALL = [...CAT_VIEW, ...CAT_DOCS.map((d) => `catering:${d}:create`), 'c
 // 酒店(酒店):夜审日报;酒店经营指标;客房房型维护
 const HOTEL_VIEW = ['hotel:ys:view', 'hotel:report:view'];
 const HOTEL_ALL = [...HOTEL_VIEW, 'hotel:ys:create', 'hotel:master:manage'];
-// 员工公寓(各行业通用):入住登记、退宿;床位看板与住宿费清单;宿舍房间维护
+// 员工宿舍(各行业通用):入住登记、退宿;床位看板与住宿费清单;宿舍房间维护
 const DORM_VIEW = ['dorm:rz:view', 'dorm:ts:view', 'dorm:report:view'];
 const DORM_ALL = [...DORM_VIEW, 'dorm:rz:create', 'dorm:ts:create', 'dorm:master:manage'];
 // 运输:运单、派车单、回单签收单、出车费用单、车辆维修保养单;车队看板与单车单趟利润;车辆 / 证照 / 运价维护
@@ -95,7 +95,7 @@ const ROLES = [
   { code: 'finance', nameZh: '财务人员', nameEn: 'Finance Staff', description: '财务审核,收付款,查看全部报销,维护基础数据与知识库', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, ...MFG_VIEW, ...STORE_VIEW, ...RETAIL_VIEW, ...CAT_VIEW, ...HOTEL_VIEW, ...DORM_VIEW, ...LOG_VIEW, 'store:member:manage', 'trade:receipt:create', 'trade:payment:create', 'trade:yj:create', 'trade:ts:create', 'mfg:ft:create', ...FIN_ALL, ...FUND_ALL, ...INVOICE_ALL, 'masterdata:view', 'masterdata:manage', 'kb:manage', 'hr:payroll:view', 'payroll:manage'], dataScope: 'company', dataScopes: { expense_claim: 'all', travel_claim: 'all', loan_bill: 'all', payment_request: 'all', deposit_payment: 'all' }, sort: 12 },
   // 出纳:管钱不管账——日记账、银行对账、收付款,能看凭证但不能审核(不相容岗位分离)
   { code: 'cashier', nameZh: '出纳', nameEn: 'Cashier', description: '资金日报、日记账、银行流水导入与对账、收付款;不能审核凭证', permissions: [...EMP, 'trade:receipt:view', 'trade:receipt:create', 'trade:payment:view', 'trade:payment:create', 'finance:cashier', 'finance:voucher:view', 'masterdata:view'], dataScope: 'company', sort: 12 },
-  { code: 'hr', nameZh: '人事专员', nameEn: 'HR Officer', description: '维护员工工资档案、生成并提交工资表、标记发放、导出银行文件;入职/调岗/离职、岗位任职、员工证件、印章台账;员工公寓入住退宿', permissions: [...DORM_ALL, ...EMP, ...HR_DOCS_ALL, 'hr:employee:manage', 'office:seal:manage', 'hr:payroll:view', 'hr:payroll:create', 'payroll:manage', 'masterdata:view'], dataScope: 'self', dataScopes: Object.fromEntries(['payroll', 'hiring_request', 'leave_request', 'business_trip', 'overseas_trip', 'hr_onboard', 'hr_transfer', 'hr_resign'].map((d) => [d, 'all'])), sort: 15 },
+  { code: 'hr', nameZh: '人事专员', nameEn: 'HR Officer', description: '维护员工工资档案、生成并提交工资表、标记发放、导出银行文件;入职/调岗/离职、岗位任职、员工证件、印章台账;员工宿舍入住退宿', permissions: [...DORM_ALL, ...EMP, ...HR_DOCS_ALL, 'hr:employee:manage', 'office:seal:manage', 'hr:payroll:view', 'hr:payroll:create', 'payroll:manage', 'masterdata:view'], dataScope: 'self', dataScopes: Object.fromEntries(['payroll', 'hiring_request', 'leave_request', 'business_trip', 'overseas_trip', 'hr_onboard', 'hr_transfer', 'hr_resign'].map((d) => [d, 'all'])), sort: 15 },
   { code: 'executive', nameZh: '公司领导', nameEn: 'Executive', description: '查看全公司数据与分析', permissions: [...EMP, ...FUND_VIEW, ...TRADE_VIEW, ...ENG_VIEW, ...MFG_VIEW, ...STORE_VIEW, ...RETAIL_VIEW, ...CAT_VIEW, ...HOTEL_VIEW, ...DORM_VIEW, ...LOG_VIEW, ...MARKET_VIEW, 'finance:voucher:view', 'finance:invoice:view'], dataScope: 'all', sort: 13 },
   // 工程单据按「参与项目」共享(项目成员互相可见,不论所在部门);其他单据(如报销)仍只看本人
   {
@@ -404,7 +404,7 @@ async function seedRest(org: Record<string, string>, uid: Record<string, string>
       await prisma.roomType.upsert({ where: { storeId_code: { storeId: hotel.id, code: t.code } }, update: {}, create: { ...t, storeId: hotel.id, itemId: item.id } });
     }
   }
-  // —— 员工公寓:阿布贾营地 A 栋(综合办公室管理)——
+  // —— 员工宿舍:阿布贾营地 A 栋(综合办公室管理)——
   if (org.OFF && !(await prisma.dormRoom.count())) {
     await prisma.dormRoom.createMany({
       data: [['A101', 4, 'male'], ['A102', 4, 'male'], ['A103', 2, 'female']].map(([roomNo, beds, gender]) => ({

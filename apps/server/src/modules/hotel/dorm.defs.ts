@@ -1,5 +1,5 @@
 // ============================================================
-// 员工公寓(各行业通用:工程营地、工厂宿舍、酒店员工宿舍)
+// 员工宿舍(各行业通用:工程营地、工厂宿舍、酒店员工宿舍)
 //   宿舍房间(主数据):楼栋 + 房号 + 床位数 + 每床月租 + 管理部门
 //   入住登记单 RZ:员工(或外来人员填姓名)入住某房某床;同一床位、同一个人不能同时有两条在住记录;房间住满不能再登记
 //   退宿单 TS:由入住登记单下推,填退宿日期、检查情况、赔偿;押金退还 = 押金 − 赔偿;审批后释放床位
@@ -22,7 +22,7 @@ const optDate = isoDate.nullish().transform((v) => v || null);
 const money = z.coerce.number().min(0).max(1e12).nullish().transform((v) => v ?? 0);
 const day = (v: unknown) => (v instanceof Date ? v : new Date(`${String(v).slice(0, 10)}T00:00:00.000Z`));
 
-const GROUP = { code: 'dorm', nameZh: '员工公寓', nameEn: 'Staff Housing', color: '#13a8a8' };
+const GROUP = { code: 'dorm', nameZh: '员工宿舍', nameEn: 'Staff Dormitory', color: '#13a8a8' };
 const app = (icon: string, sort: number) => ({ category: 'dorm', icon, color: '#13a8a8', sort });
 const SECTIONS: SectionMeta[] = [
   { key: 'basic', titleZh: '基本信息', titleEn: 'Basic Information' },

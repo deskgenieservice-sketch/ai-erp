@@ -1,4 +1,4 @@
-// 员工公寓:床位看板(每间房的床位、在住人员、空床)与按月住宿费清单(按天折算,用于工资扣款 / 成本分摊)
+// 员工宿舍:床位看板(每间房的床位、在住人员、空床)与按月住宿费清单(按天折算,用于工资扣款 / 成本分摊)
 import { Card, DatePicker, Segmented, Space, Statistic, Table, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs, { type Dayjs } from 'dayjs';

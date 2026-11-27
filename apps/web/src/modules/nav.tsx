@@ -132,6 +132,13 @@ export const NAV: SpaceDef[] = [
         doc('perm_request', 'iam:permreq', 'nav.permRequest'),
         // 知识库(制度 / 手册):人人可看,只显示当前界面语言的文档
         page('/kb', 'menu.kb', 'kb:view', { keywords: ['制度', '手册', '知识库', 'knowledge'] }),
+        // 员工宿舍(工程营地、工厂宿舍等,行政管理):开通宿舍模块的公司才显示
+        only('dorm', group('dorm', 'nav.dorm', [
+          doc('dorm_checkin', 'dorm:rz'),
+          doc('dorm_checkout', 'dorm:ts'),
+          page('/dorm/board', 'nav.dormBoard', 'dorm:report:view', { keywords: ['宿舍', '床位', '住宿费', '公寓', 'dorm'] }),
+          md('dorm-room', 'nav.mdDormRoom'),
+        ])),
       ]),
       board('legal', 'nav.legal', <SafetyCertificateOutlined />, [
         doc('contract_approval', 'legal:contract'),
@@ -210,7 +217,7 @@ export const NAV: SpaceDef[] = [
         only('sales', doc('quotation', 'trade:qt')),
         only('market', doc('service_ticket', 'market:svc')),
       ]),
-      // 以上「市场运营」与下面供应链、员工公寓是通用板块;其后是行业板块
+      // 以上「市场运营」与下面供应链是通用板块;其后是行业板块
       // 各行业共用:采购与库存
       board('supply', 'nav.supply', <ShoppingCartOutlined />, [
         doc('purchase_requisition', 'trade:pq'),
@@ -226,13 +233,6 @@ export const NAV: SpaceDef[] = [
         md('item', 'menu.mdItem'),
         md('warehouse', 'menu.mdWarehouse'),
       ], 'scm'),
-      // 员工公寓:各行业通用(工程营地、工厂宿舍、酒店员工宿舍)
-      board('dorm', 'nav.dorm', <HomeOutlined />, [
-        doc('dorm_checkin', 'dorm:rz'),
-        doc('dorm_checkout', 'dorm:ts'),
-        page('/dorm/board', 'nav.dormBoard', 'dorm:report:view'),
-        md('dorm-room', 'nav.mdDormRoom'),
-      ], 'dorm'),
       // 工程项目按业务子类分组,方便查找
       heading('sec-industry', 'nav.secIndustry', <ClusterOutlined />, '#389e0d'),
       board('eng', 'menu.engineering', <BuildOutlined />, [

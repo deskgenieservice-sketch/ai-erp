@@ -1,9 +1,9 @@
 ---
-title: Hotel & Staff Housing
+title: Hotel & Staff Dormitory
 order: 22
 ---
 
-# Hotel & Staff Housing
+# Hotel & Staff Dormitory
 
 ## Hotel
 
@@ -33,9 +33,9 @@ The night audit has no voucher; the settlement posts the money.
 - Per hotel for the period: available, sold, occupancy, ADR, RevPAR, room revenue and total revenue.
 - By day: the same figures, with the settled room revenue in red when it differs from the audit.
 
-## Staff Housing
+## Staff Dormitory
 
-Entry: the **Staff Housing** board in the **Business** space, **available to every company** (construction camps, factory dorms, hotel staff quarters): Dorm Check-in, Dorm Check-out, Beds & Charges and Dorm Rooms. HR handles it by default, and the department head approves.
+Entry: "Business → Office → Staff Dormitory", **available to every company** (construction camps, factory dorms, hotel staff quarters; shown once the company enables the Staff Dormitory module): Dorm Check-in, Dorm Check-out, Beds & Charges and Dorm Rooms. HR handles it by default, and the department head approves.
 
 | Document / master | Purpose | Key checks | Default flow |
 |---|---|---|---|

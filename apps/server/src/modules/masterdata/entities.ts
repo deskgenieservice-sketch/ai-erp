@@ -590,7 +590,7 @@ export const ENTITIES: EntityDef[] = [
     }),
   },
   {
-    // 员工公寓:宿舍房间(楼栋 + 房号 + 床位;月租为每床每月)
+    // 员工宿舍:宿舍房间(楼栋 + 房号 + 床位;月租为每床每月)
     key: 'dorm-room', model: 'dormRoom', idField: 'id', nameZh: '宿舍房间', nameEn: 'Dorm Rooms', managePerm: 'dorm:master:manage', manageByPermOnly: true,
     activeField: { key: 'isActive', activeValue: true, inactiveValue: false },
     searchFields: ['building', 'roomNo', 'remark'], orderBy: { building: 'asc' }, matchKey: ['building', 'roomNo'],

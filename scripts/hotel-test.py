@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""酒店与员工公寓端到端测试(只用标准库):客房房型、夜审日报(带出房型、出租率 / ADR / RevPAR、与日结房费核对)、酒店经营指标;
+"""酒店与员工宿舍端到端测试(只用标准库):客房房型、夜审日报(带出房型、出租率 / ADR / RevPAR、与日结房费核对)、酒店经营指标;
 宿舍房间、入住登记(床位占用、住满、重复入住)、退宿(押金退还、释放床位)、床位看板、按月住宿费清单。
 
 用法:python3 scripts/hotel-test.py [API地址]
@@ -181,7 +181,7 @@ try:
     print("① 行业包与权限")
     rejected("工程公司不能新建夜审日报", call("GET", "/biz/night_audit/defaults", T["admin"], company=HQ), "", 403)
     check("商业公司可以新建夜审日报", call("GET", "/biz/night_audit/defaults", T["admin"], company=SVC)[0] == 200)
-    check("员工公寓各行业通用:工程公司也能登记入住", call("GET", "/biz/dorm_checkin/defaults", T["admin"], company=HQ)[0] == 200)
+    check("员工宿舍各行业通用:工程公司也能登记入住", call("GET", "/biz/dorm_checkin/defaults", T["admin"], company=HQ)[0] == 200)
     check("普通员工没有酒店 / 宿舍权限", call("GET", "/biz/night_audit/defaults", T["sunjiu"])[0] == 403 and call("GET", "/biz/dorm_checkin/defaults", T["sunjiu"])[0] == 403)
 
     # ---------------- ② 夜审日报 ----------------
@@ -225,8 +225,8 @@ try:
     check("经营指标:日结房费 690000、营业总额 695000、免费 1、维修 1", row and row["settledRoom"] == "690000.00" and row["totalRevenue"] == "695000.00" and row["complimentary"] == 1 and row["outOfOrder"] == 1, row)
     check("没有经营指标权限 403", call("GET", f"/hotel/kpi?from={today}&to={today}", T["sunjiu"])[0] == 403)
 
-    # ---------------- ③ 员工公寓 ----------------
-    print("③ 员工公寓")
+    # ---------------- ③ 员工宿舍 ----------------
+    print("③ 员工宿舍")
     month_start = TODAY.replace(day=1)
     dim = monthrange(TODAY.year, TODAY.month)[1]
     B = f"测试楼{TAG}"
