@@ -145,7 +145,9 @@ body {
 .erp-flow-nav-item:focus-visible { outline: 2px solid var(--erp-primary); outline-offset: -2px; }
 .erp-flow-nav-red { color: #f5222d; }
 /* 业务菜单的分区标题(综合 / 财务 / 通用 / 行业):小号灰字 + 上方细线,与可折叠的板块区分 */
-.erp-nav-heading { font-size: 12px; color: #8c8c8c; letter-spacing: 1px; }
+.erp-nav-heading { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: #262b33; letter-spacing: .5px; }
+/* 分区图标:分区色的浅底圆角小方块(color-mix 取 12% 分区色作底) */
+.erp-nav-heading-icon { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 5px; font-size: 12px; color: var(--sec); background: color-mix(in srgb, var(--sec) 12%, transparent); }
 .ant-menu-item-group:not(:first-child) > .ant-menu-item-group-title:has(.erp-nav-heading) { border-top: 1px solid #eef1f5; margin-top: 6px; }
 .erp-flow-nav-item.active .erp-flow-nav-red { color: #fff; }
 

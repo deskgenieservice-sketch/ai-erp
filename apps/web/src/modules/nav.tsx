@@ -9,7 +9,7 @@
 // 新增页面:在对应空间 / 板块里加一行即可,路由仍在 modules/index.tsx 注册
 // ============================================================
 import {
-  ApartmentOutlined, AppstoreOutlined, BarChartOutlined, BuildOutlined, CalculatorOutlined,
+  AccountBookOutlined, ApartmentOutlined, AppstoreOutlined, BlockOutlined, ClusterOutlined, TeamOutlined, BarChartOutlined, BuildOutlined, CalculatorOutlined,
   BankOutlined, CarOutlined, CoffeeOutlined, ControlOutlined, DatabaseOutlined, FileDoneOutlined, GlobalOutlined, HddOutlined,
   HomeOutlined, InboxOutlined, LineChartOutlined, MessageOutlined, PayCircleOutlined, ProfileOutlined,
   RiseOutlined, SafetyCertificateOutlined, SendOutlined,
@@ -29,6 +29,8 @@ export interface MenuDef {
   group?: boolean;
   /** true:分区小标题(不可折叠、无 children),把后面的板块归到一个分区下,如业务里的 综合 / 财务 / 通用 / 行业 */
   heading?: boolean;
+  /** 分区主色:分区标题图标与「业务发起」卡片彩条共用 */
+  color?: string;
   /** 所属业务模块(key 与后端 core/biz-modules.ts 一致):当前公司未开通时整项隐藏;不填 = 常开 */
   module?: string;
   /** 顶栏搜索的同义词(中英文,不求全,放最常搜的几个) */
@@ -78,7 +80,7 @@ const page = (path: string, labelKey: string, perm?: string, extra?: Partial<Men
   ({ key: path, labelKey, path, perm, ...extra });
 const group = (key: string, labelKey: string, children: MenuDef[]): MenuDef => ({ key, labelKey, group: true, children });
 /** 分区小标题:后面的板块(直到下一个分区标题)都属于这个分区 */
-const heading = (key: string, labelKey: string): MenuDef => ({ key, labelKey, heading: true });
+const heading = (key: string, labelKey: string, icon: ReactNode, color: string): MenuDef => ({ key, labelKey, icon, color, heading: true });
 const board = (key: string, labelKey: string, icon: ReactNode, children: MenuDef[], module?: string): MenuDef => ({ key, labelKey, icon, children, module });
 /** 给菜单项 / 阶段分组标模块(板块里只有部分页面属于另一个模块时用) */
 const only = (module: string, m: MenuDef): MenuDef => ({ ...m, module });
@@ -102,7 +104,7 @@ export const NAV: SpaceDef[] = [
     menus: [
       // 业务发起:按板块列出本人有权新建的全部单据,一点即开
       page('/flow/launch', 'menu.launch', undefined, { icon: <SendOutlined />, keywords: ['发起', '新建', '新建单据', '发起申请', '申请', '新建审批', '权限申请', '报销', '请假', 'launch', 'new', 'request'] }),
-      heading('sec-org', 'nav.org'),
+      heading('sec-org', 'nav.org', <TeamOutlined />, '#722ed1'),
       board('hr', 'nav.hr', <UserOutlined />, [
         doc('hiring_request', 'hr:hiring'),
         doc('hr_onboard', 'hr:onboard', 'nav.hrOnboard'),
@@ -136,7 +138,7 @@ export const NAV: SpaceDef[] = [
         doc('poa_request', 'legal:poa'),
         page('/contracts/ledger', 'ctr.menuLedger', undefined, { keywords: ['合同台账', '合同', 'contract'] }),
       ]),
-      heading('sec-fin', 'nav.fin'),
+      heading('sec-fin', 'nav.fin', <AccountBookOutlined />, '#08979c'),
       board('fin-claim', 'nav.finClaim', <FileDoneOutlined />, [
         page('/expense/claims', 'menu.expenseClaim', 'expense:claim:view', { keywords: ['报销', '费用', 'expense'] }),
         doc('travel_claim', 'finance:travel'),
@@ -198,7 +200,7 @@ export const NAV: SpaceDef[] = [
         ],
       }),
       ]),
-      heading('sec-general', 'nav.secGeneral'),
+      heading('sec-general', 'nav.secGeneral', <BlockOutlined />, '#d46b08'),
       // 签约之前:客户、商机、市场活动、投标、报价;签约之后的客户服务
       board('market', 'nav.market', <RiseOutlined />, [
         md('partner', 'menu.mdPartner'),
@@ -232,7 +234,7 @@ export const NAV: SpaceDef[] = [
         md('dorm-room', 'nav.mdDormRoom'),
       ], 'dorm'),
       // 工程项目按业务子类分组,方便查找
-      heading('sec-industry', 'nav.secIndustry'),
+      heading('sec-industry', 'nav.secIndustry', <ClusterOutlined />, '#389e0d'),
       board('eng', 'menu.engineering', <BuildOutlined />, [
         group('eng-contract', 'nav.engContract', [
           doc('project_setup', 'eng:ps'),
@@ -527,13 +529,13 @@ export function groupByNav<T>(
   return [...map.values()].sort((a, b) => a.section.order - b.section.order);
 }
 
-/** 板块所在的分区标题 key(如 biz.hr → sec-org);不在分区里的返回 undefined */
-export function sectionHeading(sectionKey: string): string | undefined {
+/** 板块所在的分区标题(如 biz.hr → 综合分区);不在分区里的返回 undefined */
+export function sectionHeading(sectionKey: string): MenuDef | undefined {
   const [spaceKey, boardKey] = sectionKey.split('.');
   const menus = NAV.find((s) => s.key === spaceKey)?.menus ?? [];
-  let heading: string | undefined;
+  let heading: MenuDef | undefined;
   for (const m of menus) {
-    if (m.heading) heading = m.key;
+    if (m.heading) heading = m;
     if (m.key === boardKey) return heading;
   }
   return undefined;

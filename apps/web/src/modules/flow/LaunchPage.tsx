@@ -17,8 +17,6 @@ interface Group extends Named {
   items: (Named & { route?: string; status: 'ready' | 'planned'; phase?: string })[];
 }
 
-/** 各分区的卡片主色 */
-const SECTION_COLORS: Record<string, string> = { 'sec-org': '#722ed1', 'sec-fin': '#13c2c2', 'sec-general': '#fa8c16', 'sec-industry': '#52c41a' };
 
 export default function LaunchPage() {
   const { t } = useTranslation();
@@ -34,7 +32,7 @@ export default function LaunchPage() {
     code: section.key,
     // 都在「业务」下,标题只写板块名
     title: t(section.titleKeys[section.titleKeys.length - 1]),
-    color: SECTION_COLORS[sectionHeading(section.key) ?? ''] ?? '#8c8c8c',
+    color: sectionHeading(section.key)?.color ?? '#8c8c8c',
     items: list,
   }));
 
