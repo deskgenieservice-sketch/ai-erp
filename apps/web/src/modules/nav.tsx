@@ -10,7 +10,7 @@
 // ============================================================
 import {
   AccountBookOutlined, ApartmentOutlined, AppstoreOutlined, BarChartOutlined, BuildOutlined, CalculatorOutlined,
-  BankOutlined, CarOutlined, CheckSquareOutlined, CoffeeOutlined, ControlOutlined, DatabaseOutlined, FileDoneOutlined, GlobalOutlined, HddOutlined,
+  BankOutlined, CarOutlined, CoffeeOutlined, ControlOutlined, DatabaseOutlined, FileDoneOutlined, GlobalOutlined, HddOutlined,
   HomeOutlined, InboxOutlined, LineChartOutlined, MessageOutlined, PayCircleOutlined, ProfileOutlined,
   ReadOutlined, RiseOutlined, SafetyCertificateOutlined, SendOutlined,
   SettingOutlined, ShopOutlined, TagsOutlined, ShoppingCartOutlined, TeamOutlined, ToolOutlined, UserOutlined, WalletOutlined,
@@ -59,7 +59,12 @@ export interface SpaceDef {
   path?: string;
   match?: string[];
   menus?: MenuDef[];
+  /** 有二级菜单的空间:点图标时默认打开的页面(不设则内容区留白,等点菜单项) */
+  home?: string;
 }
+
+/** 系统首页 = 工作台首页 = 流程中心「我的待办」(登录后、点 Logo、404 返回都到这里) */
+export const HOME_PATH = '/flow/todo';
 
 /** 通用单据(/biz/:docType)菜单项 */
 const doc = (code: string, perm: string, labelKey = `doctype.${code}`): MenuDef =>
@@ -82,13 +87,12 @@ export const NAV: SpaceDef[] = [
     path: '/im', match: ['/im', '/messages'],
   },
   {
-    key: 'work', labelKey: 'nav.work', titleKey: 'nav.work', icon: <HomeOutlined />,
+    key: 'work', labelKey: 'nav.work', titleKey: 'nav.work', icon: <HomeOutlined />, home: HOME_PATH,
     menus: [
-      page('/workbench', 'nav.home', undefined, { icon: <HomeOutlined />, keywords: ['工作台', '首页', 'home', 'workbench'] }),
+      // 首页 = 流程中心(待办 / 已办 / 我的申请 / 待阅 / 未完成填报 / 审批代理 都是里面的状态)
+      page(HOME_PATH, 'nav.home', undefined, { icon: <HomeOutlined />, match: ['/flow/', '/drafts/'], keywords: ['工作台', '首页', '流程中心', '待办', '已办', '审批', '待阅', '审批代理', 'home', 'workbench', 'approval', 'todo'] }),
       // 发起申请 = 个人申请(含权限申请);业务单据从「业务」各板块新建
       page('/flow/launch', 'menu.launch', undefined, { icon: <SendOutlined />, keywords: ['发起', '申请', '新建审批', '权限申请', '报销', '请假', 'launch', 'request'] }),
-      // 待办 / 已办 / 我的申请 / 待阅 / 未完成填报 / 审批代理 都是流程中心里的页签
-      page('/flow/todo', 'menu.flow', undefined, { icon: <CheckSquareOutlined />, match: ['/flow/', '/drafts/'], keywords: ['待办', '已办', '审批', '待阅', '审批代理', 'approval', 'todo'] }),
       page('/payroll/my', 'payroll.menuMy', undefined, { icon: <WalletOutlined />, keywords: ['工资条', '薪资', '工资', 'payslip', 'salary'], module: 'payroll' }),
       // 知识库(制度 / 手册):人人可看,只显示当前界面语言的文档
       page('/kb', 'menu.kb', 'kb:view', { keywords: ['制度', '手册', '知识库', 'knowledge'], icon: <ReadOutlined /> }),

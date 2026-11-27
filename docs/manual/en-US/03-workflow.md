@@ -5,7 +5,7 @@ order: 3
 
 # Workflow Center
 
-The Workflow Center ("Work → Workflow Center") manages everything related to approvals: to-dos, completed items, requests, items to read, unfinished drafts and approval delegation. Starting new business processes is under "Work → Start a Process"; system notifications are under the top-bar bell → View all.
+The Workflow Center ("Work → Home", which opens "My To-dos" by default after sign-in) manages everything related to approvals: to-dos, completed items, requests, items to read, unfinished drafts and approval delegation. Starting new business processes is under "Work → Start a Process"; system notifications are under the top-bar bell → View all.
 
 ## Workflow Lists
 

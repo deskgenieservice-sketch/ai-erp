@@ -7,11 +7,12 @@ import { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router';
 import { matchRoute } from '../modules';
+import { HOME_PATH } from '../modules/nav';
 import { NotificationBell } from './NotificationBell';
 import { useTabs } from './tabs';
 
 /** 不显示返回键的根页面 */
-const isRoot = (path: string) => path === '/workbench' || path === '/' || path === '/im' || path.startsWith('/im/') || path.startsWith('/space/');
+const isRoot = (path: string) => path === HOME_PATH || path === '/' || path === '/im' || path.startsWith('/im/') || path.startsWith('/space/');
 
 export function MobileHeader({ logo, title, userMenu, avatar }: { logo: ReactNode; title: string; userMenu: MenuProps; avatar: ReactNode }) {
   const { t } = useTranslation();
@@ -22,7 +23,7 @@ export function MobileHeader({ logo, title, userMenu, avatar }: { logo: ReactNod
   const route = matchRoute(pathname);
   const pageTitle = tab?.title ?? (tab?.titleKey ? t(tab.titleKey) : route?.titleKey ? t(route.titleKey) : title);
   // 有站内历史就后退,直接打开的链接没有历史时回工作台
-  const goBack = () => ((window.history.state as { idx?: number } | null)?.idx ? navigate(-1) : navigate('/workbench'));
+  const goBack = () => ((window.history.state as { idx?: number } | null)?.idx ? navigate(-1) : navigate(HOME_PATH));
 
   return (
     <>

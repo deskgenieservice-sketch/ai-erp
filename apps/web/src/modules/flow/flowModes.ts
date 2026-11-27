@@ -28,7 +28,7 @@ export interface ModeDef {
   key: Mode;
   /** 左侧名称词条(沿用系统已有叫法) */
   labelKey: string;
-  /** 角标取 /workflow/counts 的哪一项;red = 有数时标红(要本人处理 / 未读) */
+  /** 角标取 /workflow/counts 的哪一项;数字一律红色;red = 为 0 时不显示(要本人处理 / 未读) */
   countKey?: 'all' | 'todo' | 'done' | 'mine' | 'toRead' | 'drafts';
   red?: boolean;
   /** 列表类:时间筛选口径的列名词条 */

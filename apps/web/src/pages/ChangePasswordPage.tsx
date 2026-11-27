@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import { api, ApiError } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
+import { HOME_PATH } from '../modules/nav';
 
 /** embedded:嵌在「个人设置」里时改完留在原页,不跳回工作台 */
 export default function ChangePasswordPage({ embedded = false }: { embedded?: boolean } = {}) {
@@ -21,7 +22,7 @@ export default function ChangePasswordPage({ embedded = false }: { embedded?: bo
       const { token } = await api<{ token: string }>('/auth/change-password', { body: { oldPassword: v.oldPassword, newPassword: v.newPassword } });
       await replaceToken(token);
       message.success(t('account.changed'));
-      if (!embedded) navigate('/workbench', { replace: true });
+      if (!embedded) navigate(HOME_PATH, { replace: true });
     } catch (e) {
       message.error((e as ApiError).message);
     } finally {

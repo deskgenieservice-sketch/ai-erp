@@ -70,7 +70,7 @@ export default function FlowListPage({ mode }: { mode: Mode }) {
     return (
       <span>
         {t(m.labelKey)}
-        {n !== undefined && (m.red ? n > 0 : true) && <span className={m.red ? 'erp-flow-nav-red' : 'erp-flow-nav-num'}> ({n})</span>}
+        {n !== undefined && (m.red ? n > 0 : true) && <span className="erp-flow-nav-red"> ({n})</span>}
       </span>
     );
   };
@@ -217,7 +217,7 @@ function FlowList({ mode, def, tick, onRead, extra: tabExtra }: { mode: ListMode
   ];
 
   const catLabel = (title: string, n: number) => (
-    <span>{title} <Badge count={n} showZero overflowCount={999} size="small" color={n ? (def.red ? '#f5222d' : '#8c8c8c') : '#d9d9d9'} /></span>
+    <span>{title} <Badge count={n} showZero overflowCount={999} size="small" color={n ? '#f5222d' : '#d9d9d9'} /></span>
   );
 
   return (

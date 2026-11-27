@@ -10,6 +10,7 @@ import { api, ApiError } from '../../api/client';
 import { useAuth } from '../../auth/AuthProvider';
 import { notifySetupChanged, SetupMode, STEP_KEYS, StepKey, useSetupStatus } from './setupApi';
 import { CompanyStep, DeptsStep, FinanceStep, ModulesStep, PeopleStep, PositionsStep, StepProps } from './SetupSteps';
+import { HOME_PATH } from '../nav';
 
 export default function SetupPage() {
   const { t } = useTranslation();
@@ -34,7 +35,7 @@ export default function SetupPage() {
     try {
       await api('/setup/mode', { method: 'POST', body: { mode: m } });
       notifySetupChanged();
-      if (m === 'later') { navigate('/workbench'); return; }
+      if (m === 'later') { navigate(HOME_PATH); return; }
       setChoosing(false);
       reload();
     } catch (e) {
@@ -55,7 +56,7 @@ export default function SetupPage() {
     await api('/setup/finish', { method: 'POST' });
     notifySetupChanged();
     message.success(t('setup.finished'));
-    navigate('/workbench');
+    navigate(HOME_PATH);
   };
 
   const items = useMemo(() => STEP_KEYS.map((k) => {

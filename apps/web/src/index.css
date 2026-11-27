@@ -144,8 +144,7 @@ body {
 .erp-flow-nav-item.gap { margin-top: 16px; border-top: 1px solid #eef1f5; }
 .erp-flow-nav-item:focus-visible { outline: 2px solid var(--erp-primary); outline-offset: -2px; }
 .erp-flow-nav-red { color: #f5222d; }
-.erp-flow-nav-item.active .erp-flow-nav-red, .erp-flow-nav-item.active .erp-flow-nav-num { color: #fff; }
-.erp-flow-nav-num { color: #8c8c8c; font-weight: 400; }
+.erp-flow-nav-item.active .erp-flow-nav-red { color: #fff; }
 
 /* ============================================================
    手机外壳(分界与 utils/useMobile.ts 一致:767.98px)

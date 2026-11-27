@@ -25,7 +25,7 @@ After signing in, the interface consists of a top bar, a left-hand icon bar, a s
 |---|---|
 | Top bar logo | Shows the company brand name; click it to return to the Workbench |
 | Company switcher (right of the logo) | Administrators only: defaults to "All companies", or pick one; individuals belong to one company and do not see it |
-| App Center (nine-dot grid icon) | Returns to the Work home page; click "All apps" to see every app grouped by space and section |
+| App Center (nine-dot grid icon) | Opens the "All apps" page: favorite apps; click "All apps" to see every app grouped by space and section |
 | Global search | Searches documents, applications, and knowledge base content |
 | Language switch | Switches the interface language between "中文" and "EN" |
 | Message bell | Shows the number of unread messages; click to view them |

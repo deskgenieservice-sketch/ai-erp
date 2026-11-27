@@ -27,6 +27,7 @@ import { STATUS_COLOR, StatusAvatar, WORK_STATUSES } from '../components/WorkSta
 import { UserAvatar } from '../components/UserAvatar';
 import { TabsBar, TabsProvider } from './tabs';
 import { SetupBanner } from '../modules/setup/SetupBanner';
+import { HOME_PATH } from '../modules/nav';
 
 const { Header, Content } = Layout;
 
@@ -46,7 +47,7 @@ export default function MainLayout() {
   const switchCompany = (key: string) => {
     if (key === (me?.company?.id ?? 'all')) return;
     companyStore.set(key);
-    window.location.assign('/workbench');
+    window.location.assign(HOME_PATH);
   };
   const changeLang = (key: string) => {
     setLang(key as 'zh-CN' | 'en-US');
@@ -107,7 +108,7 @@ export default function MainLayout() {
     </StatusAvatar>
   );
   const logo = (
-    <div className="flex items-center gap-2 cursor-pointer shrink-0 md:min-w-[200px]" onClick={() => navigate('/workbench')}>
+    <div className="flex items-center gap-2 cursor-pointer shrink-0 md:min-w-[200px]" onClick={() => navigate(HOME_PATH)}>
       <span style={{ width: 32, height: 32, borderRadius: 6, background: 'rgba(255,255,255,.18)', border: `1px solid ${fg}`, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: 13 }}>
         {theme.logoText}
       </span>
@@ -137,7 +138,7 @@ export default function MainLayout() {
                 </Dropdown>
               )}
               <Tooltip title={t('app.appCenter')}>
-                <AppstoreOutlined className="hidden sm:inline-flex" style={{ fontSize: 20, cursor: 'pointer' }} onClick={() => navigate('/workbench')} />
+                <AppstoreOutlined className="hidden sm:inline-flex" style={{ fontSize: 20, cursor: 'pointer' }} onClick={() => navigate('/apps')} />
               </Tooltip>
               <div className="flex-1 min-w-0">
                 <GlobalSearch />

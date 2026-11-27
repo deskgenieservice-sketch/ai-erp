@@ -104,7 +104,8 @@ export interface FrontModule {
 
 const workbench: FrontModule = {
   code: 'workbench',
-  routes: [{ path: '/workbench', element: <WorkbenchPage />, titleKey: 'menu.workbench' }],
+  // 全部应用(常用应用 + 分类应用 + 我的单据):顶栏 ⊞ 进入;系统首页已改为流程中心(nav.tsx HOME_PATH)
+  routes: [{ path: '/apps', element: <WorkbenchPage />, titleKey: 'nav.allApps' }],
 };
 
 const flow: FrontModule = {

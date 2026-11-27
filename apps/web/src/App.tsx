@@ -6,6 +6,7 @@ import { RouteError } from './components/RouteError';
 import { AuthProvider, useAuth } from './auth/AuthProvider';
 import MainLayout from './layout/MainLayout';
 import { ALL_ROUTES } from './modules';
+import { HOME_PATH } from './modules/nav';
 import LoginPage from './pages/LoginPage';
 import { lazy } from 'react';
 
@@ -26,7 +27,7 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
 function NotFound() {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  return <Result status="404" title="404" subTitle={t('common.notFound')} extra={<Button type="primary" onClick={() => navigate('/workbench')}>{t('common.backHome')}</Button>} />;
+  return <Result status="404" title="404" subTitle={t('common.notFound')} extra={<Button type="primary" onClick={() => navigate(HOME_PATH)}>{t('common.backHome')}</Button>} />;
 }
 
 function Forbidden() {
@@ -47,7 +48,9 @@ const router = createBrowserRouter(createRoutesFromElements(
     <Route path="/print/gantt/:id" element={<RequireAuth><GanttPrintPage /></RequireAuth>} />
     <Route path="/print/:docType/:id" element={<RequireAuth><PrintPage /></RequireAuth>} />
     <Route element={<RequireAuth><MainLayout /></RequireAuth>}>
-      <Route index element={<Navigate to="/workbench" replace />} />
+      <Route index element={<Navigate to={HOME_PATH} replace />} />
+      {/* 旧首页地址(书签 / 邮件链接)兼容 */}
+      <Route path="/workbench" element={<Navigate to={HOME_PATH} replace />} />
       {ALL_ROUTES.map((r) => (
         // 页面出错只替换内容区,顶栏 / 菜单 / 页签保留
         <Route key={r.path} path={r.path} element={<Guarded perm={r.perm}>{r.element}</Guarded>} errorElement={<RouteError />} />

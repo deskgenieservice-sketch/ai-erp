@@ -9,6 +9,7 @@ import { stableContext } from '../utils/stableContext';
 import { useTranslation } from 'react-i18next';
 import { useBlocker, useLocation, useNavigate } from 'react-router';
 import { matchRoute } from '../modules';
+import { HOME_PATH } from '../modules/nav';
 
 interface Tab {
   key: string; // 页面路径(不含查询参数)
@@ -37,9 +38,9 @@ interface Ctx {
 
 // 热更新时保持同一个 Context(见 utils/stableContext)
 const TabsCtx = stableContext<Ctx>('tabs');
-const HOME = '/workbench';
-// 不进页签的页面:工作台、消息(会话页)是左侧图标栏的独立入口,不再重复占页签
-const noTab = (p: string) => p === HOME || p === '/im' || p.startsWith('/im/');
+const HOME = HOME_PATH;
+// 不进页签的页面:工作台首页(流程中心各状态,发起申请除外)、消息(会话页)是左侧图标栏的独立入口,不再重复占页签
+const noTab = (p: string) => (p.startsWith('/flow/') && p !== '/flow/launch') || p === '/im' || p.startsWith('/im/');
 
 export function TabsProvider({ children }: { children: ReactNode }) {
   const loc = useLocation();

@@ -5,6 +5,7 @@ import { Button, Result, Typography } from 'antd';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useRouteError } from 'react-router';
+import { HOME_PATH } from '../modules/nav';
 
 const RELOAD_KEY = 'erp_chunk_reload';
 const isChunkError = (msg: string) => /dynamically imported module|Importing a module script failed|error loading dynamically imported module|Failed to fetch/i.test(msg);
@@ -32,7 +33,7 @@ export function RouteError() {
       subTitle={t(chunk ? 'routeErr.updatedTip' : 'routeErr.tip')}
       extra={[
         <Button key="reload" type="primary" onClick={() => window.location.reload()}>{t('routeErr.reload')}</Button>,
-        <Button key="home" onClick={() => navigate('/workbench')}>{t('routeErr.home')}</Button>,
+        <Button key="home" onClick={() => navigate(HOME_PATH)}>{t('routeErr.home')}</Button>,
       ]}
     >
       {message && (

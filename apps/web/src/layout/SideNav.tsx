@@ -86,6 +86,12 @@ export function SideNav() {
       return;
     }
     setSpaceKey(s.key);
+    if (hasMenu && s.home) {
+      // 设了默认页的空间(工作台):点图标直接打开默认页
+      navigate(s.home);
+      if (collapsed) setCollapsedSaved(false);
+      return;
+    }
     if (hasMenu) {
       // 有二级菜单的空间:切换菜单,内容区留白(不能停在上一个空间的页面上,否则图标和内容对不上),
       // 等用户点具体菜单项再打开页面

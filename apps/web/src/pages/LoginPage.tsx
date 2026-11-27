@@ -10,6 +10,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { setLang } from '../i18n';
 import { useTheme } from '../theme/ThemeProvider';
 import { shade } from '../utils/format';
+import { HOME_PATH } from '../modules/nav';
 
 const FEATURE_ICONS: ReactNode[] = [<ApartmentOutlined key="org" />, <NodeIndexOutlined key="flow" />, <AccountBookOutlined key="fin" />, <RobotOutlined key="ai" />];
 
@@ -22,7 +23,7 @@ export default function LoginPage() {
   const [params] = useSearchParams();
   const [busy, setBusy] = useState(false);
 
-  if (me) return <Navigate to="/workbench" replace />;
+  if (me) return <Navigate to={HOME_PATH} replace />;
 
   const onFinish = async (v: { username: string; password: string }) => {
     setBusy(true);
@@ -30,7 +31,7 @@ export default function LoginPage() {
       await login(v.username, v.password);
       const redirect = params.get('redirect');
       // 只允许站内跳转,防开放重定向
-      navigate(redirect && redirect.startsWith('/') && !redirect.startsWith('//') ? redirect : '/workbench', { replace: true });
+      navigate(redirect && redirect.startsWith('/') && !redirect.startsWith('//') ? redirect : HOME_PATH, { replace: true });
     } catch (e) {
       message.error((e as ApiError).message);
     } finally {
