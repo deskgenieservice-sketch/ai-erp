@@ -33,7 +33,7 @@ const writeStr = (key: string, v: string) => { try { localStorage.setItem(key, v
 export function useVisibleSpaces(): SpaceDef[] {
   const { me, can } = useAuth();
   return useMemo(
-    () => NAV.map((s) => ({ ...s, menus: s.menus ? visibleMenus(s.menus, can, me?.company?.industries) : undefined })).filter((s) => s.path || s.menus?.length),
+    () => NAV.map((s) => ({ ...s, menus: s.menus ? visibleMenus(s.menus, can, me?.company?.modules) : undefined })).filter((s) => s.path || s.menus?.length),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [me],
   );

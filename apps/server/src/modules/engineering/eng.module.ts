@@ -564,7 +564,7 @@ export class EngineeringModule implements OnModuleInit {
   ) {}
 
   onModuleInit() {
-    ENG_DEFS.forEach((d) => this.engine.register({ ...d, industry: d.industry ?? 'engineering', reviewFacts: d.reviewFacts ?? ENG_REVIEW[d.code] }));
+    ENG_DEFS.forEach((d) => this.engine.register({ ...d, reviewFacts: d.reviewFacts ?? ENG_REVIEW[d.code] }));
     // 质保期到期提醒:质保期满前 N 天内及已到期、质保金余额 > 0 的合同,每天提醒合同经办人一次(去重键含日期)
     this.reminders.register({
       code: 'retention_due', nameZh: '质保金到期提醒', nameEn: 'Retention due',
@@ -611,7 +611,7 @@ export class EngineeringModule implements OnModuleInit {
           code: d.code, category: d.app.category, nameZh: d.nameZh, nameEn: d.nameEn, icon: d.app.icon, color: d.app.color,
           route: `/biz/${d.code}`, status: 'ready' as const, perm: `${d.perm}:view`, sort: d.app.sort,
         })),
-        { code: 'eng-dashboard', category: 'engineering', nameZh: '项目看板', nameEn: 'Project Dashboard', icon: 'FundOutlined', color: '#52c41a', route: '/eng/dashboard', status: 'ready', perm: 'eng:dashboard:view', industry: 'engineering', sort: 7 },
+        { code: 'eng-dashboard', category: 'engineering', nameZh: '项目看板', nameEn: 'Project Dashboard', icon: 'FundOutlined', color: '#52c41a', route: '/eng/dashboard', status: 'ready', perm: 'eng:dashboard:view', module: 'eng_project', sort: 7 },
       ],
     });
   }

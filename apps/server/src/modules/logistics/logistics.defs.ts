@@ -29,7 +29,6 @@ const optNum = z.preprocess((v) => (v === '' || v === undefined ? null : v), z.c
 const day = (v: unknown) => (v instanceof Date ? v : new Date(`${String(v).slice(0, 10)}T00:00:00.000Z`));
 const iso = (v: unknown) => day(v).toISOString().slice(0, 10);
 
-export const LOGISTICS_INDUSTRY = 'logistics';
 const GROUP = { code: 'logistics', nameZh: '运输业务', nameEn: 'Transport', color: '#2f54eb' };
 const app = (icon: string, sort: number) => ({ category: 'logistics', icon, color: '#2f54eb', sort });
 const SECTIONS: SectionMeta[] = [
@@ -90,7 +89,7 @@ export async function rateOf(db: Prisma.TransactionClient, q: { customerId?: str
 
 export const waybill: DocDef = {
   code: 'waybill', nameZh: '运单', nameEn: 'Waybill', prefix: 'YD', perm: 'logistics:yd',
-  model: 'waybill', lineModel: 'waybillLine', sections: SECTIONS, industry: LOGISTICS_INDUSTRY,
+  model: 'waybill', lineModel: 'waybillLine', sections: SECTIONS, module: 'logistics',
   amountLabel: { zh: '预计运费', en: 'Estimated Freight' },
   linesTitle: { titleZh: '货物与计费(单价填 0 按运价表带出)', titleEn: 'Cargo & Charges (price 0 = from the rate table)' },
   fields: [
@@ -184,7 +183,7 @@ async function applyTripLines(db: Prisma.TransactionClient, d: DocRecord, write:
 
 export const trip: DocDef = {
   code: 'trip', nameZh: '派车单', nameEn: 'Dispatch / Trip', prefix: 'PC', perm: 'logistics:pc',
-  model: 'trip', lineModel: 'tripLine', sections: SECTIONS, industry: LOGISTICS_INDUSTRY, linesOptional: true, lineEdit: 'removeOnly',
+  model: 'trip', lineModel: 'tripLine', sections: SECTIONS, module: 'logistics', linesOptional: true, lineEdit: 'removeOnly',
   amountLabel: { zh: '本趟预计运费', en: 'Estimated Freight' },
   linesTitle: { titleZh: '装车明细(由运单下推带出;空驶 / 自用趟次没有明细)', titleEn: 'Loading (from the waybill; empty for deadhead / own-use trips)' },
   fields: [
@@ -292,7 +291,7 @@ export const trip: DocDef = {
 
 export const tripPod: DocDef = {
   code: 'trip_pod', nameZh: '回单签收单', nameEn: 'Proof of Delivery', prefix: 'HD', perm: 'logistics:hd',
-  model: 'tripPod', lineModel: 'tripPodLine', sections: SECTIONS, industry: LOGISTICS_INDUSTRY, linesOptional: true, lineEdit: 'removeOnly',
+  model: 'tripPod', lineModel: 'tripPodLine', sections: SECTIONS, module: 'logistics', linesOptional: true, lineEdit: 'removeOnly',
   tax: { side: 'sales' },
   amountLabel: { zh: '运费收入(含税)', en: 'Freight Revenue (incl. tax)' },
   linesTitle: { titleZh: '签收明细(按签收量计费;货损短少另填)', titleEn: 'Delivery (billed on signed quantity)' },
@@ -409,7 +408,7 @@ const PAY_MODES = [
 
 export const tripExpense: DocDef = {
   code: 'trip_expense', nameZh: '出车费用单', nameEn: 'Trip Expenses', prefix: 'FY', perm: 'logistics:fy',
-  model: 'tripExpense', lineModel: 'tripExpenseLine', sections: SECTIONS, industry: LOGISTICS_INDUSTRY,
+  model: 'tripExpense', lineModel: 'tripExpenseLine', sections: SECTIONS, module: 'logistics',
   linesTitle: { titleZh: '费用明细(油费数量填升数,其余填 1;没有票据的取消勾选「有票」)', titleEn: 'Expenses (fuel qty in litres, others 1)' },
   fields: [
     { key: 'vehicleId', labelZh: '车辆', labelEn: 'Vehicle', type: 'ref', ref: 'vehicle', required: true, section: 'basic', list: true },
@@ -471,7 +470,7 @@ const SERVICE_KINDS = [
 
 export const vehicleService: DocDef = {
   code: 'vehicle_service', nameZh: '车辆维修保养单', nameEn: 'Vehicle Service', prefix: 'BY', perm: 'logistics:by',
-  model: 'vehicleService', lineModel: 'vehicleServiceLine', sections: SECTIONS, industry: LOGISTICS_INDUSTRY,
+  model: 'vehicleService', lineModel: 'vehicleServiceLine', sections: SECTIONS, module: 'logistics',
   linesTitle: { titleZh: '项目与配件', titleEn: 'Work & Parts' },
   fields: [
     { key: 'vehicleId', labelZh: '车辆', labelEn: 'Vehicle', type: 'ref', ref: 'vehicle', required: true, section: 'basic', list: true },

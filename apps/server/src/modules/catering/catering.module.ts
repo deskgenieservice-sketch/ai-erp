@@ -242,7 +242,7 @@ export class CateringModule implements OnModuleInit {
           code: d.code, category: d.app.category, nameZh: d.nameZh, nameEn: d.nameEn, icon: d.app.icon, color: d.app.color,
           route: `/biz/${d.code}`, status: 'ready' as const, perm: `${d.perm}:view`, sort: d.app.sort,
         })),
-        { code: 'catering_cost', category: 'catering', nameZh: '餐饮成本分析', nameEn: 'Food Cost Analysis', icon: 'PieChartOutlined', color: '#eb2f96', route: '/catering/cost', status: 'ready', perm: 'catering:report:view', industry: ['catering', 'hospitality'], sort: 4 },
+        { code: 'catering_cost', category: 'catering', nameZh: '餐饮成本分析', nameEn: 'Food Cost Analysis', icon: 'PieChartOutlined', color: '#eb2f96', route: '/catering/cost', status: 'ready', perm: 'catering:report:view', module: 'catering', sort: 4 },
       ],
     });
   }

@@ -217,8 +217,8 @@ export class LogisticsModule implements OnModuleInit {
           code: d.code, category: d.app.category, nameZh: d.nameZh, nameEn: d.nameEn, icon: d.app.icon, color: d.app.color,
           route: `/biz/${d.code}`, status: 'ready' as const, perm: `${d.perm}:view`, sort: d.app.sort,
         })),
-        { code: 'logistics_fleet', category: 'logistics', nameZh: '车队看板', nameEn: 'Fleet Board', icon: 'DashboardOutlined', color: '#2f54eb', route: '/logistics/fleet', status: 'ready', perm: 'logistics:report:view', industry: 'logistics', sort: 6 },
-        { code: 'logistics_profit', category: 'logistics', nameZh: '单车单趟利润', nameEn: 'Trip Profit', icon: 'LineChartOutlined', color: '#2f54eb', route: '/logistics/profit', status: 'ready', perm: 'logistics:report:view', industry: 'logistics', sort: 7 },
+        { code: 'logistics_fleet', category: 'logistics', nameZh: '车队看板', nameEn: 'Fleet Board', icon: 'DashboardOutlined', color: '#2f54eb', route: '/logistics/fleet', status: 'ready', perm: 'logistics:report:view', module: 'logistics', sort: 6 },
+        { code: 'logistics_profit', category: 'logistics', nameZh: '单车单趟利润', nameEn: 'Trip Profit', icon: 'LineChartOutlined', color: '#2f54eb', route: '/logistics/profit', status: 'ready', perm: 'logistics:report:view', module: 'logistics', sort: 7 },
       ],
     });
   }

@@ -15,10 +15,12 @@ import { DocEngineService } from '../docengine/doc-engine.service';
 import { STOCK_FIELD_RESOURCE, unitCostOf } from './stock-cost';
 import { TRADE_REVIEW } from './trade.review';
 
-/** 贸易行业专属单据(与前端 nav.tsx 的「国际贸易」板块、市场运营里的报价一致);采购与库存是各行业共用的供应链,收付款属财务 */
-const TRADE_ONLY = ['quotation', 'sales_contract', 'delivery_note', 'sales_return', 'commission_settlement', 'export_refund'];
-/** 销售侧单据:贸易与制造企业都要用(制造企业同样要报价、签销售合同、发货、退货、付佣金、出口退税) */
-const SALES_INDUSTRIES = ['trade', 'manufacturing'];
+/** 单据所属业务模块(见 core/biz-modules.ts):销售侧 = sales,佣金与出口退税 = trade_intl,收款单 / 付款单属财务(常开,不标),其余采购与库存 = scm */
+const SALES_DOCS = ['quotation', 'sales_contract', 'delivery_note', 'sales_return'];
+const INTL_DOCS = ['commission_settlement', 'export_refund'];
+const FUND_DOCS = ['receipt', 'payment'];
+const tradeModuleOf = (code: string) =>
+  (SALES_DOCS.includes(code) ? 'sales' : INTL_DOCS.includes(code) ? 'trade_intl' : FUND_DOCS.includes(code) ? undefined : 'scm');
 import { TRADE_DEFS } from './trade.defs';
 import { TRADE_LOOP_DEFS } from './trade-loop.defs';
 import { TRADE_P2_DEFS } from './trade-p2.defs';
@@ -178,7 +180,7 @@ export class TradeModule implements OnModuleInit {
   onModuleInit() {
     // 物流到港逾期提醒:预计到港日已过仍没有到港节点,每天提醒经办人一次
     this.reminders.register(shipmentOverdueRule(this.prisma));
-    ALL_DEFS.forEach((d) => this.engine.register({ ...d, industry: d.industry ?? (TRADE_ONLY.includes(d.code) ? SALES_INDUSTRIES : undefined), reviewFacts: d.reviewFacts ?? TRADE_REVIEW[d.code] }));
+    ALL_DEFS.forEach((d) => this.engine.register({ ...d, module: d.module ?? tradeModuleOf(d.code), reviewFacts: d.reviewFacts ?? TRADE_REVIEW[d.code] }));
     this.registry.registerModule({
       code: 'trade',
       nameZh: '贸易业务',
@@ -195,7 +197,7 @@ export class TradeModule implements OnModuleInit {
           code: d.code, category: d.app.category, nameZh: d.nameZh, nameEn: d.nameEn, icon: d.app.icon, color: d.app.color,
           route: `/biz/${d.code}`, status: 'ready' as const, perm: `${d.perm}:view`, sort: d.app.sort,
         })),
-        { code: 'stock', category: 'trade', nameZh: '库存查询', nameEn: 'Inventory', icon: 'DatabaseOutlined', color: '#faad14', route: '/trade/stock', status: 'ready', perm: 'trade:stock:view', sort: 8 },
+        { code: 'stock', category: 'trade', module: 'scm', nameZh: '库存查询', nameEn: 'Inventory', icon: 'DatabaseOutlined', color: '#faad14', route: '/trade/stock', status: 'ready', perm: 'trade:stock:view', sort: 8 },
       ],
     });
   }

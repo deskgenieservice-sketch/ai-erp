@@ -216,7 +216,7 @@ const messages: Dict = {
   'doc.importNoHeader': { zh: '认不出表头(需要至少有名称和工程量 / 单价列);请下载模板整理后导入,或配置 AI 后自动认列', en: 'Header row not recognised (needs at least Description and Qty / Rate); use the template, or configure AI for automatic column mapping' },
   'doc.importTooMany': { zh: '明细超过 {max} 行,请拆分为多张单据或只列大项、详细清单作为明细附件上传', en: 'More than {max} lines; split the document, or list major items and attach the detailed BOQ' },
   'doc.pushNotBusiness': { zh: '框架协议、意向书、普通协议没有明细,不能下推后续单据;请签订经营合同后再下推', en: 'Framework agreements, letters of intent and general agreements have no lines and cannot be pushed to follow-up documents' },
-  'doc.industryOff': { zh: '{company} 未开通「{doc}」所属的行业板块,不能新建或提交。如需使用,请管理员在组织架构里为公司开通对应行业', en: '{company} has not enabled the industry module for "{doc}". Ask an administrator to enable it for the company in Organization settings' },
+  'doc.moduleOff': { zh: '{company} 未开通「{module}」模块,不能新建或提交「{doc}」。如需使用,请管理员在组织架构 → 公司 → 业务模块里开通', en: '{company} has not enabled the "{moduleEn}" module, so "{doc}" cannot be created or submitted. Ask an administrator to enable it under Organization → Company → Modules' },
   'doc.badSource': { zh: '明细的来源行无效(不属于本单的来源合同 / 订单),请重新从来源单据下推', en: 'Invalid source line; push again from the source document' },
   'doc.restrictedNewLine': { zh: '「{field}」由系统按来源单据带出,新增的明细行不能自行填写', en: '"{field}" comes from the source document and cannot be entered on new lines' },
   'wf.approveAfterHandle': { zh: '审批节点要排在经办 / 备案节点之前(先批复、再办理),请调整节点顺序', en: 'Approval steps must come before handling / filing steps' },

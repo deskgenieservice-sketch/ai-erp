@@ -6,6 +6,7 @@
 //   system:audit                            → 审计管理员
 // ============================================================
 import { Body, Controller, Delete, Get, Logger, Module, OnModuleDestroy, OnModuleInit, Param, Post, Put, Query } from '@nestjs/common';
+import { BIZ_MODULES, expandModules, INDUSTRIES, INDUSTRY_KEYS, MODULE_KEYS, modulesForIndustries } from '../../core/biz-modules';
 import { Prisma } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { randomInt } from 'node:crypto';
@@ -51,8 +52,10 @@ const orgSchema = z.object({
   nameZh,
   nameEn,
   type: z.enum(['company', 'dept']),
-  /** 公司开通的行业(部门忽略) */
-  industries: z.array(z.enum(['engineering', 'trade', 'manufacturing', 'retail', 'catering', 'hospitality', 'logistics'])).max(8).default([]),
+  /** 公司选择的行业(部门忽略):只用于推荐模块与展示 */
+  industries: z.array(z.enum(INDUSTRY_KEYS as [string, ...string[]])).max(INDUSTRY_KEYS.length).default([]),
+  /** 公司开通的业务模块(部门忽略):保存时自动补齐依赖;新建不传 = 按行业推荐,修改不传 = 保持不变 */
+  modules: z.array(z.enum(MODULE_KEYS as [string, ...string[]])).max(MODULE_KEYS.length).optional(),
   parentId: z.string().nullish(),
   leaderId: z.string().nullish(),
   sort: z.number().int().min(0).max(9999).default(0),
@@ -68,6 +71,12 @@ class OrgController {
     private readonly dataScope: DataScopeService,
     private readonly fx: FxFetchService,
   ) {}
+
+  /** 业务模块目录与行业推荐(新建公司向导、公司「业务模块」页签用) */
+  @Get('biz-modules')
+  bizModules() {
+    return { modules: BIZ_MODULES, industries: INDUSTRIES };
+  }
 
   /** 平铺返回,前端组装树;附带人数 */
   @Get()
@@ -85,7 +94,9 @@ class OrgController {
   async create(@CurrentUser() u: AuthUser, @Body(new ZodPipe(orgSchema)) dto: z.infer<typeof orgSchema>) {
     let activated = false;
     const row = await this.prisma.$transaction(async (tx) => {
-      const org = await tx.org.create({ data: { ...dto, industries: dto.type === 'company' ? dto.industries : [], parentId: dto.parentId ?? null, leaderId: dto.leaderId ?? null } });
+      const isCompany = dto.type === 'company';
+      const modules = isCompany ? expandModules(dto.modules ?? modulesForIndustries(dto.industries)) : [];
+      const org = await tx.org.create({ data: { ...dto, industries: isCompany ? dto.industries : [], modules, parentId: dto.parentId ?? null, leaderId: dto.leaderId ?? null } });
       // 新公司自动建默认帐套(每家公司独立记账);编码与公司相同,重名时加后缀
       if (dto.type === 'company') {
         const taken = await tx.accountBook.findUnique({ where: { code: dto.code } });
@@ -116,9 +127,16 @@ class OrgController {
       const subtree = await this.dataScope.descendants([id]);
       if (subtree.includes(dto.parentId)) throw new BizException('iam.orgCycle');
     }
-    const row = await this.prisma.org.update({ where: { id }, data: { ...dto, industries: dto.type === 'company' ? dto.industries : [], parentId: dto.parentId ?? null, leaderId: dto.leaderId ?? null } });
+    const isCompany = dto.type === 'company';
+    const before = await this.prisma.org.findUnique({ where: { id }, select: { modules: true } });
+    if (!before) throw new BizException('common.notFound', 404);
+    // 模块:部门清空;公司传了就补齐依赖后覆盖,没传保持原值
+    const modules = !isCompany ? [] : dto.modules ? expandModules(dto.modules) : before.modules;
+    const row = await this.prisma.org.update({ where: { id }, data: { ...dto, industries: isCompany ? dto.industries : [], modules, parentId: dto.parentId ?? null, leaderId: dto.leaderId ?? null } });
     this.dataScope.invalidateOrgs();
-    await this.audit.log(u.id, 'iam.org.update', `org:${id}`, dto);
+    const added = modules.filter((m) => !before.modules.includes(m));
+    const removed = before.modules.filter((m) => !modules.includes(m));
+    await this.audit.log(u.id, 'iam.org.update', `org:${id}`, { ...dto, modules, ...(added.length || removed.length ? { modulesAdded: added, modulesRemoved: removed } : {}) });
     return row;
   }
 

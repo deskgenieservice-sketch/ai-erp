@@ -34,9 +34,9 @@ const pyFirst = (s: string) => norm(pinyin(s, { pattern: 'first', toneType: 'non
 
 /**
  * 按权限与公司开通行业展开导航索引(纯函数,不依赖 React)。
- * spaces 传完整 NAV;industries 为当前公司开通的行业(空 = 全部)
+ * spaces 传完整 NAV;modules 为当前公司开通的业务模块(undefined = 不限制)
  */
-export function buildNavIndex(spaces: SpaceDef[], can: Can, industries: string[] | undefined, tZh: T, tEn: T, extras = EXTRA_MENUS): NavEntry[] {
+export function buildNavIndex(spaces: SpaceDef[], can: Can, modules: readonly string[] | undefined, tZh: T, tEn: T, extras = EXTRA_MENUS): NavEntry[] {
   const out: NavEntry[] = [];
   const seen = new Set<string>();
 
@@ -77,7 +77,7 @@ export function buildNavIndex(spaces: SpaceDef[], can: Can, industries: string[]
     const space = [tZh(s.labelKey), tEn(s.labelKey)];
     // 没有二级菜单的空间(如消息)本身就是入口
     if (s.path) addMenu({ key: `space-${s.key}`, labelKey: s.labelKey, path: s.path }, []);
-    if (s.menus) walk(visibleMenus(s.menus, can, industries), [space]);
+    if (s.menus) walk(visibleMenus(s.menus, can, modules), [space]);
   }
   // 不在左侧菜单里的页面(个人设置等):只受自身 perm 限制
   for (const { crumbKeys, menu } of extras) {
@@ -122,7 +122,7 @@ export function useNavIndex(): NavEntry[] {
   const { me, can } = useAuth();
   const { i18n: inst } = useTranslation();
   return useMemo(
-    () => buildNavIndex(NAV, can, me?.company?.industries, i18n.getFixedT('zh-CN') as T, i18n.getFixedT('en-US') as T),
+    () => buildNavIndex(NAV, can, me?.company?.modules, i18n.getFixedT('zh-CN') as T, i18n.getFixedT('en-US') as T),
     // me 变化(切公司 / 改权限)或词条语言包切换时重算;can 随 me 变化
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [me, inst.language],

@@ -24,7 +24,6 @@ const optStr = (max: number) => z.string().trim().max(max).nullish().transform((
 const optId = z.string().max(40).nullish().transform((v) => v || null);
 
 /** 底座对这四个行业开放(与前端 nav.tsx 的「门店运营」板块一致) */
-export const STORE_INDUSTRIES = ['retail', 'catering', 'hospitality', 'logistics'];
 const STORE_GROUP = { code: 'store', nameZh: '门店运营', nameEn: 'Store Operations', color: '#13c2c2' };
 const app = (icon: string, sort: number) => ({ category: 'store', icon, color: '#13c2c2', sort });
 const SECTIONS: SectionMeta[] = [
@@ -150,7 +149,7 @@ async function applyMembers(db: Prisma.TransactionClient, d: DocRecord, uses: Ma
 
 export const dailySettlement: DocDef = {
   code: 'daily_settlement', nameZh: '销售日结单', nameEn: 'Daily Sales Settlement', prefix: 'RJ', perm: 'store:rj',
-  model: 'dailySettlement', lineModel: 'dailySettlementLine', sections: SECTIONS, industry: STORE_INDUSTRIES,
+  model: 'dailySettlement', lineModel: 'dailySettlementLine', sections: SECTIONS, module: 'store',
   amountLabel: { zh: '日结金额(含税)', en: 'Total (incl. tax)' },
   linesTitle: { titleZh: '销售明细(可从收银 / 前台系统导出的 Excel 导入)', titleEn: 'Sales (import the Excel exported from the POS / front desk)' },
   tax: { side: 'sales' },
@@ -243,7 +242,7 @@ export const dailySettlement: DocDef = {
 
 export const memberTopup: DocDef = {
   code: 'member_topup', nameZh: '会员储值单', nameEn: 'Member Top-up', prefix: 'CZ', perm: 'store:cz',
-  model: 'memberTopup', sections: SECTIONS.slice(0, 2), industry: STORE_INDUSTRIES, amountFromHeader: true,
+  model: 'memberTopup', sections: SECTIONS.slice(0, 2), module: 'store', amountFromHeader: true,
   amountLabel: { zh: '实收金额', en: 'Amount Received' },
   fields: [
     { key: 'memberId', labelZh: '会员', labelEn: 'Member', type: 'ref', ref: 'member', required: true, section: 'basic', list: true },

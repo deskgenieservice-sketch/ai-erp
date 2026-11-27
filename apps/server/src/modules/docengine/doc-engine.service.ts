@@ -29,6 +29,7 @@ import { DocEventService } from '../../core/doc-events';
 import { applyTax } from './doc-tax';
 import { bizToday } from '../../core/biz-date';
 import { currentCompanyId } from '../../core/request-context';
+import { BIZ_MODULE_MAP, moduleOn } from '../../core/biz-modules';
 
 const EDITABLE = ['draft', 'rejected', 'withdrawn'];
 const TIMESTAMP_FIELDS = new Set(['createdAt', 'updatedAt', 'actedAt', 'finishedAt', 'reviewedAt', 'pushedAt']);
@@ -222,18 +223,17 @@ export class DocEngineService {
   }
 
   /**
-   * 行业包:单据标了 industry(如 engineering / trade)时,当前公司须开通该行业才能新建、提交、下推生成。
+   * 业务模块:单据标了 module(见 core/biz-modules.ts)时,当前公司须开通该模块才能新建、提交、下推生成。
    * 公司没设行业 = 全部开通;管理员选「全部公司」(无当前公司)不限制;已有单据的查看与审批不受影响。
-   * 前端菜单已按同一规则隐藏(nav.tsx industryOn),这里防绕过界面直接调接口
+   * 前端菜单已按同一规则隐藏(nav.tsx moduleOn),这里防绕过界面直接调接口
    */
-  private async assertIndustry(def: DocDef) {
-    if (!def.industry) return;
+  private async assertModule(def: DocDef) {
+    if (!def.module) return;
     const companyId = currentCompanyId();
     if (!companyId) return;
-    const org = await this.prisma.org.findUnique({ where: { id: companyId }, select: { industries: true, nameZh: true } });
-    const need = Array.isArray(def.industry) ? def.industry : [def.industry];
-    if (org?.industries.length && !need.some((x) => org.industries.includes(x))) {
-      throw new BizException('doc.industryOff', 403, { doc: def.nameZh, company: org.nameZh });
+    const org = await this.prisma.org.findUnique({ where: { id: companyId }, select: { modules: true, nameZh: true } });
+    if (org && !moduleOn(def.module, org.modules)) {
+      throw new BizException('doc.moduleOff', 403, { doc: def.nameZh, company: org.nameZh, module: BIZ_MODULE_MAP.get(def.module)?.nameZh ?? def.module, moduleEn: BIZ_MODULE_MAP.get(def.module)?.nameEn ?? def.module });
     }
   }
 
@@ -341,7 +341,7 @@ export class DocEngineService {
 
   async defaults(def: DocDef, user: AuthUser) {
     this.assertPerm(user, def, 'create');
-    await this.assertIndustry(def);
+    await this.assertModule(def);
     return {
       docDate: bizToday(), deptId: user.deptId, myDeptIds: user.deptIds, ownerId: user.id,
       currency: 'CNY', rate: 1, status: 'draft', totalAmount: 0, baseAmount: 0, lines: [],
@@ -573,7 +573,7 @@ export class DocEngineService {
 
   async create(def: DocDef, user: AuthUser, body: unknown) {
     this.assertPerm(user, def, 'create');
-    await this.assertIndustry(def);
+    await this.assertModule(def);
     const ai = this.aiMark(def, body);
     const fp = await this.fieldPerms.forUser(user);
     // 由下推打开的新单据会带 _source;保存时重新校验来源并建立关联
@@ -658,7 +658,7 @@ export class DocEngineService {
 
   async submit(def: DocDef, user: AuthUser, id: string, ccUserIds: string[]) {
     this.assertPerm(user, def, 'create');
-    await this.assertIndustry(def);
+    await this.assertModule(def);
     let warnings: string[] = [];
     await this.prisma.$transaction(async (tx) => {
       // 锁单据行:双击 / 网关重试同时提交两次时,第二次会看到「审批中」而被拒绝,不会生成两个流程

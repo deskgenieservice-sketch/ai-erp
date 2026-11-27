@@ -114,7 +114,7 @@ export class StoreModule implements OnModuleInit {
           code: d.code, category: d.app.category, nameZh: d.nameZh, nameEn: d.nameEn, icon: d.app.icon, color: d.app.color,
           route: `/biz/${d.code}`, status: 'ready' as const, perm: `${d.perm}:view`, sort: d.app.sort,
         })),
-        { code: 'store_daily', category: 'store', nameZh: '门店日报', nameEn: 'Store Daily Report', icon: 'BarChartOutlined', color: '#13c2c2', route: '/store/daily', status: 'ready', perm: 'store:report:view', industry: ['retail', 'catering', 'hospitality', 'logistics'], sort: 3 },
+        { code: 'store_daily', category: 'store', nameZh: '门店日报', nameEn: 'Store Daily Report', icon: 'BarChartOutlined', color: '#13c2c2', route: '/store/daily', status: 'ready', perm: 'store:report:view', module: 'store', sort: 3 },
       ],
     });
   }

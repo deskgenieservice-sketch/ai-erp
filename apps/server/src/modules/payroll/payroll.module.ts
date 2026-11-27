@@ -245,7 +245,7 @@ export class PayrollModule implements OnModuleInit {
   constructor(private readonly engine: DocEngineService, private readonly registry: Registry) {}
 
   onModuleInit() {
-    this.engine.register(payroll);
+    this.engine.register({ ...payroll, module: 'payroll' });
     this.registry.registerModule({
       code: 'payroll',
       nameZh: '工资管理',
@@ -257,9 +257,9 @@ export class PayrollModule implements OnModuleInit {
       ],
       apps: [
         { code: 'payroll', category: payroll.app.category, nameZh: payroll.nameZh, nameEn: payroll.nameEn, icon: payroll.app.icon, color: payroll.app.color, route: `/biz/${payroll.code}`, status: 'ready', perm: `${payroll.perm}:view`, sort: payroll.app.sort },
-        { code: 'payroll-profiles', category: 'finance', nameZh: '工资档案', nameEn: 'Payroll Profiles', icon: 'IdcardOutlined', color: '#eb2f96', route: '/payroll/profiles', status: 'ready', perm: 'payroll:manage', sort: 21 },
-        { code: 'payroll-settings', category: 'finance', nameZh: '工资设置', nameEn: 'Payroll Settings', icon: 'SettingOutlined', color: '#722ed1', route: '/payroll/settings', status: 'ready', perm: 'payroll:manage', sort: 22 },
-        { code: 'payroll-my', category: 'finance', nameZh: '我的工资条', nameEn: 'My Payslips', icon: 'FileTextOutlined', color: '#13c2c2', route: '/payroll/my', status: 'ready', sort: 23 },
+        { code: 'payroll-profiles', category: 'finance', module: 'payroll', nameZh: '工资档案', nameEn: 'Payroll Profiles', icon: 'IdcardOutlined', color: '#eb2f96', route: '/payroll/profiles', status: 'ready', perm: 'payroll:manage', sort: 21 },
+        { code: 'payroll-settings', category: 'finance', module: 'payroll', nameZh: '工资设置', nameEn: 'Payroll Settings', icon: 'SettingOutlined', color: '#722ed1', route: '/payroll/settings', status: 'ready', perm: 'payroll:manage', sort: 22 },
+        { code: 'payroll-my', category: 'finance', module: 'payroll', nameZh: '我的工资条', nameEn: 'My Payslips', icon: 'FileTextOutlined', color: '#13c2c2', route: '/payroll/my', status: 'ready', sort: 23 },
       ],
     });
   }

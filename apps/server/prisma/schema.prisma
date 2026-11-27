@@ -23,8 +23,10 @@ model Org {
   nameZh     String
   nameEn     String
   type       String // company | dept
-  /// 公司开通的行业(type=company 时有效):engineering 工程 / trade 贸易 / manufacturing 制造 / retail 零售;空 = 未设置,全部显示
+  /// 公司选择的行业(type=company 时有效,见 src/core/biz-modules.ts INDUSTRIES):只用于推荐模块与展示
   industries String[] @default([])
+  /// 公司开通的业务模块(type=company 时有效,key 见 src/core/biz-modules.ts);行业只用来推荐模块,开关以本字段为准
+  modules    String[] @default([])
   /// 注册国家(type=company 时有效,ISO 3166-1 两位码如 CN / NG);新建帐套按它带出记账本位币与税务辖区
   country    String?
   parentId   String?

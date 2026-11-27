@@ -1,6 +1,6 @@
-// 组织架构:左树右详情,支持新增公司/下级、编辑、删除
+// 组织架构:左树右详情,支持新增公司(向导)/下级部门、编辑、删除;公司可调整业务模块
 import { ApartmentOutlined, BankOutlined, DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
-import { App, Button, Card, Checkbox, Descriptions, Empty, Form, Input, InputNumber, Modal, Radio, Select, Space, Tag, Tree, TreeSelect } from 'antd';
+import { App, Button, Card, Checkbox, Descriptions, Empty, Form, Input, InputNumber, Modal, Radio, Select, Space, Tag, Tree, TreeSelect, Typography } from 'antd';
 import type { DataNode } from 'antd/es/tree';
 import type { TreeSelectProps } from 'antd';
 import { useMemo, useState } from 'react';
@@ -9,16 +9,16 @@ import { api, ApiError } from '../../api/client';
 import { pickName } from '../../utils/format';
 import { userLabel } from '../../utils/masterdata';
 import { useApi } from '../../utils/useApi';
+import { modulesForIndustries, useBizCatalog } from '../../utils/bizModules';
+import CompanyWizard from './CompanyWizard';
+import ModulePicker from './ModulePicker';
 
 interface Org {
   id: string; code: string; nameZh: string; nameEn: string; type: 'company' | 'dept';
-  parentId: string | null; leaderId: string | null; sort: number; userCount: number; industries?: string[]; country?: string | null;
+  parentId: string | null; leaderId: string | null; sort: number; userCount: number; industries?: string[]; modules?: string[]; country?: string | null;
 }
 interface UserLite { id: string; username: string; nameZh: string; nameEn: string; deptId?: string | null; position?: string | null }
-interface FormValues { code: string; nameZh: string; nameEn: string; type: 'company' | 'dept'; parentId?: string | null; leaderId?: string | null; sort: number; industries?: string[]; country?: string }
-
-// 可开通的行业
-const INDUSTRIES = ['engineering', 'trade', 'manufacturing', 'retail', 'catering', 'hospitality', 'logistics'] as const;
+interface FormValues { code: string; nameZh: string; nameEn: string; type: 'company' | 'dept'; parentId?: string | null; leaderId?: string | null; sort: number; country?: string }
 
 export default function OrgPage() {
   const { t } = useTranslation();
@@ -30,6 +30,12 @@ export default function OrgPage() {
   const [editing, setEditing] = useState<{ id?: string; parentId?: string | null; type: 'company' | 'dept' } | null>(null);
   const [saving, setSaving] = useState(false);
   const [form] = Form.useForm<FormValues>();
+  const { data: catalog } = useBizCatalog();
+  const [wizard, setWizard] = useState(false);
+  // 调整业务模块:{ industries, modules } 为编辑中的值
+  const [modEdit, setModEdit] = useState<{ industries: string[]; modules: string[] } | null>(null);
+  const industryName = (k: string) => pickName(catalog?.industries.find((x) => x.key === k)) || k;
+  const moduleName = (k: string) => pickName(catalog?.modules.find((x) => x.key === k)) || k;
 
   const byId = useMemo(() => new Map(orgs.map((o) => [o.id, o])), [orgs]);
   const selected = selectedId ? byId.get(selectedId) : undefined;
@@ -47,13 +53,13 @@ export default function OrgPage() {
           title: (
             <span>
               {`${pickName(o)} (${o.userCount})`}
-              {o.type === 'company' && (o.industries ?? []).map((k) => <Tag key={k} className="ml-1">{t(`org3.industry_${k}`)}</Tag>)}
+              {o.type === 'company' && (o.industries ?? []).map((k) => <Tag key={k} className="ml-1">{industryName(k)}</Tag>)}
             </span>
           ),
           children: build(o.id),
         }));
     return build(null);
-  }, [orgs, byId, t]);
+  }, [orgs, byId, catalog]);
 
   // 上级下拉:同样的树结构;编辑时排除自己及其下级,避免成环
   const parentOptions = useMemo(() => {
@@ -78,7 +84,7 @@ export default function OrgPage() {
 
   const openEdit = (o: Org) => {
     form.resetFields();
-    form.setFieldsValue({ code: o.code, nameZh: o.nameZh, nameEn: o.nameEn, type: o.type, parentId: o.parentId ?? undefined, leaderId: o.leaderId ?? undefined, sort: o.sort, industries: o.industries ?? [], country: o.country ?? undefined });
+    form.setFieldsValue({ code: o.code, nameZh: o.nameZh, nameEn: o.nameEn, type: o.type, parentId: o.parentId ?? undefined, leaderId: o.leaderId ?? undefined, sort: o.sort, country: o.country ?? undefined });
     setEditing({ id: o.id, type: o.type });
   };
 
@@ -86,12 +92,29 @@ export default function OrgPage() {
     const v = await form.validateFields();
     setSaving(true);
     try {
-      // 行业只对公司有效(部门后端会忽略,这里也不发)
-      const body = { ...v, parentId: v.parentId ?? null, leaderId: v.leaderId ?? null, industries: v.type === 'company' ? (v.industries ?? []) : undefined, country: v.type === 'company' ? (v.country?.trim().toUpperCase() || null) : undefined };
+      // 行业 / 模块在「业务模块」里调整,这里原样带回行业(不传模块 = 后端保持不变)
+      const orig = editing?.id ? byId.get(editing.id) : undefined;
+      const body = { ...v, parentId: v.parentId ?? null, leaderId: v.leaderId ?? null, industries: v.type === 'company' ? (orig?.industries ?? []) : undefined, country: v.type === 'company' ? (v.country?.trim().toUpperCase() || null) : undefined };
       if (editing?.id) await api(`/iam/orgs/${editing.id}`, { method: 'PUT', body });
       else await api('/iam/orgs', { method: 'POST', body });
       message.success(t('common.saved'));
       setEditing(null);
+      await reload();
+    } catch (e) {
+      if (e instanceof ApiError) message.error(e.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const saveModules = async () => {
+    if (!selected || !modEdit) return;
+    setSaving(true);
+    try {
+      const { id: _id, userCount: _c, ...rest } = selected;
+      await api(`/iam/orgs/${selected.id}`, { method: 'PUT', body: { ...rest, industries: modEdit.industries, modules: modEdit.modules } });
+      message.success(t('common.saved'));
+      setModEdit(null);
       await reload();
     } catch (e) {
       if (e instanceof ApiError) message.error(e.message);
@@ -125,7 +148,7 @@ export default function OrgPage() {
         className="lg:w-96"
         title={t('org.tree')}
         loading={loading}
-        extra={<Button type="primary" icon={<PlusOutlined />} onClick={() => openAdd(null, 'company')}>{t('org.addCompany')}</Button>}
+        extra={<Button type="primary" icon={<PlusOutlined />} onClick={() => setWizard(true)}>{t('org.addCompany')}</Button>}
       >
         {treeData.length === 0 ? (
           <Empty description={t('org.empty')} />
@@ -162,7 +185,15 @@ export default function OrgPage() {
             <Descriptions.Item label={t('org.type')}>{selected.type === 'company' ? t('org.company') : t('org.dept')}</Descriptions.Item>
             {selected.type === 'company' && (
               <Descriptions.Item label={t('org3.industries')}>
-                {(selected.industries ?? []).length ? selected.industries!.map((k) => <Tag key={k}>{t(`org3.industry_${k}`)}</Tag>) : '-'}
+                {(selected.industries ?? []).length ? selected.industries!.map((k) => <Tag key={k}>{industryName(k)}</Tag>) : '-'}
+              </Descriptions.Item>
+            )}
+            {selected.type === 'company' && (
+              <Descriptions.Item label={t('bizmod.modules')}>
+                <div className="flex flex-wrap items-center gap-1">
+                  {(selected.modules ?? []).length ? (catalog ? catalog.modules.map((m) => m.key).filter((k) => selected.modules!.includes(k)) : selected.modules!).map((k) => <Tag key={k} color="blue">{moduleName(k)}</Tag>) : <span className="text-gray-400">{t('bizmod.coreOnly')}</span>}
+                  <Button size="small" type="link" disabled={!catalog} onClick={() => setModEdit({ industries: selected.industries ?? [], modules: selected.modules ?? [] })}>{t('bizmod.adjust')}</Button>
+                </div>
               </Descriptions.Item>
             )}
             <Descriptions.Item label={t('org.parent')}>{selected.parentId ? pickName(byId.get(selected.parentId)) : '-'}</Descriptions.Item>
@@ -186,15 +217,9 @@ export default function OrgPage() {
           <Form.Item name="code" label={t('org.code')} rules={[{ required: true }]}><Input /></Form.Item>
           <Form.Item name="nameZh" label={t('org.nameZh')} rules={[{ required: true }]}><Input /></Form.Item>
           <Form.Item name="nameEn" label={t('org.nameEn')} rules={[{ required: true }]}><Input /></Form.Item>
-          <Form.Item name="type" label={t('org.type')} rules={[{ required: true }]}>
+          {/* 新建只建部门(公司走向导);编辑时可改类型 */}
+          <Form.Item name="type" label={t('org.type')} rules={[{ required: true }]} hidden={!editing?.id}>
             <Radio.Group options={[{ value: 'company', label: t('org.company') }, { value: 'dept', label: t('org.dept') }]} />
-          </Form.Item>
-          <Form.Item noStyle shouldUpdate={(a, b) => a.type !== b.type}>
-            {({ getFieldValue }) => getFieldValue('type') === 'company' && (
-              <Form.Item name="industries" label={t('org3.industries')} extra={<span className="text-gray-400">{t('org3.companyHint')}</span>}>
-                <Checkbox.Group options={INDUSTRIES.map((k) => ({ value: k, label: t(`org3.industry_${k}`) }))} />
-              </Form.Item>
-            )}
           </Form.Item>
           <Form.Item noStyle shouldUpdate={(a, b) => a.type !== b.type}>
             {({ getFieldValue }) => getFieldValue('type') === 'company' && (
@@ -219,6 +244,45 @@ export default function OrgPage() {
           </Form.Item>
           <Form.Item name="sort" label={t('org.sort')}><InputNumber style={{ width: '100%' }} /></Form.Item>
         </Form>
+      </Modal>
+
+      <CompanyWizard
+        open={wizard}
+        catalog={catalog}
+        parentOptions={parentOptions}
+        onClose={() => setWizard(false)}
+        onCreated={async (id) => { setWizard(false); await reload(); setSelectedId(id); }}
+      />
+
+      <Modal
+        open={!!modEdit}
+        title={`${t('bizmod.adjustTitle')} · ${selected ? pickName(selected) : ''}`}
+        width={900}
+        confirmLoading={saving}
+        destroyOnHidden
+        onOk={saveModules}
+        onCancel={() => setModEdit(null)}
+      >
+        {modEdit && catalog && (
+          <>
+            <div className="mb-3 flex flex-wrap items-center gap-2">
+              <span>{t('org3.industries')}:</span>
+              <Checkbox.Group
+                value={modEdit.industries}
+                options={catalog.industries.map((i) => ({ value: i.key, label: pickName(i) }))}
+                onChange={(v) => setModEdit({ ...modEdit, industries: v as string[] })}
+              />
+              <Button size="small" onClick={() => setModEdit({ ...modEdit, modules: modulesForIndustries(catalog, modEdit.industries) })}>{t('bizmod.reRecommend')}</Button>
+            </div>
+            <Typography.Paragraph type="secondary">{t('bizmod.offHint')}</Typography.Paragraph>
+            <ModulePicker
+              catalog={catalog}
+              value={modEdit.modules}
+              onChange={(modules) => setModEdit({ ...modEdit, modules })}
+              recommended={modulesForIndustries(catalog, modEdit.industries)}
+            />
+          </>
+        )}
       </Modal>
     </div>
   );

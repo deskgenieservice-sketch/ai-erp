@@ -18,7 +18,7 @@ import { companyOfDept } from '../../core/org';
 import { lockRow } from '../../core/row-lock';
 import { DocDef, DocRecord, ReviewFact } from '../docengine/doc-def';
 import { DEFAULT_ACCOUNT_KEYS } from '../finance/posting';
-import { lockOrder, MFG_GROUP, MFG_INDUSTRY, MFG_SECTIONS, mfgApp } from './mfg.defs';
+import { lockOrder, MFG_GROUP, MFG_SECTIONS, mfgApp } from './mfg.defs';
 
 const D = (v: unknown) => new Prisma.Decimal(String(v ?? 0));
 const ZERO = new Prisma.Decimal(0);
@@ -30,7 +30,7 @@ const period = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'YYYY-MM');
 
 export const workReport: DocDef = {
   code: 'work_report', nameZh: '报工单', nameEn: 'Work Report', prefix: 'BG', perm: 'mfg:bg',
-  model: 'workReport', lineModel: 'workReportLine', sections: MFG_SECTIONS, industry: MFG_INDUSTRY, plainLines: true,
+  model: 'workReport', lineModel: 'workReportLine', sections: MFG_SECTIONS, module: 'mfg_cost', plainLines: true,
   linesTitle: { titleZh: '工时明细', titleEn: 'Hours' },
   fields: [
     { key: 'orderId', labelZh: '生产工单', labelEn: 'Production Order', type: 'ref', ref: 'doc:production_order', required: true, readonly: true, section: 'basic', list: true },
@@ -165,7 +165,7 @@ async function allocationLines(db: Prisma.TransactionClient, h: Record<string, u
 
 export const costAllocation: DocDef = {
   code: 'cost_allocation', nameZh: '成本分摊单', nameEn: 'Cost Allocation', prefix: 'FT', perm: 'mfg:ft',
-  model: 'costAllocation', lineModel: 'costAllocationLine', sections: MFG_SECTIONS, industry: MFG_INDUSTRY,
+  model: 'costAllocation', lineModel: 'costAllocationLine', sections: MFG_SECTIONS, module: 'mfg_cost',
   plainLines: true, linesOptional: true, lineEdit: 'none',
   amountLabel: { zh: '分摊合计', en: 'Total Allocated' },
   linesTitle: { titleZh: '分摊明细(保存时按本月已审批报工工时自动计算)', titleEn: 'Allocation (calculated from approved hours of the month on save)' },

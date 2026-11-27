@@ -15,6 +15,7 @@ import { AuditService } from '../../core/core.module';
 import { DataScopeService } from '../../core/datascope';
 import { DocEngineService } from '../docengine/doc-engine.service';
 import { AppEntry, Registry } from '../../core/registry';
+import { moduleOn } from '../../core/biz-modules';
 
 @Injectable()
 export class SearchService {
@@ -149,11 +150,11 @@ class SearchController {
     @Inject(forwardRef(() => DocEngineService)) private readonly engine: DocEngineService,
   ) {}
 
-  /** 当前公司开通的行业;null = 不限制(未选公司,或公司未设置行业,与前端 nav.tsx industryOn 一致) */
-  private async companyIndustries(u: AuthUser): Promise<string[] | null> {
+  /** 当前公司开通的业务模块;null = 不限制(管理员「全部公司」,与前端 nav.tsx moduleOn 一致) */
+  private async companyModules(u: AuthUser): Promise<string[] | null> {
     if (!u.companyId) return null;
-    const org = await this.prisma.org.findUnique({ where: { id: u.companyId }, select: { industries: true } });
-    return org?.industries.length ? org.industries : null;
+    const org = await this.prisma.org.findUnique({ where: { id: u.companyId }, select: { modules: true } });
+    return org?.modules ?? null;
   }
 
   /** AI 助手回答里的单据链接校验:可见返回 {route, docNo, title},不可见或不存在一律 404 */
@@ -171,16 +172,13 @@ class SearchController {
 
     const docs = wants('docs') ? await this.search.searchDocs(u, q.q, q.limit, q.docType) : [];
 
-    // 应用目录按当前公司开通的行业过滤:单据应用取单据定义的 industry,其余应用取目录里标的 industry
-    const industries = wants('apps') ? await this.companyIndustries(u) : null;
-    const docIndustry = new Map(this.engine.listDefs().map((d) => [d.code, d.industry]));
-    const industryOn = (a: AppEntry) => {
-      const industry = a.industry ?? (a.route?.startsWith('/biz/') ? docIndustry.get(a.route.slice(5)) : undefined);
-      return !industry || !industries || (Array.isArray(industry) ? industry : [industry]).some((x) => industries.includes(x));
-    };
+    // 应用目录按当前公司开通的模块过滤:单据应用取单据定义的 module,其余应用取目录里标的 module
+    const modules = wants('apps') ? await this.companyModules(u) : null;
+    const docModule = new Map(this.engine.listDefs().map((d) => [d.code, d.module]));
+    const appOn = (a: AppEntry) => moduleOn(a.module ?? (a.route?.startsWith('/biz/') ? docModule.get(a.route.slice(5)) : undefined), modules);
     const apps = wants('apps')
       ? this.registry.catalog().apps
-        .filter((a) => (!a.perm || hasPerm(u, a.perm)) && industryOn(a) && (a.nameZh.includes(q.q) || a.nameEn.toLowerCase().includes(lower)))
+        .filter((a) => (!a.perm || hasPerm(u, a.perm)) && appOn(a) && (a.nameZh.includes(q.q) || a.nameEn.toLowerCase().includes(lower)))
         .slice(0, q.limit)
       : [];
 

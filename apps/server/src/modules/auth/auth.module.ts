@@ -74,11 +74,11 @@ class AuthController {
     // 当前部门 / 当前公司按请求头 X-Company 解析(见 AuthGuard);companies 用于顶栏切换
     const orgs = await this.prisma.org.findMany({
       where: { id: { in: [...u.companyIds, ...(u.deptId ? [u.deptId] : [])] } },
-      select: { id: true, nameZh: true, nameEn: true, industries: true, sort: true, code: true },
+      select: { id: true, nameZh: true, nameEn: true, industries: true, modules: true, sort: true, code: true },
       orderBy: [{ sort: 'asc' }, { code: 'asc' }],
     });
     const dept = orgs.find((o) => o.id === u.deptId);
-    const companies = orgs.filter((o) => u.companyIds.includes(o.id)).map((o) => ({ id: o.id, nameZh: o.nameZh, nameEn: o.nameEn, industries: o.industries }));
+    const companies = orgs.filter((o) => u.companyIds.includes(o.id)).map((o) => ({ id: o.id, nameZh: o.nameZh, nameEn: o.nameEn, industries: o.industries, modules: o.modules }));
     const company = companies.find((c) => c.id === u.companyId) ?? null;
     return {
       id: user.id,

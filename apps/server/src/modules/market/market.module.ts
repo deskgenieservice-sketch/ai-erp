@@ -9,7 +9,7 @@ export class MarketModule implements OnModuleInit {
   constructor(private readonly engine: DocEngineService, private readonly registry: Registry) {}
 
   onModuleInit() {
-    MARKET_DEFS.forEach((d) => this.engine.register(d));
+    MARKET_DEFS.forEach((d) => this.engine.register({ ...d, module: 'market' }));
     this.registry.registerModule({
       code: 'market',
       nameZh: '市场运营',

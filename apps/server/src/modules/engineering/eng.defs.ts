@@ -1003,4 +1003,9 @@ export const progressReport: DocDef = {
   launchGroup: ENG_GROUP,
 };
 
-export const ENG_DEFS = [projectSetup, bid, mainContract, variationOrder, ownerMeasurement, subContract, subVariation, subSettlement, materialPlan, materialIssue, materialReturn, schedulePlan, progressReport, businessPlan, ...SITE_DEFS, ...CLOSEOUT_DEFS, ...RESOURCE_DEFS];
+/** 业务模块(见 core/biz-modules.ts):现场 = eng_site,竣工与质保金 = eng_closeout,劳务机械 = eng_resources,其余 = eng_project */
+const withModule = (defs: DocDef[], module: string) => defs.map((d) => ({ ...d, module: d.module ?? module }));
+export const ENG_DEFS = [
+  ...withModule([projectSetup, bid, mainContract, variationOrder, ownerMeasurement, subContract, subVariation, subSettlement, materialPlan, materialIssue, materialReturn, schedulePlan, progressReport, businessPlan], 'eng_project'),
+  ...withModule(SITE_DEFS, 'eng_site'), ...withModule(CLOSEOUT_DEFS, 'eng_closeout'), ...withModule(RESOURCE_DEFS, 'eng_resources'),
+];

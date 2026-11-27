@@ -147,7 +147,7 @@ export class HotelModule implements OnModuleInit {
 
   onModuleInit() {
     HOTEL_DEFS.forEach((d) => this.engine.register({ ...d, reviewFacts: d.reviewFacts ?? HOTEL_REVIEW[d.code] }));
-    DORM_DEFS.forEach((d) => this.engine.register(d));
+    DORM_DEFS.forEach((d) => this.engine.register({ ...d, module: 'dorm' }));
     const perms = (defs: typeof HOTEL_DEFS) => defs.flatMap((d) => [
       { code: `${d.perm}:view`, nameZh: `${d.nameZh}-查看`, nameEn: `${d.nameEn} - view` },
       { code: `${d.perm}:create`, nameZh: `${d.nameZh}-新建/提交`, nameEn: `${d.nameEn} - create & submit` },
@@ -165,7 +165,7 @@ export class HotelModule implements OnModuleInit {
       ],
       apps: [
         ...apps(HOTEL_DEFS),
-        { code: 'hotel_kpi', category: 'hotel', nameZh: '酒店经营指标', nameEn: 'Hotel KPIs', icon: 'LineChartOutlined', color: '#722ed1', route: '/hotel/kpi', status: 'ready', perm: 'hotel:report:view', industry: 'hospitality', sort: 2 },
+        { code: 'hotel_kpi', category: 'hotel', nameZh: '酒店经营指标', nameEn: 'Hotel KPIs', icon: 'LineChartOutlined', color: '#722ed1', route: '/hotel/kpi', status: 'ready', perm: 'hotel:report:view', module: 'hotel', sort: 2 },
       ],
     });
     this.registry.registerModule({
@@ -177,7 +177,7 @@ export class HotelModule implements OnModuleInit {
       ],
       apps: [
         ...apps(DORM_DEFS),
-        { code: 'dorm_board', category: 'dorm', nameZh: '床位看板', nameEn: 'Bed Board', icon: 'AppstoreOutlined', color: '#13a8a8', route: '/dorm/board', status: 'ready', perm: 'dorm:report:view', sort: 3 },
+        { code: 'dorm_board', category: 'dorm', module: 'dorm', nameZh: '床位看板', nameEn: 'Bed Board', icon: 'AppstoreOutlined', color: '#13a8a8', route: '/dorm/board', status: 'ready', perm: 'dorm:report:view', sort: 3 },
       ],
     });
   }

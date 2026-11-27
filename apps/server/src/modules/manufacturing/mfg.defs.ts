@@ -29,7 +29,6 @@ const optStr = (max: number) => z.string().trim().max(max).nullish().transform((
 const optDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish().transform((v) => v || null);
 const optId = z.string().max(40).nullish().transform((v) => v || null);
 
-export const MFG_INDUSTRY = 'manufacturing';
 export const MFG_GROUP = { code: 'manufacturing', nameZh: '生产制造部', nameEn: 'Manufacturing', color: '#2f54eb' };
 export const mfgApp = (icon: string, sort: number) => ({ category: 'manufacturing', icon, color: '#2f54eb', sort });
 export const MFG_SECTIONS: SectionMeta[] = [
@@ -74,7 +73,7 @@ export async function lockOrder(db: Prisma.TransactionClient, d: DocRecord) {
 export const bom: DocDef = {
   code: 'bom', nameZh: '物料清单', nameEn: 'Bill of Materials', prefix: 'BM', perm: 'mfg:bom',
   // 餐饮的菜品配方同样用 BOM(日结按配方扣原料)
-  model: 'bom', lineModel: 'bomLine', sections: MFG_SECTIONS, industry: [MFG_INDUSTRY, 'catering', 'hospitality'],
+  model: 'bom', lineModel: 'bomLine', sections: MFG_SECTIONS, module: 'bom',
   amountLabel: { zh: '参考材料成本', en: 'Reference Material Cost' },
   linesTitle: { titleZh: '用料明细(用量 = 生产「基准数量」个产品所需)', titleEn: 'Components (qty per base quantity of product)' },
   fields: [
@@ -121,7 +120,7 @@ export const bom: DocDef = {
 
 export const productionOrder: DocDef = {
   code: 'production_order', nameZh: '生产工单', nameEn: 'Production Order', prefix: 'MO', perm: 'mfg:mo',
-  model: 'productionOrder', lineModel: 'productionOrderLine', sections: MFG_SECTIONS, industry: MFG_INDUSTRY, linesOptional: true, lineEdit: 'none',
+  model: 'productionOrder', lineModel: 'productionOrderLine', sections: MFG_SECTIONS, module: 'mfg', linesOptional: true, lineEdit: 'none',
   amountLabel: { zh: '预计材料成本', en: 'Estimated Material Cost' },
   linesTitle: { titleZh: '用料(保存时按产品当前生效的 BOM 自动展开)', titleEn: 'Materials (expanded from the current BOM on save)' },
   fields: [
@@ -269,7 +268,7 @@ async function checkIssue(db: Prisma.TransactionClient, d: DocRecord) {
 
 export const productionIssue: DocDef = {
   code: 'production_issue', nameZh: '生产领料单', nameEn: 'Production Issue', prefix: 'LL', perm: 'mfg:ll',
-  model: 'productionIssue', lineModel: 'productionIssueLine', sections: MFG_SECTIONS, industry: MFG_INDUSTRY, lineEdit: 'removeOnly',
+  model: 'productionIssue', lineModel: 'productionIssueLine', sections: MFG_SECTIONS, module: 'mfg', lineEdit: 'removeOnly',
   amountLabel: { zh: '出库成本(审批后)', en: 'Issue Cost (on approval)' },
   fields: [
     { key: 'orderId', labelZh: '生产工单', labelEn: 'Production Order', type: 'ref', ref: 'doc:production_order', required: true, readonly: true, section: 'basic', list: true },
@@ -372,7 +371,7 @@ async function checkReturn(db: Prisma.TransactionClient, d: DocRecord) {
 
 export const productionReturn: DocDef = {
   code: 'production_return', nameZh: '生产退料单', nameEn: 'Production Return', prefix: 'TL', perm: 'mfg:tl',
-  model: 'productionReturn', lineModel: 'productionReturnLine', sections: MFG_SECTIONS, industry: MFG_INDUSTRY, lineEdit: 'removeOnly',
+  model: 'productionReturn', lineModel: 'productionReturnLine', sections: MFG_SECTIONS, module: 'mfg', lineEdit: 'removeOnly',
   amountLabel: { zh: '冲减在制品成本', en: 'WIP Cost Reversed' },
   fields: [
     { key: 'issueId', labelZh: '来源领料单', labelEn: 'Source Issue', type: 'ref', ref: 'doc:production_issue', required: true, readonly: true, section: 'basic', list: true },
@@ -466,7 +465,7 @@ async function checkReceipt(db: Prisma.TransactionClient, d: DocRecord) {
 
 export const productionReceipt: DocDef = {
   code: 'production_receipt', nameZh: '完工入库单', nameEn: 'Production Receipt', prefix: 'WG', perm: 'mfg:wg',
-  model: 'productionReceipt', lineModel: 'productionReceiptLine', sections: MFG_SECTIONS, industry: MFG_INDUSTRY, lineEdit: 'none',
+  model: 'productionReceipt', lineModel: 'productionReceiptLine', sections: MFG_SECTIONS, module: 'mfg', lineEdit: 'none',
   amountLabel: { zh: '完工成本(审批后)', en: 'Finished Goods Cost (on approval)' },
   linesTitle: { titleZh: '完工产品', titleEn: 'Finished Product' },
   fields: [

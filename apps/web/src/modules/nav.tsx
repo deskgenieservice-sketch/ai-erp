@@ -5,7 +5,7 @@
 //   - 空间尽量概括,只放 7 个;行业板块(工程、贸易,以后的制造、零售)挂在「业务」下面
 //   - 空间下第一层是板块(可折叠),板块内按业务流程先后排,可用 group 加阶段小标题
 //   - 部门不作为菜单层级,由权限决定每个人能看到什么;一个空间里没有可见页面就整块隐藏
-//   - 行业板块 / 行业专属页面标 industry,按当前公司开通的行业显示(公司未设置行业时全部显示)
+//   - 业务模块板块 / 模块专属页面标 module,按当前公司开通的业务模块显示(key 与后端 core/biz-modules.ts 一致)
 // 新增页面:在对应空间 / 板块里加一行即可,路由仍在 modules/index.tsx 注册
 // ============================================================
 import {
@@ -27,8 +27,8 @@ export interface MenuDef {
   match?: string[];
   /** true:渲染为阶段小标题(不可折叠),children 为该阶段的页面 */
   group?: boolean;
-  /** 所属行业(engineering / trade / manufacturing / retail):当前公司未开通该行业时整项隐藏 */
-  industry?: string | string[];
+  /** 所属业务模块(key 与后端 core/biz-modules.ts 一致):当前公司未开通时整项隐藏;不填 = 常开 */
+  module?: string;
   /** 顶栏搜索的同义词(中英文,不求全,放最常搜的几个) */
   keywords?: string[];
   /** 菜单页内的页签(设置类页面),顶栏搜索可直达:path = 菜单 path + ?tab=<tab>;页面须用 useTabParam 支持 ?tab= */
@@ -70,14 +70,11 @@ const md = (entity: string, labelKey: string): MenuDef =>
 const page = (path: string, labelKey: string, perm?: string, extra?: Partial<MenuDef>): MenuDef =>
   ({ key: path, labelKey, path, perm, ...extra });
 const group = (key: string, labelKey: string, children: MenuDef[]): MenuDef => ({ key, labelKey, group: true, children });
-const board = (key: string, labelKey: string, icon: ReactNode, children: MenuDef[], industry?: string | string[]): MenuDef => ({ key, labelKey, icon, children, industry });
-const only = (industry: string | string[], m: MenuDef): MenuDef => ({ ...m, industry });
+const board = (key: string, labelKey: string, icon: ReactNode, children: MenuDef[], module?: string): MenuDef => ({ key, labelKey, icon, children, module });
+/** 给菜单项 / 阶段分组标模块(板块里只有部分页面属于另一个模块时用) */
+const only = (module: string, m: MenuDef): MenuDef => ({ ...m, module });
 
 const VOUCHER = 'finance:voucher:view';
-/** 销售侧(报价、销售合同、发货、退货、佣金、出口退税):贸易与制造共用,与后端 trade.module.ts SALES_INDUSTRIES 一致 */
-const SALES = ['trade', 'manufacturing'];
-/** 门店运营底座开放的行业,与后端 store.defs.ts STORE_INDUSTRIES 一致 */
-const STORE = ['retail', 'catering', 'hospitality', 'logistics'];
 
 export const NAV: SpaceDef[] = [
   {
@@ -91,7 +88,7 @@ export const NAV: SpaceDef[] = [
       page('/flow/launch', 'menu.launch', undefined, { icon: <SendOutlined />, keywords: ['发起', '申请', '新建审批', 'launch'] }),
       // 待办 / 已办 / 我的申请 / 待阅 / 未完成填报 / 审批代理 都是流程中心里的页签
       page('/flow/todo', 'menu.flow', undefined, { icon: <CheckSquareOutlined />, match: ['/flow/', '/drafts/'], keywords: ['待办', '已办', '审批', '待阅', '审批代理', 'approval', 'todo'] }),
-      page('/payroll/my', 'payroll.menuMy', undefined, { icon: <WalletOutlined />, keywords: ['工资条', '薪资', '工资', 'payslip', 'salary'] }),
+      page('/payroll/my', 'payroll.menuMy', undefined, { icon: <WalletOutlined />, keywords: ['工资条', '薪资', '工资', 'payslip', 'salary'], module: 'payroll' }),
       // 知识库(制度 / 手册):人人可看,只显示当前界面语言的文档
       page('/kb', 'menu.kb', 'kb:view', { keywords: ['制度', '手册', '知识库', 'knowledge'], icon: <ReadOutlined /> }),
       // 申请开通未授权的功能(临时兼任岗位),也可在「全部应用」点上锁的功能直接申请
@@ -104,11 +101,11 @@ export const NAV: SpaceDef[] = [
       // 签约之前:客户、商机、市场活动、投标、报价;签约之后的客户服务
       board('market', 'nav.market', <RiseOutlined />, [
         md('partner', 'menu.mdPartner'),
-        doc('opportunity', 'market:opp'),
-        doc('marketing_activity', 'market:act'),
-        only('engineering', doc('bid', 'eng:bid')),
-        only(SALES, doc('quotation', 'trade:qt')),
-        doc('service_ticket', 'market:svc'),
+        only('market', doc('opportunity', 'market:opp')),
+        only('market', doc('marketing_activity', 'market:act')),
+        only('eng_project', doc('bid', 'eng:bid')),
+        only('sales', doc('quotation', 'trade:qt')),
+        only('market', doc('service_ticket', 'market:svc')),
       ]),
       // 工程项目按业务子类分组,方便查找
       board('eng', 'menu.engineering', <BuildOutlined />, [
@@ -117,27 +114,27 @@ export const NAV: SpaceDef[] = [
           doc('main_contract', 'eng:mc'),
           doc('variation_order', 'eng:vo'),
           doc('owner_measurement', 'eng:om'),
-          doc('final_settlement', 'eng:fs'),
-          doc('retention_release', 'eng:rr'),
-          page('/eng/retention', 'nav.retentionLedger', 'eng:rr:view', { keywords: ['质保金', 'retention'] }),
+          only('eng_closeout', doc('final_settlement', 'eng:fs')),
+          only('eng_closeout', doc('retention_release', 'eng:rr')),
+          page('/eng/retention', 'nav.retentionLedger', 'eng:rr:view', { keywords: ['质保金', 'retention'], module: 'eng_closeout' }),
         ]),
         group('eng-sub', 'nav.engSub', [
           doc('sub_contract', 'eng:sub'),
           doc('sub_variation', 'eng:svo'),
           doc('sub_settlement', 'eng:ss'),
-          doc('sub_final_settlement', 'eng:sfs'),
-          doc('sub_retention_release', 'eng:srr'),
+          only('eng_closeout', doc('sub_final_settlement', 'eng:sfs')),
+          only('eng_closeout', doc('sub_retention_release', 'eng:srr')),
         ]),
         group('eng-plan', 'nav.engPlan', [
           doc('business_plan', 'eng:bp'),
           page('/eng/plan-execution', 'nav.planExecution', 'eng:bp:view'),
-          doc('cost_budget', 'eng:cb'),
+          only('eng_closeout', doc('cost_budget', 'eng:cb')),
         ]),
         group('eng-schedule', 'nav.engSchedule', [
           doc('schedule_plan', 'eng:sp'),
           doc('progress_report', 'eng:pr'),
           page('/eng/gantt', 'menu.gantt', 'eng:sp:view', { keywords: ['甘特', '进度计划', 'gantt'] }),
-          doc('construction_log', 'eng:cl'),
+          only('eng_site', doc('construction_log', 'eng:cl')),
         ]),
         group('eng-material', 'nav.engMaterial', [
           doc('material_plan', 'eng:mp'),
@@ -147,31 +144,31 @@ export const NAV: SpaceDef[] = [
           doc('material_return', 'eng:mr'),
           { ...page('/trade/stock', 'menu.stock', 'trade:stock:view', { keywords: ['库存', '仓库', 'stock'] }), key: 'eng-stock' },
         ]),
-        group('eng-resource', 'nav.engResource', [
+        only('eng_resources', group('eng-resource', 'nav.engResource', [
           md('labor-team', 'nav.mdLaborTeam'),
           doc('labor_timesheet', 'eng:lg'),
           md('equipment', 'nav.mdEquipment'),
           doc('equipment_usage', 'eng:tb'),
           page('/eng/equipment', 'nav.equipmentLedger', 'eng:tb:view'),
-        ]),
-        group('eng-qs', 'nav.engQs', [
+        ])),
+        only('eng_site', group('eng-qs', 'nav.engQs', [
           doc('quality_inspection', 'eng:qi'),
           doc('safety_inspection', 'eng:si'),
-        ]),
+        ])),
         group('eng-analysis', 'nav.engAnalysis', [
           page('/eng/dashboard', 'menu.engDashboard', 'eng:dashboard:view', { keywords: ['看板', 'dashboard'] }),
           page('/eng/relations', 'menu.projectRelations', 'eng:dashboard:view'),
-          page('/eng/cost-budget', 'nav.costBudget', 'eng:cb:view'),
+          page('/eng/cost-budget', 'nav.costBudget', 'eng:cb:view', { module: 'eng_closeout' }),
           md('project', 'menu.mdProject'),
         ]),
-      ], 'engineering'),
+      ], 'eng_project'),
       board('trade', 'nav.trade', <GlobalOutlined />, [
         doc('sales_contract', 'trade:sc'),
         doc('delivery_note', 'trade:dn'),
         doc('sales_return', 'trade:sr'),
-        doc('commission_settlement', 'trade:yj'),
-        doc('export_refund', 'trade:ts'),
-      ], SALES),
+        only('trade_intl', doc('commission_settlement', 'trade:yj')),
+        only('trade_intl', doc('export_refund', 'trade:ts')),
+      ], 'sales'),
       // 制造:BOM → 生产工单 → 领料 → 完工入库;缺料分析生成采购申请
       board('mfg', 'nav.mfg', <ToolOutlined />, [
         doc('bom', 'mfg:bom'),
@@ -179,10 +176,10 @@ export const NAV: SpaceDef[] = [
         doc('production_issue', 'mfg:ll'),
         doc('production_return', 'mfg:tl'),
         doc('production_receipt', 'mfg:wg'),
-        doc('work_report', 'mfg:bg'),
-        doc('cost_allocation', 'mfg:ft'),
+        only('mfg_cost', doc('work_report', 'mfg:bg')),
+        only('mfg_cost', doc('cost_allocation', 'mfg:ft')),
         page('/mfg/mrp', 'nav.mrp', 'mfg:mo:view', { keywords: ['MRP', '缺料', '物料需求'] }),
-      ], 'manufacturing'),
+      ], 'mfg'),
       // 零售(零售 / 餐饮):价格与促销、门店要货、商品毛利
       board('retail', 'nav.retail', <TagsOutlined />, [
         doc('price_change', 'retail:tj'),
@@ -191,7 +188,7 @@ export const NAV: SpaceDef[] = [
         { ...doc('stock_transfer', 'trade:tr'), key: 'retail-transfer' },
         page('/retail/margin', 'nav.itemMargin', 'retail:report:view'),
         md('store-stock-level', 'nav.mdStockLevel'),
-      ], ['retail', 'catering']),
+      ], 'retail'),
       // 餐饮(餐饮 / 酒店):菜品配方(BOM)、中央厨房加工、厨房领用、团餐结算、成本分析;配送用零售板块的门店要货与调拨
       board('catering', 'nav.catering', <CoffeeOutlined />, [
         { ...doc('bom', 'mfg:bom', 'nav.recipe'), key: 'catering-bom' },
@@ -200,21 +197,21 @@ export const NAV: SpaceDef[] = [
         doc('group_meal', 'catering:tc'),
         page('/catering/cost', 'nav.foodCost', 'catering:report:view'),
         md('meal-rate', 'nav.mdMealRate'),
-      ], ['catering', 'hospitality']),
+      ], 'catering'),
       // 酒店:夜审日报(收入与收款走门店运营的销售日结单)、经营指标、客房房型
       board('hotel', 'nav.hotel', <BankOutlined />, [
         doc('night_audit', 'hotel:ys'),
         { ...doc('daily_settlement', 'store:rj'), key: 'hotel-settlement' },
         page('/hotel/kpi', 'nav.hotelKpi', 'hotel:report:view'),
         md('room-type', 'nav.mdRoomType'),
-      ], 'hospitality'),
+      ], 'hotel'),
       // 员工公寓:各行业通用(工程营地、工厂宿舍、酒店员工宿舍)
       board('dorm', 'nav.dorm', <HomeOutlined />, [
         doc('dorm_checkin', 'dorm:rz'),
         doc('dorm_checkout', 'dorm:ts'),
         page('/dorm/board', 'nav.dormBoard', 'dorm:report:view'),
         md('dorm-room', 'nav.mdDormRoom'),
-      ]),
+      ], 'dorm'),
       // 运输:运单 → 派车 → 回单签收;出车费用、维修保养;车队看板与单车单趟利润;车辆 / 证照 / 运价
       board('logistics', 'nav.logistics', <CarOutlined />, [
         doc('waybill', 'logistics:yd'),
@@ -236,7 +233,7 @@ export const NAV: SpaceDef[] = [
         md('store', 'nav.mdStore'),
         md('member', 'nav.mdMember'),
         md('payment-channel', 'nav.mdChannel'),
-      ], STORE),
+      ], 'store'),
       // 各行业共用:采购与库存
       board('supply', 'nav.supply', <ShoppingCartOutlined />, [
         doc('purchase_requisition', 'trade:pq'),
@@ -251,7 +248,7 @@ export const NAV: SpaceDef[] = [
         page('/trade/stock', 'menu.stock', 'trade:stock:view'),
         md('item', 'menu.mdItem'),
         md('warehouse', 'menu.mdWarehouse'),
-      ]),
+      ], 'scm'),
       // ponytail: 零售 / 餐饮 / 酒店 / 运输的行业板块在门店运营底座之上逐个加
     ],
   },
@@ -338,7 +335,7 @@ export const NAV: SpaceDef[] = [
         doc('payroll', 'hr:payroll'),
         page('/payroll/profiles', 'payroll.menuProfiles', 'payroll:manage', { keywords: ['薪资档案', '工资'] }),
         page('/payroll/settings', 'payroll.menuSettings', 'payroll:manage', { keywords: ['薪资设置', '个税', '社保'] }),
-      ]),
+      ], 'payroll'),
       board('admin-office', 'nav.office', <InboxOutlined />, [
         doc('seal_request', 'oa:seal'),
         page('/office/seals', 'org2.menuSeals'),
@@ -418,18 +415,20 @@ export const EXTRA_MENUS: { crumbKeys: string[]; menu: MenuDef }[] = [
   },
 ];
 
-/** 行业是否开通:公司未设置行业(空)视为全部开通 */
-/** 菜单 / 板块可属于多个行业(如国际贸易板块:贸易与制造都要卖货),开通其中任一即显示 */
-export const industryOn = (industry: string | string[] | undefined, industries: string[] | undefined) =>
-  !industry || !industries?.length || (Array.isArray(industry) ? industry : [industry]).some((x) => industries.includes(x));
+/**
+ * 模块是否开通(与后端 core/biz-modules.ts moduleOn 同口径)。
+ * modules = 当前公司开通的模块;undefined / null = 不限制(管理员「全部公司」);空数组 = 只有常开部分
+ */
+export const moduleOn = (module: string | undefined, modules: readonly string[] | null | undefined) =>
+  !module || modules == null || modules.includes(module);
 
-/** 按权限与当前公司开通的行业过滤菜单树:没有可见子项的板块 / 阶段整块去掉 */
-export function visibleMenus(list: MenuDef[], can: (perm: string) => boolean, industries?: string[]): MenuDef[] {
+/** 按权限与当前公司开通的模块过滤菜单树:没有可见子项的板块 / 阶段整块去掉 */
+export function visibleMenus(list: MenuDef[], can: (perm: string) => boolean, modules?: readonly string[] | null): MenuDef[] {
   return list.flatMap((m) => {
     if (m.perm && !can(m.perm)) return [];
-    if (!industryOn(m.industry, industries)) return [];
+    if (!moduleOn(m.module, modules)) return [];
     if (!m.children) return [m];
-    const children = visibleMenus(m.children, can, industries);
+    const children = visibleMenus(m.children, can, modules);
     return children.length ? [{ ...m, children }] : [];
   });
 }
@@ -449,8 +448,8 @@ export interface NavSection {
   titleKeys: string[];
   /** 与左侧导航一致的排序值 */
   order: number;
-  /** 该入口所属行业(行业板块或行业专属页面) */
-  industry?: string | string[];
+  /** 该入口所属业务模块(模块板块或模块专属页面) */
+  module?: string;
 }
 
 /**
@@ -465,14 +464,14 @@ export function navSection(path: string): NavSection | undefined {
       const isBoard = !!top.children && !top.group;
       for (const m of leafItems([top])) {
         if (!m.path || !under(p, m.path) || m.path.length <= (best?.len ?? -1)) continue;
-        const industry = m.industry ?? top.industry ?? industryInside(top, m);
+        const module = m.module ?? moduleInside(top, m) ?? top.module;
         best = isBoard
-          ? { key: `${s.key}.${top.key}`, titleKeys: [s.labelKey, top.labelKey], order: i * 100 + j, len: m.path.length, industry }
-          : { key: s.key, titleKeys: [s.titleKey], order: i * 100, len: m.path.length, industry };
+          ? { key: `${s.key}.${top.key}`, titleKeys: [s.labelKey, top.labelKey], order: i * 100 + j, len: m.path.length, module }
+          : { key: s.key, titleKeys: [s.titleKey], order: i * 100, len: m.path.length, module };
       }
     });
   });
-  if (best) return { key: best.key, titleKeys: best.titleKeys, order: best.order, industry: best.industry };
+  if (best) return { key: best.key, titleKeys: best.titleKeys, order: best.order, module: best.module };
   // 菜单项的附加归属(如 /flow/done 归「流程中心」)
   for (const [i, s] of NAV.entries()) {
     for (const [j, top] of (s.menus ?? []).entries()) {
@@ -486,10 +485,10 @@ export function navSection(path: string): NavSection | undefined {
   return i >= 0 ? { key: NAV[i].key, titleKeys: [NAV[i].titleKey], order: i * 100 } : undefined;
 }
 
-/** 菜单项在某棵子树里时,取路径上最近的 industry(阶段分组等中间层) */
-function industryInside(root: MenuDef, leaf: MenuDef): string | string[] | undefined {
-  const walk = (m: MenuDef, inherited?: string | string[]): string | string[] | undefined | null => {
-    const ind = m.industry ?? inherited;
+/** 菜单项在某棵子树里时,取路径上最近的 module(阶段分组等中间层) */
+function moduleInside(root: MenuDef, leaf: MenuDef): string | undefined {
+  const walk = (m: MenuDef, inherited?: string): string | undefined | null => {
+    const ind = m.module ?? inherited;
     if (m === leaf) return ind ?? null;
     for (const c of m.children ?? []) {
       const r = walk(c, ind);
@@ -500,18 +499,18 @@ function industryInside(root: MenuDef, leaf: MenuDef): string | string[] | undef
   return walk(root) ?? undefined;
 }
 
-/** 按导航分组,组的顺序与左侧导航一致;归不了类的放最后「其他」;当前公司未开通的行业入口不列出 */
+/** 按导航分组,组的顺序与左侧导航一致;归不了类的放最后「其他」;当前公司未开通的模块入口不列出 */
 export function groupByNav<T>(
-  items: T[], pathOf: (x: T) => string | undefined, industries?: string[],
-  /** keepOffIndustry:未开通行业的板块也保留(流程中心等「本人已有的数据」不能因当前公司的行业设置被藏掉,如兼职别的公司) */
-  opts?: { keepOffIndustry?: boolean },
+  items: T[], pathOf: (x: T) => string | undefined, modules?: readonly string[] | null,
+  /** keepOffModule:未开通模块的板块也保留(流程中心等「本人已有的数据」不能因当前公司的模块设置被藏掉,如模块已停用的历史单据) */
+  opts?: { keepOffModule?: boolean },
 ): { section: NavSection; items: T[] }[] {
   const other: NavSection = { key: 'other', titleKeys: ['nav.other'], order: 1e6 };
   const map = new Map<string, { section: NavSection; items: T[] }>();
   for (const x of items) {
     const path = pathOf(x);
     const section = (path && navSection(path)) || other;
-    if (!opts?.keepOffIndustry && !industryOn(section.industry, industries)) continue;
+    if (!opts?.keepOffModule && !moduleOn(section.module, modules)) continue;
     if (!map.has(section.key)) map.set(section.key, { section, items: [] });
     map.get(section.key)!.items.push(x);
   }

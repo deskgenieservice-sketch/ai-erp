@@ -11,10 +11,10 @@ export interface Me extends Named {
   locale: string;
   dept: ({ id: string } & Named) | null;
   deptIds: string[]; // 当前部门在前 + 主部门 + 兼职部门 + 在任岗位所在部门
-  /** 当前公司(多公司时随 X-Company 切换);industries 为开通的行业,空 = 全部 */
-  company: ({ id: string; industries: string[] } & Named) | null;
+  /** 当前公司(多公司时随 X-Company 切换);industries 为选择的行业(只作展示),modules 为开通的业务模块 */
+  company: ({ id: string; industries: string[]; modules: string[] } & Named) | null;
   /** 可进入的公司:管理员为全部公司,个人只有本人所属的一家 */
-  companies: ({ id: string; industries: string[] } & Named)[];
+  companies: ({ id: string; industries: string[]; modules: string[] } & Named)[];
   /** 管理员可切换公司(含「全部公司」,此时 company 为 null,显示全部行业) */
   canSwitchCompany: boolean;
   roles: string[];

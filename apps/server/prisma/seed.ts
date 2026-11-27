@@ -15,6 +15,7 @@ import bcrypt from 'bcryptjs';
 import { randomBytes } from 'node:crypto';
 
 import { seedOrg } from './seed-org';
+import { MODULE_KEYS, modulesForIndustries } from '../src/core/biz-modules';
 
 const prisma = new PrismaClient();
 /** 正式上线模式:不建任何演示数据 */
@@ -162,28 +163,28 @@ async function main() {
   // —— 组织:集团 + 工程公司 + 贸易公司(各自独立记账);财务部、综合办公室为集团共享服务 ——
   const group = await prisma.org.upsert({
     where: { code: 'GROUP' }, update: {},
-    create: { code: 'GROUP', type: 'company', industries: [], nameZh: '示例集团', nameEn: 'Demo Group', sort: 0 },
+    create: { code: 'GROUP', type: 'company', industries: [], modules: MODULE_KEYS, nameZh: '示例集团', nameEn: 'Demo Group', sort: 0 },
   });
   const company = await prisma.org.upsert({
     where: { code: 'HQ' }, update: {},
-    create: { code: 'HQ', type: 'company', industries: ['engineering'], nameZh: '示例国际工程有限公司', nameEn: 'Demo International Engineering Co., Ltd.', parentId: group.id, sort: 1 },
+    create: { code: 'HQ', type: 'company', industries: ['engineering'], modules: modulesForIndustries(['engineering']), nameZh: '示例国际工程有限公司', nameEn: 'Demo International Engineering Co., Ltd.', parentId: group.id, sort: 1 },
   });
   const tradeCo = await prisma.org.upsert({
     where: { code: 'TRDCO' }, update: {},
-    create: { code: 'TRDCO', type: 'company', industries: ['trade'], nameZh: '示例国际贸易有限公司', nameEn: 'Demo International Trading Co., Ltd.', parentId: group.id, sort: 2 },
+    create: { code: 'TRDCO', type: 'company', industries: ['trade'], modules: modulesForIndustries(['trade']), nameZh: '示例国际贸易有限公司', nameEn: 'Demo International Trading Co., Ltd.', parentId: group.id, sort: 2 },
   });
   // 制造公司:独立法人(不挂集团),多公司隔离的演示数据(company-test 复用同一编码)
   const mfgCo = await prisma.org.upsert({
     where: { code: 'CTMFG' }, update: {},
-    create: { code: 'CTMFG', type: 'company', industries: ['manufacturing'], nameZh: '示例制造有限公司', nameEn: 'Demo Manufacturing Co., Ltd.', sort: 50 },
+    create: { code: 'CTMFG', type: 'company', industries: ['manufacturing'], modules: modulesForIndustries(['manufacturing']), nameZh: '示例制造有限公司', nameEn: 'Demo Manufacturing Co., Ltd.', sort: 50 },
   });
   const svcCo = await prisma.org.upsert({
     where: { code: 'CTSVC' }, update: {},
-    create: { code: 'CTSVC', type: 'company', industries: ['retail', 'catering'], nameZh: '示例商业有限公司', nameEn: 'Demo Retail & Catering Co., Ltd.', sort: 60 },
+    create: { code: 'CTSVC', type: 'company', industries: ['retail', 'catering'], modules: modulesForIndustries(['retail', 'catering']), nameZh: '示例商业有限公司', nameEn: 'Demo Retail & Catering Co., Ltd.', sort: 60 },
   });
   const logCo = await prisma.org.upsert({
     where: { code: 'CTLOG' }, update: {},
-    create: { code: 'CTLOG', type: 'company', industries: ['logistics'], nameZh: '示例物流运输有限公司', nameEn: 'Demo Haulage & Logistics Co., Ltd.', sort: 70 },
+    create: { code: 'CTLOG', type: 'company', industries: ['logistics'], modules: modulesForIndustries(['logistics']), nameZh: '示例物流运输有限公司', nameEn: 'Demo Haulage & Logistics Co., Ltd.', sort: 70 },
   });
   const deptDefs = [
     { code: 'ENG', nameZh: '海外工程部', nameEn: 'Overseas Engineering Dept.', sort: 1, parent: 'HQ' },
@@ -380,7 +381,7 @@ async function seedRest(org: Record<string, string>, uid: Record<string, string>
   }
   // —— 酒店:商业公司加开酒店行业;演示酒店、房费服务项目、房型 ——
   const svcOrg = await prisma.org.findUnique({ where: { code: 'CTSVC' } });
-  if (svcOrg && !svcOrg.industries.includes('hospitality')) await prisma.org.update({ where: { id: svcOrg.id }, data: { industries: [...svcOrg.industries, 'hospitality'] } });
+  if (svcOrg && !svcOrg.industries.includes('hospitality')) await prisma.org.update({ where: { id: svcOrg.id }, data: { industries: [...svcOrg.industries, 'hospitality'], modules: modulesForIndustries([...svcOrg.industries, 'hospitality']) } });
   const hotelPj = await prisma.project.findFirst({ where: { nameZh: '阿布贾商务酒店经营', kind: 'store' } });
   if (hotelPj && org['CTSVC-STORE']) {
     const hotel = await prisma.store.upsert({
@@ -629,7 +630,7 @@ async function mainProd() {
   }
   const co = await prisma.org.upsert({
     where: { code: 'CO' }, update: {},
-    create: { code: 'CO', type: 'company', industries: [], nameZh: process.env.INIT_COMPANY_NAME || '本公司', nameEn: process.env.INIT_COMPANY_NAME_EN || 'Our Company', sort: 0 },
+    create: { code: 'CO', type: 'company', industries: [], modules: MODULE_KEYS, nameZh: process.env.INIT_COMPANY_NAME || '本公司', nameEn: process.env.INIT_COMPANY_NAME_EN || 'Our Company', sort: 0 },
   });
   for (const r of ROLES) {
     const data = { ...r, dataScopes: (r as { dataScopes?: object }).dataScopes ?? {}, fieldPerms: (r as { fieldPerms?: object }).fieldPerms ?? {}, isSystem: true };

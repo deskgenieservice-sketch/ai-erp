@@ -278,8 +278,7 @@
 | 当前公司 | 个人只属于主部门所属的一家公司,不能切换;管理员(`*`)默认「全部公司」(companyId = null,不按公司限定,显示全部行业),请求头 `X-Company` 可只看某家;写入 `AuthUser.companyId/companyIds` 与请求上下文 `core/request-context.ts`(AsyncLocalStorage) |
 | 数据隔离 | `DataScopeService`:`resolve` 带 `companyDeptIds`,`where` 对列表加「部门属于当前公司」,`canSee` 按部门范围的可见性限定当前公司,本人经手 / 参与项目不受限;`assertDeptAllowed` 不允许挂到其他公司的部门 |
 | 帐套 | `AccountBook.companyId`;新建公司自动建默认帐套;凭证按单据所属公司(注册表 `companyOf`)记入该公司默认帐套;帐套列表、凭证列表、科目余额表、总账、报表、出纳日记账、往来账龄、数据中心按 `companyBookWhere()` / 当前公司过滤 |
-| 行业 | `Org.industries`(公司):engineering / trade / manufacturing / retail;前端 `nav.tsx` 的板块 / 页面标 `industry`,按当前公司行业显示;空 = 全部 |
-| 行业包(后端) | `DocDef.industry` 标单据所属行业(工程模块全部 = engineering;销售侧(报价、销售合同、发货单、销售退货、佣金结算、出口退税)= ['trade', 'manufacturing'](可属于多个行业,开通任一即可用);供应链、财务、OA 通用不标);引擎 `assertIndustry` 在新建默认值 / 新建 / 提交 / 下推时校验当前公司已开通,管理员「全部公司」不限制,查看与审批不受影响。**新增行业的做法**:新模块的单据标 `industry`,`nav.tsx` 加对应板块并标 `industry`,`iam.module.ts` 的行业枚举加值,种子里加该行业的角色、审批流;回归 `scripts/industry-pack-test.py` |
+| 行业 / 业务模块 | **已改为业务模块开关,见 §18**:`Org.modules` 决定功能,`Org.industries` 只用于推荐与展示;单据 `DocDef.module` + 引擎 `assertModule`(新建默认值 / 新建 / 提交 / 下推时校验,管理员「全部公司」不限制,查看与审批不受影响);前端 `nav.tsx` 菜单标 `module`;回归 `scripts/module-test.py` |
 | 制造业行业包 | `server/src/modules/manufacturing/`:物料清单 BOM(审批后生效,同产品取最近审批版)→ 生产工单 MO(必挂项目,保存时按 BOM 展开用料,用料只读)→ 下推生产领料 LL(借 5001.01;超需用量须填超领原因)→ 下推生产退料 TL(按原出库单价冲减在制品)/ 完工入库 WG(材料 = 剩余在制品 × 本次 ÷ 剩余数量,最后一批取剩余全部;人工 5001.02、制造费用 5101→5001.03 在入库单上填本次结转额);缺料分析 `GET /mfg/mrp`(未领需求 − 现存量 − 在途采购 − 已申请未下单 − 在制,按计划开工先后净额分配,只算项目在用的工单;有 BOM 的用料为自制件,`GET /mfg/mrp/order` 生成下级工单草稿,多级 BOM 逐级展开)+ `GET /mfg/mrp/requisition` 返回采购申请草稿(与下推同样走前端新建页)。工资表挂制造项目记 5001.02,制造项目资产折旧记 5101。委外:工单 mode=subcontract + 加工商 / 加工单价,领料记 1408 委托加工物资,完工入库贷 1408 + 应付加工费。成本:报工单 BG 记工时 → 成本分摊单 FT(`mfg-cost.defs.ts`,月 + 车间)按工时把车间 5101 余额(凭证转 5001.03)和项目当月 5001.02 人工(只记工单)分到工单,完工入库三项都按剩余比例结转。回归 `scripts/mfg-test.py` |
 | 门店运营底座 | `server/src/modules/store/`:零售 / 餐饮 / 酒店 / 运输共用(DocDef.industry = STORE_INDUSTRIES)。主数据 门店(部门 + 仓库 + 经营项目 + 扣库存方式 item / recipe / none)、收款渠道(cash / card / transfer / mobile 记清算科目并扣手续费,credit 记应收,prepaid 冲合同负债 2205)、会员(余额 + MemberTxn 流水,manageByPermOnly 交给店员维护)。销售日结单 RJ(明细带税 + payments JSON,前端 SettlementPayments 编辑;审批扣库存回写成本、扣会员余额)、会员储值单 CZ;门店日报 `GET /store/daily`。物料 isService 不扣库存;BOM 对餐饮开放作配方。收银台 / 前台以后对接只需生成日结单。回归 `scripts/store-test.py` |
 | 零售行业包 | `server/src/modules/retail/`(零售 + 餐饮):价格表 ItemPrice 由调价单 TJ(标价 / 会员价,生效日)与促销单 CX(促销价或折扣率,起止日)审批写入;取价 `priceOf` = 促销优先 → 门店专属优先 → 生效日最近;销售日结单保存时每行记标价(listPrice / promo),单价 0 按价格表补,前端选商品预填(`GET /retail/prices`);门店商品上下限 → 门店要货单 YH(留空按「低于下限补到上限」、扣在途)→ 下推调拨单(requisitionId / sourceLine,审批回写已配送);商品毛利 `GET /retail/item-margin`。门店日报 / 商品毛利默认只看在用门店(all=1 含停用)。回归 `scripts/retail-test.py` |
@@ -393,3 +392,75 @@ ponytail:单据编号全集团连续、基础资料与财务设置全集团共�
 - **前端**:`EInvoicePanel`(`BizFormPage` 在 `sales_invoice` 上挂载:状态、IRN、antd `QRCode`,问题清单、预览报文 / 提交 / 手工回填)、`EInvoiceListPage`(`/finance/einvoice`,财务「税务」板块)、`EInvoiceSettings`(财务设置新 tab)、税务档案卡加 TIN / RC / VAT 号 / 地址;文案在 `ngpack.ts`。
 - 测试:`scripts/ng-einv-test.py`(本机起 mock 接入商,需 `.tmp/restart-test-server.sh` 带 `EINVOICE_TEST_SECRET`)。
 - ponytail:①销项发票登记单只有表头,报文只出一行汇总明细;要逐行时从来源单据行带出 ②跳号检测只查前一号是否存在,不同号段并行 / 年度重置编号要按规则细化 ③B2C 的 24 小时按开票日次日起算(开票日无时刻)④提交不因 issues 而阻止,是否接受由接入商 / NRS 校验决定 ⑤webhook 无自动重试 / 轮询回执,pending 靠手工回填或再次提交。
+
+## 18. 业务模块、开通向导、权限简化(2026-11;一期已完成,二期待做)
+
+用户定:①新建公司时选行业 → 自动推荐模块 → 可自行加减,以后随时调整 ②单人模式**已取消**(见 18.3)③模块停用后历史单据保留、只读可查 ④权限按部门职能 + 岗位职责预推荐。
+
+### 18.1 现状与问题
+
+- 行业是唯一开关:`Org.industries`(7 个值)→ 后端 `DocDef.industry` + `assertIndustry`、前端 `nav.tsx` 的 `board()/only()` + `visibleMenus/groupByNav`、搜索 `search.module.ts`。开了「餐饮」就是整包,不能只要其中一部分。
+- 行业值没有单一来源:`iam.module.ts:55` zod 枚举、`OrgPage.tsx:21`、`nav.tsx` 的 SALES/STORE、各 `*.defs.ts` 的 `*_INDUSTRIES` 各写一份。
+- 供应链、市场、工资、员工公寓等「通用」功能没有标记,无法关掉(只做咨询的一人公司也会看到库存)。
+
+### 18.2 模块层(一期)
+
+**单一来源** `apps/server/src/core/biz-modules.ts`:`BizModuleDef { key, nameZh, nameEn, requires: string[], industries: string[] /* 推荐来源 */ }` + `INDUSTRY_PRESETS`。前端通过 `GET /iam/biz-modules` 取名称 / 依赖 / 推荐,nav 只写模块 key。
+
+| 类别 | 模块 key | 内容 | 依赖 |
+|---|---|---|---|
+| 常开(不可关) | — | 总账与资金、组织人事、流程与 OA、消息、合同台账、知识库与 AI、国家包 | — |
+| 通用 | `scm` | 采购、库存、调拨、盘点 | — |
+| | `market` | 商机、营销活动、客服工单 | — |
+| | `payroll` | 工资 | — |
+| | `dorm` | 员工公寓 | — |
+| 工程 | `eng_project` | 立项、主合同 / 分包、计量结算、变更签证、经营计划、进度、物资计划与领料 | scm |
+| | `eng_site` | 施工日志、质量、安全检查 | eng_project |
+| | `eng_closeout` | 竣工结算、质保金、成本预算 | eng_project |
+| | `eng_resources` | 劳务班组、机械设备 | eng_project |
+| 销售 | `sales` | 报价、销售合同、发货、销售退货 | scm |
+| | `trade_intl` | 物流跟踪、佣金、出口退税 | sales |
+| 制造 | `bom` | 物料清单 / 配方 | scm |
+| | `mfg` | 生产工单、领退料、完工入库、MRP、委外 | bom |
+| | `mfg_cost` | 报工、成本分摊 | mfg |
+| 门店 | `store` | 门店、收款渠道、会员、日结、储值 | scm |
+| | `retail` | 价格表、调价促销、门店要货 | store |
+| | `catering` | 中央厨房、厨房领用、团餐 | store, bom |
+| | `hotel` | 房型、夜审 | store |
+| 运输 | `logistics` | 车辆证照、运价、运单派车回单、出车费用、维修保养 | — |
+
+行业推荐(`INDUSTRY_PRESETS`):工程 = eng_* 四项 + market + payroll + dorm;贸易 = sales + trade_intl + market + payroll;制造 = sales + mfg + mfg_cost + payroll;零售 = retail + payroll;餐饮 = catering + payroll;酒店 = hotel + catering + payroll + dorm;运输 = logistics + payroll;新增「通用 / 服务」= 只有常开部分。依赖自动补齐(scm、bom、store 等不用列)。
+
+- **数据**:`Org.modules String[]`(公司);`Org.industries` 保留,只作「选过的行业」用于推荐和展示。迁移:存量公司 `modules` = 其行业推荐的并集 + scm + market + payroll + dorm(保持现有可见范围不变);行业为空的公司(集团 GROUP、初始公司 CO)= 全部模块。管理员「全部公司」照旧不限。
+- **后端**:`DocDef.industry` → `DocDef.module`;`assertIndustry` → `assertModule`(同样只拦新建 / 提交 / 下推,查看与审批不受影响 = 停用后历史只读);搜索目录项 `industry` → `module`;登录返回 `company.modules`。保存公司时校验 key 合法并自动补依赖;`iam.module.ts` 的行业枚举改为取 `biz-modules.ts`。
+- **停用**:随时可停;入口隐藏、新建被拦,已有单据可查、在途审批照常走完、凭证不动。停用被别的已启用模块依赖的模块时,连同下游一起停,并在界面列出。
+- **不做 per-company 初始化**:角色、审批流、科目本来就是全局种子,启用模块不需要再生成数据。
+- **前端**:`nav.tsx` 的 `board()/only()` 参数改成模块 key,`industryOn` → `moduleOn`;`visibleMenus / groupByNav / navIndex` 四处调用自动生效。
+- **新建公司向导**(替换 OrgPage 的新建公司表单;`CompanyWizard.tsx` + `ModulePicker.tsx`;「新增下级」只建部门,下属公司走向导选上级):①基本信息(名称、编码、国家、本位币)②选行业(可多选,含「通用 / 服务」)③确认模块(按推荐勾好,可加减,依赖自动带上并注明原因,右侧预览菜单)④完成(引导去「岗位与人员」)。公司详情加「模块」页签,与第 ③ 步是同一个组件。
+- 回归:`industry-pack-test.py` 改名为 `module-test.py`(覆盖:目录接口、迁移后存量公司可见范围不变、单据拦截、新建按行业推荐、补依赖、停用后可查不可建、未知 key 400、审计增减明细、部门不存模块、`/auth/me` 带模块;测试公司 MODTEST 复用不删);`search-nav-test.py` 改为按模块设置。
+- **一期实现要点**(迁移 `20261127300000_biz_modules`):目录在 `core/biz-modules.ts`(18 个模块、8 个行业推荐,含新增「通用 / 服务」),接口 `GET /iam/orgs/biz-modules`;存量公司按**旧行业口径**换算(供应链 / 市场 / 工资 / 员工公寓全开;运输公司保留门店;餐饮公司保留零售;制造公司保留外贸),所以与新建公司的推荐不完全相同;收款单 / 付款单属财务常开,不标模块;登录 `/auth/me` 的 company 带 `modules`;`PUT /iam/orgs/:id` 不传 modules = 保持不变,审计记 `modulesAdded / modulesRemoved`。
+- ponytail:①模块只管单据与菜单 / 搜索,行业报表接口(如 `/mfg/mrp`、`/logistics/fleet`)仍只按权限控制,公司未开通时靠菜单隐藏 ②取消了「首次启动弹向导」:初始公司 CO 种子默认全部模块,管理员到组织架构 → 公司 → 业务模块里调整。
+
+### 18.3 单人模式(已取消)
+
+11-27 用户定:与审批 / 内控体系冲突(出纳经办节点、制单人不能自审、结账前凭证须审核等),**不做**,别再提。系统只有多人协作一种模式。
+
+### 18.4 权限简化(二期)
+
+现状:权限 = 角色权限码并集(`common/auth.ts:103-120`),来源有岗位默认角色(`Position.roleCodes` → `syncPositionRoles` 写入 `UserRole(source=position)`)、直接分配(manual)、兼岗、临时授权(`UserPosition.endDate`);角色编辑页是按模块分组的权限码树 + 数据范围 + 字段权限。功能全,但管理员要懂权限码。
+
+- **三档**:①选岗位就完事(入职只选部门和岗位)②在岗位基础上加减 ③高级(权限码、字段权限、自定义角色,默认折叠,只给安全管理员)。
+- **按部门 + 岗位预推荐权限**(用户 11-27 定方向;规则为主、AI 只做名称归类):
+  - 部门加 `Org.function`(职能,固定枚举:管理层 / 财务 / 人事行政 / 采购 / 仓储物流 / 销售 / 市场 / 工程项目 / 生产 / 门店 / 车队 / IT / 其他);岗位加 `Position.duty`(职责,固定枚举,如 会计 / 出纳 / 库管 / 采购员 / 店长 / 店员 / 项目经理 / 调度 / 司机 / 计划员 / 人事专员 …)和 `Position.level`(负责人 / 主管 / 专员)。
+  - **归类三步**:①名称关键词表(中英文同义词,代码维护)②匹配不到才调 AI,单次调用,只能从枚举里选,输出由代码校验,不合法丢弃 ③界面显示「建议值 + 来源(关键词 / AI)」,人确认后保存。AI 未配置就只走 ① 和手选。
+  - **推荐规则表**(代码,`iam/perm-recommend.ts`):(部门职能, 岗位职责, 层级) → 角色 + 数据范围,只取已启用模块的角色;每条推荐带理由(「部门职能 = 财务、岗位 = 出纳 → 出纳角色」)。人人都有 employee;负责人加 dept_manager(本部门及下级)。
+  - **不自动生效**:岗位编辑里显示「推荐角色」一键采用;「岗位权限推荐」批量页列出 当前角色 vs 推荐角色 的差异,勾选后应用,写审计;应用前先跑职责冲突检查。组织人员批量导入可带「部门职能 / 岗位职责」列,不带就自动归类后进批量页确认。
+  - 以后数据多了再加「同部门同岗位的人通常有什么权限」的同侪推荐与「权限偏离推荐」报表(并入季度复核)。
+- **角色编辑改业务语言**:权限树按「业务模块 → 单据 / 页面」分组,只显示中文名称(权限码放提示里),只列已启用模块。
+- **权限明细**:`GET /iam/users/:id/effective`:每个权限点、数据范围、字段权限来自哪个角色,角色又来自哪个岗位 / 兼岗(到期日)/ 直接分配;用户管理加「权限明细」抽屉 + 「按他的权限预览菜单」(前端用他的权限集算菜单,不做身份模拟登录)。
+- **职责冲突检查**(分配角色 / 改岗位角色 / 采纳推荐时检查):警告类(出纳 + 凭证审核、采购下单 + 入库验收、制单 + 付款);禁止类(三员互斥、安全管理员不能给自己分配角色——现 `assignRoles` 未禁止,顺带修)。规则表写在代码里,不做配置页。
+- 以后再做:季度权限复核(部门负责人确认名下人员权限)。
+
+### 18.5 实施顺序
+
+一期 模块层 + 开通向导 → 二期 权限简化(含按部门 / 岗位预推荐)。ponytail:模块粒度按现有代码文件划分,真实业务落地后再拆或合;前端模块 key 与后端目录各写一份,靠 `module-test.py` 对照。

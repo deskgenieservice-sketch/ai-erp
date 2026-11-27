@@ -26,7 +26,6 @@ const day = (v: unknown) => (v instanceof Date ? v : new Date(`${String(v).slice
 const iso = (v: unknown) => day(v).toISOString().slice(0, 10);
 
 /** 餐饮包开放的行业(酒店的餐饮部同样用) */
-export const CATERING_INDUSTRIES = ['catering', 'hospitality'];
 const GROUP = { code: 'catering', nameZh: '餐饮业务', nameEn: 'Catering', color: '#eb2f96' };
 const app = (icon: string, sort: number) => ({ category: 'catering', icon, color: '#eb2f96', sort });
 const SECTIONS: SectionMeta[] = [
@@ -116,7 +115,7 @@ async function runProduction(db: Prisma.TransactionClient, d: DocRecord, write: 
 
 export const kitchenProduction: DocDef = {
   code: 'kitchen_production', nameZh: '中央厨房加工单', nameEn: 'Kitchen Production', prefix: 'JG', perm: 'catering:jg',
-  model: 'kitchenProduction', lineModel: 'kitchenProductionLine', sections: SECTIONS, industry: CATERING_INDUSTRIES, plainLines: true,
+  model: 'kitchenProduction', lineModel: 'kitchenProductionLine', sections: SECTIONS, module: 'catering', plainLines: true,
   linesTitle: { titleZh: '加工产出(按配方扣原料;后面的行可以用前面行加工出的半成品)', titleEn: 'Output (ingredients deducted by recipe, in line order)' },
   fields: [
     { key: 'warehouseId', labelZh: '厨房仓库', labelEn: 'Kitchen Warehouse', type: 'ref', ref: 'warehouse', required: true, section: 'basic', span: 12, list: true },
@@ -186,7 +185,7 @@ async function runIssue(db: Prisma.TransactionClient, d: DocRecord, write: boole
 
 export const kitchenIssue: DocDef = {
   code: 'kitchen_issue', nameZh: '厨房领用单', nameEn: 'Kitchen Issue', prefix: 'LY', perm: 'catering:ly',
-  model: 'kitchenIssue', lineModel: 'kitchenIssueLine', sections: SECTIONS, industry: CATERING_INDUSTRIES, plainLines: true,
+  model: 'kitchenIssue', lineModel: 'kitchenIssueLine', sections: SECTIONS, module: 'catering', plainLines: true,
   linesTitle: { titleZh: '领用食材', titleEn: 'Ingredients Issued' },
   fields: [
     { key: 'storeId', labelZh: '门店 / 食堂', labelEn: 'Store / Canteen', type: 'ref', ref: 'store', required: true, section: 'basic', span: 12, list: true },
@@ -236,7 +235,7 @@ export async function mealRateOf(db: Prisma.TransactionClient, q: { customerId: 
 
 export const groupMeal: DocDef = {
   code: 'group_meal', nameZh: '团餐结算单', nameEn: 'Group Meal Billing', prefix: 'TC', perm: 'catering:tc',
-  model: 'groupMeal', lineModel: 'groupMealLine', sections: SECTIONS, industry: CATERING_INDUSTRIES,
+  model: 'groupMeal', lineModel: 'groupMealLine', sections: SECTIONS, module: 'catering',
   tax: { side: 'sales' },
   amountLabel: { zh: '结算金额(含税)', en: 'Amount (incl. tax)' },
   linesTitle: { titleZh: '用餐明细(按日期 × 餐别;单价填 0 按团餐餐标带出,可从报餐 Excel 导入)', titleEn: 'Meals by date × meal (price 0 = agreed rate; Excel import supported)' },

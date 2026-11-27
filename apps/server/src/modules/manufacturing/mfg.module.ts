@@ -208,7 +208,7 @@ export class MfgModule implements OnModuleInit {
           code: d.code, category: d.app.category, nameZh: d.nameZh, nameEn: d.nameEn, icon: d.app.icon, color: d.app.color,
           route: `/biz/${d.code}`, status: 'ready' as const, perm: `${d.perm}:view`, sort: d.app.sort,
         })),
-        { code: 'mfg_mrp', category: 'manufacturing', nameZh: '缺料分析', nameEn: 'Material Shortage', icon: 'AlertOutlined', color: '#2f54eb', route: '/mfg/mrp', status: 'ready', perm: 'mfg:mo:view', industry: 'manufacturing', sort: 5 },
+        { code: 'mfg_mrp', category: 'manufacturing', nameZh: '缺料分析', nameEn: 'Material Shortage', icon: 'AlertOutlined', color: '#2f54eb', route: '/mfg/mrp', status: 'ready', perm: 'mfg:mo:view', module: 'mfg', sort: 5 },
       ],
     });
   }

@@ -18,7 +18,6 @@ const optStr = (max: number) => z.string().trim().max(max).nullish().transform((
 const count = z.coerce.number().int().min(0).max(100000);
 const optCount = z.preprocess((v) => (v === '' || v === undefined ? null : v), count.nullable());
 
-export const HOTEL_INDUSTRIES = ['hospitality'];
 const GROUP = { code: 'hotel', nameZh: '酒店业务', nameEn: 'Hotel', color: '#722ed1' };
 const SECTIONS: SectionMeta[] = [
   { key: 'basic', titleZh: '基本信息', titleEn: 'Basic Information' },
@@ -40,7 +39,7 @@ export async function settlementRoomRevenue(db: Prisma.TransactionClient, storeI
 
 export const nightAudit: DocDef = {
   code: 'night_audit', nameZh: '夜审日报', nameEn: 'Night Audit Report', prefix: 'YS', perm: 'hotel:ys',
-  model: 'nightAudit', lineModel: 'nightAuditLine', sections: SECTIONS, industry: HOTEL_INDUSTRIES, plainLines: true, linesOptional: true,
+  model: 'nightAudit', lineModel: 'nightAuditLine', sections: SECTIONS, module: 'hotel', plainLines: true, linesOptional: true,
   amountLabel: { zh: '房费合计(含税)', en: 'Room Revenue (incl. tax)' },
   linesTitle: { titleZh: '按房型统计(可从前台系统夜审报表的 Excel 导入;留空保存带出全部房型)', titleEn: 'By room type (import the PMS night audit Excel; leave empty to list all room types)' },
   fields: [

@@ -24,7 +24,6 @@ const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const optDate = isoDate.nullish().transform((v) => v || null);
 const optNum = z.preprocess((v) => (v === '' || v === undefined ? null : v), z.coerce.number().min(0).max(1e12).nullable());
 
-export const RETAIL_INDUSTRIES = ['retail', 'catering'];
 const RETAIL_GROUP = { code: 'retail', nameZh: '零售业务', nameEn: 'Retail', color: '#fa541c' };
 const app = (icon: string, sort: number) => ({ category: 'retail', icon, color: '#fa541c', sort });
 const SECTIONS: SectionMeta[] = [
@@ -60,7 +59,7 @@ export async function priceOf(db: Prisma.TransactionClient, storeId: string | nu
 
 export const priceChange: DocDef = {
   code: 'price_change', nameZh: '调价单', nameEn: 'Price Change', prefix: 'TJ', perm: 'retail:tj',
-  model: 'priceChange', lineModel: 'priceChangeLine', sections: SECTIONS, industry: RETAIL_INDUSTRIES, plainLines: true,
+  model: 'priceChange', lineModel: 'priceChangeLine', sections: SECTIONS, module: 'retail', plainLines: true,
   linesTitle: { titleZh: '调价明细(原价按生效日的现行标价带出)', titleEn: 'Prices (current price on the effective date shown)' },
   fields: [
     { key: 'storeId', labelZh: '门店(留空 = 全部门店)', labelEn: 'Store (blank = all stores)', type: 'ref', ref: 'store', section: 'basic', span: 12, list: true },
@@ -121,7 +120,7 @@ export const priceChange: DocDef = {
 
 export const promotion: DocDef = {
   code: 'promotion', nameZh: '促销单', nameEn: 'Promotion', prefix: 'CX', perm: 'retail:cx',
-  model: 'promotion', lineModel: 'promotionLine', sections: SECTIONS, industry: RETAIL_INDUSTRIES, plainLines: true,
+  model: 'promotion', lineModel: 'promotionLine', sections: SECTIONS, module: 'retail', plainLines: true,
   linesTitle: { titleZh: '促销商品(促销价留空时按折扣率计算;促销价 0 = 赠品)', titleEn: 'Items (blank promo price = list price × (1 − discount); 0 = free gift)' },
   fields: [
     { key: 'promoName', labelZh: '促销名称', labelEn: 'Promotion', type: 'text', required: true, section: 'basic', span: 12, list: true },
@@ -200,7 +199,7 @@ async function inTransit(db: Prisma.TransactionClient, storeId: string, itemId: 
 
 export const storeRequisition: DocDef = {
   code: 'store_requisition', nameZh: '门店要货单', nameEn: 'Store Requisition', prefix: 'YH', perm: 'retail:yh',
-  model: 'storeRequisition', lineModel: 'storeRequisitionLine', sections: SECTIONS, industry: RETAIL_INDUSTRIES, plainLines: true, linesOptional: true,
+  model: 'storeRequisition', lineModel: 'storeRequisitionLine', sections: SECTIONS, module: 'retail', plainLines: true, linesOptional: true,
   linesTitle: { titleZh: '要货明细(留空保存时按门店商品上下限自动生成:低于下限的补到上限)', titleEn: 'Items (leave empty to generate from min / max levels)' },
   fields: [
     { key: 'storeId', labelZh: '门店', labelEn: 'Store', type: 'ref', ref: 'store', required: true, section: 'basic', span: 12, list: true },
