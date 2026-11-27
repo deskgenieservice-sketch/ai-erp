@@ -397,7 +397,7 @@ export class DocEngineService {
       actions: {
         edit: isOwner && canCreate && EDITABLE.includes(doc.status),
         submit: isOwner && canCreate && EDITABLE.includes(doc.status),
-        delete: isOwner && doc.status === 'draft',
+        delete: isOwner && (def.deletableStatuses ?? ['draft']).includes(doc.status as 'draft'),
         withdraw: isOwner && doc.status === 'approving',
         push: pushable,
         approveTaskId: pendingTask?.id ?? null,
@@ -642,19 +642,28 @@ export class DocEngineService {
   }
 
   async remove(def: DocDef, user: AuthUser, id: string) {
+    let wfTrail: unknown[] = [];
     const old = await this.prisma.$transaction(async (tx) => {
       await lockRow(tx, def.model, id);
       const o = await this.load(def, id, tx);
       if (!o) throw new BizException('common.notFound', 404);
       if (o.createdById !== user.id) throw new BizException('doc.notOwner', 403);
-      if (o.status !== 'draft') throw new BizException('doc.notDeletable');
+      // 默认只有制单可删;单据可放宽到「从未审批通过」的状态(如合同:撤回 / 驳回后也可删,保持台账干净)
+      if (!(def.deletableStatuses ?? ['draft']).includes(o.status as 'draft')) throw new BizException('doc.notDeletable');
+      // 走过审批的(撤回 / 驳回):审批记录写进审计日志后清掉流程实例(待办级联删除),流程中心不留点不开的条目
+      const insts = await tx.wfInstance.findMany({
+        where: { docType: def.code, docId: id }, orderBy: { createdAt: 'asc' },
+        select: { id: true, status: true, createdAt: true, tasks: { orderBy: { createdAt: 'asc' }, select: { stepNameZh: true, assigneeId: true, status: true, comment: true, actedAt: true } } },
+      });
+      wfTrail = insts.map((i) => ({ status: i.status, at: i.createdAt, tasks: i.tasks }));
+      if (insts.length) await tx.wfInstance.deleteMany({ where: { id: { in: insts.map((i) => i.id) } } });
       await this.delegate(def, tx).delete({ where: { id } });
       await tx.docLink.deleteMany({ where: { OR: [{ fromType: def.code, fromId: id }, { toType: def.code, toId: id }] } });
       await tx.docComment.deleteMany({ where: { docType: def.code, docId: id } });
       await tx.attachment.deleteMany({ where: { docType: def.code, docId: id } });
       return o;
     });
-    await this.afterChange(def, user, id, `${def.code}.delete`, { docNo: old.docNo });
+    await this.afterChange(def, user, id, `${def.code}.delete`, { docNo: old.docNo, status: old.status, ...(wfTrail.length ? { wfTrail } : {}) });
     return true;
   }
 

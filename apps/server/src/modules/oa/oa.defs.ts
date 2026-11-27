@@ -392,6 +392,8 @@ export const contractApproval: DocDef = {
   code: 'contract_approval', nameZh: '合同审批单', nameEn: 'Contract Approval', prefix: 'HT', perm: 'legal:contract',
   model: 'contractApproval', lineModel: 'contractApprovalLine', plainLines: true, linesOptional: true, amountFromHeader: true,
   amountOptionalWhen: { field: 'hasAmount', equals: false },
+  // 合同台账保持干净:撤回 / 被驳回后发起人可直接删除(审批通过过的永不删除,只能停止合同)
+  deletableStatuses: ['draft', 'withdrawn', 'rejected'],
   linesTitle: { titleZh: '当事方信息', titleEn: 'Parties' },
   sections: [
     // 第一栏先定性:合同类型(决定后面弹出哪些专属栏目)、是否涉及金额(决定审批后推不推财务)、是否套用范本

@@ -5,7 +5,7 @@ order: 23
 
 # Contracts & Legal
 
-Contracts are where business starts, in every industry. Open "Business" in the left icon bar → the "Contracts & Legal" group → "Contract Management": Contract Approval, Contract Ledger, Contract Templates, Contract Types and Power of Attorney.
+Contracts are where business starts, in every industry. Open "Business" in the left icon bar → the "Contracts & Legal" group → "Contract Management": My Contracts, Contract Approval, Contract Ledger, Contract Templates, Contract Types and Power of Attorney.
 
 ## Contract Approval: choose the type first
 
@@ -30,6 +30,20 @@ The first section of a Contract Approval is "Contract Type & Template". Classify
 | Framework, cooperation, NDA, MOU, other | No type-specific terms |
 
 Guarantees, compliance and signing & filing work as before. On submit the system checks that the type is valid, the template belongs to that type, a contract involving payment has a direction and an amount above 0, the required terms of the type are filled, and end dates are not before start dates.
+
+## My Contracts
+
+"Business → Contract Management → My Contracts" lists the contracts you started or handle; switch to "All" to see other people's contracts within your data permissions. Tabs and actions:
+
+| Tab | Shows | Actions |
+|---|---|---|
+| Drafts / To revise | Not yet submitted, withdrawn by you, or rejected | Continue editing, submit, **delete** |
+| In approval | Current step, handler, days waiting (orange from 3 days, red from 7) | View, **withdraw** (no need to ask the approver to send it back) |
+| Completed | Approved contracts with approval, signing and expiry dates | View |
+| Sent to Finance | Completed contracts that involve payment (payment plans in Finance come in a later step) | View |
+| Stopped | Stopped contracts ("Stop contract" comes in a later step) | View |
+
+Deletion: only the creator can delete, and only contracts that were **never approved** (drafts, withdrawn, rejected); the approval comments stay in the audit log. **An approved contract can never be deleted**; use "Stop contract" to end it.
 
 ## Contract Templates
 

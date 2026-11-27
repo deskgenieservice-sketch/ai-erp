@@ -205,6 +205,7 @@ export const NAV: SpaceDef[] = [
       // 合同商法(ARCHITECTURE §20):合同是经营入口,所有行业都用,独立成区
       heading('sec-legal', 'contract.secLegal', <AuditOutlined />, '#c41d7f'),
       board('legal', 'contract.menuManage', <SafetyCertificateOutlined />, [
+        page('/contracts/mine', 'myc.menu', 'legal:contract:view', { keywords: ['我的合同', '合同台账', '合同进度', '撤回合同', 'my contracts'] }),
         doc('contract_approval', 'legal:contract'),
         page('/contracts/ledger', 'ctr.menuLedger', undefined, { keywords: ['合同台账', '合同', 'contract'] }),
         page('/contracts/templates', 'contract.menuTemplates', undefined, { keywords: ['合同范本', '范本', '模板', '合同模板', 'template'] }),

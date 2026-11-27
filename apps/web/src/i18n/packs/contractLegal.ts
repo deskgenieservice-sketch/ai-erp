@@ -1,6 +1,18 @@
 // 合同商法:合同类型、合同范本库、合同发起第一栏
 export default {
   'zh-CN': {
+    myc: {
+      title: '我的合同台账', menu: '我的合同台账', newContract: '发起合同',
+      tip: '这里是您发起或承办的合同。还没审批通过的(草稿、撤回、被驳回)可以继续修改或删除;审批中的可以随时撤回;审批通过过的合同永不删除,如需终止请走「停止合同」。切到「全部」可按您的数据权限查看他人的合同。',
+      tab_todo: '草稿 / 待修改', tab_approving: '审批中', tab_done: '已完成', tab_finance: '已推送财务', tab_stopped: '已停止',
+      scopeMine: '我发起的', scopeAll: '全部', searchPh: '合同名称 / 编号',
+      contract: '合同', counterparty: '相对方', amount: '合同金额', status: '状态', currentStep: '当前节点', handler: '处理人', stay: '停留',
+      days: '{{n}} 天', approvedAt: '批复日期', signed: '签订日期', unsigned: '未签订', endDate: '到期日', updated: '最近修改',
+      noAmount: '不涉及金额', continue: '继续编辑', withdraw: '撤回', withdrawConfirm: '撤回后流程终止,可修改后重新提交。确定撤回?',
+      deleteConfirm: '删除后不可恢复(审批记录会留在审计日志)。确定删除这份合同?', withdrawn: '已撤回', deleted: '已删除',
+      financeTip: '涉及金额且已审批通过的合同。审批通过后推送财务(收付款计划、已收付 / 未收付)将在下一阶段接入。',
+      empty_todo: '没有待修改的合同', empty_approving: '没有审批中的合同', empty_done: '没有已完成的合同', empty_finance: '没有已推送财务的合同', empty_stopped: '没有已停止的合同',
+    },
     contract: {
       cat_income: '收入类', cat_expense: '支出类', cat_none: '无金额类',
       pickType: '先选择合同类型', pickTypeFirst: '请先选择合同类型', pickTemplate: '选择该类型的现行范本', noTemplate: '该类型暂无现行范本,可到「合同范本库」查看或联系法务',
@@ -17,6 +29,18 @@ export default {
     },
   },
   'en-US': {
+    myc: {
+      title: 'My Contracts', menu: 'My Contracts', newContract: 'New contract',
+      tip: 'Contracts you started or handle. Those not yet approved (drafts, withdrawn, rejected) can be edited or deleted; contracts in approval can be withdrawn at any time; once approved, a contract is never deleted - use "Stop contract" to end it. Switch to "All" to see other people\'s contracts within your data permissions.',
+      tab_todo: 'Drafts / To revise', tab_approving: 'In approval', tab_done: 'Completed', tab_finance: 'Sent to Finance', tab_stopped: 'Stopped',
+      scopeMine: 'Started by me', scopeAll: 'All', searchPh: 'Contract name / No.',
+      contract: 'Contract', counterparty: 'Counterparty', amount: 'Amount', status: 'Status', currentStep: 'Current step', handler: 'Handler', stay: 'Waiting',
+      days: '{{n}} d', approvedAt: 'Approved', signed: 'Signed', unsigned: 'Not signed', endDate: 'Expiry', updated: 'Last edited',
+      noAmount: 'No amount', continue: 'Continue editing', withdraw: 'Withdraw', withdrawConfirm: 'Withdrawing ends the approval; you can revise and resubmit. Withdraw?',
+      deleteConfirm: 'Deletion cannot be undone (the approval trail stays in the audit log). Delete this contract?', withdrawn: 'Withdrawn', deleted: 'Deleted',
+      financeTip: 'Approved contracts that involve payment. Pushing them to Finance (payment plans, paid / outstanding) comes in the next step.',
+      empty_todo: 'No contracts to revise', empty_approving: 'No contracts in approval', empty_done: 'No completed contracts', empty_finance: 'No contracts sent to Finance', empty_stopped: 'No stopped contracts',
+    },
     contract: {
       cat_income: 'Income', cat_expense: 'Expense', cat_none: 'No amount',
       pickType: 'Choose the contract type first', pickTypeFirst: 'Choose the contract type first', pickTemplate: 'Choose a current template of this type', noTemplate: 'No current template for this type; see Contract Templates or ask Legal',

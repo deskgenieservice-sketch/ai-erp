@@ -7,6 +7,9 @@
 可重复运行:每次新建带时间戳的测试类型 / 范本;结束时删除本次草稿、停用测试类型、废止或删除本次范本。
 """
 import json
+import os
+import re
+import subprocess
 import sys
 import time
 import urllib.error
@@ -60,11 +63,21 @@ def check(name, cond, detail=""):
     print(f"  {'✓' if cond else '✗'} {name}  {'' if cond else str(detail)[:400]}")
 
 
+def sql(statement):
+    env = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "apps/server/.env")).read()
+    m = re.search(r"DATABASE_URL=postgres(?:ql)?://([^:]+):([^@]+)@[^/]+/([^?\s\"']+)", env)
+    user, _, db = m.groups()
+    r = subprocess.run(["docker", "exec", "-i", "ai-erp-db", "psql", "-U", user, "-d", db, "-tA", "-c", statement], capture_output=True, text=True)
+    if r.returncode:
+        raise RuntimeError(r.stderr)
+    return r.stdout.strip()
+
+
 def login(u):
     return ok(call("POST", "/auth/login", None, {"username": u, "password": PWD}))["token"]
 
 
-T = {u: login(u) for u in ("admin", "zhangsan")}
+T = {u: login(u) for u in ("admin", "zhangsan", "lisi")}
 drafts, tpl_ids, test_type_id = [], [], None
 
 try:
@@ -160,6 +173,46 @@ try:
     drafts.append(sub_ok["id"])
     got3 = ok(call("GET", f"/biz/contract_approval/{sub_ok['id']}", T["zhangsan"]))
     check("施工类:栏目组 construction,要素已保存", got3.get("contractProfile") == "construction" and got3.get("contractMode") == "unit_price", {k: got3.get(k) for k in ("contractProfile", "contractMode")})
+
+    print("⑥ 我的合同台账(第 3 阶段)")
+    def mine(tab, scope="mine", user="zhangsan"):
+        return ok(call("GET", f"/contracts/mine?tab={tab}&scope={scope}", T[user]))
+    def row(tab, doc_id, **kw):
+        return next((x for x in mine(tab, **kw)["items"] if x["id"] == doc_id), None)
+    r0 = row("todo", d["id"])
+    check("草稿在「待修改」页签,可删除、可编辑", bool(r0 and r0["actions"]["delete"] and r0["actions"]["edit"]), r0)
+    upload(T["zhangsan"], "contract_approval", d["id"], "合同正文.pdf", "body")
+    ok(call("POST", f"/biz/contract_approval/{d['id']}/submit", T["zhangsan"], {}))
+    r1 = row("approving", d["id"])
+    check("提交后在「审批中」:有当前节点、处理人、停留天数,可撤回不可删", bool(r1 and r1["currentStep"] and r1["assignees"] and r1["stayDays"] is not None
+                                                          and r1["actions"]["withdraw"] and not r1["actions"]["delete"]), r1)
+    cnt = mine("todo")["counts"]
+    check("返回各页签计数", set(cnt) == {"todo", "approving", "done", "finance", "stopped"} and cnt["approving"] >= 1, cnt)
+    st, _ = call("DELETE", f"/biz/contract_approval/{d['id']}", T["zhangsan"])
+    check("审批中不能删除", st == 400, st)
+    ok(call("POST", f"/biz/contract_approval/{d['id']}/withdraw", T["zhangsan"], {}))
+    r2 = row("todo", d["id"])
+    check("撤回后回到「待修改」,可删除", bool(r2 and r2["status"] == "withdrawn" and r2["actions"]["delete"]), r2)
+    # 再提交 → 部门负责人驳回 → 可删除;删除后审批记录进审计、流程实例清掉
+    ok(call("POST", f"/biz/contract_approval/{d['id']}/submit", T["zhangsan"], {}))
+    task = ok(call("GET", f"/biz/contract_approval/{d['id']}", T["lisi"]))["actions"].get("approveTaskId")
+    check("部门负责人有待办", bool(task), task)
+    ok(call("POST", f"/workflow/tasks/{task}/reject", T["lisi"], {"comment": "条款不全,退回修改"}))
+    r3 = row("todo", d["id"])
+    check("被驳回后在「待修改」,可删除", bool(r3 and r3["status"] == "rejected" and r3["actions"]["delete"]), r3)
+    st, res = call("DELETE", f"/biz/contract_approval/{d['id']}", T["lisi"])
+    check("非制单人不能删除", st == 403, st)
+    ok(call("DELETE", f"/biz/contract_approval/{d['id']}", T["zhangsan"]))
+    drafts.remove(d["id"])
+    trail = sql(f"SELECT detail::text FROM \"AuditLog\" WHERE target='contract_approval:{d['id']}' AND action='contract_approval.delete'")
+    check("删除后审批记录写入审计(含驳回意见)", "wfTrail" in trail and "条款不全" in trail, trail[:200])
+    check("删除后流程实例已清除", sql(f"SELECT count(*) FROM \"WfInstance\" WHERE \"docId\"='{d['id']}'") == "0")
+    done = mine("done", scope="all", user="admin")["items"]
+    appr = next((x for x in done if x["status"] == "approved"), None)
+    if appr:
+        st, res = call("DELETE", f"/biz/contract_approval/{appr['id']}", T["admin"])
+        check("审批通过的合同不能删除(台账也不给删除按钮)", st in (400, 403) and not appr["actions"]["delete"], (st, appr["actions"]))
+    check("「已推送财务」只含涉及金额的已完成合同", all(x["hasAmount"] and x["status"] == "approved" for x in mine("finance", scope="all", user="admin")["items"]))
 
     print("④ 范本删除规则")
     st, res = call("DELETE", f"/contracts/templates/{tpl['id']}", T["admin"])

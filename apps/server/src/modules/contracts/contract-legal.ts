@@ -10,6 +10,7 @@ import { AuthUser, CurrentUser, hasPerm, RequirePerm } from '../../common/auth';
 import { AuditService } from '../../core/core.module';
 import { BizException, ZodPipe } from '../../common/http';
 import { PrismaService } from '../../common/prisma';
+import { DocEngineService } from '../docengine/doc-engine.service';
 
 export const TEMPLATE_PERM = 'legal:template:manage';
 export const TEMPLATE_DOC = 'contract_template';
@@ -27,6 +28,21 @@ const templateSchema = z.object({
   effectiveDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish().transform((v) => (v ? new Date(`${v}T00:00:00.000Z`) : null)),
   note: optStr(1000),
 });
+/** 我的合同台账页签:待修改(制单 / 撤回 / 驳回)· 审批中 · 已完成 · 已推送财务(已完成且涉及金额)· 已停止 */
+const LEDGER_TABS = ['todo', 'approving', 'done', 'finance', 'stopped'] as const;
+const TAB_OF = (r: { status: string; hasAmount?: unknown }): (typeof LEDGER_TABS)[number][] => {
+  if (['draft', 'withdrawn', 'rejected'].includes(r.status)) return ['todo'];
+  if (r.status === 'approving') return ['approving'];
+  if (r.status === 'approved') return r.hasAmount ? ['done', 'finance'] : ['done'];
+  if (r.status === 'terminated') return ['stopped'];
+  return [];
+};
+const mineQuery = z.object({
+  tab: z.enum(LEDGER_TABS).default('todo'),
+  scope: z.enum(['mine', 'all']).default('mine'),
+  keyword: z.string().trim().max(100).optional(),
+});
+
 const listQuery = z.object({
   typeCode: z.string().trim().max(40).optional(),
   status: z.enum(TEMPLATE_STATUSES).optional(),
@@ -35,7 +51,62 @@ const listQuery = z.object({
 
 @Controller('contracts')
 export class ContractLegalController {
-  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService) {}
+  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly engine: DocEngineService) {}
+
+  /**
+   * 我的合同台账:默认本人发起 / 承办的合同(scope=all 时按数据权限看全部);各页签计数一并返回。
+   * 审批中的带当前节点、处理人、停留天数;操作权限(撤回 / 删除)与单据页同口径
+   * ponytail: 一次最多取 500 份合同在内存里分页签;单人合同上千后改为按状态 SQL 分页
+   */
+  @Get('mine')
+  async mine(@CurrentUser() u: AuthUser, @Query(new ZodPipe(mineQuery)) q: z.infer<typeof mineQuery>) {
+    const def = this.engine.def('contract_approval');
+    const { items, refNames } = await this.engine.list(def, u, { page: 1, pageSize: 500, scope: q.scope, keyword: q.keyword });
+    const counts = Object.fromEntries(LEDGER_TABS.map((t) => [t, 0])) as Record<(typeof LEDGER_TABS)[number], number>;
+    for (const r of items) for (const t of TAB_OF(r as { status: string })) counts[t]++;
+    const rows = items.filter((r) => TAB_OF(r as { status: string }).includes(q.tab));
+    const ids = rows.map((r) => String(r.id));
+    // 审批中:当前待办(节点、处理人、到达时间);已完成:批复 / 签订里程碑
+    const [tasks, insts, events] = await Promise.all([
+      q.tab === 'approving' && ids.length
+        ? this.prisma.wfTask.findMany({ where: { status: { in: ['pending', 'waiting'] }, instance: { docType: def.code, docId: { in: ids }, status: 'running' } }, select: { assigneeId: true, stepNameZh: true, stepNameEn: true, activatedAt: true, instance: { select: { docId: true } } } })
+        : Promise.resolve([]),
+      ids.length ? this.prisma.wfInstance.findMany({ where: { docType: def.code, docId: { in: ids } }, orderBy: { createdAt: 'desc' }, select: { docId: true, initiatorId: true, approvedAt: true, status: true } }) : Promise.resolve([]),
+      ['done', 'finance'].includes(q.tab) && ids.length
+        ? this.prisma.docEvent.findMany({ where: { docType: def.code, docId: { in: ids }, event: { in: ['approved', 'signed'] } }, select: { docId: true, event: true, at: true } })
+        : Promise.resolve([]),
+    ]);
+    const users = await this.prisma.user.findMany({ where: { id: { in: [...new Set(tasks.map((t) => t.assigneeId))] } }, select: { id: true, nameZh: true, nameEn: true } });
+    const now = Date.now();
+    return {
+      counts,
+      refNames,
+      items: rows.map((r) => {
+        const id = String(r.id);
+        const mine = tasks.filter((t) => t.instance.docId === id);
+        const inst = insts.find((i) => i.docId === id);
+        const arrived = mine.length ? Math.min(...mine.map((t) => t.activatedAt.getTime())) : null;
+        const isOwner = r.createdById === u.id;
+        return {
+          id, docNo: r.docNo, docDate: r.docDate, status: r.status, contractName: r.contractName, contractTypeCode: r.contractTypeCode,
+          counterpartyId: r.counterpartyId, hasAmount: r.hasAmount, incomeExpense: r.incomeExpense, currency: r.currency, totalAmount: r.totalAmount,
+          endDate: r.endDate, signedDate: r.signedDate, createdById: r.createdById, updatedAt: r.updatedAt,
+          // 审批中:当前节点(会签可能多人)、处理人、停留天数
+          currentStep: mine[0] ? { nameZh: mine[0].stepNameZh, nameEn: mine[0].stepNameEn } : null,
+          assignees: mine.map((t) => users.find((x) => x.id === t.assigneeId)).filter(Boolean),
+          stayDays: arrived ? Math.floor((now - arrived) / 864e5) : null,
+          approvedAt: events.filter((e) => e.docId === id && e.event === 'approved').map((e) => e.at).pop() ?? null,
+          signedAt: events.filter((e) => e.docId === id && e.event === 'signed').map((e) => e.at).pop() ?? null,
+          actions: {
+            // 与单据页同口径:制单人可删「从未审批通过」的;发起人在批复前可撤回
+            delete: isOwner && (def.deletableStatuses ?? ['draft']).includes(String(r.status) as 'draft'),
+            withdraw: r.status === 'approving' && inst?.status === 'running' && inst.initiatorId === u.id && !inst.approvedAt,
+            edit: isOwner && ['draft', 'withdrawn', 'rejected'].includes(String(r.status)),
+          },
+        };
+      }),
+    };
+  }
 
   /** 合同类型下拉:全部启用类型(前端按当前公司开通的模块过滤;module 为空的通用类型永远显示) */
   @Get('types')
