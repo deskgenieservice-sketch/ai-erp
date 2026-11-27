@@ -83,6 +83,8 @@ const KEEPER_FIELDS = Object.fromEntries([
   ...['production_issue', 'production_return', 'production_receipt'].flatMap((d) => ['price', 'amount', 'totalAmount', 'baseAmount', 'materialCost', 'labourCost', 'overheadCost'].map((f) => [`${d}.${f}`, 'hidden'])),
   ...['sales_return', 'purchase_return', 'stock_count', 'stock_transfer', 'landed_cost'].flatMap((d) => ['price', 'amount', 'totalAmount', 'baseAmount', 'netAmount', 'taxAmount', 'goodsValue', 'allocAmount', 'unitCost', 'diffAmount', 'gainAmount', 'lossAmount'].map((f) => [`${d}.${f}`, 'hidden'])),
 ]);
+// 采购员:采购申请、询价、采购订单、采购退货、到岸费用;只看入库与库存(下单与验收分离)
+const PURCHASER = [...['pq', 'rq', 'po', 'pt', 'lc'].flatMap((d) => [`trade:${d}:view`, `trade:${d}:create`]), 'trade:gr:view', 'trade:stock:view', 'masterdata:view'];
 const ROLES = [
   { code: 'super_admin', nameZh: '超级管理员', nameEn: 'Super Administrator', description: '仅用于演示与初始化,生产环境应停用', permissions: ['*'], dataScope: 'all', sort: 0 },
   { code: 'sysadmin', nameZh: '系统管理员', nameEn: 'System Administrator', description: '三员之一:组织、用户、基础数据、系统配置、备份维护', permissions: ['system:org:manage', 'system:user:manage', 'system:theme', 'system:ai', 'system:integration', 'system:maintenance', 'system:workflow', 'system:coderule', 'system:print', 'masterdata:view', 'masterdata:manage', 'kb:view', 'kb:manage'], dataScope: 'self', sort: 1 },
@@ -120,6 +122,7 @@ const ROLES = [
   // 司机:只记出车费用(冲借支 / 垫付报销),看本人单据
   { code: 'fleet_driver', nameZh: '司机', nameEn: 'Driver', description: '记出车费用(油费、路桥费等)', permissions: ['logistics:fy:view', 'logistics:fy:create', 'logistics:pc:view'], dataScope: 'self', sort: 20 },
   { code: 'trade_staff', nameZh: '贸易业务员', nameEn: 'Trade Staff', description: '报价、销售合同、采购、出入库、收付款全流程', permissions: [...TRADE_ALL, ...MARKET_ALL, ...INVOICE_ALL, 'masterdata:view'], dataScope: 'self', sort: 14 },
+  { code: 'purchaser', nameZh: '采购员', nameEn: 'Buyer', description: '采购申请、询价、采购订单、采购退货、到岸费用;查看入库与库存(下单与验收分离)', permissions: [...EMP, ...PURCHASER], dataScope: 'self', sort: 22 },
   { code: 'warehouse_keeper', nameZh: '库管员', nameEn: 'Warehouse Keeper', description: '出入库、工程领料发料确认与库存查询;看不到价格金额(字段权限)', permissions: ['trade:gr:view', 'trade:gr:create', 'trade:dn:view', 'trade:dn:create', 'trade:sr:view', 'trade:pt:view', 'trade:pd:view', 'trade:pd:create', 'trade:tr:view', 'trade:tr:create', 'trade:stock:view', 'eng:mi:view', 'eng:mr:view', 'mfg:ll:view', 'mfg:tl:view', 'mfg:wg:view'], dataScope: 'dept', dataScopes: { material_issue: 'all', material_return: 'all', production_issue: 'all', production_return: 'all', production_receipt: 'all' }, fieldPerms: KEEPER_FIELDS, sort: 15 },
 ];
 

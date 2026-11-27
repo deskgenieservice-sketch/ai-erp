@@ -23,6 +23,7 @@ const DraftRedirectPage = lazy(() => import('../pages/DraftRedirectPage'));
 const OrgPage = lazy(() => import('./admin/OrgPage'));
 const UserPage = lazy(() => import('./admin/UserPage'));
 const RolePage = lazy(() => import('./admin/RolePage'));
+const PermRecommendPage = lazy(() => import('./admin/PermRecommendPage'));
 const AuditPage = lazy(() => import('./admin/AuditPage'));
 const MaintenancePage = lazy(() => import('./admin/MaintenancePage'));
 const MasterDataPage = lazy(() => import('./masterdata/MasterDataPage'));
@@ -324,6 +325,7 @@ const admin: FrontModule = {
     { path: '/admin/positions', element: <PositionPage />, titleKey: 'org2.menuPositions' },
     { path: '/admin/users', element: <UserPage />, titleKey: 'menu.users', perm: 'system:user:manage' },
     { path: '/admin/roles', element: <RolePage />, titleKey: 'menu.roles', perm: 'system:role:manage' },
+    { path: '/admin/perm-recommend', element: <PermRecommendPage />, titleKey: 'permrec.menu', perm: 'system:role:assign' },
     { path: '/admin/audit', element: <AuditPage />, titleKey: 'menu.audit', perm: 'system:audit' },
     { path: '/admin/theme', element: <ThemeSettingsPage />, titleKey: 'menu.theme', perm: 'system:theme' },
     { path: '/admin/ai', element: <AiSettingsPage />, titleKey: 'menu.ai', perm: 'system:ai' },

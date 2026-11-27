@@ -14,6 +14,8 @@ import { z } from 'zod';
 import { AuthUser, CurrentUser, hasPerm, matchPerm, RequirePerm } from '../../common/auth';
 import { BizException, ZodPipe } from '../../common/http';
 import { PrismaService } from '../../common/prisma';
+import { DUTY_KEYS, LEVEL_KEYS } from './perm-recommend';
+import { SodService } from './perm-recommend.controller';
 import { AuditService } from '../../core/core.module';
 import { OrgService } from '../../core/org';
 import { bizTodayDate } from '../../core/biz-date';
@@ -45,6 +47,9 @@ const positionSchema = z.object({
   reportsToId: z.string().max(40).nullish().transform((v) => v || null),
   headcount: z.number().int().min(0).max(100000).nullish(),
   roleCodes: z.array(z.string().max(40)).max(20).optional(),
+  /** 职责 / 层级:权限推荐用的归类(见 perm-recommend.ts) */
+  duty: z.enum(DUTY_KEYS as [string, ...string[]]).nullish(),
+  level: z.enum(LEVEL_KEYS as [string, ...string[]]).nullish(),
   description: optStr(500),
   isActive: z.boolean().default(true),
   sort: z.number().int().min(0).max(9999).default(0),
@@ -52,7 +57,7 @@ const positionSchema = z.object({
 
 @Controller('iam/positions')
 export class PositionController {
-  constructor(private readonly prisma: PrismaService, private readonly org: OrgService, private readonly audit: AuditService) {}
+  constructor(private readonly prisma: PrismaService, private readonly org: OrgService, private readonly audit: AuditService, private readonly sod: SodService) {}
 
   /** 岗位列表(含在编人数、任职人);所有登录用户可读(流程配置、单据选岗位要用) */
   @Get()
@@ -97,18 +102,30 @@ export class PositionController {
     const rolesChanged = dto.roleCodes !== undefined && [...dto.roleCodes].sort().join() !== [...old.roleCodes].sort().join();
     const structural = !canManageOrg(u);
     if (rolesChanged && !hasPerm(u, 'system:role:assign')) throw new BizException('common.forbidden', 403);
-    // 只有安全管理员权限的人只能改默认角色
-    if (structural && !rolesChanged) throw new BizException('common.forbidden', 403);
+    // 只有安全管理员权限的人只能改默认角色与归类(职责 / 层级)
+    const classChanged = (dto.duty !== undefined && dto.duty !== old.duty) || (dto.level !== undefined && dto.level !== old.level);
+    if (structural && !rolesChanged && !classChanged) throw new BizException('common.forbidden', 403);
+    if (structural && classChanged && !hasPerm(u, 'system:role:assign')) throw new BizException('common.forbidden', 403);
     await this.assertNoCycle(id, dto.reportsToId);
-    const data = structural ? { roleCodes: dto.roleCodes } : { ...dto, headcount: dto.headcount ?? null, roleCodes: dto.roleCodes ?? old.roleCodes };
+    let warnings: Awaited<ReturnType<typeof SodService.assertNoBlock>> = [];
+    if (rolesChanged) {
+      // 不能改自己任职岗位的默认角色(防止给自己授权);超级管理员除外
+      if (!u.permissions.includes('*') && await this.prisma.userPosition.count({ where: { userId: u.id, positionId: id } })) {
+        throw new BizException('iam.selfGrant', 403, { position: old.nameZh });
+      }
+      const holders = await this.prisma.userPosition.findMany({ where: { positionId: id }, select: { userId: true } });
+      warnings = SodService.assertNoBlock(await this.sod.simulate(holders.map((h) => h.userId), { positions: new Map([[id, dto.roleCodes!]]) }));
+    }
+    // 只有安全管理员权限的人:改默认角色与归类(职责 / 层级);有组织管理权限的人:全部字段
+    const data = structural ? { roleCodes: dto.roleCodes, duty: dto.duty, level: dto.level } : { ...dto, headcount: dto.headcount ?? null, roleCodes: dto.roleCodes ?? old.roleCodes };
     const synced = await this.prisma.$transaction(async (tx) => {
       await tx.position.update({ where: { id }, data }).catch((e) => dup(e, 'code'));
       if (rolesChanged || (!structural && old.isActive !== dto.isActive)) return this.org.syncPositionHolders(tx, id);
       if (old.nameZh !== dto.nameZh) await tx.user.updateMany({ where: { positions: { some: { positionId: id, isPrimary: true } } }, data: { position: dto.nameZh } });
       return 0;
     });
-    await this.audit.log(u.id, 'iam.position.update', `position:${id}`, { ...dto, syncedUsers: synced });
-    return { synced };
+    await this.audit.log(u.id, 'iam.position.update', `position:${id}`, { ...dto, syncedUsers: synced, ...(warnings.length ? { warnings: warnings.map((w) => `${w.name}:${w.key}`) } : {}) });
+    return { synced, warnings };
   }
 
   @Delete(':id')

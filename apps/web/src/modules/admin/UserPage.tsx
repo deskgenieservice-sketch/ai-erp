@@ -17,6 +17,8 @@ import { dateTime, Named, pickName } from '../../utils/format';
 import { buildOrgTree, OrgRow } from '../../utils/org';
 import { useApi } from '../../utils/useApi';
 import { BankCardsPanel } from '../../components/BankCards';
+import type { SodWarning } from '../../utils/permRecommend';
+import PermDetailDrawer from './PermDetailDrawer';
 
 interface UserRow extends Named {
   id: string; username: string; email: string | null; phone: string | null; bankName?: string | null; bankAccount?: string | null; position: string | null; deptId: string | null;
@@ -44,6 +46,8 @@ export default function UserPage() {
   const [keyword, setKeyword] = useState('');
   const [editing, setEditing] = useState<UserRow | 'new' | null>(null);
   const [bulkOpen, setBulkOpen] = useState(false);
+  // 权限明细抽屉
+  const [detailId, setDetailId] = useState<string>();
   const [assigning, setAssigning] = useState<UserRow | null>(null);
   const [roleIds, setRoleIds] = useState<string[]>([]);
   const [posFor, setPosFor] = useState<UserRow | null>(null);
@@ -220,9 +224,10 @@ export default function UserPage() {
       render: (_, u) => (u.lastLoginAt ? <Tooltip title={dateTime(u.lastLoginAt)}>{dayjs(u.lastLoginAt).format('YYYY-MM-DD')}</Tooltip> : <span style={{ color: '#bfbfbf' }}>-</span>),
     },
     {
-      title: t('common.actions'), width: 140, fixed: 'right', render: (_, u) => (
+      title: t('common.actions'), width: 190, fixed: 'right', render: (_, u) => (
         <Space size={0}>
           <Button type="link" size="small" className="!px-1" onClick={() => openEdit(u)}>{t('common.edit')}</Button>
+          <Button type="link" size="small" className="!px-1" onClick={() => setDetailId(u.id)}>{t('permui.detail')}</Button>
           {/* 启用 / 停用提到外面(须输入管理员密码);到期封存的账号重新启用时可再设有效期 */}
           {u.isActive && !u.expired
             ? <Button type="link" size="small" danger className="!px-1" onClick={() => openActive(u, 'disable')}>{t('iam.disable')}</Button>
@@ -400,7 +405,16 @@ export default function UserPage() {
 
       <Modal
         title={`${t('iam.assignRoles')} - ${assigning ? pickName(assigning) : ''}`} open={!!assigning} onCancel={() => setAssigning(null)} width={560}
-        onOk={async () => { await run(() => api(`/iam/users/${assigning!.id}/roles`, { method: 'PUT', body: { roleIds } })); setAssigning(null); }}
+        onOk={async () => {
+          await run(async () => {
+            const r = await api<{ warnings?: SodWarning[] }>(`/iam/users/${assigning!.id}/roles`, { method: 'PUT', body: { roleIds } });
+            // 职责冲突提醒(不阻止保存)
+            if (r?.warnings?.length) {
+              modal.warning({ title: t('permui.sodTitle'), content: <ul className="pl-4 m-0">{r.warnings.map((w, i) => <li key={i}>{`${w.name}:${pickName(w)}`}</li>)}</ul> });
+            }
+          });
+          setAssigning(null);
+        }}
       >
         <Checkbox.Group value={roleIds} onChange={(v) => setRoleIds(v as string[])} style={{ width: '100%' }}>
           <div className="w-full">
@@ -418,6 +432,7 @@ export default function UserPage() {
       <Modal open={!!cardsFor} title={cardsFor ? `${t('bankcard.menu')} · ${pickName(cardsFor)} (${cardsFor.username})` : ''} footer={null} width={860} onCancel={() => setCardsFor(null)} destroyOnHidden>
         {cardsFor && <BankCardsPanel userId={cardsFor.id} defaultAccountName={cardsFor.nameEn || cardsFor.nameZh} />}
       </Modal>
+      <PermDetailDrawer userId={detailId} onClose={() => setDetailId(undefined)} />
       <BulkImportModal open={bulkOpen} onClose={() => setBulkOpen(false)} onDone={() => { list.reload(); orgs.reload(); }} />
     </Row>
   );

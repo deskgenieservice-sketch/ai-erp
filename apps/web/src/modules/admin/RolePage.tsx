@@ -64,10 +64,21 @@ export default function RolePage() {
     setFieldPerms(r.fieldPerms ?? {});
   }, [selectedId, role, form]);
 
-  const permTree = useMemo(() => (meta.data?.modules ?? []).map((m) => ({
-    title: <b>{pickName(m)}</b>, key: `module:${m.code}`,
-    children: m.permissions.map((p) => ({ title: <span>{pickName(p)} <Typography.Text type="secondary" style={{ fontSize: 12 }}>{p.code}</Typography.Text></span>, key: p.code })),
-  })), [meta.data]);
+  const [permKw, setPermKw] = useState('');
+  // 权限树:只显示中文名(权限码放在悬停提示里);按搜索词过滤,模块下无匹配项则整组隐藏
+  const permTree = useMemo(() => {
+    const kw = permKw.trim().toLowerCase();
+    return (meta.data?.modules ?? []).flatMap((m) => {
+      const items = m.permissions.filter((p) => !kw || `${p.nameZh} ${p.nameEn}`.toLowerCase().includes(kw));
+      if (!items.length) return [];
+      return [{
+        title: <b>{pickName(m)}</b>, key: `module:${m.code}`,
+        children: items.map((p) => ({ title: <span title={p.code}>{pickName(p)}</span>, key: p.code })),
+      }];
+    });
+  }, [meta.data, permKw]);
+  // 当前可见节点的 key(含模块节点)
+  const visibleKeys = useMemo(() => new Set(permTree.flatMap((m) => [m.key, ...m.children.map((c) => c.key)])), [permTree]);
 
   const scopeOptions = (meta.data?.dataScopes ?? []).map((s) => ({ value: s, label: t(`iam.scope.${s}`) }));
 
@@ -171,11 +182,19 @@ export default function RolePage() {
                           {isSuper ? (
                             <Alert type="warning" showIcon title={t('iam.superAll')} />
                           ) : (
-                            <Tree
-                              checkable defaultExpandAll key={permTree.length} treeData={permTree}
-                              checkedKeys={perms}
-                              onCheck={(keys) => setPerms((Array.isArray(keys) ? keys : keys.checked).map(String))}
-                            />
+                            <>
+                              <Input.Search allowClear className="mb-2" style={{ maxWidth: 280 }} placeholder={t('permui.searchPermTree')} value={permKw} onChange={(e) => setPermKw(e.target.value)} />
+                              <Tree
+                                checkable defaultExpandAll key={`${permTree.length}:${permKw}`} treeData={permTree}
+                                checkedKeys={perms}
+                                onCheck={(keys) => {
+                                  // 被过滤隐藏的已勾选项要保留:可见部分以回调为准,不可见部分沿用原值
+                                  const visibleChecked = (Array.isArray(keys) ? keys : keys.checked).map(String);
+                                  const hiddenChecked = perms.filter((k) => !visibleKeys.has(k));
+                                  setPerms([...hiddenChecked, ...visibleChecked]);
+                                }}
+                              />
+                            </>
                           )}
                         </>
                       ),

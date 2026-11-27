@@ -6,6 +6,7 @@
 //   system:audit                            → 审计管理员
 // ============================================================
 import { Body, Controller, Delete, Get, Logger, Module, OnModuleDestroy, OnModuleInit, Param, Post, Put, Query } from '@nestjs/common';
+import { PermInsightController, PermRecommendController, SodService } from './perm-recommend.controller';
 import { BIZ_MODULES, expandModules, INDUSTRIES, INDUSTRY_KEYS, MODULE_KEYS, modulesForIndustries } from '../../core/biz-modules';
 import { Prisma } from '@prisma/client';
 import bcrypt from 'bcryptjs';
@@ -194,6 +195,7 @@ class UserController {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly dataScope: DataScopeService,
+    private readonly sod: SodService,
   ) {}
 
   @Get()
@@ -352,14 +354,18 @@ class UserController {
     // 防止越权:只有超级管理员能分配含 "*" 的角色
     const roles = await this.prisma.role.findMany({ where: { id: { in: dto.roleIds } } });
     if (roles.some((r) => r.permissions.includes('*')) && !u.permissions.includes('*')) throw new BizException('common.forbidden', 403);
+    // 不能给自己分配角色(三员分立:安全管理员不能自我授权);超级管理员除外
+    if (id === u.id && !u.permissions.includes('*')) throw new BizException('iam.selfAssign', 403);
+    // 职责冲突:三员互斥等 block 级拒绝,其余返回提示
+    const warnings = SodService.assertNoBlock(await this.sod.simulate([id], { manualRoleIds: new Map([[id, dto.roleIds]]) }));
     // 只重置手工分配的角色;岗位带出的角色(source = position)随任职变化,不在这里改
     await this.prisma.$transaction(async (tx) => {
       await tx.userRole.deleteMany({ where: { userId: id, source: 'manual' } });
       const viaPosition = new Set((await tx.userRole.findMany({ where: { userId: id, source: 'position' } })).map((r) => r.roleId));
       await tx.userRole.createMany({ data: dto.roleIds.filter((r) => !viaPosition.has(r)).map((roleId) => ({ userId: id, roleId, source: 'manual' })) });
     });
-    await this.audit.log(u.id, 'iam.user.assign_roles', `user:${id}`, { roles: roles.map((r) => r.code) });
-    return true;
+    await this.audit.log(u.id, 'iam.user.assign_roles', `user:${id}`, { roles: roles.map((r) => r.code), ...(warnings.length ? { warnings: warnings.map((w) => w.key) } : {}) });
+    return { warnings };
   }
 }
 
@@ -507,7 +513,7 @@ class AuditController {
   }
 }
 
-@Module({ imports: [FinanceModule], controllers: [OrgController, UserController, RoleController, AuditController, PositionController, DirectoryController, SealController, EmployeeDocController, BulkImportController] })
+@Module({ imports: [FinanceModule], controllers: [OrgController, UserController, RoleController, AuditController, PositionController, DirectoryController, SealController, EmployeeDocController, BulkImportController, PermRecommendController, PermInsightController], providers: [SodService] })
 export class IamModule implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger('IAM');
   private timer?: NodeJS.Timeout;

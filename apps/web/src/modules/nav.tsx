@@ -357,6 +357,7 @@ export const NAV: SpaceDef[] = [
         page('/admin/positions', 'org2.menuPositions', 'system:org:manage', { keywords: ['岗位', '职位', 'position'] }),
         page('/admin/users', 'menu.users', 'system:user:manage', { keywords: ['账号', '用户', '密码', 'user', 'account'] }),
         page('/admin/roles', 'menu.roles', 'system:role:manage', { keywords: ['权限', '角色', '授权', 'permission', 'role'] }),
+        page('/admin/perm-recommend', 'permrec.menu', 'system:role:assign', { keywords: ['权限推荐', '岗位权限', '职责冲突', '推荐角色', 'recommend', 'segregation'] }),
         page('/admin/audit', 'menu.audit', 'system:audit', { keywords: ['日志', '审计', 'log', 'audit'] }),
       ]),
       // 「数据」是超级管理员独有的功能:四项权限都不在任何角色里,其他人在设置里也看不到这一组

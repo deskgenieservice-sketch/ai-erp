@@ -4,23 +4,24 @@ import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
 import { App, Button, Card, Col, Form, Input, InputNumber, Modal, Row, Select, Space, Switch, Table, Tag, Tree, TreeSelect } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, ApiError } from '../../api/client';
 import { useAuth } from '../../auth/AuthProvider';
 import { Named, pickName } from '../../utils/format';
 import { buildOrgTree, OrgRow } from '../../utils/org';
+import { PreviewResult, SodWarning, usePermMeta } from '../../utils/permRecommend';
 import { useApi } from '../../utils/useApi';
 
 export interface PositionRow extends Named {
   id: string; code: string; deptId: string; reportsToId: string | null; headcount: number | null; roleCodes: string[];
-  description: string | null; isActive: boolean; sort: number; occupied: number; vacancy: number | null;
+  description: string | null; isActive: boolean; sort: number; duty?: string | null; level?: string | null; occupied: number; vacancy: number | null;
   holders: (Named & { id: string; isPrimary: boolean; startDate?: string | null; endDate?: string | null })[];
 }
 interface RoleLite extends Named { id: string; code: string }
 interface FormValues {
   code: string; nameZh: string; nameEn: string; deptId: string; reportsToId?: string | null; headcount?: number | null;
-  roleCodes?: string[]; description?: string; isActive: boolean; sort: number;
+  roleCodes?: string[]; description?: string; isActive: boolean; sort: number; duty?: string | null; level?: string | null;
 }
 
 export default function PositionPage() {
@@ -31,6 +32,16 @@ export default function PositionPage() {
   const [deptId, setDeptId] = useState('');
   const [editing, setEditing] = useState<PositionRow | 'new' | null>(null);
   const [saving, setSaving] = useState(false);
+  // 推荐角色预览:null = 未请求;forbidden = 无权限时整块不显示
+  const [preview, setPreview] = useState<PreviewResult | null>(null);
+  const [previewDenied, setPreviewDenied] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
+  const wDept = Form.useWatch('deptId', form);
+  const wNameZh = Form.useWatch('nameZh', form);
+  const wNameEn = Form.useWatch('nameEn', form);
+  const wDuty = Form.useWatch('duty', form);
+  const wLevel = Form.useWatch('level', form);
+  const permMeta = usePermMeta();
 
   const orgs = useApi(() => api<OrgRow[]>('/masterdata/orgs'), []);
   const positions = useApi(() => api<PositionRow[]>('/iam/positions'), []);
@@ -45,10 +56,35 @@ export default function PositionPage() {
 
   const openEdit = (p: PositionRow | 'new') => {
     setEditing(p);
+    setPreview(null);
     form.resetFields();
     if (p === 'new') form.setFieldsValue({ isActive: true, sort: 0, deptId: deptId || undefined });
-    else form.setFieldsValue({ ...p, reportsToId: p.reportsToId ?? undefined, headcount: p.headcount ?? undefined, description: p.description ?? '' });
+    else form.setFieldsValue({ ...p, reportsToId: p.reportsToId ?? undefined, headcount: p.headcount ?? undefined, description: p.description ?? '', duty: p.duty ?? undefined, level: p.level ?? undefined });
   };
+
+  // 防抖 400ms 调推荐预览;没有权限(403)时整块隐藏
+  useEffect(() => {
+    if (!editing || previewDenied) return;
+    if (!wDept && !wNameZh?.trim()) { setPreview(null); return; }
+    let alive = true;
+    const timer = setTimeout(async () => {
+      setPreviewing(true);
+      try {
+        const r = await api<PreviewResult>('/iam/perm-recommend/preview', {
+          method: 'POST',
+          body: { deptId: wDept, nameZh: wNameZh, nameEn: wNameEn, ...(wDuty ? { duty: wDuty } : {}), ...(wLevel ? { level: wLevel } : {}) },
+        });
+        if (alive) setPreview(r);
+      } catch (e) {
+        if (!alive) return;
+        if (e instanceof ApiError && e.code === 403) setPreviewDenied(true);
+        setPreview(null);
+      } finally {
+        if (alive) setPreviewing(false);
+      }
+    }, 400);
+    return () => { alive = false; clearTimeout(timer); };
+  }, [editing, previewDenied, wDept, wNameZh, wNameEn, wDuty, wLevel]);
 
   const submit = async () => {
     const v = await form.validateFields();
@@ -57,12 +93,17 @@ export default function PositionPage() {
       const { roleCodes, ...rest } = v;
       // 无安全管理员权限时不带 roleCodes,避免服务端把「未改动」也当成越权
       const body = {
-        ...rest, reportsToId: v.reportsToId ?? null, headcount: v.headcount ?? null, description: v.description?.trim() || undefined,
+        ...rest, duty: v.duty ?? null, level: v.level ?? null, reportsToId: v.reportsToId ?? null, headcount: v.headcount ?? null, description: v.description?.trim() || undefined,
         ...(canRole ? { roleCodes: roleCodes ?? [] } : {}),
       };
-      if (editing && editing !== 'new') await api(`/iam/positions/${editing.id}`, { method: 'PUT', body });
-      else await api('/iam/positions', { method: 'POST', body });
+      const r = editing && editing !== 'new'
+        ? await api<{ synced?: unknown; warnings?: SodWarning[] } | null>(`/iam/positions/${editing.id}`, { method: 'PUT', body })
+        : await api<{ synced?: unknown; warnings?: SodWarning[] } | null>('/iam/positions', { method: 'POST', body });
       message.success(t('common.saved'));
+      // 职责冲突提醒(不阻止保存)
+      if (r?.warnings?.length) {
+        modal.warning({ title: t('permui.sodTitle'), content: <ul className="pl-4 m-0">{r.warnings.map((w, i) => <li key={i}>{`${w.name}:${pickName(w)}`}</li>)}</ul> });
+      }
       setEditing(null);
       await positions.reload();
     } catch (e) {
@@ -120,6 +161,19 @@ export default function PositionPage() {
     },
   ];
 
+  // 职责 / 层级未选而系统归出了结果时,给「建议:xxx(来源)」+「采用」
+  const suggest = (c: { value: string; source: string } | null | undefined, field: 'duty' | 'level') => {
+    const cur = form.getFieldValue(field);
+    if (!c || cur || previewDenied) return undefined;
+    const label = pickName((permMeta.data?.[field === 'duty' ? 'duties' : 'levels'] ?? []).find((x) => x.key === c.value)) || c.value;
+    return (
+      <span>
+        {t('permui.suggest', { name: label, source: t(`permui.src_${c.source}`) })}{' '}
+        <a onClick={() => form.setFieldValue(field, c.value)}>{t('permui.adopt')}</a>
+      </span>
+    );
+  };
+
   const editingId = editing && editing !== 'new' ? editing.id : undefined;
 
   return (
@@ -169,12 +223,48 @@ export default function PositionPage() {
             <Col span={12}><Form.Item name="headcount" label={t('org2.headcount')}><InputNumber min={0} precision={0} style={{ width: '100%' }} /></Form.Item></Col>
             <Col span={12}><Form.Item name="sort" label={t('org2.sort')}><InputNumber precision={0} style={{ width: '100%' }} /></Form.Item></Col>
           </Row>
+          <Row gutter={12}>
+            <Col span={12}>
+              <Form.Item name="duty" label={t('permui.duty')} extra={suggest(preview?.duty, 'duty')}>
+                <Select allowClear showSearch optionFilterProp="label" placeholder={t('permui.dutyPh')} options={(permMeta.data?.duties ?? []).map((d) => ({ value: d.key, label: pickName(d) }))} />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item name="level" label={t('permui.level')} extra={suggest(preview?.level, 'level')}>
+                <Select allowClear showSearch optionFilterProp="label" placeholder={t('permui.levelPh')} options={(permMeta.data?.levels ?? []).map((d) => ({ value: d.key, label: pickName(d) }))} />
+              </Form.Item>
+            </Col>
+          </Row>
           <Form.Item name="roleCodes" label={t('org2.roleCodes')} extra={canRole ? t('org2.roleCodesHint') : t('iam.noAssignPerm')}>
             <Select
               mode="multiple" allowClear showSearch optionFilterProp="label" disabled={!canRole}
               options={(roles.data ?? []).map((r) => ({ value: r.code, label: `${pickName(r)} (${r.code})` }))}
             />
           </Form.Item>
+          {!previewDenied && (preview || previewing) && (
+            <Card
+              size="small" className="mb-4" loading={previewing && !preview} title={t('permui.recTitle')}
+              extra={canRole && preview && (
+                <Button size="small" type="link" disabled={!preview.recommended.roles.length} onClick={() => form.setFieldValue('roleCodes', preview.recommended.roles)}>{t('permui.recAdopt')}</Button>
+              )}
+            >
+              {preview && (
+                <>
+                  <div className="flex flex-wrap gap-1">
+                    {preview.recommended.roles.length
+                      ? preview.recommended.roles.map((c) => <Tag key={c} color="blue">{pickName(roles.data?.find((r) => r.code === c)) || c}</Tag>)
+                      : <span className="text-gray-400 text-xs">{t('permui.recEmpty')}</span>}
+                  </div>
+                  {preview.recommended.reasons.map((r, i) => (
+                    <div key={i} className="text-xs text-gray-500 mt-1">{pickName({ nameZh: r.reasonZh, nameEn: r.reasonEn })}</div>
+                  ))}
+                  {preview.recommended.notes.map((n, i) => (
+                    <div key={i} className="text-xs text-gray-400 mt-1">{pickName({ nameZh: n.zh, nameEn: n.en })}</div>
+                  ))}
+                </>
+              )}
+            </Card>
+          )}
           <Form.Item name="description" label={t('org2.description')}><Input.TextArea rows={2} maxLength={200} /></Form.Item>
           <Form.Item name="isActive" label={t('org2.active')} valuePropName="checked"><Switch /></Form.Item>
         </Form>

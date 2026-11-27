@@ -33,6 +33,8 @@ model Org {
   parent     Org?     @relation("OrgTree", fields: [parentId], references: [id])
   children   Org[]    @relation("OrgTree")
   leaderId   String? // 部门负责人(审批流 deptLeader 节点用)
+  /// 部门职能(type=dept 时有效,key 见 src/modules/iam/perm-recommend.ts DEPT_FUNCTIONS):用于岗位权限推荐;空 = 未归类
+  function   String?
   sort       Int      @default(0)
   createdAt  DateTime @default(now())
 
@@ -2780,6 +2782,9 @@ model Position {
   headcount   Int?
   /// 默认角色编码(由安全管理员维护,任职人自动获得)
   roleCodes   String[]       @default([])
+  /// 岗位职责 / 层级(key 见 src/modules/iam/perm-recommend.ts DUTIES / LEVELS):用于权限推荐;空 = 未归类
+  duty        String?
+  level       String?
   description String?
   isActive    Boolean        @default(true)
   sort        Int            @default(0)
