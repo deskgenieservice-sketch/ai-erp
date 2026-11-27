@@ -40,10 +40,26 @@ Guarantees, compliance and signing & filing work as before. On submit the system
 | Drafts / To revise | Not yet submitted, withdrawn by you, or rejected | Continue editing, submit, **delete** |
 | In approval | Current step, handler, days waiting (orange from 3 days, red from 7) | View, **withdraw** (no need to ask the approver to send it back) |
 | Completed | Approved contracts with approval, signing and expiry dates | View |
-| Sent to Finance | Completed contracts that involve payment (payment plans in Finance come in a later step) | View |
+| Sent to Finance | Contracts sent to Finance: current amount, settled, outstanding, over-received, and the Finance route (settled directly / business document created) | Record payment / receipt, or create the main contract or other business document |
 | Stopped | Stopped contracts ("Stop contract" comes in a later step) | View |
 
 Deletion: only the creator can delete, and only contracts that were **never approved** (drafts, withdrawn, rejected); the approval comments stay in the audit log. **An approved contract can never be deleted**; use "Stop contract" to end it.
+
+## Sending contracts to Finance
+
+Contracts that involve payment **go to Finance automatically when approved**, in one of two ways:
+
+- **Settled directly** (leases, services / consulting, transport, employment, other): the contract itself goes to Finance.
+  - The contract page shows a "Payment plan" panel for scheduling instalments (or applying a payment-term template); it feeds the cash plan and forecast.
+  - Use "Record payment / Record receipt" in "My Contracts → Sent to Finance" or on the contract page; the counterparty and outstanding balance are filled in for a new payment or receipt. Expense contracts can only be paid, income contracts can only be received.
+  - When the payment or receipt is approved, the contract's "Settled" amount goes up automatically.
+- **Through a business document** (main construction, construction subcontract, sales, export, purchase): use "Create main contract / subcontract / sales contract / purchase order"; the counterparty, project, schedule, retention, incoterm, etc. are filled in, you complete the lines and save. Measurement, settlement and payments are then handled on that document. Each contract can create its business document only once.
+
+**Over-payment and over-receipt** (against the "Current amount", which will later include supplementary contracts):
+
+- Paying or receiving less is fine - the obligation is still running.
+- **Over-payment**: the excess is allowed within the tolerance (1% of the current amount by default; change it in "Finance Settings → Budget control → Contract over-payment tolerance", optionally with a cap) but the payment needs an over-payment reason; beyond the tolerance it is blocked - raise a supplementary contract first.
+- **Over-receipt**: never blocked. The excess is marked "Over-received" in the ledger and raises the "Contract over-received" finance alert; follow up with a supplementary contract or a refund.
 
 ## Contract Templates
 

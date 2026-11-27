@@ -28,7 +28,8 @@ const day = (d: Date) => d.toISOString().slice(0, 10);
 const toDate = (s: string) => new Date(`${s}T00:00:00.000Z`);
 const today = () => day(new Date());
 
-export const CONTRACT_TYPES = ['sales_contract', 'purchase_order', 'main_contract', 'sub_contract'] as const;
+// contract_approval:合同商法里直进财务的合同(租赁 / 服务 / 用工等,ARCHITECTURE §20);经业务单进财务的不在此列,以免与主合同等重复计算
+export const CONTRACT_TYPES = ['sales_contract', 'purchase_order', 'main_contract', 'sub_contract', 'contract_approval'] as const;
 export type ContractType = (typeof CONTRACT_TYPES)[number];
 
 interface ContractInfo {
@@ -80,6 +81,13 @@ export class FundPlanService {
         const actual = (await sumOf(this.prisma.ownerMeasurement.aggregate({ where: { contractId: id, status: 'approved' }, _sum: { receivedAmount: true } }), 'receivedAmount'))
           + (await sumOf(this.prisma.retentionRelease.aggregate({ where: { contractId: id, contractKind: 'main', status: 'approved' }, _sum: { settledAmount: true } }), 'settledAmount'));
         return { ...base, direction: 'in', partnerId: c!.clientId, actual: r2(actual) };
+      }
+      case 'contract_approval': {
+        const c = await this.prisma.contractApproval.findUnique({ where: { id } });
+        if (c && c.financeMode !== 'direct') throw new BizException('contract.notDirect');
+        // 计划上限按现行合同额(含补充合同)
+        const base = pick(c ? { ...c, totalAmount: c.currentAmount } : null);
+        return { ...base, direction: c!.incomeExpense === 'income' ? 'in' : 'out', partnerId: c!.counterpartyId, actual: Number(c!.settledAmount) };
       }
       case 'sub_contract': {
         const c = await this.prisma.subContract.findUnique({ where: { id } });
@@ -253,6 +261,7 @@ export class FundPlanService {
       ...(await this.prisma.purchaseOrder.findMany({ where: { status: 'approved' }, select: { id: true } })).map((c) => ({ type: 'purchase_order' as const, id: c.id })),
       ...(await this.prisma.mainContract.findMany({ where: { status: 'approved', finalSettledAt: null }, select: { id: true } })).map((c) => ({ type: 'main_contract' as const, id: c.id })),
       ...(await this.prisma.subContract.findMany({ where: { status: 'approved', finalSettledAt: null }, select: { id: true } })).map((c) => ({ type: 'sub_contract' as const, id: c.id })),
+      ...(await this.prisma.contractApproval.findMany({ where: { status: 'approved', financeMode: 'direct' }, select: { id: true } })).map((c) => ({ type: 'contract_approval' as const, id: c.id })),
     ];
     for (const ref of approvedContracts) {
       const c = await this.contract(ref.type, ref.id);

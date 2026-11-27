@@ -367,6 +367,7 @@ export class DocEngineService {
     const pendingTask = await this.wf.pendingTaskFor(def.code, id, user.id);
     const progress = await this.wf.docProgress(def.code, id, user.id);
     const milestones = await this.docEvents.list(this.prisma, def.code, id);
+    const pushTargets = def.pushTargets ? await def.pushTargets(doc as DocRecord, this.prisma as unknown as Prisma.TransactionClient) : (def.pushTo ?? []).map((p) => p.target);
     const pushable = doc.status === 'approved' && linesOn(def, doc) && (!def.pushRequires || !(await this.flowIncludes(def, id, def.pushRequires)) || (await this.docEvents.reached(this.prisma, def.code, id, def.pushRequires)));
     const isOwner = doc.createdById === user.id;
     const canCreate = hasPerm(user, `${def.perm}:create`);
@@ -399,7 +400,8 @@ export class DocEngineService {
         submit: isOwner && canCreate && EDITABLE.includes(doc.status),
         delete: isOwner && (def.deletableStatuses ?? ['draft']).includes(doc.status as 'draft'),
         withdraw: isOwner && doc.status === 'approving',
-        push: pushable,
+        push: pushable && (!def.pushTargets || pushTargets.length > 0),
+        pushTargets,
         approveTaskId: pendingTask?.id ?? null,
       },
     };
@@ -739,6 +741,7 @@ export class DocEngineService {
     const src = await this.load(srcDef, id);
     if (!src) throw new BizException('common.notFound', 404);
     if (src.status !== 'approved') throw new BizException('doc.pushNeedApproved');
+    if (srcDef.pushTargets && !(await srcDef.pushTargets(src, this.prisma as unknown as Prisma.TransactionClient)).includes(target)) throw new BizException('doc.pushTargetNotAllowed');
     // 框架协议、意向书、普通协议等没有明细的合同不能下推计量 / 结算 / 收付款
     if (!linesOn(srcDef, src)) throw new BizException('doc.pushNotBusiness');
     if (srcDef.pushRequires && (await this.flowIncludes(srcDef, id, srcDef.pushRequires)) && !(await this.docEvents.reached(this.prisma, srcDef.code, id, srcDef.pushRequires))) {

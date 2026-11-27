@@ -23,7 +23,7 @@ const CONTRACTS: { code: string; partner: string; executed?: string; invoiced?: 
   { code: 'main_contract', partner: 'clientId', end: 'endDate', direction: 'income' },
   { code: 'purchase_order', partner: 'supplierId', executed: 'paidAmount', invoiced: 'invoicedAmount', direction: 'expense' },
   { code: 'sub_contract', partner: 'subcontractorId', end: 'endDate', direction: 'expense' },
-  { code: 'contract_approval', partner: 'counterpartyId', end: 'endDate', direction: 'mixed' },
+  { code: 'contract_approval', partner: 'counterpartyId', executed: 'settledAmount', end: 'endDate', direction: 'mixed' },
 ];
 const EVENTS = ['submitted', 'approved', 'signed', 'filed', 'completed'] as const;
 

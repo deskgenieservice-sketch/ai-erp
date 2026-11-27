@@ -109,6 +109,8 @@ export interface FinanceSettings {
   budget: BudgetSettings;
   /** 付款条件模板:合同收付款计划一键生成(天数从合同日期起算) */
   paymentTermTemplates: PaymentTermTemplate[];
+  /** 合同付款超额容差(合同商法):付款超出合同未付余额时,超出部分 ≤ 现行合同额 × percent%(且不超过 maxAmount,null = 不设上限)可放行但须填超额说明;收款超额照收、记超收待处理 */
+  contractOverpay: { percent: number; maxAmount: number | null };
 }
 
 export interface AlertSettings {
@@ -163,6 +165,7 @@ export const DEFAULT_FINANCE_SETTINGS: FinanceSettings = {
   fxAlertPct: 5,
   alerts: DEFAULT_ALERT_SETTINGS,
   budget: DEFAULT_BUDGET_SETTINGS,
+  contractOverpay: { percent: 1, maxAmount: null },
   paymentTermTemplates: [
     { code: 'P30-60-10', name: '预付30% / 交付60% / 质保10%', terms: [{ term: '预付款', percent: 30, days: 0 }, { term: '交付款', percent: 60, days: 60 }, { term: '质保金', percent: 10, days: 425 }] },
     { code: 'NET30', name: '月结 30 天', terms: [{ term: '全款', percent: 100, days: 30 }] },

@@ -985,6 +985,8 @@ model FundBill {
   dept    Org     @relation("FbDept", fields: [deptId], references: [id])
 
   @@index([docType, docDate])
+  /// 超额说明:付款超出合同未付余额(在容差内)时必填
+  overReason   String?
 }
 
 /// 库存台账:入库 +、出库 −;余额 = 按物料/仓库汇总
@@ -2213,6 +2215,16 @@ model ContractApproval {
   hasAmount          Boolean                @default(true)
   /// 选用的合同范本(ContractTemplate.id)
   templateId         String?
+  /// —— 推送财务(审批通过时,只对涉及金额的合同)——
+  /// direct:合同本身进财务(租赁 / 服务 / 用工等,收付款单直接关联本合同);business:经业务执行单进财务(施工 / 分包 / 销售 / 采购,由本合同生成主合同等)
+  financeMode        String?
+  /// 对应的业务执行单类型(取自合同类型,如 main_contract)
+  businessDocType    String?
+  financePushedAt    DateTime?
+  /// 现行合同额 = 原合同额 + 生效补充合同;收付款上限(直进财务的合同)
+  currentAmount      Decimal                @default(0) @db.Decimal(18, 2)
+  /// 已收付(收付款单审批时回写)
+  settledAmount      Decimal                @default(0) @db.Decimal(18, 2)
   /// 栏目组(取自合同类型 profile,保存时写入):决定显示哪些「合同要素」
   contractProfile    String?
   /// —— 合同要素 · 施工 / 分包 ——

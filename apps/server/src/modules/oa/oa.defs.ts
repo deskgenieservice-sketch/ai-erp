@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { BizException } from '../../common/http';
 import { ATT, BTRIP_BACK_STAGE, contractAttachments, ISSUE_STAGE, LEAVE_BACK_STAGE, POA_ISSUE_STAGE, SIGN_STAGE, TRIP_BACK_STAGE, TRIP_READY_STAGE } from '../docengine/stage-kits';
 import { DocDef, SectionMeta } from '../docengine/doc-def';
+import { D } from '../docengine/review-kit';
 import { bizDayEnd, bizDayStart, bizToday } from '../../core/biz-date';
 import { travelAccountOf, VEHICLES } from '../finance/finance.defs';
 import { checkSupplement, normalizeSupplement, rootTripId, TripKind } from '../finance/trip-matter';
@@ -367,6 +368,10 @@ const RENT_CYCLES = opts([['monthly', '按月', 'Monthly'], ['quarterly', '按�
 const MAINT_BY = opts([['lessor', '出租方', 'Lessor'], ['lessee', '承租方', 'Lessee'], ['shared', '双方分担', 'Shared']]);
 const FEE_BASIS = opts([['fixed', '固定总价', 'Fixed fee'], ['time', '按工时 / 人天', 'Time-based'], ['milestone', '按里程碑', 'Milestones'], ['rate', '按费率 / 比例', 'Rate-based']]);
 const WAGE_BASIS = opts([['monthly', '月薪', 'Monthly'], ['daily', '日薪', 'Daily'], ['hourly', '时薪', 'Hourly'], ['piece', '计件', 'Piece rate'], ['lump', '包干', 'Lump sum']]);
+/** 日期 → YYYY-MM-DD;数值(Decimal / 字符串)→ number,空 → null(下推映射用) */
+const ymd = (v: unknown) => (v ? new Date(String(v instanceof Date ? v.toISOString() : v)).toISOString().slice(0, 10) : null);
+const num = (v: unknown) => (v === null || v === undefined || v === '' ? null : Number(v));
+
 /** 各栏目组提交时必填的合同要素(与字段 requiredWhenShown 对应) */
 const TERMS_REQUIRED: Record<string, string[]> = {
   construction: ['contractMode', 'startDate', 'finishDate'],
@@ -430,6 +435,9 @@ export const contractApproval: DocDef = {
     { key: 'summary', labelZh: '合同概述', labelEn: 'Summary', type: 'textarea', required: true, section: 'basic', span: 24 },
     { key: 'keyTerms', labelZh: '主要条款与风险点', labelEn: 'Key Terms & Risks', type: 'textarea', required: true, section: 'basic', span: 24 },
     { key: 'contractProfile', labelZh: '栏目组', labelEn: 'Field profile', type: 'text', hidden: true, section: 'type' },
+    // 推送财务后由系统维护:现行合同额(原合同额 + 生效补充合同)、已收付(收付款单审批时回写)
+    { key: 'currentAmount', labelZh: '现行合同额', labelEn: 'Current Contract Amount', type: 'money', readonly: true, section: 'biz' },
+    { key: 'settledAmount', labelZh: '已收付', labelEn: 'Settled', type: 'money', readonly: true, section: 'biz' },
     // —— 施工 / 分包 ——
     { key: 'contractMode', labelZh: '承包方式', labelEn: 'Contract Mode', type: 'select', options: CONTRACT_MODES, section: 'terms', showWhen: ON('construction'), requiredWhenShown: true },
     { key: 'startDate', labelZh: '计划开工日期', labelEn: 'Planned Start', type: 'date', section: 'terms', showWhen: ON('construction'), requiredWhenShown: true },
@@ -515,6 +523,56 @@ export const contractApproval: DocDef = {
   ],
   title: (d) => `合同审批 ${d.contractName ?? ''}`,
   defaults: () => ({ hasAmount: true, incomeExpense: 'expense', templateUsage: 'standard' }),
+  // 审批通过:涉及金额的合同推送财务。无业务执行单的类型(租赁 / 服务 / 用工……)合同本身进财务(direct:收付款单直接关联本合同、
+  // 进资金计划);施工 / 分包 / 销售 / 采购类经业务执行单进财务(business:由本合同生成主合同等,收付走原有计量 / 结算链)
+  onApproved: async (db, d) => {
+    if (!d.hasAmount) return;
+    const type = await db.contractType.findUnique({ where: { code: String(d.contractTypeCode ?? '') }, select: { businessDocType: true } });
+    await db.contractApproval.update({
+      where: { id: d.id },
+      data: {
+        financeMode: type?.businessDocType ? 'business' : 'direct', businessDocType: type?.businessDocType ?? null,
+        financePushedAt: new Date(), currentAmount: D(d.totalAmount),
+      },
+    });
+  },
+  // 可生成的后续单据:业务类只能生成对应的业务执行单(且只生成一次);直进财务的只能按方向做收款或付款
+  pushTargets: async (d, db) => {
+    if (!d.hasAmount || !d.financeMode || d.status !== 'approved') return [];
+    if (d.financeMode === 'business') {
+      const target = String(d.businessDocType ?? '');
+      const made = target ? await db.docLink.count({ where: { fromType: 'contract_approval', fromId: d.id, toType: target } }) : 1;
+      return made ? [] : [target];
+    }
+    return [d.incomeExpense === 'income' ? 'receipt' : 'payment'];
+  },
+  pushTo: [
+    {
+      target: 'main_contract', labelZh: '生成主合同', labelEn: 'Create main contract',
+      map: (d) => ({ header: { clientId: d.counterpartyId, projectId: d.projectId, startDate: ymd(d.startDate), endDate: ymd(d.finishDate ?? d.endDate), retentionRate: num(d.retentionPct), advanceRate: num(d.advancePct) }, lines: [] }),
+    },
+    {
+      target: 'sub_contract', labelZh: '生成分包合同', labelEn: 'Create subcontract',
+      map: (d) => ({ header: { subcontractorId: d.counterpartyId, projectId: d.projectId, endDate: ymd(d.finishDate ?? d.endDate), scope: d.scopeOfWork ? String(d.scopeOfWork).slice(0, 200) : null, retentionRate: num(d.retentionPct) }, lines: [] }),
+    },
+    {
+      target: 'sales_contract', labelZh: '生成销售合同', labelEn: 'Create sales contract',
+      map: (d) => ({ header: { customerId: d.counterpartyId, projectId: d.projectId, endDate: ymd(d.endDate), incoterm: d.incoterm ?? null, paymentTerm: d.paymentTerms ?? null, deliveryDate: ymd(d.deliveryDate) }, lines: [] }),
+    },
+    {
+      target: 'purchase_order', labelZh: '生成采购订单', labelEn: 'Create purchase order',
+      map: (d) => ({ header: { supplierId: d.counterpartyId, projectId: d.projectId, paymentTerm: d.paymentTerms ?? null, deliveryDate: ymd(d.deliveryDate) }, lines: [] }),
+    },
+    // 直进财务的合同:登记收款 / 付款,金额带出未收付余额(超额规则见付款单校验)
+    {
+      target: 'receipt', labelZh: '登记收款', labelEn: 'Record receipt',
+      map: (d) => ({ header: { partnerId: d.counterpartyId, sourceType: 'contract_approval', sourceId: d.id, totalAmount: Math.max(0, num(D(d.currentAmount).sub(D(d.settledAmount))) ?? 0) }, lines: [] }),
+    },
+    {
+      target: 'payment', labelZh: '登记付款', labelEn: 'Record payment',
+      map: (d) => ({ header: { partnerId: d.counterpartyId, sourceType: 'contract_approval', sourceId: d.id, totalAmount: Math.max(0, num(D(d.currentAmount).sub(D(d.settledAmount))) ?? 0) }, lines: [] }),
+    },
+  ],
   // 旧列 contractType 同步写类型编码(历史报表 / 台账兼容);不涉及金额时收支方向记为 none
   // 栏目组按合同类型写入(前端选类型时也会带上,以服务端为准);不涉及金额时合同金额记 0
   computeHeader: async (db, h) => {

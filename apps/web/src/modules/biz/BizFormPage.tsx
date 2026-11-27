@@ -851,7 +851,7 @@ export default function BizFormPage() {
             </Button>
           )}
           {!!meta.pushTo.length && (
-            <Dropdown disabled={!a?.push} menu={{ items: meta.pushTo.map((p) => ({ key: p.target, label: pickName({ nameZh: p.labelZh, nameEn: p.labelEn }) })), onClick: ({ key }) => push(key) }}>
+            <Dropdown disabled={!a?.push} menu={{ items: meta.pushTo.filter((p) => !a?.pushTargets || a.pushTargets.includes(p.target)).map((p) => ({ key: p.target, label: pickName({ nameZh: p.labelZh, nameEn: p.labelEn }) })), onClick: ({ key }) => push(key) }}>
               <Button icon={<ForkOutlined />} disabled={!a?.push}>{t('biz.push')} <DownOutlined /></Button>
             </Dropdown>
           )}
@@ -954,7 +954,8 @@ export default function BizFormPage() {
       {!isNew && docType === 'material_issue' && <IssueBatchesPanel id={id!} editable={!!a?.edit && !editing} refreshKey={version} />}
       {!isNew && docType === 'goods_receipt' && doc.status === 'approved' && <ReceiptBatchesPanel id={id!} refreshKey={version} />}
       {/* 合同收付款计划(草稿也能排)/ 审批中单据的预算占用 */}
-      {!isNew && PLAN_DOC_TYPES.includes(docType) && <PaymentPlanPanel docType={docType} id={id!} refreshKey={version} />}
+      {/* 合同审批单只有直进财务的(租赁 / 服务 / 用工等)才有收付款计划;经业务单进财务的在主合同等上排计划 */}
+      {!isNew && PLAN_DOC_TYPES.includes(docType) && (docType !== 'contract_approval' || doc.financeMode === 'direct') && <PaymentPlanPanel docType={docType} id={id!} refreshKey={version} />}
       {/* 销项发票的电子发票(NRS):只提示、不阻断审批 */}
       {!isNew && docType === 'sales_invoice' && <EInvoicePanel invoiceId={id!} refreshKey={version} />}
       {!isNew && doc.status === 'approving' && BUDGET_CHECK_DOC_TYPES.includes(docType) && <BudgetCheckPanel docType={docType} id={id!} refreshKey={version} />}

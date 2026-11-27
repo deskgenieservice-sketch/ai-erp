@@ -30,7 +30,7 @@ import { AlertSettings, FinanceSettings } from './posting';
 import { ReconcileService } from './reconcile.service';
 import { VoucherService } from './voucher.service';
 
-export const ALERT_RULES = ['voucher_failure', 'reconcile', 'cash_gap', 'budget', 'plan_overdue', 'fx_pending', 'tax_deadline', 'einvoice_missing'] as const;
+export const ALERT_RULES = ['voucher_failure', 'reconcile', 'cash_gap', 'budget', 'plan_overdue', 'fx_pending', 'tax_deadline', 'einvoice_missing', 'contract_over_receipt'] as const;
 export type AlertRule = (typeof ALERT_RULES)[number];
 export type AlertLevel = 'info' | 'warn' | 'critical';
 
@@ -197,6 +197,27 @@ export class FinanceAlertService {
    * B2B / B2G:开票日起即 warn,超过 7 天 critical;B2C:超过 24 小时 warn,超过 7 天 critical;被拒(rejected)直接 critical。
    * ponytail: 开票日只有日期没有时刻,B2C「24 小时」按开票日次日起算;要精确到小时时在发票上记开票时刻。
    */
+  /**
+   * 合同超收(合同商法):直进财务的收入合同已收超过现行合同额。收款不拦,超出部分在这里跟进——
+   * 发起补充合同调增合同额,或安排退款;条件消失(补充合同生效 / 退款冲回)后预警自动关闭
+   */
+  private async collectContractOverReceipt(): Promise<AlertCandidate[]> {
+    const rows = await this.prisma.$queryRaw<{ id: string; docNo: string; contractName: string; deptId: string; currency: string; currentAmount: Prisma.Decimal; settledAmount: Prisma.Decimal }[]>`
+      SELECT id, "docNo", "contractName", "deptId", currency, "currentAmount", "settledAmount" FROM "ContractApproval"
+      WHERE status = 'approved' AND "financeMode" = 'direct' AND "incomeExpense" = 'income' AND "settledAmount" > "currentAmount" LIMIT 500`;
+    const out: AlertCandidate[] = [];
+    for (const r of rows) {
+      const over = Number(r.settledAmount) - Number(r.currentAmount);
+      out.push({
+        rule: 'contract_over_receipt', key: r.id, level: 'warn', companyId: await companyOfOrg(this.prisma, r.deptId),
+        title: `合同超收:${r.docNo} ${r.contractName} 超收 ${r.currency} ${over.toFixed(2)}`,
+        content: `已收 ${Number(r.settledAmount).toFixed(2)},现行合同额 ${Number(r.currentAmount).toFixed(2)}。请发起补充合同调增合同额,或安排退款。`,
+        data: { currency: r.currency, over, settled: Number(r.settledAmount), current: Number(r.currentAmount) }, docType: 'contract_approval', docId: r.id,
+      });
+    }
+    return out;
+  }
+
   private async collectEinvoiceMissing(): Promise<AlertCandidate[]> {
     const today = bizTodayDate();
     const rows = await this.prisma.invoice.findMany({ where: { direction: 'out', status: 'approved', einvStatus: { notIn: ['validated', 'reported'] } }, orderBy: { invoiceDate: 'asc' } });
@@ -247,6 +268,7 @@ export class FinanceAlertService {
         fx_pending: () => this.collectFxPending(st),
         tax_deadline: () => this.collectTaxDeadline(),
         einvoice_missing: () => this.collectEinvoiceMissing(),
+        contract_over_receipt: () => this.collectContractOverReceipt(),
       };
       const counts: Record<string, number> = {};
       const failedRules: string[] = [];

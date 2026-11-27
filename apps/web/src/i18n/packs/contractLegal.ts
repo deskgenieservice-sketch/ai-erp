@@ -10,7 +10,9 @@ export default {
       days: '{{n}} 天', approvedAt: '批复日期', signed: '签订日期', unsigned: '未签订', endDate: '到期日', updated: '最近修改',
       noAmount: '不涉及金额', continue: '继续编辑', withdraw: '撤回', withdrawConfirm: '撤回后流程终止,可修改后重新提交。确定撤回?',
       deleteConfirm: '删除后不可恢复(审批记录会留在审计日志)。确定删除这份合同?', withdrawn: '已撤回', deleted: '已删除',
-      financeTip: '涉及金额且已审批通过的合同。审批通过后推送财务(收付款计划、已收付 / 未收付)将在下一阶段接入。',
+      financeTip: '涉及金额的合同审批通过后自动推送财务。租赁、服务、用工等合同本身进财务:可在合同详情排收付款计划,这里直接「登记付款 / 收款」;施工、分包、销售、采购合同经业务单进财务:请「生成」对应的主合同、分包合同、销售合同或采购订单,之后的计量、结算、收付在业务单上办理。',
+      current: '现行合同额', settled: '已收付', unsettled: '未收付', over: '超收 {{amount}}', overPaid: '超付 {{amount}}(容差内)', via: '进财务方式', viaDirect: '合同直接收付', bizPending: '待生成{{name}}',
+      push_payment: '登记付款', push_receipt: '登记收款', push_main_contract: '生成主合同', push_sub_contract: '生成分包合同', push_sales_contract: '生成销售合同', push_purchase_order: '生成采购订单', pushBiz: '生成业务单',
       empty_todo: '没有待修改的合同', empty_approving: '没有审批中的合同', empty_done: '没有已完成的合同', empty_finance: '没有已推送财务的合同', empty_stopped: '没有已停止的合同',
     },
     contract: {
@@ -26,6 +28,8 @@ export default {
       allTypes: '全部合同类型', allStatus: '全部状态', searchTpl: '搜索范本名称 / 说明',
       st_pending: '待律师审核', st_active: '现行', st_obsolete: '已废止', statusHint: '只有「现行」范本能在合同发起时选用',
       lang_zh: '中文', lang_en: '英文', lang_bilingual: '中英双语', lang_other: '其他',
+      overpayTitle: '合同付款超额容差', overpayPct: '容差比例(按现行合同额)', overpayMax: '容差上限金额', overpayNoMax: '不设上限',
+      overpayHint: '直进财务的合同(租赁、服务、用工等)付款超出未付余额时:超出部分在容差内放行,但付款单须填「超额说明」;超出容差须先发起补充合同。收款超额不拦,记「合同超收」预警跟进。',
     },
   },
   'en-US': {
@@ -38,7 +42,9 @@ export default {
       days: '{{n}} d', approvedAt: 'Approved', signed: 'Signed', unsigned: 'Not signed', endDate: 'Expiry', updated: 'Last edited',
       noAmount: 'No amount', continue: 'Continue editing', withdraw: 'Withdraw', withdrawConfirm: 'Withdrawing ends the approval; you can revise and resubmit. Withdraw?',
       deleteConfirm: 'Deletion cannot be undone (the approval trail stays in the audit log). Delete this contract?', withdrawn: 'Withdrawn', deleted: 'Deleted',
-      financeTip: 'Approved contracts that involve payment. Pushing them to Finance (payment plans, paid / outstanding) comes in the next step.',
+      financeTip: 'Contracts that involve payment go to Finance when approved. Leases, services, employment and similar contracts are settled directly: plan payments on the contract and use "Record payment / receipt" here. Construction, subcontract, sales and purchase contracts go through a business document: "Create" the main contract, subcontract, sales contract or purchase order, then handle measurement, settlement and payments there.',
+      current: 'Current amount', settled: 'Settled', unsettled: 'Outstanding', over: 'Over-received {{amount}}', overPaid: 'Over-paid {{amount}} (within tolerance)', via: 'Finance route', viaDirect: 'Settled directly', bizPending: '{{name}} to create',
+      push_payment: 'Record payment', push_receipt: 'Record receipt', push_main_contract: 'Create main contract', push_sub_contract: 'Create subcontract', push_sales_contract: 'Create sales contract', push_purchase_order: 'Create purchase order', pushBiz: 'Create business document',
       empty_todo: 'No contracts to revise', empty_approving: 'No contracts in approval', empty_done: 'No completed contracts', empty_finance: 'No contracts sent to Finance', empty_stopped: 'No stopped contracts',
     },
     contract: {
@@ -54,6 +60,8 @@ export default {
       allTypes: 'All contract types', allStatus: 'All statuses', searchTpl: 'Search name / notes',
       st_pending: 'Pending legal review', st_active: 'Current', st_obsolete: 'Obsolete', statusHint: 'Only "Current" templates can be chosen for new contracts',
       lang_zh: 'Chinese', lang_en: 'English', lang_bilingual: 'Bilingual', lang_other: 'Other',
+      overpayTitle: 'Contract over-payment tolerance', overpayPct: 'Tolerance (% of current amount)', overpayMax: 'Tolerance cap', overpayNoMax: 'No cap',
+      overpayHint: 'For contracts settled directly (leases, services, employment, etc.), a payment above the unpaid balance is allowed within the tolerance but needs an over-payment reason; beyond it, raise a supplementary contract first. Over-receipts are not blocked and are tracked by the "Contract over-received" alert.',
     },
   },
 };

@@ -81,6 +81,7 @@ const settingsSchema = z.object({
     projectAction: z.enum(['stop', 'warn', 'none']),
     docTypes: z.array(z.string().max(40)).max(50),
   }).optional(),
+  contractOverpay: z.object({ percent: z.number().min(0).max(20), maxAmount: z.number().min(0).max(1e12).nullable() }).optional(),
   paymentTermTemplates: z.array(z.object({
     code: z.string().trim().min(1).max(30),
     name: z.string().trim().min(1).max(100),

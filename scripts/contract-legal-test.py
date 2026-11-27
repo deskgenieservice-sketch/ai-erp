@@ -73,11 +73,31 @@ def sql(statement):
     return r.stdout.strip()
 
 
+def approve_all(doc_type, doc_id, rounds=8):
+    """有审批待办的人依次同意,直到批复(经办 / 备案节点不在这里处理)"""
+    for _ in range(rounds):
+        moved = False
+        for u in APPROVERS:
+            st, res = call("GET", f"/biz/{doc_type}/{doc_id}", T[u])
+            if st != 200:
+                continue
+            task = res["data"]["actions"].get("approveTaskId")
+            my = (res["data"].get("wf") or {}).get("myTask") or {}
+            if task and my.get("kind", "approve") == "approve":
+                ok(call("POST", f"/workflow/tasks/{task}/approve", T[u], {"comment": "同意"}))
+                moved = True
+                break
+        if not moved:
+            break
+    return ok(call("GET", f"/biz/{doc_type}/{doc_id}", T["admin"]))
+
+
 def login(u):
     return ok(call("POST", "/auth/login", None, {"username": u, "password": PWD}))["token"]
 
 
-T = {u: login(u) for u in ("admin", "zhangsan", "lisi")}
+APPROVERS = ["lisi", "zhaoliu", "wangwu", "qianqi", "zhoushi", "admin"]
+T = {u: login(u) for u in ("admin", "zhangsan", "lisi", "zhaoliu", "wangwu", "qianqi", "zhoushi")}
 drafts, tpl_ids, test_type_id = [], [], None
 
 try:
@@ -213,6 +233,78 @@ try:
         st, res = call("DELETE", f"/biz/contract_approval/{appr['id']}", T["admin"])
         check("审批通过的合同不能删除(台账也不给删除按钮)", st in (400, 403) and not appr["actions"]["delete"], (st, appr["actions"]))
     check("「已推送财务」只含涉及金额的已完成合同", all(x["hasAmount"] and x["status"] == "approved" for x in mine("finance", scope="all", user="admin")["items"]))
+
+    print("⑦ 推送财务(第 4 阶段)")
+    # a) 直进财务的支出合同:审批通过 → 推送财务
+    svc = ok(call("POST", "/biz/contract_approval", T["zhangsan"], {**base, "templateId": None, "totalAmount": 1_000_000, "contractName": f"测试推送服务合同{TAG}"}))
+    upload(T["zhangsan"], "contract_approval", svc["id"], "合同正文.pdf", "body")
+    ok(call("POST", f"/biz/contract_approval/{svc['id']}/submit", T["zhangsan"], {}))
+    c = approve_all("contract_approval", svc["id"])
+    check("服务合同审批通过并推送财务(直进)", c["status"] == "approved" and c.get("financeMode") == "direct" and float(c.get("currentAmount") or 0) == 1_000_000 and c.get("financePushedAt"),
+          {k: c.get(k) for k in ("status", "financeMode", "currentAmount", "financePushedAt")})
+    fr = row("finance", svc["id"])
+    check("台账「已推送财务」:可登记付款", bool(fr and fr["actions"]["pushTarget"] == "payment" and fr["financeMode"] == "direct"), fr)
+    plan = ok(call("GET", f"/finance/payment-plans/contract_approval/{svc['id']}", T["zhangsan"]))
+    check("合同收付款计划可用(未排期 = 合同额)", float(plan["unplanned"]) == 1_000_000 and plan["contract"]["direction"] == "out", {k: plan.get(k) for k in ("unplanned", "planned")})
+    det = ok(call("GET", f"/biz/contract_approval/{svc['id']}", T["zhangsan"]))
+    check("单据页只给「登记付款」一个下推目标", det["actions"].get("pushTargets") == ["payment"], det["actions"].get("pushTargets"))
+    pd = ok(call("POST", f"/biz/contract_approval/{svc['id']}/push/payment", T["wangwu"]))
+    check("登记付款带出来源与未付余额", pd.get("sourceType") == "contract_approval" and pd.get("sourceId") == svc["id"] and float(pd.get("totalAmount") or 0) == 1_000_000, {k: pd.get(k) for k in ("sourceType", "totalAmount")})
+    st, _ = call("POST", f"/biz/contract_approval/{svc['id']}/push/receipt", T["wangwu"])
+    check("支出合同不能登记收款", st == 400, st)
+
+    def pay(amount, reason=None):
+        body = {**pd, "totalAmount": amount, "_source": {"type": "contract_approval", "id": svc["id"]}, **({"overReason": reason} if reason else {})}
+        pid = ok(call("POST", "/biz/payment", T["wangwu"], body))["id"]
+        st2, res2 = call("POST", f"/biz/payment/{pid}/submit", T["wangwu"], {})
+        return pid, st2, json.dumps(res2, ensure_ascii=False)
+    p1, st, msg = pay(600_000)
+    check("付款 60 万提交", st in (200, 201), msg[:200])
+    approve_all("payment", p1)
+    check("付款审批通过后回写已收付 60 万", float(ok(call("GET", f"/biz/contract_approval/{svc['id']}", T["zhangsan"])).get("settledAmount") or 0) == 600_000)
+    p2, st, msg = pay(405_000)
+    check("超出未付余额 5000(容差 1% 内)未填超额说明不能提交", st == 400 and "超额说明" in msg, msg[:200])
+    ok(call("PUT", f"/biz/payment/{p2}", T["wangwu"], {**ok(call("GET", f"/biz/payment/{p2}", T["wangwu"])), "overReason": "汇率尾差"}))
+    st, res = call("POST", f"/biz/payment/{p2}/submit", T["wangwu"], {})
+    check("填了超额说明后可提交", st in (200, 201), res.get("message"))
+    approve_all("payment", p2)
+    p3, st, msg = pay(20_000)
+    check("超出容差不能提交,提示补充合同", st == 400 and "补充合同" in msg, msg[:200])
+    call("DELETE", f"/biz/payment/{p3}", T["wangwu"])
+
+    # b) 收入合同超收:照收,记超收预警
+    partners_by = {p["code"]: p["id"] for p in ok(call("GET", "/masterdata/partners", T["zhangsan"]))}
+    cust = partners_by.get("C-NG-001") or base["counterpartyId"]
+    inc = ok(call("POST", "/biz/contract_approval", T["zhangsan"], {**base, "templateId": None, "contractTypeCode": "service_out", "incomeExpense": "income",
+                                                                    "counterpartyId": cust, "totalAmount": 100_000, "contractName": f"测试收入合同{TAG}"}))
+    upload(T["zhangsan"], "contract_approval", inc["id"], "合同正文.pdf", "body")
+    ok(call("POST", f"/biz/contract_approval/{inc['id']}/submit", T["zhangsan"], {}))
+    approve_all("contract_approval", inc["id"])
+    rd = ok(call("POST", f"/biz/contract_approval/{inc['id']}/push/receipt", T["wangwu"]))
+    rid = ok(call("POST", "/biz/receipt", T["wangwu"], {**rd, "totalAmount": 120_000, "_source": {"type": "contract_approval", "id": inc["id"]}}))["id"]
+    st, res = call("POST", f"/biz/receipt/{rid}/submit", T["wangwu"], {})
+    check("收款超出合同额照收(可提交)", st in (200, 201), res.get("message"))
+    approve_all("receipt", rid)
+    ok(call("POST", "/finance/alerts/scan", T["admin"], {}))
+    n = sql(f"SELECT count(*) FROM \"FinanceAlert\" WHERE rule='contract_over_receipt' AND \"docId\"='{inc['id']}'")
+    check("触发「合同超收」财务预警", n == "1", n)
+    fr2 = row("finance", inc["id"])
+    check("台账显示超收 2 万", bool(fr2 and abs(fr2["overAmount"] - 20_000) < 0.01), fr2 and fr2.get("overAmount"))
+
+    # c) 经业务单进财务:施工分包只能生成分包合同,不能直接收付
+    bz = ok(call("POST", "/biz/contract_approval", T["zhangsan"], {**base, "templateId": None, "contractTypeCode": "subcontract", "contractMode": "unit_price",
+                                                                   "startDate": "2027-01-01", "finishDate": "2027-06-30", "retentionPct": 5, "contractName": f"测试分包{TAG}"}))
+    upload(T["zhangsan"], "contract_approval", bz["id"], "合同正文.pdf", "body")
+    ok(call("POST", f"/biz/contract_approval/{bz['id']}/submit", T["zhangsan"], {}))
+    b = approve_all("contract_approval", bz["id"])
+    check("施工分包:经业务单进财务", b.get("financeMode") == "business" and b.get("businessDocType") == "sub_contract", {k: b.get(k) for k in ("financeMode", "businessDocType")})
+    check("只能生成分包合同", ok(call("GET", f"/biz/contract_approval/{bz['id']}", T["zhangsan"]))["actions"].get("pushTargets") == ["sub_contract"])
+    sd = ok(call("POST", f"/biz/contract_approval/{bz['id']}/push/sub_contract", T["admin"]))
+    check("生成分包合同带出分包商与质保金比例", sd.get("subcontractorId") == base["counterpartyId"] and float(sd.get("retentionRate") or 0) == 5, {k: sd.get(k) for k in ("subcontractorId", "retentionRate")})
+    st, _ = call("POST", f"/biz/contract_approval/{bz['id']}/push/payment", T["wangwu"])
+    check("经业务单进财务的合同不能直接登记付款", st == 400, st)
+    fb = row("finance", bz["id"])
+    check("台账提示待生成分包合同", bool(fb and fb["actions"]["pushTarget"] == "sub_contract" and fb["businessDoc"] is None), fb)
 
     print("④ 范本删除规则")
     st, res = call("DELETE", f"/contracts/templates/{tpl['id']}", T["admin"])

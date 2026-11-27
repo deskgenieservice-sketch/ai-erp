@@ -30,10 +30,10 @@ const templateSchema = z.object({
 });
 /** 我的合同台账页签:待修改(制单 / 撤回 / 驳回)· 审批中 · 已完成 · 已推送财务(已完成且涉及金额)· 已停止 */
 const LEDGER_TABS = ['todo', 'approving', 'done', 'finance', 'stopped'] as const;
-const TAB_OF = (r: { status: string; hasAmount?: unknown }): (typeof LEDGER_TABS)[number][] => {
+const TAB_OF = (r: { status: string; financePushedAt?: unknown }): (typeof LEDGER_TABS)[number][] => {
   if (['draft', 'withdrawn', 'rejected'].includes(r.status)) return ['todo'];
   if (r.status === 'approving') return ['approving'];
-  if (r.status === 'approved') return r.hasAmount ? ['done', 'finance'] : ['done'];
+  if (r.status === 'approved') return r.financePushedAt ? ['done', 'finance'] : ['done'];
   if (r.status === 'terminated') return ['stopped'];
   return [];
 };
@@ -77,6 +77,15 @@ export class ContractLegalController {
         : Promise.resolve([]),
     ]);
     const users = await this.prisma.user.findMany({ where: { id: { in: [...new Set(tasks.map((t) => t.assigneeId))] } }, select: { id: true, nameZh: true, nameEn: true } });
+    // 已推送财务:经业务单进财务的,带出已生成的业务执行单(主合同 / 分包合同 / 销售合同 / 采购订单)
+    const links = q.tab === 'finance' && ids.length ? await this.prisma.docLink.findMany({ where: { fromType: def.code, fromId: { in: ids }, relation: 'push' }, select: { fromId: true, toType: true, toId: true } }) : [];
+    const bizDocs = new Map<string, { docType: string; id: string; docNo: string; status: string }>();
+    for (const t of [...new Set(links.map((l) => l.toType))]) {
+      const td = this.engine.listDefs().find((x) => x.code === t);
+      if (!td || !['main_contract', 'sub_contract', 'sales_contract', 'purchase_order'].includes(t)) continue;
+      const rows2 = await (this.prisma as unknown as Record<string, { findMany(a: object): Promise<{ id: string; docNo: string; status: string }[]> }>)[td.model].findMany({ where: { id: { in: links.filter((l) => l.toType === t).map((l) => l.toId) } }, select: { id: true, docNo: true, status: true } });
+      for (const b of rows2) bizDocs.set(b.id, { docType: t, ...b });
+    }
     const now = Date.now();
     return {
       counts,
@@ -91,6 +100,11 @@ export class ContractLegalController {
           id, docNo: r.docNo, docDate: r.docDate, status: r.status, contractName: r.contractName, contractTypeCode: r.contractTypeCode,
           counterpartyId: r.counterpartyId, hasAmount: r.hasAmount, incomeExpense: r.incomeExpense, currency: r.currency, totalAmount: r.totalAmount,
           endDate: r.endDate, signedDate: r.signedDate, createdById: r.createdById, updatedAt: r.updatedAt,
+          // 推送财务:现行合同额、已收付、超收(收入合同收款超额照收,超出部分待处理)
+          financeMode: r.financeMode ?? null, businessDocType: r.businessDocType ?? null, financePushedAt: r.financePushedAt ?? null,
+          currentAmount: r.currentAmount, settledAmount: r.settledAmount,
+          overAmount: Math.max(0, Number(r.settledAmount ?? 0) - Number(r.currentAmount ?? 0)),
+          businessDoc: links.filter((l) => l.fromId === id).map((l) => bizDocs.get(l.toId)).find(Boolean) ?? null,
           // 审批中:当前节点(会签可能多人)、处理人、停留天数
           currentStep: mine[0] ? { nameZh: mine[0].stepNameZh, nameEn: mine[0].stepNameEn } : null,
           assignees: mine.map((t) => users.find((x) => x.id === t.assigneeId)).filter(Boolean),
@@ -102,6 +116,10 @@ export class ContractLegalController {
             delete: isOwner && (def.deletableStatuses ?? ['draft']).includes(String(r.status) as 'draft'),
             withdraw: r.status === 'approving' && inst?.status === 'running' && inst.initiatorId === u.id && !inst.approvedAt,
             edit: isOwner && ['draft', 'withdrawn', 'rejected'].includes(String(r.status)),
+            // 可生成的后续单据:直进财务 → 登记收款 / 付款;经业务单 → 生成对应业务单(只生成一次)
+            pushTarget: r.status !== 'approved' || !r.financeMode ? null
+              : r.financeMode === 'direct' ? (r.incomeExpense === 'income' ? 'receipt' : 'payment')
+                : (links.some((l) => l.fromId === id && l.toType === r.businessDocType) ? null : r.businessDocType ?? null),
           },
         };
       }),

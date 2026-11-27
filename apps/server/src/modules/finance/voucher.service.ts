@@ -46,6 +46,7 @@ export class VoucherService {
       accounts: { ...DEFAULT_FINANCE_SETTINGS.accounts, ...(saved.accounts ?? {}) },
       budget: { ...DEFAULT_FINANCE_SETTINGS.budget, ...(saved.budget ?? {}) },
       alerts: { ...DEFAULT_FINANCE_SETTINGS.alerts, ...(saved.alerts ?? {}) },
+      contractOverpay: { ...DEFAULT_FINANCE_SETTINGS.contractOverpay, ...(saved.contractOverpay ?? {}) },
     };
     // 保存设置之后新增的凭证规则默认启用(早期保存的设置没有 knownDocTypes,视为当时只有最初 9 类)
     if (saved.enabledDocTypes) {

@@ -195,6 +195,8 @@ export interface DocDef {
   /** 审批通过后的过账(库存、执行量回写),在审批事务内执行 */
   onApproved?: (db: Prisma.TransactionClient, doc: DocRecord) => Promise<void>;
   pushTo?: PushTarget[];
+  /** 按单据决定可用的下推目标(不设 = pushTo 全部可用),如合同只能生成与其类型对应的业务单、只能做收款或付款 */
+  pushTargets?: (doc: DocRecord, db: Prisma.TransactionClient) => Promise<string[]> | string[];
   progress?: (doc: DocRecord) => ProgressItem[];
   /** 新建默认值 */
   defaults?: (user: AuthUser) => Record<string, unknown>;

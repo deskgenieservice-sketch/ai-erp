@@ -622,7 +622,7 @@ export const deliveryNote: DocDef = {
  * 收付款单可关联的来源单据:金额上限字段 / 已执行字段
  * 销售合同按合同额收款;业主计量单、对下结算单按扣质保金后的净额收付
  */
-const FUND_SOURCES: Record<string, { model: 'salesContract' | 'purchaseOrder' | 'ownerMeasurement' | 'subSettlement' | 'depositPayment' | 'retentionRelease' | 'laborTimesheet' | 'equipmentUsage' | 'commissionSettlement' | 'exportRefund'; cap: string; done: string; kind?: 'receipt' | 'payment'; needApproved?: boolean; fixed?: Record<string, string> }> = {
+const FUND_SOURCES: Record<string, { model: 'contractApproval' | 'salesContract' | 'purchaseOrder' | 'ownerMeasurement' | 'subSettlement' | 'depositPayment' | 'retentionRelease' | 'laborTimesheet' | 'equipmentUsage' | 'commissionSettlement' | 'exportRefund'; cap: string; done: string; kind?: 'receipt' | 'payment'; needApproved?: boolean; fixed?: Record<string, string> }> = {
   sales_contract: { model: 'salesContract', cap: 'totalAmount', done: 'receivedAmount' },
   owner_measurement: { model: 'ownerMeasurement', cap: 'netAmount', done: 'receivedAmount' },
   purchase_order: { model: 'purchaseOrder', cap: 'totalAmount', done: 'paidAmount' },
@@ -638,7 +638,27 @@ const FUND_SOURCES: Record<string, { model: 'salesContract' | 'purchaseOrder' | 
   // 佣金结算单(贸易):只能做付款,须已审批;出口退税申报单:只能做收款(税务机关退税款),须已审批
   commission_settlement: { model: 'commissionSettlement', cap: 'totalAmount', done: 'settledAmount', kind: 'payment', needApproved: true },
   export_refund: { model: 'exportRefund', cap: 'totalAmount', done: 'receivedAmount', kind: 'receipt', needApproved: true },
+  // 合同审批单(合同商法,直进财务的合同):收入合同只能收款、支出合同只能付款;上限为现行合同额(含补充合同),超额规则见 contractOver
+  contract_approval: { model: 'contractApproval', cap: 'currentAmount', done: 'settledAmount', needApproved: true },
 };
+
+/**
+ * 合同收付超额(ARCHITECTURE §20):少收少付不管;收款超额照收(超出部分由财务预警「合同超收」跟进);
+ * 付款超额:超出部分在容差内(现行合同额 × 容差比例,且不超过上限金额)须填超额说明,超出容差须先发补充合同
+ */
+async function contractOver(db: Prisma.TransactionClient, kind: 'receipt' | 'payment', d: DocRecord, src: Record<string, unknown>, left: Prisma.Decimal) {
+  if (src.financeMode !== 'direct') throw new BizException('contract.notDirect');
+  if ((src.incomeExpense === 'income' ? 'receipt' : 'payment') !== kind) throw new BizException('trade.fundSourceKind');
+  const over = D(d.totalAmount).sub(left);
+  if (kind === 'receipt' || over.lte(0)) return;
+  const saved = ((await db.setting.findUnique({ where: { key: 'finance' } }))?.value ?? {}) as { contractOverpay?: { percent?: number; maxAmount?: number | null } };
+  const pct = saved.contractOverpay?.percent ?? 1;
+  const cap = saved.contractOverpay?.maxAmount ?? null;
+  let tol = D(src.currentAmount).mul(pct).div(100).toDecimalPlaces(2);
+  if (cap !== null && tol.gt(cap)) tol = D(cap);
+  if (over.gt(tol)) throw new BizException('contract.overPay', 400, { left: left.toFixed(2), over: over.toFixed(2), tol: tol.toFixed(2) });
+  if (!String(d.overReason ?? '').trim()) throw new BizException('validation.failed', 400, undefined, [{ path: 'overReason', message: `付款超出合同未付余额 ${over.toFixed(2)}(在容差 ${tol.toFixed(2)} 内),请填写超额说明` }]);
+}
 
 type Finder = { findUnique(a: object): Promise<Record<string, unknown> | null>; update(a: object): Promise<unknown> };
 
@@ -651,6 +671,7 @@ function fundBill(kind: 'receipt' | 'payment'): DocDef {
     fields: [
       { key: 'partnerId', labelZh: isReceipt ? '付款方' : '收款方', labelEn: isReceipt ? 'Payer' : 'Payee', type: 'ref', ref: 'partner', refFilter: isReceipt ? { kind: 'customer' } : undefined, required: true, section: 'basic', list: true },
       { key: 'sourceId', labelZh: '来源单据', labelEn: 'Source Document', type: 'ref', ref: 'doc:@sourceType', readonly: true, section: 'basic' },
+      ...(isReceipt ? [] : [{ key: 'overReason', labelZh: '超额说明', labelEn: 'Over-payment Reason', type: 'text' as const, section: 'basic', span: 12, hintZh: '付款超出合同未付余额(在容差内)时必填', hintEn: 'Required when paying more than the contract balance (within tolerance)' }]),
       { key: 'method', labelZh: '结算方式', labelEn: 'Method', type: 'select', options: PAY_METHODS, section: 'biz', list: true },
       { key: 'bankAccountId', labelZh: isReceipt ? '收款账户' : '付款账户', labelEn: isReceipt ? 'Receiving Account' : 'Paying Account', type: 'ref', ref: 'bankAccount', section: 'biz', span: 12 },
       {
@@ -663,6 +684,7 @@ function fundBill(kind: 'receipt' | 'payment'): DocDef {
       partnerId: z.string().min(1).max(40),
       sourceType: z.enum(Object.keys(FUND_SOURCES) as [string, ...string[]]).nullish().transform((v) => v || null),
       sourceId: optId, method: optStr(20), bankAccountId: optId, whtCode: optStr(40),
+      ...(isReceipt ? {} : { overReason: optStr(500) }),
     }),
     title: () => (isReceipt ? '收款' : '付款'),
     // 预提税额 = 金额 × 税率(收款:客户代扣,取得抵税凭证;付款:我方代扣,需向税局缴纳)
@@ -691,6 +713,7 @@ function fundBill(kind: 'receipt' | 'payment'): DocDef {
       if (Object.entries(cfg.fixed ?? {}).some(([k, v]) => src[k] !== v)) throw new BizException('trade.fundSourceKind');
       if (src.currency !== d.currency) throw new BizException('trade.currencyMismatch', 400, { currency: src.currency });
       const left = D(src[cfg.cap]).sub(D(src[cfg.done]));
+      if (cfg.model === 'contractApproval') return contractOver(db, kind, d, src, left);
       if (D(d.totalAmount).gt(left)) throw new BizException('trade.overAmount', 400, { left: left.toString() });
     },
     onApproved: async (db, d) => {

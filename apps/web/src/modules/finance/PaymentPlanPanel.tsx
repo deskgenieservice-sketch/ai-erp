@@ -10,7 +10,7 @@ import { DocSection } from '../../components/DocSection';
 import { money } from '../../utils/format';
 import { useApi } from '../../utils/useApi';
 
-export const PLAN_DOC_TYPES = ['sales_contract', 'purchase_order', 'main_contract', 'sub_contract'];
+export const PLAN_DOC_TYPES = ['sales_contract', 'purchase_order', 'main_contract', 'sub_contract', 'contract_approval'];
 
 type LineStatus = 'settled' | 'partial' | 'overdue' | 'open';
 interface PlanLine { id: string; seq: number; term: string; dueDate: string; percent: number | null; amount: number; remark: string | null; settled: number; remaining: number; status: LineStatus }

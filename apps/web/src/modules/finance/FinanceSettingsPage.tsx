@@ -25,6 +25,8 @@ interface Settings {
   fxAutoFetch?: boolean; fxAlertPct?: number;
   alerts?: AlertSettings;
   budget?: { deptAction: BudgetAction; projectAction: BudgetAction; docTypes: string[] };
+  /** 合同付款超额容差(合同商法):超出部分 ≤ 现行合同额 × percent%(且 ≤ maxAmount)可放行,须填超额说明 */
+  contractOverpay?: { percent: number; maxAmount: number | null };
   paymentTermTemplates?: PayTermTemplate[];
 }
 interface AlertSettings {
@@ -269,6 +271,20 @@ export default function FinanceSettingsPage() {
           options={BUDGET_DOC_TYPES.map((x) => ({ value: x, label: t(`doctype.${x}`, { defaultValue: x }) }))}
         />
         <div><Typography.Text type="secondary" style={{ fontSize: 12 }}>{t('fplan.budgetSetHint')}</Typography.Text></div>
+      </div>
+      <div>
+        <div className="mb-2"><b>{t('contract.overpayTitle')}</b></div>
+        <Space wrap size="large">
+          <Space><span>{t('contract.overpayPct')}</span>
+            <InputNumber min={0} max={20} step={0.5} precision={2} style={{ width: 110 }} addonAfter="%" value={settings.contractOverpay?.percent ?? 1}
+              onChange={(v) => v !== null && patch({ contractOverpay: { percent: v, maxAmount: settings.contractOverpay?.maxAmount ?? null } })} />
+          </Space>
+          <Space><span>{t('contract.overpayMax')}</span>
+            <InputNumber min={0} precision={2} style={{ width: 160 }} placeholder={t('contract.overpayNoMax')} value={settings.contractOverpay?.maxAmount ?? null}
+              onChange={(v) => patch({ contractOverpay: { percent: settings.contractOverpay?.percent ?? 1, maxAmount: v ?? null } })} />
+          </Space>
+        </Space>
+        <div><Typography.Text type="secondary" style={{ fontSize: 12 }}>{t('contract.overpayHint')}</Typography.Text></div>
       </div>
       <div>
         <div className="mb-1"><b>{t('fplan.tplSet')}</b></div>

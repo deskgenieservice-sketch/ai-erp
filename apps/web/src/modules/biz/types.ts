@@ -119,7 +119,7 @@ export interface DocDetail extends Record<string, unknown> {
   lines: Record<string, unknown>[];
   refDocs?: Record<string, { docType: string; id: string; docNo: string }>;
   progress?: ({ done: number; total: number } & { labelZh: string; labelEn: string })[];
-  actions?: { edit: boolean; submit: boolean; delete: boolean; withdraw: boolean; push: boolean; approveTaskId: string | null };
+  actions?: { edit: boolean; submit: boolean; delete: boolean; withdraw: boolean; push: boolean; pushTargets?: string[]; approveTaskId: string | null };
   _source?: { type: string; id: string; docNo: string };
   /** 流程办理状态:办理中节点、当前用户在该单据上的待办 */
   wf?: {
