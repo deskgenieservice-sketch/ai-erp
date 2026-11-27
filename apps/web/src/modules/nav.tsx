@@ -97,11 +97,11 @@ export const NAV: SpaceDef[] = [
     keywords: ['工作台', '首页', '流程中心', '待办', '已办', '审批', '待阅', '审批代理', 'home', 'workbench', 'approval', 'todo'],
   },
   {
-    // 业务 = 公司的全部办事入口:新建单据 + 各板块的单据与查询。分区顺序:综合(人人都用)→ 财务 → 通用 → 行业
+    // 业务 = 公司的全部办事入口:业务发起 + 各板块的单据与查询。分区顺序:综合(人人都用)→ 财务 → 通用 → 行业
     key: 'biz', labelKey: 'nav.biz', titleKey: 'nav.bizTitle', icon: <AppstoreOutlined />,
     menus: [
-      // 新建单据:按板块列出本人有权新建的全部单据,一点即开
-      page('/flow/launch', 'menu.launch', undefined, { icon: <SendOutlined />, keywords: ['发起', '新建', '申请', '新建审批', '权限申请', '报销', '请假', 'launch', 'new', 'request'] }),
+      // 业务发起:按板块列出本人有权新建的全部单据,一点即开
+      page('/flow/launch', 'menu.launch', undefined, { icon: <SendOutlined />, keywords: ['发起', '新建', '新建单据', '发起申请', '申请', '新建审批', '权限申请', '报销', '请假', 'launch', 'new', 'request'] }),
       heading('sec-org', 'nav.org'),
       board('hr', 'nav.hr', <UserOutlined />, [
         doc('hiring_request', 'hr:hiring'),

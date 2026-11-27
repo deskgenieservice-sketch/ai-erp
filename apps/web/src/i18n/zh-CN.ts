@@ -26,7 +26,7 @@ const zhCN = {
     signInTo: '登录 {{name}}', accountHint: '账号由企业管理员开通;忘记密码请联系管理员',
   },
   menu: {
-    workbench: '工作台', flow: '流程中心', todo: '我的待办', done: '我的已办', mine: '我的申请', launch: '新建单据',
+    workbench: '工作台', flow: '流程中心', todo: '我的待办', done: '我的已办', mine: '我的申请', launch: '业务发起',
     finance: '财务报账', expenseClaim: '通用报销单', trade: '贸易业务', engineering: '工程项目', office: '行政人事',
     system: '系统管理', theme: '主题定制', ai: 'AI 配置',
     cc: '我的待阅', messages: '消息中心', search: '搜索', changePassword: '修改密码', stock: '库存查询', engDashboard: '项目看板', vouchers: '凭证管理', trialBalance: '科目余额表', fxRevaluation: '期末调汇', openingBalance: '期初余额', ledger: '账簿查询', periodClose: '期末结账', statements: '财务报表', financeSettings: '财务设置与对接', codeRules: '编码规则', printTemplates: '打印模板', projectRelations: '项目全景', gantt: '进度甘特图', mdAccount: '会计科目', cashier: '出纳管理', arap: '往来核销与账龄', assets: '资产清单与折旧', tax: '税务台账', mdTaxCode: '税码', mdBankAccount: '资金账户', workflows: '审批流程配置', mdWarehouse: '仓库',

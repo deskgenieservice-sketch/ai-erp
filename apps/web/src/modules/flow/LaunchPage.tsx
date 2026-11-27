@@ -1,4 +1,4 @@
-// 新建单据(业务最上面):列出本人有权新建的全部单据,按左侧导航的板块分组,一点即开新建页;
+// 业务发起(业务最上面):列出本人有权新建的全部单据,按左侧导航的板块分组,一点即开新建页;
 // 卡片顶部彩条按分区配色(综合 / 财务 / 通用 / 行业)
 import { FileTextOutlined, SearchOutlined } from '@ant-design/icons';
 import { App, Card, Input, Spin, Tabs, Tag } from 'antd';
