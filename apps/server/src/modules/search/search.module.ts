@@ -15,7 +15,7 @@ import { AuditService } from '../../core/core.module';
 import { DataScopeService } from '../../core/datascope';
 import { DocEngineService } from '../docengine/doc-engine.service';
 import { AppEntry, Registry } from '../../core/registry';
-import { moduleOn } from '../../core/biz-modules';
+import { moduleOn, visibleModules } from '../../core/biz-modules';
 
 @Injectable()
 export class SearchService {
@@ -150,11 +150,9 @@ class SearchController {
     @Inject(forwardRef(() => DocEngineService)) private readonly engine: DocEngineService,
   ) {}
 
-  /** 当前公司开通的业务模块;null = 不限制(管理员「全部公司」,与前端 nav.tsx moduleOn 一致) */
-  private async companyModules(u: AuthUser): Promise<string[] | null> {
-    if (!u.companyId) return null;
-    const org = await this.prisma.org.findUnique({ where: { id: u.companyId }, select: { modules: true } });
-    return org?.modules ?? null;
+  /** 当前视图下可用的业务模块(与 /auth/me 的 modules、前端菜单一致;全部公司 = 各公司的并集) */
+  private async companyModules(u: AuthUser): Promise<string[]> {
+    return visibleModules(this.prisma, u);
   }
 
   /** AI 助手回答里的单据链接校验:可见返回 {route, docNo, title},不可见或不存在一律 404 */

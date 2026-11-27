@@ -15,6 +15,8 @@ export interface Me extends Named {
   company: ({ id: string; industries: string[]; modules: string[] } & Named) | null;
   /** 可进入的公司:管理员为全部公司,个人只有本人所属的一家 */
   companies: ({ id: string; industries: string[]; modules: string[] } & Named)[];
+  /** 当前视图下可用的业务模块(选了公司 = 该公司的;全部公司 = 各公司的并集),菜单按它显示 */
+  modules: string[];
   /** 管理员可切换公司(含「全部公司」,此时 company 为 null,显示全部行业) */
   canSwitchCompany: boolean;
   roles: string[];

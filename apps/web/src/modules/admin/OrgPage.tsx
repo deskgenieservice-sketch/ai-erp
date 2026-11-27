@@ -6,6 +6,7 @@ import type { TreeSelectProps } from 'antd';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, ApiError } from '../../api/client';
+import { useAuth } from '../../auth/AuthProvider';
 import { pickName } from '../../utils/format';
 import { userLabel } from '../../utils/masterdata';
 import { useApi } from '../../utils/useApi';
@@ -23,6 +24,7 @@ interface FormValues { code: string; nameZh: string; nameEn: string; type: 'comp
 export default function OrgPage() {
   const { t } = useTranslation();
   const { message, modal } = App.useApp();
+  const { reloadMe } = useAuth();
   const { data: orgs = [], loading, reload } = useApi(() => api<Org[]>('/iam/orgs'), []);
   const { data: users = [] } = useApi(() => api<UserLite[]>('/masterdata/users'), []);
   const [selectedId, setSelectedId] = useState<string>();
@@ -115,7 +117,7 @@ export default function OrgPage() {
       await api(`/iam/orgs/${selected.id}`, { method: 'PUT', body: { ...rest, industries: modEdit.industries, modules: modEdit.modules } });
       message.success(t('common.saved'));
       setModEdit(null);
-      await reload();
+      await Promise.all([reload(), reloadMe()]);
     } catch (e) {
       if (e instanceof ApiError) message.error(e.message);
     } finally {

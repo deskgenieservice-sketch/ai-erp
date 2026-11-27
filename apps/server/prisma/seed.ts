@@ -633,7 +633,7 @@ async function mainProd() {
   }
   const co = await prisma.org.upsert({
     where: { code: 'CO' }, update: {},
-    create: { code: 'CO', type: 'company', industries: [], modules: MODULE_KEYS, nameZh: process.env.INIT_COMPANY_NAME || '本公司', nameEn: process.env.INIT_COMPANY_NAME_EN || 'Our Company', sort: 0 },
+    create: { code: 'CO', type: 'company', industries: [], modules: [], nameZh: process.env.INIT_COMPANY_NAME || '本公司', nameEn: process.env.INIT_COMPANY_NAME_EN || 'Our Company', sort: 0 },
   });
   for (const r of ROLES) {
     const data = { ...r, dataScopes: (r as { dataScopes?: object }).dataScopes ?? {}, fieldPerms: (r as { fieldPerms?: object }).fieldPerms ?? {}, isSystem: true };
@@ -655,10 +655,12 @@ async function mainProd() {
     await prisma.currency.upsert({ where: { code }, update: {}, create: { code, nameZh, nameEn, symbol, rateToBase: code === base ? 1 : 0, isBase: code === base, sort: i + 1 } });
   }
   await seedRest({ CO: co.id }, { admin: admin.id });
+  // 全新系统:业务模块先不开(只有常开功能),管理员首次登录进入「开通引导」逐步设置(见 src/modules/setup)
+  await prisma.setting.upsert({ where: { key: 'setup' }, update: {}, create: { key: 'setup', value: { state: 'pending', skipped: [] } } });
   console.log('正式初始化完成。');
   console.log(`  公司:${co.nameZh}(编码 CO,可在「组织架构」里改名);本位币:${base}`);
   if (!process.env.INIT_ADMIN_PASSWORD) console.log(`  管理员账号 admin,初始密码 ${plain}(只显示这一次,首次登录须修改)`);
-  console.log('  下一步:组织架构 → 导入部门与人员;币种里填写各外币汇率;资金账户、往来单位、物料、项目按实际录入或导入。');
+  console.log('  下一步:用 admin 登录,按「开通引导」逐步设置公司、业务模块、部门、岗位、人员与财务底座。');
 }
 
 /** 演示工资档案(只补没有的,不覆盖已维护的) */

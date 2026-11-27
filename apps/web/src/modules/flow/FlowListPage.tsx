@@ -151,12 +151,12 @@ function FlowList({ mode, def, tick, onRead, extra: tabExtra }: { mode: ListMode
 
   // 板块:与左侧导航同一套分类;按行业显隐的板块在这里也保留(本人已有的流程不能藏)
   const groups = useMemo(() => {
-    const gs = groupByNav(typeCounts.data ?? [], (x) => docTypePath(x.docType), me?.company?.modules, { keepOffModule: true })
+    const gs = groupByNav(typeCounts.data ?? [], (x) => docTypePath(x.docType), me?.modules, { keepOffModule: true })
       .map(({ section, items }) => ({ key: section.key, titleKeys: section.titleKeys, items, count: items.reduce((s, x) => s + x.count, 0) }));
     // 选中的板块在当前筛选下没有数据时仍保留页签(显示 0),避免筛选后页签消失、视图被切走
     if (cat && !gs.some((g) => g.key === cat.key)) gs.push({ key: cat.key, titleKeys: cat.titleKeys, items: [], count: 0 });
     return gs;
-  }, [typeCounts.data, me?.company?.modules, cat]);
+  }, [typeCounts.data, me?.modules, cat]);
   const total = (typeCounts.data ?? []).reduce((s, x) => s + x.count, 0);
   const typeOptions = (cat ? groups.find((g) => g.key === cat.key)?.items ?? [] : typeCounts.data ?? [])
     .map((x) => ({ value: x.docType, label: `${pickName(x)}(${x.count})` }));

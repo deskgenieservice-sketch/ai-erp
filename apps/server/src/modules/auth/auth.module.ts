@@ -1,5 +1,6 @@
 // 登录 / 当前用户 / 修改密码 / 语言偏好
 import { Body, Controller, Get, Headers, Ip, Module, Post, Put } from '@nestjs/common';
+import { visibleModules } from '../../core/biz-modules';
 import { JwtService } from '@nestjs/jwt';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
@@ -96,6 +97,8 @@ class AuthController {
       dept: dept ? { id: dept.id, nameZh: dept.nameZh, nameEn: dept.nameEn } : null,
       company,
       companies,
+      /** 当前视图下可用的业务模块(菜单按它显示;全部公司 = 各公司的并集) */
+      modules: await visibleModules(this.prisma, u),
       /** 管理员可切换公司(含「全部公司」);个人只属于一家公司 */
       canSwitchCompany: u.permissions.includes('*'),
       deptIds: u.deptIds,

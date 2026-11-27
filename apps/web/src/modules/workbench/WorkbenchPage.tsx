@@ -147,7 +147,7 @@ export default function WorkbenchPage() {
               {favApps.filter(match).length ? grid(favApps.filter(match)) : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} />}
             </Card>
             {/* 全部应用按左侧导航的 空间 / 板块 分组,与菜单同一套分类 */}
-            {expanded && groupByNav(allApps.filter(match), (a) => a.route, me?.company?.modules).map(({ section, items }) => (
+            {expanded && groupByNav(allApps.filter(match), (a) => a.route, me?.modules).map(({ section, items }) => (
               <Card key={section.key} size="small" className="mb-3" title={section.titleKeys.map((k) => t(k)).join(' · ')}>
                 {grid(items)}
               </Card>

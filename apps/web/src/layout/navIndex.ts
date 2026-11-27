@@ -122,7 +122,7 @@ export function useNavIndex(): NavEntry[] {
   const { me, can } = useAuth();
   const { i18n: inst } = useTranslation();
   return useMemo(
-    () => buildNavIndex(NAV, can, me?.company?.modules, i18n.getFixedT('zh-CN') as T, i18n.getFixedT('en-US') as T),
+    () => buildNavIndex(NAV, can, me?.modules, i18n.getFixedT('zh-CN') as T, i18n.getFixedT('en-US') as T),
     // me 变化(切公司 / 改权限)或词条语言包切换时重算;can 随 me 变化
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [me, inst.language],

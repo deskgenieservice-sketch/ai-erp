@@ -107,6 +107,29 @@ export const NAV: SpaceDef[] = [
         only('sales', doc('quotation', 'trade:qt')),
         only('market', doc('service_ticket', 'market:svc')),
       ]),
+      // —— 以上「市场运营」与下面供应链、员工公寓是通用板块;其后是行业板块 ——
+      // 各行业共用:采购与库存
+      board('supply', 'nav.supply', <ShoppingCartOutlined />, [
+        doc('purchase_requisition', 'trade:pq'),
+        doc('purchase_inquiry', 'trade:rq'),
+        doc('purchase_order', 'trade:po'),
+        doc('goods_receipt', 'trade:gr'),
+        doc('purchase_return', 'trade:pt'),
+        doc('landed_cost', 'trade:lc'),
+        page('/trade/shipments', 'nav.shipments', 'trade:po:view', { keywords: ['物流', '在途', 'shipment'] }),
+        doc('stock_transfer', 'trade:tr'),
+        doc('stock_count', 'trade:pd'),
+        page('/trade/stock', 'menu.stock', 'trade:stock:view'),
+        md('item', 'menu.mdItem'),
+        md('warehouse', 'menu.mdWarehouse'),
+      ], 'scm'),
+      // 员工公寓:各行业通用(工程营地、工厂宿舍、酒店员工宿舍)
+      board('dorm', 'nav.dorm', <HomeOutlined />, [
+        doc('dorm_checkin', 'dorm:rz'),
+        doc('dorm_checkout', 'dorm:ts'),
+        page('/dorm/board', 'nav.dormBoard', 'dorm:report:view'),
+        md('dorm-room', 'nav.mdDormRoom'),
+      ], 'dorm'),
       // 工程项目按业务子类分组,方便查找
       board('eng', 'menu.engineering', <BuildOutlined />, [
         group('eng-contract', 'nav.engContract', [
@@ -180,6 +203,15 @@ export const NAV: SpaceDef[] = [
         only('mfg_cost', doc('cost_allocation', 'mfg:ft')),
         page('/mfg/mrp', 'nav.mrp', 'mfg:mo:view', { keywords: ['MRP', '缺料', '物料需求'] }),
       ], 'mfg'),
+      // 门店运营底座:零售 / 餐饮 / 酒店共用(日结、会员储值、门店日报;门店 / 收款渠道 / 会员档案)
+      board('store', 'nav.store', <ShopOutlined />, [
+        doc('daily_settlement', 'store:rj'),
+        doc('member_topup', 'store:cz'),
+        page('/store/daily', 'nav.storeDaily', 'store:report:view'),
+        md('store', 'nav.mdStore'),
+        md('member', 'nav.mdMember'),
+        md('payment-channel', 'nav.mdChannel'),
+      ], 'store'),
       // 零售(零售 / 餐饮):价格与促销、门店要货、商品毛利
       board('retail', 'nav.retail', <TagsOutlined />, [
         doc('price_change', 'retail:tj'),
@@ -205,13 +237,6 @@ export const NAV: SpaceDef[] = [
         page('/hotel/kpi', 'nav.hotelKpi', 'hotel:report:view'),
         md('room-type', 'nav.mdRoomType'),
       ], 'hotel'),
-      // 员工公寓:各行业通用(工程营地、工厂宿舍、酒店员工宿舍)
-      board('dorm', 'nav.dorm', <HomeOutlined />, [
-        doc('dorm_checkin', 'dorm:rz'),
-        doc('dorm_checkout', 'dorm:ts'),
-        page('/dorm/board', 'nav.dormBoard', 'dorm:report:view'),
-        md('dorm-room', 'nav.mdDormRoom'),
-      ], 'dorm'),
       // 运输:运单 → 派车 → 回单签收;出车费用、维修保养;车队看板与单车单趟利润;车辆 / 证照 / 运价
       board('logistics', 'nav.logistics', <CarOutlined />, [
         doc('waybill', 'logistics:yd'),
@@ -225,30 +250,6 @@ export const NAV: SpaceDef[] = [
         md('vehicle-license', 'nav.mdLicense'),
         md('freight-rate', 'nav.mdFreightRate'),
       ], 'logistics'),
-      // 门店运营底座:零售 / 餐饮 / 酒店 / 运输共用(日结、会员储值、门店日报;门店 / 收款渠道 / 会员档案)
-      board('store', 'nav.store', <ShopOutlined />, [
-        doc('daily_settlement', 'store:rj'),
-        doc('member_topup', 'store:cz'),
-        page('/store/daily', 'nav.storeDaily', 'store:report:view'),
-        md('store', 'nav.mdStore'),
-        md('member', 'nav.mdMember'),
-        md('payment-channel', 'nav.mdChannel'),
-      ], 'store'),
-      // 各行业共用:采购与库存
-      board('supply', 'nav.supply', <ShoppingCartOutlined />, [
-        doc('purchase_requisition', 'trade:pq'),
-        doc('purchase_inquiry', 'trade:rq'),
-        doc('purchase_order', 'trade:po'),
-        doc('goods_receipt', 'trade:gr'),
-        doc('purchase_return', 'trade:pt'),
-        doc('landed_cost', 'trade:lc'),
-        page('/trade/shipments', 'nav.shipments', 'trade:po:view', { keywords: ['物流', '在途', 'shipment'] }),
-        doc('stock_transfer', 'trade:tr'),
-        doc('stock_count', 'trade:pd'),
-        page('/trade/stock', 'menu.stock', 'trade:stock:view'),
-        md('item', 'menu.mdItem'),
-        md('warehouse', 'menu.mdWarehouse'),
-      ], 'scm'),
       // ponytail: 零售 / 餐饮 / 酒店 / 运输的行业板块在门店运营底座之上逐个加
     ],
   },
@@ -353,6 +354,7 @@ export const NAV: SpaceDef[] = [
     key: 'sys', labelKey: 'nav.sys', titleKey: 'nav.sysTitle', icon: <SettingOutlined />, bottom: true,
     menus: [
       board('iam', 'nav.iam', <ApartmentOutlined />, [
+        page('/setup', 'setup.menu', 'system:org:manage', { keywords: ['开通引导', '初始化', '向导', '设置向导', 'setup', 'onboarding'] }),
         page('/admin/orgs', 'menu.orgs', 'system:org:manage', { keywords: ['部门', '公司', '组织架构', 'org', 'department'] }),
         page('/admin/positions', 'org2.menuPositions', 'system:org:manage', { keywords: ['岗位', '职位', 'position'] }),
         page('/admin/users', 'menu.users', 'system:user:manage', { keywords: ['账号', '用户', '密码', 'user', 'account'] }),

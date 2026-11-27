@@ -1,10 +1,12 @@
-// 业务模块勾选(新建公司向导第 ③ 步、公司「业务模块」调整共用)
-// 勾选自动带上依赖;取消勾选连带取消依赖它的模块并提示;右侧按勾选结果预览「业务」等空间会出现的板块
+// 业务模块勾选(开通引导、新建公司向导、公司「业务模块」调整共用)
+// 两层:通用板块(常开 + 可选)/ 行业板块(按行业分组);每个模块写明与其他板块怎么衔接
+// 勾选自动带上依赖;取消勾选连带取消依赖它的模块并提示;右侧预览「业务」空间会出现的板块
+import { CheckCircleFilled } from '@ant-design/icons';
 import { App, Checkbox, Tag, Typography } from 'antd';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { pickName } from '../../utils/format';
-import { BizCatalog, dependentsOf, expandModules, MODULE_GROUPS } from '../../utils/bizModules';
+import { BizCatalog, BizModule, dependentsOf, expandModules, INDUSTRY_GROUPS } from '../../utils/bizModules';
 import { NAV, visibleMenus } from '../nav';
 
 interface Props {
@@ -35,46 +37,59 @@ export default function ModulePicker({ catalog, value, onChange, recommended = [
     }
   };
 
-  // 预览:不看权限,只按模块过滤,列出「业务」空间会出现的板块(财务 / 组织等常开空间不随模块变化,工资板块除外)
-  const preview = useMemo(() => NAV.filter((s) => s.key === 'biz').map((s) => ({
-    key: s.key,
-    titleKey: s.titleKey,
-    boards: visibleMenus(s.menus ?? [], () => true, value).filter((m) => m.children && !m.group).map((m) => m.labelKey),
-  })), [value]);
+  // 预览:不看权限,只按模块过滤,列出「业务」空间会出现的板块
+  const boards = useMemo(() => {
+    const biz = NAV.find((s) => s.key === 'biz');
+    return visibleMenus(biz?.menus ?? [], () => true, value).filter((m) => m.children && !m.group).map((m) => m.labelKey);
+  }, [value]);
+
+  const row = (m: BizModule) => (
+    <Checkbox key={m.key} checked={value.includes(m.key)} onChange={(e) => toggle(m.key, e.target.checked)}>
+      <span className="font-medium">{pickName(m)}</span>
+      {recommended.includes(m.key) && <Tag color="blue" className="!ml-2">{t('bizmod.recommended')}</Tag>}
+      {m.requires.length > 0 && <span className="ml-2 text-xs text-gray-400">{t('bizmod.requires', { names: names(m.requires) })}</span>}
+      <div className="text-xs text-gray-500">{en ? m.descEn : m.descZh}</div>
+      {(m.linkZh || m.linkEn) && <div className="text-xs text-gray-400">↔ {en ? m.linkEn : m.linkZh}</div>}
+    </Checkbox>
+  );
 
   return (
     <div className="flex flex-col gap-4 md:flex-row">
       <div className="flex-1">
-        <Typography.Paragraph type="secondary" className="!mb-2">{t('bizmod.coreHint')}</Typography.Paragraph>
-        {MODULE_GROUPS.map((g) => {
-          const mods = catalog.modules.filter((m) => m.group === g);
-          return (
+        {/* 通用板块 */}
+        <div className="mb-4 rounded border border-gray-200 p-3">
+          <div className="mb-1 text-base font-semibold">{t('bizmod.tierGeneral')}</div>
+          <Typography.Paragraph type="secondary" className="!mb-2 text-xs">{t('bizmod.tierGeneralHint')}</Typography.Paragraph>
+          <div className="mb-2 grid gap-1 sm:grid-cols-2">
+            {(catalog.core ?? []).map((c) => (
+              <div key={c.key} className="text-sm">
+                <CheckCircleFilled className="mr-1 text-green-600" />
+                <span className="font-medium">{pickName(c)}</span>
+                <Tag className="!ml-2">{t('bizmod.included')}</Tag>
+                <div className="pl-5 text-xs text-gray-500">{en ? c.descEn : c.descZh}</div>
+              </div>
+            ))}
+          </div>
+          <div className="mb-1 text-sm text-gray-600">{t('bizmod.optionalGeneral')}</div>
+          <div className="flex flex-col gap-1">{catalog.modules.filter((m) => m.group === 'general').map(row)}</div>
+        </div>
+        {/* 行业板块 */}
+        <div className="rounded border border-gray-200 p-3">
+          <div className="mb-1 text-base font-semibold">{t('bizmod.tierIndustry')}</div>
+          <Typography.Paragraph type="secondary" className="!mb-2 text-xs">{t('bizmod.tierIndustryHint')}</Typography.Paragraph>
+          {INDUSTRY_GROUPS.map((g) => (
             <div key={g} className="mb-3">
               <div className="mb-1 font-medium">{t(`bizmod.group_${g}`)}</div>
-              <div className="flex flex-col gap-1">
-                {mods.map((m) => (
-                  <Checkbox key={m.key} checked={value.includes(m.key)} onChange={(e) => toggle(m.key, e.target.checked)}>
-                    <span>{pickName(m)}</span>
-                    {recommended.includes(m.key) && <Tag color="blue" className="ml-2">{t('bizmod.recommended')}</Tag>}
-                    {m.requires.length > 0 && <span className="ml-2 text-xs text-gray-400">{t('bizmod.requires', { names: names(m.requires) })}</span>}
-                    <div className="text-xs text-gray-500">{en ? m.descEn : m.descZh}</div>
-                  </Checkbox>
-                ))}
-              </div>
+              <div className="flex flex-col gap-1">{catalog.modules.filter((m) => m.group === g).map(row)}</div>
             </div>
-          );
-        })}
+          ))}
+        </div>
       </div>
-      <div className="md:w-56 rounded border border-gray-200 p-3 text-sm" aria-label={t('bizmod.preview')}>
+      <div className="h-fit rounded border border-gray-200 p-3 text-sm md:sticky md:top-0 md:w-56" aria-label={t('bizmod.preview')}>
         <div className="mb-2 font-medium">{t('bizmod.preview')}</div>
-        {preview.map((s) => (
-          <div key={s.key} className="mb-2">
-            <div className="text-gray-500">{t(s.titleKey)}</div>
-            {s.boards.length
-              ? <ul className="m-0 list-none pl-3">{s.boards.map((b) => <li key={b}>{t(b)}</li>)}</ul>
-              : <div className="pl-3 text-gray-400">-</div>}
-          </div>
-        ))}
+        {boards.length
+          ? <ul className="m-0 list-none pl-0">{boards.map((b) => <li key={b}>· {t(b)}</li>)}</ul>
+          : <div className="text-gray-400">{t('bizmod.previewEmpty')}</div>}
       </div>
     </div>
   );

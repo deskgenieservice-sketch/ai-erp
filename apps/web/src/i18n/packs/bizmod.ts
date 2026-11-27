@@ -2,6 +2,10 @@
 export default {
   'zh-CN': {
     bizmod: {
+      tierGeneral: '通用板块', tierGeneralHint: '每个行业都要用。下面绿色的是常开功能,所有公司都有;再按需勾选可选的通用板块。',
+      included: '已包含', optionalGeneral: '可选的通用板块:', tierIndustry: '行业板块',
+      tierIndustryHint: '按行业或公司需要选。行业板块建立在通用板块之上:数据和单据会自动流到供应链、财务等通用板块(见每项的 ↔ 说明)。',
+      previewEmpty: '只有常开功能',
       modules: '业务模块', adjust: '调整', adjustTitle: '调整业务模块', reRecommend: '按行业重新推荐',
       offHint: '停用模块后入口隐藏、不能再新建该模块的单据;已有单据仍可查看,审批中的照常走完。',
       coreHint: '总账与资金、组织人事、流程与 OA、消息、合同台账、知识库与 AI 为常开功能,不用勾选。勾选模块会自动带上它依赖的模块。',
@@ -18,6 +22,10 @@ export default {
   },
   'en-US': {
     bizmod: {
+      tierGeneral: 'General modules', tierGeneralHint: 'Used by every industry. The green items are always on; tick the optional general modules you need.',
+      included: 'Included', optionalGeneral: 'Optional general modules:', tierIndustry: 'Industry modules',
+      tierIndustryHint: 'Pick by industry or company need. Industry modules build on the general ones: their documents flow into supply chain, finance, etc. (see ↔ notes).',
+      previewEmpty: 'Core features only',
       modules: 'Modules', adjust: 'Adjust', adjustTitle: 'Adjust modules', reRecommend: 'Recommend from industries',
       offHint: 'Disabling a module hides its entries and blocks new documents; existing documents stay viewable and pending approvals continue.',
       coreHint: 'General ledger & cash, organization & HR, workflow & OA, messages, contract ledger, knowledge base & AI are always on. Ticking a module also adds the modules it depends on.',

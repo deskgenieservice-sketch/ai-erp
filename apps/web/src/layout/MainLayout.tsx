@@ -26,6 +26,7 @@ import { SideNav, useVisibleSpaces } from './SideNav';
 import { STATUS_COLOR, StatusAvatar, WORK_STATUSES } from '../components/WorkStatus';
 import { UserAvatar } from '../components/UserAvatar';
 import { TabsBar, TabsProvider } from './tabs';
+import { SetupBanner } from '../modules/setup/SetupBanner';
 
 const { Header, Content } = Layout;
 
@@ -180,6 +181,7 @@ export default function MainLayout() {
             <Content className="erp-content" style={{ padding: mobile ? 8 : 12, minWidth: 0 }}>
               {/* 水印容器默认 overflow:hidden 会让页面里所有 position:sticky 失效;clip 同样裁掉水印但不形成滚动容器 */}
               <Watermark style={{ overflow: 'clip' }} content={theme.watermark && me ? [pickName(me), me.username] : undefined} font={{ color: 'rgba(0,0,0,.05)', fontSize: 14 }} gap={[120, 120]}>
+                <SetupBanner />
                 <Suspense fallback={<div className="p-10 text-center"><Spin /></div>}>
                   <Outlet />
                 </Suspense>

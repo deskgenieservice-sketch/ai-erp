@@ -7,7 +7,7 @@
 // ============================================================
 import { Body, Controller, Delete, Get, Logger, Module, OnModuleDestroy, OnModuleInit, Param, Post, Put, Query } from '@nestjs/common';
 import { PermInsightController, PermRecommendController, SodService } from './perm-recommend.controller';
-import { BIZ_MODULES, expandModules, INDUSTRIES, INDUSTRY_KEYS, MODULE_KEYS, modulesForIndustries } from '../../core/biz-modules';
+import { BIZ_MODULES, CORE_FEATURES, expandModules, INDUSTRIES, INDUSTRY_KEYS, MODULE_KEYS, modulesForIndustries } from '../../core/biz-modules';
 import { Prisma } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { randomInt } from 'node:crypto';
@@ -76,7 +76,7 @@ class OrgController {
   /** 业务模块目录与行业推荐(新建公司向导、公司「业务模块」页签用) */
   @Get('biz-modules')
   bizModules() {
-    return { modules: BIZ_MODULES, industries: INDUSTRIES };
+    return { modules: BIZ_MODULES, industries: INDUSTRIES, core: CORE_FEATURES };
   }
 
   /** 平铺返回,前端组装树;附带人数 */

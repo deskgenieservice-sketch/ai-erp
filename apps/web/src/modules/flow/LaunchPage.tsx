@@ -29,7 +29,7 @@ export default function LaunchPage() {
 
   const kw = q.trim().toLowerCase();
   const items = (data ?? []).flatMap((g) => g.items).filter((i) => !kw || i.nameZh.includes(kw) || i.nameEn.toLowerCase().includes(kw));
-  const groups = groupByNav(items, (i) => i.route, me?.company?.modules).map(({ section, items: list }) => ({
+  const groups = groupByNav(items, (i) => i.route, me?.modules).map(({ section, items: list }) => ({
     code: section.key,
     title: section.titleKeys.map((k) => t(k)).join(' · '),
     color: SPACE_COLORS[section.key.split('.')[0]] ?? '#8c8c8c',
