@@ -9,7 +9,7 @@
 // ============================================================
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { AuthUser, hasPerm } from '../../common/auth';
+import { AuthUser, hasPerm, matchPerm } from '../../common/auth';
 import { companyChainOf, companyOfDept } from '../../core/org';
 import { BizException } from '../../common/http';
 import { Db, PrismaService } from '../../common/prisma';
@@ -958,13 +958,16 @@ export class WorkflowService {
   }
 
 
-  /** 流程中心「业务发起」:按注册的单据类型分组 */
-  /** 业务发起:只列本人有权新建的单据 */
-  launchGroups(user: AuthUser) {
+  /**
+   * 可发起的单据:按注册的单据类型分组,只列本人有权新建的。
+   * personalPerms(普通员工角色的权限):传了就只留普通员工也能新建的单据,即「个人申请」
+   */
+  launchGroups(user: AuthUser, personalPerms?: string[]) {
     const groups = new Map<string, { code: string; nameZh: string; nameEn: string; color: string; items: unknown[] }>();
     for (const d of this.registry.listDocTypes()) {
       if (!d.launchGroup || !d.createRoute) continue;
       if (d.createPerm && !hasPerm(user, d.createPerm)) continue;
+      if (personalPerms && d.createPerm && !personalPerms.some((p) => matchPerm(p, d.createPerm!))) continue;
       const g = groups.get(d.launchGroup.code) ?? { ...d.launchGroup, items: [] };
       g.items.push({ docType: d.code, nameZh: d.nameZh, nameEn: d.nameEn, route: d.createRoute, status: 'ready' });
       groups.set(d.launchGroup.code, g);

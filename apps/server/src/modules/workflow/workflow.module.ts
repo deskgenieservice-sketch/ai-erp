@@ -265,10 +265,16 @@ class WorkflowController {
     return this.wf.typeCounts(u.id, q.mode, q);
   }
 
-  /** 业务发起:按本人可新建的单据分组(规划中的占位项不再列出,入口统一在左侧导航) */
+  /**
+   * 可发起的单据(只列本人有权新建的)。scope = personal:只列「个人申请」——普通员工角色能发起的单据
+   * (报销、借款、请假、出差、用印、权限申请等),工作台「发起申请」用;业务单据(合同、采购、发货…)从「业务」各板块新建。
+   * 不带 scope = 全部(审批代理等按单据类型选择时用)
+   */
   @Get('launch')
-  launch(@CurrentUser() u: AuthUser) {
-    return this.wf.launchGroups(u);
+  async launch(@CurrentUser() u: AuthUser, @Query('scope') scope?: string) {
+    if (scope !== 'personal') return this.wf.launchGroups(u);
+    const emp = await this.prisma.role.findUnique({ where: { code: 'employee' }, select: { permissions: true } });
+    return this.wf.launchGroups(u, emp?.permissions);
   }
 
   @Get('history/:docType/:docId')
@@ -381,7 +387,7 @@ export class WorkflowModule implements OnModuleInit, OnModuleDestroy {
       permissions: [{ code: 'system:workflow', nameZh: '审批流程配置', nameEn: 'Configure approval workflows' }],
       apps: [
         { code: 'todo', category: 'workflow', nameZh: '我的待办', nameEn: 'My To-Do', icon: 'CheckSquareOutlined', color: '#f5222d', route: '/flow/todo', status: 'ready', sort: 1 },
-        { code: 'launch', category: 'workflow', nameZh: '业务发起', nameEn: 'Start a Process', icon: 'SendOutlined', color: '#1677ff', route: '/flow/launch', status: 'ready', sort: 2 },
+        { code: 'launch', category: 'workflow', nameZh: '发起申请', nameEn: 'New Request', icon: 'SendOutlined', color: '#1677ff', route: '/flow/launch', status: 'ready', sort: 2 },
         { code: 'mine', category: 'workflow', nameZh: '我的申请', nameEn: 'My Requests', icon: 'FileTextOutlined', color: '#fa8c16', route: '/flow/mine', status: 'ready', sort: 3 },
         { code: 'done', category: 'workflow', nameZh: '我的已办', nameEn: 'Handled', icon: 'FileDoneOutlined', color: '#52c41a', route: '/flow/done', status: 'ready', sort: 4 },
         { code: 'cc', category: 'workflow', nameZh: '我的待阅', nameEn: 'CC to Me', icon: 'EyeOutlined', color: '#13c2c2', route: '/flow/cc', status: 'ready', sort: 5 },

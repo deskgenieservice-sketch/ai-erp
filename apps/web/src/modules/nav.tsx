@@ -11,7 +11,7 @@
 import {
   AccountBookOutlined, ApartmentOutlined, AppstoreOutlined, BarChartOutlined, BuildOutlined, CalculatorOutlined,
   BankOutlined, CarOutlined, CheckSquareOutlined, CoffeeOutlined, ControlOutlined, DatabaseOutlined, FileDoneOutlined, GlobalOutlined, HddOutlined,
-  HomeOutlined, InboxOutlined, KeyOutlined, LineChartOutlined, MessageOutlined, PayCircleOutlined, ProfileOutlined,
+  HomeOutlined, InboxOutlined, LineChartOutlined, MessageOutlined, PayCircleOutlined, ProfileOutlined,
   ReadOutlined, RiseOutlined, SafetyCertificateOutlined, SendOutlined,
   SettingOutlined, ShopOutlined, TagsOutlined, ShoppingCartOutlined, TeamOutlined, ToolOutlined, UserOutlined, WalletOutlined,
 } from '@ant-design/icons';
@@ -85,14 +85,13 @@ export const NAV: SpaceDef[] = [
     key: 'work', labelKey: 'nav.work', titleKey: 'nav.work', icon: <HomeOutlined />,
     menus: [
       page('/workbench', 'nav.home', undefined, { icon: <HomeOutlined />, keywords: ['工作台', '首页', 'home', 'workbench'] }),
-      page('/flow/launch', 'menu.launch', undefined, { icon: <SendOutlined />, keywords: ['发起', '申请', '新建审批', 'launch'] }),
+      // 发起申请 = 个人申请(含权限申请);业务单据从「业务」各板块新建
+      page('/flow/launch', 'menu.launch', undefined, { icon: <SendOutlined />, keywords: ['发起', '申请', '新建审批', '权限申请', '报销', '请假', 'launch', 'request'] }),
       // 待办 / 已办 / 我的申请 / 待阅 / 未完成填报 / 审批代理 都是流程中心里的页签
       page('/flow/todo', 'menu.flow', undefined, { icon: <CheckSquareOutlined />, match: ['/flow/', '/drafts/'], keywords: ['待办', '已办', '审批', '待阅', '审批代理', 'approval', 'todo'] }),
       page('/payroll/my', 'payroll.menuMy', undefined, { icon: <WalletOutlined />, keywords: ['工资条', '薪资', '工资', 'payslip', 'salary'], module: 'payroll' }),
       // 知识库(制度 / 手册):人人可看,只显示当前界面语言的文档
       page('/kb', 'menu.kb', 'kb:view', { keywords: ['制度', '手册', '知识库', 'knowledge'], icon: <ReadOutlined /> }),
-      // 申请开通未授权的功能(临时兼任岗位),也可在「全部应用」点上锁的功能直接申请
-      page('/biz/perm_request', 'nav.permRequest', 'iam:permreq:view', { icon: <KeyOutlined /> }),
     ],
   },
   {

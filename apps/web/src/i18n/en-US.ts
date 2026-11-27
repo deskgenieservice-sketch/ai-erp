@@ -27,7 +27,7 @@ const enUS: Messages = {
     signInTo: 'Sign in to {{name}}', accountHint: 'Accounts are issued by your administrator; contact them if you forget your password',
   },
   menu: {
-    workbench: 'Workbench', flow: 'Workflow', todo: 'My To-Do', done: 'Handled', mine: 'My Requests', launch: 'Start a Process',
+    workbench: 'Workbench', flow: 'Workflow', todo: 'My To-Do', done: 'Handled', mine: 'My Requests', launch: 'New Request',
     finance: 'Finance', expenseClaim: 'Expense Claims', trade: 'Trading', engineering: 'Engineering', office: 'Office & HR',
     system: 'System', theme: 'Theme', ai: 'AI Settings',
     cc: 'CC to Me', messages: 'Messages', search: 'Search', changePassword: 'Change Password', stock: 'Inventory', engDashboard: 'Project Dashboard', vouchers: 'Vouchers', trialBalance: 'Trial Balance', fxRevaluation: 'FX Revaluation', openingBalance: 'Opening Balances', ledger: 'Ledgers', periodClose: 'Period Close', statements: 'Financial Statements', financeSettings: 'Finance Settings', codeRules: 'Code Rules', printTemplates: 'Print Templates', projectRelations: 'Project Overview', gantt: 'Schedule Gantt', mdAccount: 'Chart of Accounts', cashier: 'Cashier', arap: 'AR/AP Settlement & Aging', assets: 'Asset Register & Depreciation', tax: 'Tax Ledger', mdTaxCode: 'Tax Codes', mdBankAccount: 'Bank & Cash Accounts', workflows: 'Approval Workflows', mdWarehouse: 'Warehouses',
@@ -38,15 +38,15 @@ const enUS: Messages = {
   workbench: {
     favorites: 'Favorites', manageFav: 'Manage', doneFav: 'Done', addFav: 'Add to favorites', removeFav: 'Remove from favorites',
     myDocs: 'My Documents', flowStats: 'My Tasks', todo: 'To-Do', done: 'Handled', mine: 'My Requests', running: 'In approval',
-    noDocs: 'No documents yet. Start one from "Start a Process".',
+    noDocs: 'No documents yet. Start one from "New Request".',
   },
   flow: {
-    todo: 'My To-Do', done: 'Handled', mine: 'My Requests', launch: 'Start a Process', urgency: 'Priority', normal: 'Normal',
+    todo: 'My To-Do', done: 'Handled', mine: 'My Requests', launch: 'New Request', urgency: 'Priority', normal: 'Normal',
     title: 'Title', docType: 'Type', docNo: 'Doc No.', initiator: 'Applicant', currentStep: 'Current Step',
     receivedAt: 'Received', actedAt: 'Handled at', createdAt: 'Submitted', action: 'Result',
     approve: 'Approve', reject: 'Reject', approved: 'Approved', rejected: 'Rejected', cancelled: 'Cancelled', transferred: 'Transferred', pending: 'Pending',
     approveTitle: 'Approval', commentPlaceholder: 'Enter your comment (required when rejecting)', viewFlow: 'View Flow',
-    started: 'Submitted', waiting: 'Not reached', allFlows: 'All Processes', searchFlow: 'Search processes',
+    started: 'Submitted', waiting: 'Not reached', allFlows: 'All Processes', personalFlows: 'Personal requests', personalHint: 'Requests anyone can file (claims, advances, leave, travel, seals, access requests…). Business documents such as contracts, purchasing, deliveries and issues are created in the matching board under Business.', searchFlow: 'Search processes',
     st: { running: 'In approval', approved: 'Completed', rejected: 'Rejected', withdrawn: 'Withdrawn' },
     approveOk: 'Approved', rejectOk: 'Rejected',
   },

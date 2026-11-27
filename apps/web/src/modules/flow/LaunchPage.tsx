@@ -1,4 +1,5 @@
-// 业务发起:流程卡片按左侧导航的 空间 / 板块 分组(与菜单同一套分类,不按部门),顶部彩条
+// 发起申请(工作台 = 我的事):只列个人申请——普通员工角色能发起的单据(报销、借款、请假、出差、用印、权限申请等);
+// 业务单据(合同、采购、发货…)在「业务」各板块里新建。卡片按左侧导航的 空间 / 板块 分组,顶部彩条
 import { FileTextOutlined, SearchOutlined } from '@ant-design/icons';
 import { App, Card, Input, Spin, Tabs, Tag } from 'antd';
 import { useState } from 'react';
@@ -25,7 +26,7 @@ export default function LaunchPage() {
   const { me } = useAuth();
   const navigate = useNavigate();
   const [q, setQ] = useState('');
-  const { data, loading } = useApi(() => api<Group[]>('/workflow/launch'), []);
+  const { data, loading } = useApi(() => api<Group[]>('/workflow/launch?scope=personal'), []);
 
   const kw = q.trim().toLowerCase();
   const items = (data ?? []).flatMap((g) => g.items).filter((i) => !kw || i.nameZh.includes(kw) || i.nameEn.toLowerCase().includes(kw));
@@ -39,11 +40,12 @@ export default function LaunchPage() {
   return (
     <Card size="small" styles={{ body: { paddingTop: 4 } }}>
       <Tabs
-        items={[{ key: 'all', label: t('flow.allFlows') }]}
+        items={[{ key: 'all', label: t('flow.personalFlows') }]}
         tabBarExtraContent={
           <Input size="small" allowClear prefix={<SearchOutlined />} placeholder={t('flow.searchFlow')} value={q} onChange={(e) => setQ(e.target.value)} style={{ width: 220 }} />
         }
       />
+      <div className="mb-3 text-xs text-gray-500">{t('flow.personalHint')}</div>
       {loading ? <Spin /> : (
         <div style={{ columnWidth: 300, columnGap: 16 }}>
           {groups.map((g) => (
