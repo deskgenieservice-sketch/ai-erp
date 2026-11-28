@@ -5,6 +5,14 @@ order: 8
 
 # Analytics
 
+## The "Data" button: who can use it and how much they see
+
+"Data" in the left icon bar is for managers. It holds four items: **Data Center** (document milestones, backlog as of a date, approval efficiency, HR, AI usage, my reports), **Analytics** (expense analysis), **Data Query** and **Ask Your Data**.
+
+- **Granted by the administrator**: each item is granted separately; users with none of them (regular employees) do not see the Data button. Among the built-in roles, "Department Manager" and "Executive" include all four by default. "Settings → Role recommendations" recommends Department Manager for *head*-level positions and Executive for general managers / heads of management - a recommendation takes effect only when the administrator confirms it, and individual items can be added or removed per person.
+- **The higher the level, the more you see**: the range follows your role's data scope - a department head sees their own department and the departments below it, an executive sees the whole company, and an administrator can choose one company or all. The same statistics show different numbers to different people.
+- Report subscriptions (weekly / monthly summaries) are computed with the subscriber's permissions and scope at the time of sending; they stop once the permission is removed.
+
 The Analytics page ("Data → Expense Analysis") presents overall expense and approval data through a dashboard and charts, helping managers follow trends.
 
 ## Dashboard Metrics

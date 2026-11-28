@@ -70,6 +70,75 @@ export function hasPerm(user: Pick<AuthUser, 'permissions'>, perm: string): bool
   return user.permissions.some((g) => matchPerm(g, perm));
 }
 
+/**
+ * 按用户 id 计算登录身份(权限、数据范围、当前公司):请求守卫与后台任务(如报表订阅推送)共用,口径一致。
+ * 返回 null = 账号停用 / 到期 / 令牌版本不符
+ */
+export async function loadAuthUser(
+  prisma: PrismaService, dataScope: DataScopeService, userId: string,
+  opts: { tokenVersion?: number; wantedCompany?: string } = {},
+): Promise<{ user: AuthUser; companiesUnder: string[] } | null> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    include: {
+      roles: { include: { role: true } },
+      partTimeDepts: { select: { deptId: true } },
+      positions: { select: { startDate: true, endDate: true, position: { select: { deptId: true, isActive: true } } } },
+    },
+  });
+  // 限时账号到期即失效(不等定时任务封存);令牌版本不符(改密 / 停用后旧令牌)也算失效
+  if (!user || !user.isActive || (opts.tokenVersion !== undefined && user.tokenVersion !== opts.tokenVersion) || (user.activeUntil && user.activeUntil < new Date())) return null;
+
+  // 在任岗位(已开始、未到期)所在部门也算本人部门:兼岗即可在该部门办事
+  const today = bizToday();
+  const posDepts = user.positions
+    .filter((p) => p.position.isActive && p.startDate.toISOString().slice(0, 10) <= today && (!p.endDate || p.endDate.toISOString().slice(0, 10) >= today))
+    .map((p) => p.position.deptId);
+  const allDepts = [...new Set([...(user.deptId ? [user.deptId] : []), ...user.partTimeDepts.map((p) => p.deptId), ...posDepts])];
+  const permissions = [...new Set(user.roles.flatMap((r) => r.role.permissions))];
+
+  // 当前公司:
+  //   管理员(* 权限):可看全部公司 —— 默认「全部公司」(companyId = null,不按公司限定),请求头 X-Company 指定某家时只看该家;
+  //   个人:只属于一家公司(主部门所属公司,无主部门时取任职部门所属的第一家),不能切换,请求头忽略
+  const isAdmin = permissions.includes('*');
+  const wanted = opts.wantedCompany ?? '';
+  let companyIds: string[];
+  let companyId: string | null;
+  if (isAdmin) {
+    companyIds = await dataScope.allCompanies();
+    companyId = companyIds.includes(wanted) ? wanted : null;
+  } else {
+    const own = (await dataScope.companyOf(user.deptId)) ?? (await dataScope.companiesOf(allDepts))[0] ?? null;
+    companyIds = own ? [own] : [];
+    companyId = own;
+  }
+  let deptId = user.deptId;
+  if (companyId && deptId && (await dataScope.companyOf(deptId)) !== companyId) {
+    deptId = null;
+    for (const d of allDepts) if ((await dataScope.companyOf(d)) === companyId) { deptId = d; break; }
+  }
+
+  const authUser: AuthUser = {
+    id: user.id,
+    username: user.username,
+    nameZh: user.nameZh,
+    nameEn: user.nameEn,
+    deptId,
+    deptIds: [...new Set([...(deptId ? [deptId] : []), ...allDepts])],
+    companyId,
+    companyIds,
+    roles: user.roles.map((r) => r.role.code),
+    permissions,
+    roleScopes: user.roles.map((r) => ({
+      dataScope: r.role.dataScope as DataScope,
+      dataScopes: (r.role.dataScopes ?? {}) as Record<string, DataScope>,
+      customDeptIds: r.role.customDeptIds,
+    })),
+    mustChangePwd: user.mustChangePwd,
+  };
+  return { user: authUser, companiesUnder: companyId ? await dataScope.companiesUnder(companyId) : [] };
+}
+
 @Injectable()
 export class AuthGuard implements CanActivate {
   constructor(
@@ -100,66 +169,12 @@ export class AuthGuard implements CanActivate {
 
     // 每次请求从库里取用户与角色:停用账号、改权限立即生效
     // ponytail: 用户量大后加 Redis 缓存(按 userId 缓存 60s,改角色时清缓存)
-    const user = await this.prisma.user.findUnique({
-      where: { id: payload.sub },
-      include: {
-        roles: { include: { role: true } },
-        partTimeDepts: { select: { deptId: true } },
-        positions: { select: { startDate: true, endDate: true, position: { select: { deptId: true, isActive: true } } } },
-      },
-    });
-    // 限时账号到期即失效(不等定时任务封存)
-    if (!user || !user.isActive || user.tokenVersion !== payload.tv || (user.activeUntil && user.activeUntil < new Date())) throw new BizException('auth.expired', 401);
-
-    // 在任岗位(已开始、未到期)所在部门也算本人部门:兼岗即可在该部门办事
-    const today = bizToday();
-    const posDepts = user.positions
-      .filter((p) => p.position.isActive && p.startDate.toISOString().slice(0, 10) <= today && (!p.endDate || p.endDate.toISOString().slice(0, 10) >= today))
-      .map((p) => p.position.deptId);
-    const allDepts = [...new Set([...(user.deptId ? [user.deptId] : []), ...user.partTimeDepts.map((p) => p.deptId), ...posDepts])];
-    const permissions = [...new Set(user.roles.flatMap((r) => r.role.permissions))];
-
-    // 当前公司:
-    //   管理员(* 权限):可看全部公司 —— 默认「全部公司」(companyId = null,不按公司限定),请求头 X-Company 指定某家时只看该家;
-    //   个人:只属于一家公司(主部门所属公司,无主部门时取任职部门所属的第一家),不能切换,请求头忽略
-    const isAdmin = permissions.includes('*');
-    const wanted = String(req.headers['x-company'] ?? '');
-    let companyIds: string[];
-    let companyId: string | null;
-    if (isAdmin) {
-      companyIds = await this.dataScope.allCompanies();
-      companyId = companyIds.includes(wanted) ? wanted : null;
-    } else {
-      const own = (await this.dataScope.companyOf(user.deptId)) ?? (await this.dataScope.companiesOf(allDepts))[0] ?? null;
-      companyIds = own ? [own] : [];
-      companyId = own;
-    }
-    let deptId = user.deptId;
-    if (companyId && deptId && (await this.dataScope.companyOf(deptId)) !== companyId) {
-      deptId = null;
-      for (const d of allDepts) if ((await this.dataScope.companyOf(d)) === companyId) { deptId = d; break; }
-    }
-
-    setCurrentCompany(companyId, companyId ? await this.dataScope.companiesUnder(companyId) : []);
-    setCurrentUser(user.id);
-    req.user = {
-      id: user.id,
-      username: user.username,
-      nameZh: user.nameZh,
-      nameEn: user.nameEn,
-      deptId,
-      deptIds: [...new Set([...(deptId ? [deptId] : []), ...allDepts])],
-      companyId,
-      companyIds,
-      roles: user.roles.map((r) => r.role.code),
-      permissions,
-      roleScopes: user.roles.map((r) => ({
-        dataScope: r.role.dataScope as DataScope,
-        dataScopes: (r.role.dataScopes ?? {}) as Record<string, DataScope>,
-        customDeptIds: r.role.customDeptIds,
-      })),
-      mustChangePwd: user.mustChangePwd,
-    };
+    const loaded = await loadAuthUser(this.prisma, this.dataScope, payload.sub, { tokenVersion: payload.tv, wantedCompany: String(req.headers['x-company'] ?? '') });
+    if (!loaded) throw new BizException('auth.expired', 401);
+    setCurrentCompany(loaded.user.companyId, loaded.companiesUnder);
+    setCurrentUser(loaded.user.id);
+    req.user = loaded.user;
+    const user = loaded.user;
 
     if (user.mustChangePwd && !this.reflector.getAllAndOverride<boolean>(ALLOW_PWD_CHANGE, targets)) {
       throw new BizException('auth.mustChangePwd', 403);

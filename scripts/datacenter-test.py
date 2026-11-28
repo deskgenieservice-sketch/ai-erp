@@ -78,8 +78,8 @@ saved_flows, reports = {}, []
 q = lambda **kw: urllib.parse.urlencode({k: v for k, v in kw.items() if v is not None})
 
 try:
-    print("== a 权限:数据中心只给超级管理员")
-    check("公司领导不可用(仅超级管理员)", call("GET", "/data-center/overview", T["zhoushi"])[0] == 403)
+    print("== a 权限:数据中心给管理人员(公司领导、部门经理默认有),普通员工与三员没有")
+    check("公司领导可用", call("GET", "/data-center/overview", T["zhoushi"])[0] == 200)
     check("超级管理员可用", call("GET", "/data-center/overview", T["admin"])[0] == 200)
     check("系统管理员不可用(三员分立)", call("GET", "/data-center/overview", T["sysadmin"])[0] == 403)
     check("普通员工不可用", call("GET", "/data-center/overview", T["zhangsan"])[0] == 403)

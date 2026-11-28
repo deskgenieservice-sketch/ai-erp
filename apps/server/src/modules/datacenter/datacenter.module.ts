@@ -2,7 +2,8 @@
 import { Body, Controller, Delete, Get, Module, OnModuleInit, Param, Post, Put, Query } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
-import { AuthUser, CurrentUser, RequirePerm } from '../../common/auth';
+import { AuthUser, CurrentUser, hasPerm, loadAuthUser, RequirePerm } from '../../common/auth';
+import { DataScopeService } from '../../core/datascope';
 import { BizException, ZodPipe } from '../../common/http';
 import { PrismaService } from '../../common/prisma';
 import { AuditService } from '../../core/core.module';
@@ -53,38 +54,38 @@ class DataCenterController {
 
   @Get('overview')
   @RequirePerm(PERM)
-  overview(@Query(new ZodPipe(rangeQuery)) q: z.infer<typeof rangeQuery>) {
-    return this.svc.overview(range(q), q.companyId);
+  async overview(@CurrentUser() u: AuthUser, @Query(new ZodPipe(rangeQuery)) q: z.infer<typeof rangeQuery>) {
+    return this.svc.overview(range(q), await this.svc.viewerDepts(u, q.companyId));
   }
 
   @Get('events')
   @RequirePerm(PERM)
-  events(@Query(new ZodPipe(eventsQuery)) q: z.infer<typeof eventsQuery>) {
-    return this.svc.events(range(q), { events: list(q.events), docTypes: list(q.docTypes), groupBy: q.groupBy, companyId: q.companyId });
+  async events(@CurrentUser() u: AuthUser, @Query(new ZodPipe(eventsQuery)) q: z.infer<typeof eventsQuery>) {
+    return this.svc.events(range(q), { events: list(q.events), docTypes: list(q.docTypes), groupBy: q.groupBy, depts: await this.svc.viewerDepts(u, q.companyId) });
   }
 
   @Get('as-of')
   @RequirePerm(PERM)
-  asOf(@Query(new ZodPipe(asOfQuery)) q: z.infer<typeof asOfQuery>) {
-    return this.svc.asOf(q.date, list(q.docTypes), q.companyId);
+  async asOf(@CurrentUser() u: AuthUser, @Query(new ZodPipe(asOfQuery)) q: z.infer<typeof asOfQuery>) {
+    return this.svc.asOf(q.date, list(q.docTypes), await this.svc.viewerDepts(u, q.companyId));
   }
 
   @Get('efficiency')
   @RequirePerm(PERM)
-  efficiency(@Query(new ZodPipe(rangeQuery)) q: z.infer<typeof rangeQuery>) {
-    return this.svc.efficiency(range(q));
+  async efficiency(@CurrentUser() u: AuthUser, @Query(new ZodPipe(rangeQuery)) q: z.infer<typeof rangeQuery>) {
+    return this.svc.efficiency(range(q), await this.svc.viewerDepts(u, q.companyId));
   }
 
   @Get('hr')
   @RequirePerm(PERM)
-  hr(@Query(new ZodPipe(rangeQuery)) q: z.infer<typeof rangeQuery>) {
-    return this.svc.hr(range(q));
+  async hr(@CurrentUser() u: AuthUser, @Query(new ZodPipe(rangeQuery)) q: z.infer<typeof rangeQuery>) {
+    return this.svc.hr(range(q), await this.svc.viewerDepts(u, q.companyId));
   }
 
   @Get('ai')
   @RequirePerm(PERM)
-  ai(@Query(new ZodPipe(rangeQuery)) q: z.infer<typeof rangeQuery>) {
-    return this.svc.ai(range(q));
+  async ai(@CurrentUser() u: AuthUser, @Query(new ZodPipe(rangeQuery)) q: z.infer<typeof rangeQuery>) {
+    return this.svc.ai(range(q), await this.svc.viewerDepts(u, q.companyId));
   }
 
   // ---------------- 保存的报表 ----------------
@@ -128,13 +129,14 @@ export class DataCenterModule implements OnModuleInit {
     private readonly reminders: ReminderService,
     private readonly prisma: PrismaService,
     private readonly svc: DataCenterService,
+    private readonly dataScope: DataScopeService,
   ) {}
 
   onModuleInit() {
     this.registry.registerModule({
       code: 'datacenter', nameZh: '数据中心', nameEn: 'Data Center',
       categories: [{ code: 'data', nameZh: '数据中心', nameEn: 'Data Center', sort: 5 }],
-      permissions: [{ code: PERM, nameZh: '数据中心(全公司汇总统计,管理层)', nameEn: 'Data center (company-wide statistics)' }],
+      permissions: [{ code: PERM, nameZh: '数据中心(按本人数据范围汇总统计,管理层)', nameEn: 'Data center (statistics within your data scope)' }],
       apps: [{ code: 'data-center', category: 'data', nameZh: '数据中心', nameEn: 'Data Center', icon: 'DashboardOutlined', color: '#1677ff', route: '/data-center', status: 'ready', perm: PERM, sort: 1 }],
     });
     // 报表订阅:每周一 / 每月 1 日推送摘要到站内(去重键按周期,一个周期只发一次)
@@ -149,7 +151,11 @@ export class DataCenterModule implements OnModuleInit {
         for (const r of subs) {
           const period = r.schedule === 'weekly' ? new Date(now.getTime() - 7 * 864e5) : new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
           const to = new Date(now.getTime() - 864e5);
-          const text = await this.summary(r.kind, { from: period, to }, r.config as Record<string, unknown>).catch(() => '');
+          // 按订阅人此刻的权限与数据范围统计:已没有数据中心权限(或账号停用)的不再推送
+          const owner = await loadAuthUser(this.prisma, this.dataScope, r.ownerId);
+          if (!owner || !hasPerm(owner.user, PERM)) continue;
+          const depts = await this.svc.viewerDepts(owner.user, owner.user.companyId).catch(() => [] as string[]);
+          const text = await this.summary(r.kind, { from: period, to }, r.config as Record<string, unknown>, depts).catch(() => '');
           if (!text) continue;
           items.push({
             key: `${r.id}:${now.toISOString().slice(0, 10)}`, userIds: [r.ownerId],
@@ -162,21 +168,21 @@ export class DataCenterModule implements OnModuleInit {
   }
 
   /** 报表摘要文字(推送用) */
-  private async summary(kind: string, r: Range, config: Record<string, unknown>) {
+  private async summary(kind: string, r: Range, config: Record<string, unknown>, depts: string[] | null) {
     if (kind === 'events') {
-      const rows = await this.svc.events(r, { events: config.events as string[] | undefined, docTypes: config.docTypes as string[] | undefined, groupBy: 'event' });
+      const rows = await this.svc.events(r, { events: config.events as string[] | undefined, docTypes: config.docTypes as string[] | undefined, groupBy: 'event', depts });
       return rows.map((x) => `${x.label} ${x.count} 单 / ${x.baseAmount}`).join(';');
     }
     if (kind === 'efficiency') {
-      const e = await this.svc.efficiency(r);
+      const e = await this.svc.efficiency(r, depts);
       return e.docTypes.slice(0, 5).map((d) => `${d.nameZh}:提交 ${d.submitted}、批复 ${d.approved}、平均 ${d.avgHours ?? '-'} 小时`).join(';');
     }
     if (kind === 'asof') {
-      const a = await this.svc.asOf(bizToday(new Date(r.to.getTime())), config.docTypes as string[] | undefined);
+      const a = await this.svc.asOf(bizToday(new Date(r.to.getTime())), config.docTypes as string[] | undefined, depts);
       return `审批中 ${a.approving.count}、办理中 ${a.handling.count}、批了未签 ${a.unsigned.count}、批了未付 ${a.unpaid.count}`;
     }
     if (kind === 'hr') {
-      const h = await this.svc.hr(r);
+      const h = await this.svc.hr(r, depts);
       return `在岗 ${h.headcount} 人;编制空缺 ${h.vacancies.length} 个岗位;30 天内到期证件 ${h.documents.expiring[0].count} 份,已过期 ${h.documents.expired} 份`;
     }
     return '';

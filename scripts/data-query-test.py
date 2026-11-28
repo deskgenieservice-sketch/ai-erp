@@ -54,11 +54,13 @@ run = lambda spec, who="admin": call("POST", "/ask/run", T[who], {"spec": spec})
 
 print("① 权限")
 check("超级管理员能取查询目录", call("GET", "/ask/catalog", A)[0] == 200)
-for who in ["lisi", "wangwu", "zhangsan"]:
+# 数据空间(2026-11):部门经理、公司领导默认可用(范围取角色数据范围);财务人员、普通员工没有
+check("部门经理能取查询目录", call("GET", "/ask/catalog", T["lisi"])[0] == 200)
+for who in ["wangwu", "zhangsan"]:
     check(f"{who} 不能用数据查询 → 403", call("GET", "/ask/catalog", T[who])[0] == 403 and run({"dataset": "main_contract", "mode": "list", "columns": ["docNo"]}, who)[0] == 403)
-check("部门经理看不到数据中心 → 403", call("GET", "/data-center/overview", T["lisi"])[0] in (403, 404))
+check("部门经理能看数据中心", call("GET", "/data-center/overview", T["lisi"])[0] == 200)
 me = ok(call("GET", "/auth/me", T["lisi"]))
-check("部门经理权限里没有查数 / 数据中心 / 分析看板", not {"ask:use", "data:center", "analytics:view"} & set(me["permissions"]))
+check("部门经理权限里有查数 / 数据中心 / 分析看板", {"ask:use", "data:center", "analytics:view"} <= set(me["permissions"]))
 
 print("② 明细台账")
 lst = ok(run({"dataset": "main_contract", "mode": "list", "columns": ["docNo", "docDate", "ownerId", "projectId", "baseAmount"], "includeAllStatus": True, "limit": 500}))

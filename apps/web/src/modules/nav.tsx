@@ -396,6 +396,17 @@ export const NAV: SpaceDef[] = [
     menus: BIZ_MENUS,
   },
   {
+    // 数据 = 管理人员看数:每一页单独授权(角色里给),看到的范围取角色的数据范围——部门负责人看本部门及下级,公司领导看全公司;
+    // 岗位权限推荐给「负责人」层级推荐部门经理、给公司领导推荐公司领导角色,两者都带数据权限,管理员可改;普通员工没有,图标不出现
+    key: 'data', labelKey: 'nav.data', titleKey: 'nav.data', icon: <BarChartOutlined />,
+    menus: [
+      page('/data-center', 'p6.title', 'data:center', { icon: <BarChartOutlined />, keywords: ['数据中心', '数据分析', '统计', '报表'] }),
+      page('/analytics/expense', 'menu.analytics', 'analytics:view', { icon: <LineChartOutlined />, keywords: ['费用分析', '报销分析'] }),
+      page('/data/query', 'dq.title', 'ask:use', { icon: <DatabaseOutlined />, keywords: ['查数', '问数', '取数', '查询'] }),
+      page('/ask', 'menu.ask', 'ask:use', { icon: <MessageOutlined />, keywords: ['问答', '提问', 'AI'] }),
+    ],
+  },
+  {
     // 设置 = 各板块的设置(与业务同结构,按设置权限显示)+ 系统级管理(管理员)
     key: 'sys', labelKey: 'nav.sys', titleKey: 'nav.sysTitle', icon: <SettingOutlined />, bottom: true,
     menus: [
@@ -409,13 +420,6 @@ export const NAV: SpaceDef[] = [
         page('/admin/roles', 'menu.roles', 'system:role:manage', { keywords: ['权限', '角色', '授权', 'permission', 'role'] }),
         page('/admin/perm-recommend', 'permrec.menu', 'system:role:assign', { keywords: ['权限推荐', '岗位权限', '职责冲突', '推荐角色', 'recommend', 'segregation'] }),
         page('/admin/audit', 'menu.audit', 'system:audit', { keywords: ['日志', '审计', 'log', 'audit'] }),
-      ]),
-      // 「数据」是超级管理员独有的功能:四项权限都不在任何角色里,其他人在设置里也看不到这一组
-      board('data', 'nav.data', <BarChartOutlined />, [
-        page('/data/query', 'dq.title', 'ask:use', { keywords: ['查数', '问数', '取数', '查询'] }),
-        page('/ask', 'menu.ask', 'ask:use', { keywords: ['问答', '提问', 'AI'] }),
-        page('/data-center', 'p6.title', 'data:center', { keywords: ['数据中心', '数据分析'] }),
-        page('/analytics/expense', 'menu.analytics', 'analytics:view', { keywords: ['费用分析', '报销分析'] }),
       ]),
       board('system', 'menu.system', <ControlOutlined />, [
         page('/admin/workflows', 'menu.workflows', 'system:workflow', {

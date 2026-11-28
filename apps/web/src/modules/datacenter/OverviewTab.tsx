@@ -6,6 +6,7 @@ import { api } from '../../api/client';
 import { ChartOption, EChart } from '../../components/EChart';
 import { money, pickName } from '../../utils/format';
 import { useMasterdata } from '../../utils/masterdata';
+import { useAuth } from '../../auth/AuthProvider';
 import { useApi } from '../../utils/useApi';
 import { ExportButton, fmt, RangeFilter, Stat, useBaseCode, usePalette, yearRange } from './shared';
 
@@ -26,7 +27,9 @@ export default function OverviewTab() {
   const md = useMasterdata();
   const [range, setRange] = useState(yearRange);
   const [companyId, setCompanyId] = useState<string>();
-  const companies = (md?.orgs ?? []).filter((o) => o.type === 'company');
+  const { me, can } = useAuth();
+  // 公司筛选:管理员可选全部公司;其他人只能在本人可进入的公司里选(服务端同样校验),只有一家时不显示
+  const companies = can('*') ? (md?.orgs ?? []).filter((o) => o.type === 'company') : (me?.companies ?? []);
   const q = { from: fmt(range[0]), to: fmt(range[1]), companyId };
 
   const ov = useApi(() => api<Overview>('/data-center/overview', { query: q }).catch((e) => { message.error(e.message); throw e; }), [fmt(range[0]), fmt(range[1]), companyId]);
@@ -81,10 +84,12 @@ export default function OverviewTab() {
     <Spin spinning={ov.loading}>
       <Space wrap className="mb-3">
         <RangeFilter value={range} onChange={setRange} />
-        <Select
-          allowClear showSearch optionFilterProp="label" placeholder={t('p6.allCompanies')} style={{ minWidth: 200 }} value={companyId} onChange={setCompanyId}
-          options={companies.map((c) => ({ value: c.id, label: pickName(c) }))}
-        />
+        {companies.length > 1 && (
+          <Select
+            allowClear showSearch optionFilterProp="label" placeholder={t('p6.allCompanies')} style={{ minWidth: 200 }} value={companyId} onChange={setCompanyId}
+            options={companies.map((c) => ({ value: c.id, label: pickName(c) }))}
+          />
+        )}
         <ExportButton file={t('p6.tabOverview')} head={[t('p6.event'), t('p6.count'), `${t('p6.baseAmount')}(${baseCode})`]} rows={csvRows} />
       </Space>
       <Row gutter={[12, 12]} className="mb-3">

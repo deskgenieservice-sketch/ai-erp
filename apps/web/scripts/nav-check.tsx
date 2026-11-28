@@ -1,4 +1,4 @@
-// 导航自检:设置空间与业务板块的行业 / 模块联动、设置页权限、普通员工看不到设置。
+// 导航自检:设置空间与业务板块的行业 / 模块联动、设置页权限、普通员工看不到设置与数据空间。
 // 用法:pnpm nav:check(仓库根目录)。改了 nav.tsx 的板块、模块标记或 settings 后跑一遍;任一项失败退出码为 1。
 import { BIZ_MODULES } from '../../server/src/core/biz-modules';
 import { MenuDef, NAV, visibleMenus, leafItems } from '../src/modules/nav';
@@ -80,6 +80,10 @@ const EMP: string[] = empSrc ? new Function(`return ${empSrc}`)() : [];
 check('读到普通员工权限', EMP.length > 10, EMP.length);
 const empSys = visibleMenus(sys, (p) => EMP.includes(p), MODULE_KEYS);
 check('普通员工的设置空间为空(图标不显示)', empSys.length === 0, leafItems(empSys).map((m) => m.path));
+for (const sp of NAV.filter((x) => !['im', 'work', 'biz', 'sys'].includes(x.key) && x.menus)) {
+  const v = visibleMenus(sp.menus!, (p) => EMP.includes(p), MODULE_KEYS);
+  check(`普通员工看不到「${sp.key}」空间`, v.length === 0, leafItems(v).map((m) => m.path));
+}
 
 console.log(failed ? `\n失败 ${failed} 项` : '\n全部通过');
 process.exit(failed ? 1 : 0);

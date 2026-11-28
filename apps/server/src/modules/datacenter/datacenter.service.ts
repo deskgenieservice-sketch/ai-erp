@@ -11,6 +11,8 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma';
 import { currentCompanyId } from '../../core/request-context';
+import { AuthUser } from '../../common/auth';
+import { BizException } from '../../common/http';
 import { DataScopeService } from '../../core/datascope';
 import { Registry } from '../../core/registry';
 import { bizDayEnd, bizTodayDate } from '../../core/biz-date';
@@ -29,11 +31,33 @@ const D = (v: unknown) => new Prisma.Decimal(String(v ?? 0));
 export class DataCenterService {
   constructor(private readonly prisma: PrismaService, private readonly registry: Registry, private readonly dataScope: DataScopeService) {}
 
-  /** 公司(含下级部门)过滤:返回部门 id 列表,null = 不过滤 */
-  /** 统计范围:指定公司,未指定时为当前公司(多公司各看各的) */
-  async deptFilter(companyId?: string | null) {
-    const id = companyId ?? currentCompanyId();
-    return id ? this.dataScope.descendants([id]) : null;
+  /**
+   * 看数范围(部门 id 列表,null = 不限):看的人在「数据中心」上的数据范围 ∩ 公司。
+   *   公司 = 指定公司(须是本人可进入的公司;管理员不限)或当前公司;
+   *   数据范围取角色设置(资源 data_center,未单独设置时用角色默认范围):部门负责人 = 本部门及下级,公司领导 = 全公司
+   */
+  async viewerDepts(user: AuthUser, companyId?: string | null): Promise<string[] | null> {
+    const isAdmin = user.permissions.includes('*');
+    if (companyId && !isAdmin && !user.companyIds.includes(companyId)) throw new BizException('common.forbidden', 403);
+    const company = companyId ?? currentCompanyId();
+    const companyDepts = company ? await this.dataScope.descendants([company]) : null;
+    const scope = await this.dataScope.resolve(user, 'data_center');
+    if (scope.all) return companyDepts;
+    return companyDepts ? scope.deptIds.filter((d) => companyDepts.includes(d)) : scope.deptIds;
+  }
+
+  /** 流程实例限定到看数范围:流程实例不带部门,按单据部门(里程碑上记的)过滤;depts 为 null 不过滤 */
+  private async inScope<T extends { docType: string; docId: string }>(insts: T[], depts: string[] | null): Promise<T[]> {
+    if (!depts || !insts.length) return depts ? [] : insts;
+    const ev = await this.prisma.docEvent.findMany({ where: { docId: { in: insts.map((i) => i.docId) }, deptId: { in: depts } }, select: { docType: true, docId: true }, distinct: ['docType', 'docId'] });
+    const ok = new Set(ev.map((e) => `${e.docType}|${e.docId}`));
+    return insts.filter((i) => ok.has(`${i.docType}|${i.docId}`));
+  }
+
+  /** 范围内的人员 id(按主部门);null = 不限 */
+  private async usersIn(depts: string[] | null): Promise<string[] | null> {
+    if (!depts) return null;
+    return (await this.prisma.user.findMany({ where: { deptId: { in: depts } }, select: { id: true } })).map((u) => u.id);
   }
 
   private docName(code: string) {
@@ -43,8 +67,8 @@ export class DataCenterService {
 
   // ---------------- 里程碑统计 ----------------
 
-  async events(r: Range, opts: { events?: string[]; docTypes?: string[]; groupBy?: 'docType' | 'dept' | 'month' | 'user' | 'event'; companyId?: string | null }) {
-    const depts = await this.deptFilter(opts.companyId);
+  async events(r: Range, opts: { events?: string[]; docTypes?: string[]; groupBy?: 'docType' | 'dept' | 'month' | 'user' | 'event'; depts: string[] | null }) {
+    const depts = opts.depts;
     const where: Prisma.DocEventWhereInput = {
       at: { gte: r.from, lte: r.to },
       ...(opts.events?.length ? { event: { in: opts.events } } : {}),
@@ -87,17 +111,21 @@ export class DataCenterService {
   }
 
   /** 总览:各里程碑的数量与金额 + 待办积压 */
-  async overview(r: Range, companyId?: string | null) {
-    const byEvent = await this.events(r, { groupBy: 'event', companyId, events: ['submitted', 'approved', 'rejected', 'signed', 'paid', 'confirmed', 'filed', 'completed'] });
-    const topApproved = (await this.events(r, { groupBy: 'docType', companyId, events: ['approved'] })).slice(0, 10);
+  async overview(r: Range, depts: string[] | null) {
+    const byEvent = await this.events(r, { groupBy: 'event', depts, events: ['submitted', 'approved', 'rejected', 'signed', 'paid', 'confirmed', 'filed', 'completed'] });
+    const topApproved = (await this.events(r, { groupBy: 'docType', depts, events: ['approved'] })).slice(0, 10);
     const now = new Date();
-    const [running, handling, pendingTasks, overdueTasks, drafts] = await Promise.all([
-      this.prisma.wfInstance.count({ where: { status: 'running', approvedAt: null } }),
-      this.prisma.wfInstance.count({ where: { status: 'running', approvedAt: { not: null } } }),
-      this.prisma.wfTask.count({ where: { status: 'pending', instance: { status: 'running' } } }),
-      this.prisma.wfTask.count({ where: { status: 'pending', instance: { status: 'running' }, activatedAt: { lt: new Date(now.getTime() - 48 * 3600e3) } } }),
-      this.prisma.docDraft.count(),
+    // 积压:进行中的流程按单据部门限定到看数范围(流程实例不带部门,经里程碑上的部门过滤);暂存稿按制单人主部门
+    const insts = await this.inScope(await this.prisma.wfInstance.findMany({ where: { status: 'running' }, select: { id: true, docType: true, docId: true, approvedAt: true } }), depts);
+    const ids = insts.map((i) => i.id);
+    const uids = await this.usersIn(depts);
+    const [pendingTasks, overdueTasks, drafts] = await Promise.all([
+      this.prisma.wfTask.count({ where: { status: 'pending', instanceId: { in: ids } } }),
+      this.prisma.wfTask.count({ where: { status: 'pending', instanceId: { in: ids }, activatedAt: { lt: new Date(now.getTime() - 48 * 3600e3) } } }),
+      this.prisma.docDraft.count(uids ? { where: { userId: { in: uids } } } : undefined),
     ]);
+    const running = insts.filter((i) => !i.approvedAt).length;
+    const handling = insts.length - running;
     return { range: { from: day(r.from), to: day(r.to) }, byEvent, topApproved, backlog: { approving: running, handling, pendingTasks, overdueTasks48h: overdueTasks, drafts } };
   }
 
@@ -108,8 +136,7 @@ export class DataCenterService {
    *   approving 已提交未批复;handling 已批复、流程未完结(还在经办 / 备案);
    *   unsigned / unpaid 已批复、流程含签订 / 付款节点但该日前未签订 / 未付款
    */
-  async asOf(date: string, docTypes?: string[], companyId?: string | null) {
-    const depts = await this.deptFilter(companyId);
+  async asOf(date: string, docTypes: string[] | undefined, depts: string[] | null) {
     // 截至业务日 date 当天结束(业务时区)
     const end = bizDayEnd(date);
     const events = await this.prisma.docEvent.findMany({
@@ -170,12 +197,13 @@ export class DataCenterService {
 
   // ---------------- 审批效率 ----------------
 
-  async efficiency(r: Range) {
-    const insts = await this.prisma.wfInstance.findMany({
+  async efficiency(r: Range, depts: string[] | null) {
+    let insts = await this.prisma.wfInstance.findMany({
       where: { createdAt: { gte: r.from, lte: r.to } },
-      select: { id: true, docType: true, createdAt: true, approvedAt: true, status: true },
+      select: { id: true, docType: true, docId: true, createdAt: true, approvedAt: true, status: true },
       take: 20_000,
     });
+    insts = await this.inScope(insts, depts);
     const tasks = await this.prisma.wfTask.findMany({
       where: { instanceId: { in: insts.map((i) => i.id) } },
       select: { stepNameZh: true, assigneeId: true, status: true, createdAt: true, actedAt: true, remindCount: true, instanceId: true },
@@ -227,18 +255,18 @@ export class DataCenterService {
 
   // ---------------- 人事 ----------------
 
-  async hr(r: Range) {
+  async hr(r: Range, depts: string[] | null) {
     // 在岗人数:在职、有任职岗位或工资档案的人员;只挂系统管理类角色的账号(超级管理员与三员)不算员工
     const SYSTEM_ROLES = ['super_admin', 'sysadmin', 'secadmin', 'auditor'];
     const users = (await this.prisma.user.findMany({
-      where: { isActive: true, OR: [{ employeeProfile: { isNot: null } }, { positions: { some: {} } }] },
+      where: { isActive: true, OR: [{ employeeProfile: { isNot: null } }, { positions: { some: {} } }], ...(depts ? { deptId: { in: depts } } : {}) },
       select: { id: true, deptId: true, positions: { where: { isPrimary: true }, select: { positionId: true } }, roles: { select: { role: { select: { code: true } } } } },
     })).filter((u) => !u.roles.length || u.roles.some((r) => !SYSTEM_ROLES.includes(r.role.code)));
     const onboards = await this.prisma.hrOnboard.findMany({ where: { createdUserId: { in: users.map((u) => u.id) } }, select: { createdUserId: true, nationality: true } });
     const nat = new Map(onboards.map((o) => [o.createdUserId!, o.nationality]));
     const [orgs, positions] = await Promise.all([
       this.prisma.org.findMany({ select: { id: true, nameZh: true } }),
-      this.prisma.position.findMany({ where: { isActive: true }, select: { id: true, nameZh: true, deptId: true, headcount: true, holders: { where: { user: { isActive: true } }, select: { userId: true } } } }),
+      this.prisma.position.findMany({ where: { isActive: true, ...(depts ? { deptId: { in: depts } } : {}) }, select: { id: true, nameZh: true, deptId: true, headcount: true, holders: { where: { user: { isActive: true } }, select: { userId: true } } } }),
     ]);
     const count = (key: (u: (typeof users)[number]) => string) => {
       const m = new Map<string, number>();
@@ -249,22 +277,26 @@ export class DataCenterService {
     const byNationality = count((u) => nat.get(u.id) ?? 'unknown').map((x) => ({ ...x, label: { cn: '中方', expat: '外籍', local: '当地', unknown: '未登记' }[x.key] ?? x.key }));
     const vacancies = positions.filter((p) => p.headcount !== null && p.holders.length < p.headcount!)
       .map((p) => ({ positionId: p.id, name: p.nameZh, dept: orgs.find((o) => o.id === p.deptId)?.nameZh ?? '', headcount: p.headcount, occupied: p.holders.length }));
-    const flow = await this.events(r, { docTypes: ['hr_onboard', 'hr_transfer', 'hr_resign'], events: ['completed'], groupBy: 'docType' });
+    const flow = await this.events(r, { docTypes: ['hr_onboard', 'hr_transfer', 'hr_resign'], events: ['completed'], groupBy: 'docType', depts });
+    const docUser = { isActive: true, ...(depts ? { deptId: { in: depts } } : {}) };
     const today = bizTodayDate();
     const expiring = await Promise.all([30, 60, 90].map(async (n) => ({
-      days: n, count: await this.prisma.employeeDocument.count({ where: { expiresAt: { gte: today, lte: new Date(today.getTime() + n * 864e5) }, user: { isActive: true } } }),
+      days: n, count: await this.prisma.employeeDocument.count({ where: { expiresAt: { gte: today, lte: new Date(today.getTime() + n * 864e5) }, user: docUser } }),
     })));
-    const expired = await this.prisma.employeeDocument.count({ where: { expiresAt: { lt: today }, user: { isActive: true } } });
+    const expired = await this.prisma.employeeDocument.count({ where: { expiresAt: { lt: today }, user: docUser } });
     return { headcount: users.length, byDept, byNationality, vacancies, flow, documents: { expiring, expired } };
   }
 
   // ---------------- AI 使用 ----------------
 
-  async ai(r: Range) {
-    const logs = await this.prisma.auditLog.findMany({ where: { createdAt: { gte: r.from, lte: r.to }, action: { in: ['ai.fill', 'ai.voucher_draft'] } }, select: { action: true, target: true, detail: true } });
+  async ai(r: Range, depts: string[] | null) {
+    // 按操作人主部门限定到看数范围
+    const uids = await this.usersIn(depts);
+    const who = uids ? { userId: { in: uids } } : {};
+    const logs = await this.prisma.auditLog.findMany({ where: { createdAt: { gte: r.from, lte: r.to }, action: { in: ['ai.fill', 'ai.voucher_draft'] }, ...who }, select: { action: true, target: true, detail: true } });
     const fills = logs.filter((l) => l.action === 'ai.fill');
     const ms = fills.map((l) => Number((l.detail as { ms?: number } | null)?.ms ?? 0)).filter((x) => x > 0);
-    const saved = await this.prisma.auditLog.count({ where: { createdAt: { gte: r.from, lte: r.to }, action: { endsWith: '.create' }, detail: { path: ['aiFilled'], not: Prisma.AnyNull } } });
+    const saved = await this.prisma.auditLog.count({ where: { createdAt: { gte: r.from, lte: r.to }, action: { endsWith: '.create' }, ...who, detail: { path: ['aiFilled'], not: Prisma.AnyNull } } });
     const byType = new Map<string, number>();
     for (const l of fills) {
       const t = String(l.target ?? '').split(':')[0];
