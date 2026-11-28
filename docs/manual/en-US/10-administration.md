@@ -53,6 +53,10 @@ The department head acts as the approver in the first step of the expense flow, 
 
 Built-in system roles cannot be deleted. Defining and assigning roles is the security administrator's responsibility.
 
+**Settings packages go to heads / supervisors only**: module settings are not part of everyday business roles; they come as separate "settings package" roles - Finance Settings, HR & Admin Settings (payroll, dormitory, contract types and templates, knowledge base), Supply Chain Settings, Engineering Settings, Store Settings (stores, retail, catering, hotel) and Transport Settings. "Settings → Role recommendations" recommends a package only for positions at **head or supervisor** level in that module's departments; regular staff handle business, not settings.
+
+**Cross-module guard**: business roles and settings packages can only be given to positions in departments of the matching function - e.g. Finance Staff, Cashier and Finance Settings only in Finance departments; HR Officer and HR & Admin Settings only in HR & Admin departments. Creating or editing a position, assigning roles to a person and applying recommendations are all checked, and a mismatch is rejected. For a genuine double role (say, an HR officer temporarily covering the cashier), add a **part-time position** in the Finance department (optionally with an end date = temporary authorisation); the role comes with it and is removed automatically when it ends. Departments without a function are not checked - classify them on the recommendations page first. Employee, Department Manager, Executive, the three admin roles and custom roles are not restricted.
+
 ## Theme Customization
 
 The appearance of the system can be adjusted for everyone:

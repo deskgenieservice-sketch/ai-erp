@@ -15,7 +15,7 @@ import { AuthUser, CurrentUser, hasPerm, matchPerm, RequirePerm } from '../../co
 import { BizException, ZodPipe } from '../../common/http';
 import { PrismaService } from '../../common/prisma';
 import { DUTY_KEYS, LEVEL_KEYS } from './perm-recommend';
-import { SodService } from './perm-recommend.controller';
+import { assertPositionRolesFit, SodService } from './perm-recommend.controller';
 import { AuditService } from '../../core/core.module';
 import { OrgService } from '../../core/org';
 import { bizTodayDate } from '../../core/biz-date';
@@ -89,6 +89,7 @@ export class PositionController {
     if (!canManageOrg(u)) throw new BizException('common.forbidden', 403);
     if (dto.roleCodes?.length && !hasPerm(u, 'system:role:assign')) throw new BizException('common.forbidden', 403);
     await this.assertNoCycle(null, dto.reportsToId);
+    if (dto.roleCodes?.length) await assertPositionRolesFit(this.prisma, dto.deptId, dto.roleCodes);
     const row = await this.prisma.position.create({ data: { ...dto, headcount: dto.headcount ?? null, roleCodes: dto.roleCodes ?? [] } }).catch((e) => dup(e, 'code'));
     await this.audit.log(u.id, 'iam.position.create', `position:${row.id}`, dto);
     return row;
@@ -108,11 +109,14 @@ export class PositionController {
     if (structural && classChanged && !hasPerm(u, 'system:role:assign')) throw new BizException('common.forbidden', 403);
     await this.assertNoCycle(id, dto.reportsToId);
     let warnings: Awaited<ReturnType<typeof SodService.assertNoBlock>> = [];
+    // 岗位换了部门:原有默认角色也要符合新部门的职能
+    if (!rolesChanged && dto.deptId && dto.deptId !== old.deptId) await assertPositionRolesFit(this.prisma, dto.deptId, old.roleCodes);
     if (rolesChanged) {
       // 不能改自己任职岗位的默认角色(防止给自己授权);超级管理员除外
       if (!u.permissions.includes('*') && await this.prisma.userPosition.count({ where: { userId: u.id, positionId: id } })) {
         throw new BizException('iam.selfGrant', 403, { position: old.nameZh });
       }
+      await assertPositionRolesFit(this.prisma, dto.deptId ?? old.deptId, dto.roleCodes!);
       const holders = await this.prisma.userPosition.findMany({ where: { positionId: id }, select: { userId: true } });
       warnings = SodService.assertNoBlock(await this.sod.simulate(holders.map((h) => h.userId), { positions: new Map([[id, dto.roleCodes!]]) }));
     }

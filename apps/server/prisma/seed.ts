@@ -28,7 +28,7 @@ const D = (n: number) => new Prisma.Decimal(n);
 const EMP = ['expense:claim:view', 'expense:claim:create', 'kb:view', 'iam:permreq:view', 'iam:permreq:create', ...['finance:travel', 'finance:loan', 'finance:payreq', 'finance:deposit', 'oa:seal', 'oa:supplies', 'oa:asset', 'hr:leave', 'hr:btrip', 'hr:trip', 'hr:hiring', 'legal:contract', 'legal:supp', 'legal:stop', 'legal:poa'].flatMap((p) => [`${p}:view`, `${p}:create`])];
 // 人事单据:入职 / 调岗 / 离职
 const HR_DOCS_ALL = ['hr:onboard', 'hr:transfer', 'hr:resign'].flatMap((p) => [`${p}:view`, `${p}:create`]);
-const FIN_ALL = ['finance:voucher:view', 'finance:voucher:manage', 'finance:settings', 'finance:cashier', 'finance:asset:view', 'finance:asset:create'];
+const FIN_ALL = ['finance:voucher:view', 'finance:voucher:manage', 'finance:cashier', 'finance:asset:view', 'finance:asset:create'];
 // 资金计划与预算:财务编预算、维护全部合同收付款计划、看资金预测;部门经理可编本部门预算、看执行;领导看
 const FUND_ALL = ['finance:budget:view', 'finance:budget:create', 'finance:fundplan:view', 'finance:fundplan:edit'];
 const FUND_MANAGER = ['finance:budget:view', 'finance:budget:create'];
@@ -61,17 +61,17 @@ const RETAIL_ALL = [...RETAIL_VIEW, ...RETAIL_DOCS.map((d) => `retail:${d}:creat
 // 餐饮(餐饮 / 酒店):中央厨房加工单、厨房领用单、团餐结算单;餐饮成本分析;团餐餐标维护
 const CAT_DOCS = ['jg', 'ly', 'tc'];
 const CAT_VIEW = [...CAT_DOCS.map((d) => `catering:${d}:view`), 'catering:report:view'];
-const CAT_ALL = [...CAT_VIEW, ...CAT_DOCS.map((d) => `catering:${d}:create`), 'catering:master:manage'];
+const CAT_ALL = [...CAT_VIEW, ...CAT_DOCS.map((d) => `catering:${d}:create`)];
 // 酒店(酒店):夜审日报;酒店经营指标;客房房型维护
 const HOTEL_VIEW = ['hotel:ys:view', 'hotel:report:view'];
-const HOTEL_ALL = [...HOTEL_VIEW, 'hotel:ys:create', 'hotel:master:manage'];
+const HOTEL_ALL = [...HOTEL_VIEW, 'hotel:ys:create'];
 // 员工宿舍(各行业通用):入住登记、退宿;床位看板与住宿费清单;宿舍房间维护
 const DORM_VIEW = ['dorm:rz:view', 'dorm:ts:view', 'dorm:report:view'];
-const DORM_ALL = [...DORM_VIEW, 'dorm:rz:create', 'dorm:ts:create', 'dorm:master:manage'];
+const DORM_ALL = [...DORM_VIEW, 'dorm:rz:create', 'dorm:ts:create'];
 // 运输:运单、派车单、回单签收单、出车费用单、车辆维修保养单;车队看板与单车单趟利润;车辆 / 证照 / 运价维护
 const LOG_DOCS = ['yd', 'pc', 'hd', 'fy', 'by'];
 const LOG_VIEW = [...LOG_DOCS.map((d) => `logistics:${d}:view`), 'logistics:report:view'];
-const LOG_ALL = [...LOG_VIEW, ...LOG_DOCS.map((d) => `logistics:${d}:create`), 'logistics:master:manage'];
+const LOG_ALL = [...LOG_VIEW, ...LOG_DOCS.map((d) => `logistics:${d}:create`)];
 // 市场运营:商机、市场活动、客服工单(工程 / 贸易业务人员都可发起,部门经理与领导查看)
 const MARKET_DOCS = ['opp', 'act', 'svc'];
 const MARKET_VIEW = MARKET_DOCS.map((d) => `market:${d}:view`);
@@ -94,10 +94,10 @@ const ROLES = [
   { code: 'auditor', nameZh: '审计管理员', nameEn: 'Auditor', description: '三员之一:只读审计日志', permissions: ['system:audit'], dataScope: 'self', sort: 3 },
   { code: 'employee', nameZh: '普通员工', nameEn: 'Employee', description: '填报本人单据', permissions: EMP, dataScope: 'self', sort: 10 },
   { code: 'dept_manager', nameZh: '部门经理', nameEn: 'Department Manager', description: '审批并查看本部门及下级数据(含数据空间)', permissions: [...EMP, ...FUND_MANAGER, ...TRADE_VIEW, ...ENG_VIEW, ...MFG_VIEW, ...STORE_VIEW, ...RETAIL_VIEW, ...CAT_VIEW, ...HOTEL_VIEW, ...DORM_VIEW, ...LOG_VIEW, ...MARKET_VIEW, ...DATA_VIEW, 'eng:member:manage'], dataScope: 'deptTree', sort: 11 },
-  { code: 'finance', nameZh: '财务人员', nameEn: 'Finance Staff', description: '财务审核,收付款,查看全部报销,维护基础数据与知识库', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, ...MFG_VIEW, ...STORE_VIEW, ...RETAIL_VIEW, ...CAT_VIEW, ...HOTEL_VIEW, ...DORM_VIEW, ...LOG_VIEW, 'store:member:manage', 'trade:receipt:create', 'trade:payment:create', 'trade:yj:create', 'trade:ts:create', 'mfg:ft:create', ...FIN_ALL, ...FUND_ALL, ...INVOICE_ALL, 'masterdata:view', 'masterdata:manage', 'scm:settings', 'eng:settings', 'store:settings', 'retail:settings', 'kb:manage', 'hr:payroll:view', 'payroll:manage', 'payroll:settings'], dataScope: 'company', dataScopes: { expense_claim: 'all', travel_claim: 'all', loan_bill: 'all', payment_request: 'all', deposit_payment: 'all' }, sort: 12 },
+  { code: 'finance', nameZh: '财务人员', nameEn: 'Finance Staff', description: '财务审核,收付款,查看全部报销(设置类权限在「财务设置」包)', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, ...MFG_VIEW, ...STORE_VIEW, ...RETAIL_VIEW, ...CAT_VIEW, ...HOTEL_VIEW, ...DORM_VIEW, ...LOG_VIEW, 'store:member:manage', 'trade:receipt:create', 'trade:payment:create', 'trade:yj:create', 'trade:ts:create', 'mfg:ft:create', ...FIN_ALL, ...FUND_ALL, ...INVOICE_ALL, 'masterdata:view', 'hr:payroll:view', 'payroll:manage'], dataScope: 'company', dataScopes: { expense_claim: 'all', travel_claim: 'all', loan_bill: 'all', payment_request: 'all', deposit_payment: 'all' }, sort: 12 },
   // 出纳:管钱不管账——日记账、银行对账、收付款,能看凭证但不能审核(不相容岗位分离)
   { code: 'cashier', nameZh: '出纳', nameEn: 'Cashier', description: '资金日报、日记账、银行流水导入与对账、收付款;不能审核凭证', permissions: [...EMP, 'trade:receipt:view', 'trade:receipt:create', 'trade:payment:view', 'trade:payment:create', 'finance:cashier', 'finance:voucher:view', 'masterdata:view'], dataScope: 'company', sort: 12 },
-  { code: 'hr', nameZh: '人事专员', nameEn: 'HR Officer', description: '维护员工工资档案、生成并提交工资表、标记发放、导出银行文件;入职/调岗/离职、岗位任职、员工证件、印章台账;员工宿舍入住退宿', permissions: [...DORM_ALL, ...EMP, ...HR_DOCS_ALL, 'hr:employee:manage', 'office:seal:manage', 'hr:payroll:view', 'hr:payroll:create', 'payroll:manage', 'payroll:settings', 'masterdata:view'], dataScope: 'self', dataScopes: Object.fromEntries(['payroll', 'hiring_request', 'leave_request', 'business_trip', 'overseas_trip', 'hr_onboard', 'hr_transfer', 'hr_resign'].map((d) => [d, 'all'])), sort: 15 },
+  { code: 'hr', nameZh: '人事专员', nameEn: 'HR Officer', description: '维护员工工资档案、生成并提交工资表、标记发放、导出银行文件;入职/调岗/离职、岗位任职、员工证件、印章台账;员工宿舍入住退宿', permissions: [...DORM_ALL, ...EMP, ...HR_DOCS_ALL, 'hr:employee:manage', 'office:seal:manage', 'hr:payroll:view', 'hr:payroll:create', 'payroll:manage', 'masterdata:view'], dataScope: 'self', dataScopes: Object.fromEntries(['payroll', 'hiring_request', 'leave_request', 'business_trip', 'overseas_trip', 'hr_onboard', 'hr_transfer', 'hr_resign'].map((d) => [d, 'all'])), sort: 15 },
   { code: 'executive', nameZh: '公司领导', nameEn: 'Executive', description: '查看全公司数据与分析', permissions: [...EMP, ...FUND_VIEW, ...TRADE_VIEW, ...ENG_VIEW, ...MFG_VIEW, ...STORE_VIEW, ...RETAIL_VIEW, ...CAT_VIEW, ...HOTEL_VIEW, ...DORM_VIEW, ...LOG_VIEW, ...MARKET_VIEW, ...DATA_VIEW, 'finance:voucher:view', 'finance:invoice:view'], dataScope: 'all', sort: 13 },
   // 工程单据按「参与项目」共享(项目成员互相可见,不论所在部门);其他单据(如报销)仍只看本人
   {
@@ -126,6 +126,14 @@ const ROLES = [
   { code: 'trade_staff', nameZh: '贸易业务员', nameEn: 'Trade Staff', description: '报价、销售合同、采购、出入库、收付款全流程', permissions: [...TRADE_ALL, ...MARKET_ALL, ...INVOICE_ALL, 'masterdata:view'], dataScope: 'self', sort: 14 },
   { code: 'purchaser', nameZh: '采购员', nameEn: 'Buyer', description: '采购申请、询价、采购订单、采购退货、到岸费用;查看入库与库存(下单与验收分离)', permissions: [...EMP, ...PURCHASER], dataScope: 'self', sort: 22 },
   { code: 'warehouse_keeper', nameZh: '库管员', nameEn: 'Warehouse Keeper', description: '出入库、工程领料发料确认与库存查询;看不到价格金额(字段权限)', permissions: ['trade:gr:view', 'trade:gr:create', 'trade:dn:view', 'trade:dn:create', 'trade:sr:view', 'trade:pt:view', 'trade:pd:view', 'trade:pd:create', 'trade:tr:view', 'trade:tr:create', 'trade:stock:view', 'eng:mi:view', 'eng:mr:view', 'mfg:ll:view', 'mfg:tl:view', 'mfg:wg:view'], dataScope: 'dept', dataScopes: { material_issue: 'all', material_return: 'all', production_issue: 'all', production_return: 'all', production_receipt: 'all' }, fieldPerms: KEEPER_FIELDS, sort: 15 },
+  // —— 设置包(权限分层 ARCHITECTURE §21 第 3 步):各模块的设置权限单独成包,不放进日常业务角色;
+  //    岗位权限推荐只推荐给该模块部门的负责人 / 主管层级,管理员确认后生效。数据范围 self(看数范围取本人其他角色)
+  { code: 'finance_settings', nameZh: '财务设置', nameEn: 'Finance Settings', description: '设置包:会计科目、资金账户、币种汇率、税码、国家参数、帐套与对接;往来单位 / 物料 / 项目档案维护(推荐给财务部门负责人 / 主管)', permissions: ['finance:settings', 'masterdata:view', 'masterdata:manage'], dataScope: 'self', sort: 30 },
+  { code: 'hr_settings', nameZh: '人事行政设置', nameEn: 'HR & Admin Settings', description: '设置包:工资参数与工资档案、宿舍房间、合同类型与范本、知识库维护(推荐给人事行政部门负责人 / 主管)', permissions: ['payroll:settings', 'dorm:master:manage', 'legal:template:manage', 'kb:manage', 'masterdata:view'], dataScope: 'self', sort: 31 },
+  { code: 'scm_settings', nameZh: '供应链设置', nameEn: 'Supply Chain Settings', description: '设置包:仓库、期初库存导入;往来单位 / 物料 / 项目档案维护(推荐给采购 / 仓储部门负责人 / 主管)', permissions: ['scm:settings', 'masterdata:view', 'masterdata:manage', 'trade:stock:view'], dataScope: 'self', sort: 32 },
+  { code: 'eng_settings', nameZh: '工程设置', nameEn: 'Engineering Settings', description: '设置包:劳务班组、机械设备(推荐给工程项目部门负责人 / 主管)', permissions: ['eng:settings', 'masterdata:view'], dataScope: 'self', sort: 33 },
+  { code: 'store_settings', nameZh: '门店设置', nameEn: 'Store Settings', description: '设置包:门店、收款渠道、门店商品上下限、团餐餐标、客房房型(推荐给门店 / 餐饮 / 酒店负责人 / 主管)', permissions: ['store:settings', 'retail:settings', 'catering:master:manage', 'hotel:master:manage', 'masterdata:view'], dataScope: 'self', sort: 34 },
+  { code: 'fleet_settings', nameZh: '运输设置', nameEn: 'Transport Settings', description: '设置包:车辆、车辆与司机证照、运价(推荐给车队负责人 / 主管)', permissions: ['logistics:master:manage', 'masterdata:view'], dataScope: 'self', sort: 35 },
 ];
 
 // ---------------- 人员 ----------------
@@ -138,24 +146,24 @@ const USERS = [
   { username: 'zhangsan', nameZh: '张三', nameEn: 'Zhang San', dept: 'ENG', position: '项目工程师', roles: ['employee', 'eng_staff'] },
   { username: 'lisi', nameZh: '李四', nameEn: 'Li Si', dept: 'ENG', position: '部门经理', roles: ['dept_manager', 'eng_staff'] },
   { username: 'chenba', nameZh: '陈八', nameEn: 'Chen Ba', dept: 'ENG-ABJ', position: '现场工程师', roles: ['employee', 'eng_staff'] },
-  { username: 'wangwu', nameZh: '王五', nameEn: 'Wang Wu', dept: 'FIN', position: '财务主管', roles: ['finance'] },
+  { username: 'wangwu', nameZh: '王五', nameEn: 'Wang Wu', dept: 'FIN', position: '财务主管', roles: ['finance', 'finance_settings'] },
   { username: 'qianqi', nameZh: '钱七', nameEn: 'Qian Qi', dept: 'FIN', position: '会计', roles: ['finance'] },
   { username: 'liushier', nameZh: '刘十二', nameEn: 'Liu Shier', dept: 'FIN', position: '出纳', roles: ['cashier'] },
   { username: 'zhaoliu', nameZh: '赵六', nameEn: 'Zhao Liu', dept: 'TRD', position: '贸易经理', roles: ['dept_manager', 'trade_staff'] },
   { username: 'sunjiu', nameZh: '孙九', nameEn: 'Sun Jiu', dept: 'TRD', position: '外贸业务员', roles: ['employee', 'trade_staff'] },
-  { username: 'chenshisan', nameZh: '陈十三', nameEn: 'Chen Shisan', dept: 'OFF', position: '人事专员', roles: ['employee', 'hr'] },
+  { username: 'chenshisan', nameZh: '陈十三', nameEn: 'Chen Shisan', dept: 'OFF', position: '人事专员', roles: ['employee', 'hr', 'hr_settings'] },
   { username: 'zhengshiyi', nameZh: '郑十一', nameEn: 'Zheng Shiyi', dept: 'TRD', position: '库管员', roles: ['employee', 'warehouse_keeper'] },
   // 制造公司(独立公司,不在集团下):生产部经理审批,公司自己的会计做财务审核
   { username: 'fengshiwu', nameZh: '冯十五', nameEn: 'Feng Shiwu', dept: 'CTMFG-PRD', position: '生产计划员', roles: ['employee', 'mfg_staff'] },
   { username: 'chushiliu', nameZh: '褚十六', nameEn: 'Chu Shiliu', dept: 'CTMFG-PRD', position: '生产部经理', roles: ['dept_manager', 'mfg_staff'] },
   { username: 'weishiqi', nameZh: '卫十七', nameEn: 'Wei Shiqi', dept: 'CTMFG-FIN', position: '会计', roles: ['finance'] },
   // 商业公司(零售 + 餐饮,独立公司):店长审批,公司自己的会计做财务审核
-  { username: 'yanshiba', nameZh: '严十八', nameEn: 'Yan Shiba', dept: 'CTSVC-STORE', position: '店长', roles: ['dept_manager', 'store_staff'] },
+  { username: 'yanshiba', nameZh: '严十八', nameEn: 'Yan Shiba', dept: 'CTSVC-STORE', position: '店长', roles: ['dept_manager', 'store_staff', 'store_settings'] },
   { username: 'huashijiu', nameZh: '华十九', nameEn: 'Hua Shijiu', dept: 'CTSVC-STORE', position: '店员', roles: ['employee', 'store_staff'] },
   { username: 'jinershi', nameZh: '金二十', nameEn: 'Jin Ershi', dept: 'CTSVC-FIN', position: '会计', roles: ['finance'] },
   { username: 'wuershiyi', nameZh: '吴二十一', nameEn: 'Wu Ershiyi', dept: 'CTSVC-STORE', position: '配送中心库管', roles: ['employee', 'warehouse_keeper'] },
   // 运输公司(独立公司):车队长审批,公司自己的会计做财务审核
-  { username: 'shenershier', nameZh: '沈二十二', nameEn: 'Shen Ershier', dept: 'CTLOG-FLEET', position: '车队长', roles: ['dept_manager', 'fleet_staff'] },
+  { username: 'shenershier', nameZh: '沈二十二', nameEn: 'Shen Ershier', dept: 'CTLOG-FLEET', position: '车队长', roles: ['dept_manager', 'fleet_staff', 'fleet_settings'] },
   { username: 'hanershisan', nameZh: '韩二十三', nameEn: 'Han Ershisan', dept: 'CTLOG-FLEET', position: '调度员', roles: ['employee', 'fleet_staff'] },
   { username: 'yangershisi', nameZh: '杨二十四', nameEn: 'Yang Ershisi', dept: 'CTLOG-FLEET', position: '司机', roles: ['employee', 'fleet_driver'] },
   { username: 'zhuershiwu', nameZh: '朱二十五', nameEn: 'Zhu Ershiwu', dept: 'CTLOG-FIN', position: '会计', roles: ['finance'] },

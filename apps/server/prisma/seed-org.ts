@@ -38,14 +38,14 @@ export async function seedOrg(prisma: PrismaClient) {
   const gm = await set('zhoushi', { nameEn: 'General Manager', code: 'GM', roleCodes: ['executive'], headcount: 1 });
   const engMgr = await set('lisi', { nameEn: 'Engineering Manager', code: 'ENG-MGR', reportsToId: gm?.id, roleCodes: ['dept_manager', 'eng_staff'], headcount: 1 });
   const trdMgr = await set('zhaoliu', { nameEn: 'Trade Manager', code: 'TRD-MGR', reportsToId: gm?.id, roleCodes: ['dept_manager', 'trade_staff'], headcount: 1 });
-  const finMgr = await set('wangwu', { nameEn: 'Finance Supervisor', code: 'FIN-MGR', reportsToId: gm?.id, roleCodes: ['finance'], headcount: 1 });
+  const finMgr = await set('wangwu', { nameEn: 'Finance Supervisor', code: 'FIN-MGR', reportsToId: gm?.id, roleCodes: ['finance', 'finance_settings'], headcount: 1 });
   await set('zhangsan', { nameEn: 'Project Engineer', code: 'ENG-PE', reportsToId: engMgr?.id, roleCodes: ['employee', 'eng_staff'] });
   await set('chenba', { nameEn: 'Site Engineer', code: 'ENG-ABJ-SE', reportsToId: engMgr?.id, roleCodes: ['employee', 'eng_staff'] });
   await set('qianqi', { nameEn: 'Accountant', code: 'FIN-ACC', reportsToId: finMgr?.id, roleCodes: ['finance'] });
   await set('liushier', { nameEn: 'Cashier', code: 'FIN-CASHIER', reportsToId: finMgr?.id, roleCodes: ['cashier'], headcount: 1 });
   await set('sunjiu', { nameEn: 'Trade Sales', code: 'TRD-SALES', reportsToId: trdMgr?.id, roleCodes: ['employee', 'trade_staff'] });
   await set('zhengshiyi', { nameEn: 'Warehouse Keeper', code: 'TRD-WH', reportsToId: trdMgr?.id, roleCodes: ['employee', 'warehouse_keeper'] });
-  const hrPos = await set('chenshisan', { nameEn: 'HR Officer', code: 'OFF-HR', reportsToId: gm?.id, roleCodes: ['employee', 'hr'], headcount: 2 });
+  const hrPos = await set('chenshisan', { nameEn: 'HR Officer', code: 'OFF-HR', reportsToId: gm?.id, roleCodes: ['employee', 'hr', 'hr_settings'], headcount: 2 });
   // 三员与超级管理员的角色只手工分配,岗位不带角色
   for (const u of ['admin', 'sysadmin', 'secadmin', 'auditor']) await set(u, { roleCodes: [] });
 

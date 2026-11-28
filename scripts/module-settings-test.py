@@ -3,7 +3,7 @@
 
 - 权限目录里有各模块的设置权限,名称统一为「××设置(…)」;
 - 基础资料按所属模块的设置权限维护:车队调度能维护车辆(含模板下载),不能动仓库;店员能维护餐标 / 房型,不能动仓库;
-- 迁移后原「基础数据维护」持有人(财务人员)仍能维护仓库等;币种与汇率归财务设置;
+- 第 3 步起财务人员只维护财务设置(仓库等归各模块设置包);币种与汇率归财务设置;
 - 工资档案 / 参数归薪酬设置:人事专员可用,普通员工不可用;期初库存导入归供应链设置。
 
 用法:python3 scripts/module-settings-test.py [API地址]
@@ -63,7 +63,7 @@ check("车队调度能下载车辆导入模板(以前被通用权限挡住)", tp
 check("车队调度不能维护仓库", tpl("shenershier", "warehouse") == 403)
 check("店员能维护团餐餐标", tpl("yanshiba", "meal-rate") == 200)
 check("店员不能维护仓库", tpl("yanshiba", "warehouse") == 403)
-check("财务人员(迁移后)仍能维护仓库、门店、劳务班组", all(tpl("wangwu", e) == 200 for e in ("warehouse", "store", "labor-team")))
+check("财务人员不再维护仓库、门店、劳务班组(第 3 步起归各模块设置包)", all(tpl("wangwu", e) == 403 for e in ("warehouse", "store", "labor-team")))
 check("财务人员能维护币种与汇率(财务设置)", tpl("wangwu", "currency") == 200)
 check("系统管理员能维护仓库(迁移后带供应链设置)", tpl("sysadmin", "warehouse") == 200)
 check("系统管理员不能维护币种与汇率(已归财务设置)", tpl("sysadmin", "currency") == 403)
@@ -76,8 +76,8 @@ check("人事专员能看工资档案", call("GET", "/payroll/profiles", T["chen
 check("普通员工不能看工资参数", call("GET", "/payroll/params", T["zhangsan"])[0] == 403)
 me = call("GET", "/auth/me", T["chenshisan"])[1]["data"]
 check("人事专员同时保留工资办理(生成 / 发放)", {"payroll:manage", "payroll:settings"} <= set(me["permissions"]))
-me = call("GET", "/auth/me", T["wangwu"])[1]["data"]
-check("财务人员带供应链设置(可导入期初库存)", "scm:settings" in me["permissions"])
+me = call("GET", "/auth/me", T["sysadmin"])[1]["data"]
+check("系统管理员带供应链设置(可导入期初库存)", "scm:settings" in me["permissions"])
 me = call("GET", "/auth/me", T["zhangsan"])[1]["data"]
 check("普通员工没有任何设置权限", not [p for p in me["permissions"] if p.endswith(":settings") or p.endswith(":master:manage") or p == "masterdata:manage"])
 

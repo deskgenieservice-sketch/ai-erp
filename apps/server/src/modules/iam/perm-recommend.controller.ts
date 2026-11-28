@@ -19,8 +19,8 @@ import { activeHoldWhere, OrgService } from '../../core/org';
 import { Registry } from '../../core/registry';
 import { LlmService, withAiTag } from '../ai/llm.service';
 import {
-  checkSod, classifyDept, classifyPosition, DEPT_FUNCTIONS, DUTIES, DUTY_KEYS, FUNCTION_KEYS, LEVEL_KEYS, LEVELS, NEVER_RECOMMEND,
-  recommendRoles, SOD_RULES, SodRule, Source,
+  checkSod, classifyDept, classifyPosition, crossModuleRoles, DEPT_FUNCTIONS, DUTIES, DUTY_KEYS, FUNCTION_KEYS, LEVEL_KEYS, LEVELS, NEVER_RECOMMEND,
+  recommendRoles, ROLE_FUNCTIONS, SOD_RULES, SodRule, Source,
 } from './perm-recommend';
 
 const label = ({ key, nameZh, nameEn }: { key: string; nameZh: string; nameEn: string }) => ({ key, nameZh, nameEn });
@@ -34,6 +34,25 @@ function requireAny(u: AuthUser, perms: string[]) {
  * 职责冲突检查:模拟改动后的角色,算每个受影响用户的最终权限。
  * 被用户管理(分配角色)、岗位管理(改默认角色)、推荐应用三处共用。
  */
+/** 跨模块冲突(block 级):「××角色只能给××部门」 */
+function crossModuleRule(role: { code: string; nameZh: string; nameEn: string }): SodRule {
+  const fns = (ROLE_FUNCTIONS[role.code] ?? []).map((f) => DEPT_FUNCTIONS.find((x) => x.key === f));
+  return {
+    key: `cross_module:${role.code}`, level: 'block', groups: [],
+    nameZh: `跨模块:「${role.nameZh}」只能给${fns.map((f) => f?.nameZh).join(' / ')}部门的岗位;确需兼任请在该部门安排兼岗或临时授权`,
+    nameEn: `Cross-module: "${role.nameEn}" is only for positions in ${fns.map((f) => f?.nameEn).join(' / ')} departments; for a genuine double role, add a part-time or temporary position there`,
+  };
+}
+
+/** 岗位默认角色与岗位所在部门职能不符时拒绝(岗位还没人任职时 simulate 查不到,这里直接按部门判断) */
+export async function assertPositionRolesFit(db: Db, deptId: string, roleCodes: readonly string[], deptFunction?: string | null) {
+  const fn = deptFunction !== undefined ? deptFunction : (await db.org.findUnique({ where: { id: deptId }, select: { function: true } }))?.function;
+  const bad = crossModuleRoles(roleCodes, [fn]);
+  if (!bad.length) return;
+  const roles = await db.role.findMany({ where: { code: { in: bad } }, select: { code: true, nameZh: true, nameEn: true } });
+  throw new BizException('iam.sodBlocked', 400, { detail: roles.map((r) => crossModuleRule(r).nameZh).join(';') });
+}
+
 @Injectable()
 export class SodService {
   constructor(private readonly prisma: PrismaService) {}
@@ -50,10 +69,15 @@ export class SodService {
       if (!user) continue;
       const current = await db.userRole.findMany({ where: { userId }, select: { roleId: true, source: true } });
       const manual = override.manualRoleIds?.get(userId) ?? current.filter((r) => r.source === 'manual').map((r) => r.roleId);
-      const holds = await db.userPosition.findMany({ where: { userId, position: { isActive: true }, ...activeHoldWhere() }, include: { position: { select: { id: true, roleCodes: true } } } });
+      const holds = await db.userPosition.findMany({ where: { userId, position: { isActive: true }, ...activeHoldWhere() }, include: { position: { select: { id: true, roleCodes: true, deptId: true } } } });
       const codes = holds.flatMap((h) => override.positions?.get(h.position.id) ?? h.position.roleCodes);
-      const roles = await db.role.findMany({ where: { OR: [{ id: { in: manual } }, { code: { in: codes } }] }, select: { permissions: true } });
+      const roles = await db.role.findMany({ where: { OR: [{ id: { in: manual } }, { code: { in: codes } }] }, select: { code: true, nameZh: true, nameEn: true, permissions: true } });
       const rules = checkSod(roles.flatMap((r) => r.permissions));
+      // 跨模块护栏:角色须与本人所在部门(主部门、兼职部门、在任岗位 / 兼岗 / 临时授权所在部门)的职能相符
+      const u = await db.user.findUnique({ where: { id: userId }, select: { deptId: true, partTimeDepts: { select: { deptId: true } } } });
+      const deptIds = [...new Set([...(u?.deptId ? [u.deptId] : []), ...(u?.partTimeDepts ?? []).map((d) => d.deptId), ...holds.map((h) => h.position.deptId)])];
+      const fns = deptIds.length ? (await db.org.findMany({ where: { id: { in: deptIds } }, select: { function: true } })).map((o) => o.function) : [];
+      for (const code of crossModuleRoles(roles.map((r) => r.code), fns)) rules.push(crossModuleRule(roles.find((r) => r.code === code)!));
       if (rules.length) out.push({ userId, name: `${user.nameZh} (${user.username})`, rules });
     }
     return out;
@@ -249,6 +273,8 @@ export class PermRecommendController {
       if (mine) throw new BizException('iam.selfGrant', 403, { position: mine.position.nameZh });
     }
 
+    // 跨模块:岗位角色须与部门职能相符(按本次一并保存的职能判断)
+    for (const i of dto.items) await assertPositionRolesFit(this.prisma, byId.get(i.positionId)!.deptId, i.roleCodes, i.deptFunction);
     // 冲突检查:按改动后的岗位角色模拟全部任职人
     const override = new Map(changed.map((i) => [i.positionId, i.roleCodes]));
     const holders = changed.length ? await this.prisma.userPosition.findMany({ where: { positionId: { in: changed.map((i) => i.positionId) } }, select: { userId: true } }) : [];

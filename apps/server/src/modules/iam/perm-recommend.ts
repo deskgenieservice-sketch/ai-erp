@@ -65,7 +65,38 @@ export const LEVEL_KEYS = LEVELS.map((l) => l.key);
 export const ROLE_MODULE: Record<string, string> = {
   eng_staff: 'eng_project', mfg_staff: 'mfg', store_staff: 'store', fleet_staff: 'logistics', fleet_driver: 'logistics',
   trade_staff: 'sales', purchaser: 'scm', warehouse_keeper: 'scm',
+  scm_settings: 'scm', eng_settings: 'eng_project', store_settings: 'store', fleet_settings: 'logistics',
 };
+
+/**
+ * 跨模块护栏(ARCHITECTURE §21 第 3 步):业务角色 / 设置包只能给这些部门职能下的岗位(人事部门的人不能拿财务权限)。
+ * 不在表里的角色(普通员工、部门经理、公司领导、三员、自定义角色)不限。
+ * 例外走兼岗 / 临时授权:在对应职能的部门安排一个(限期)岗位,角色随岗位带出,即可通过检查。
+ * ponytail: 自定义角色不做跨模块判断(需要时按权限点反推所属模块);部门未归类职能时不拦(先到「岗位权限推荐」归类)
+ */
+export const ROLE_FUNCTIONS: Record<string, string[]> = {
+  finance: ['finance'], cashier: ['finance'], finance_settings: ['finance'],
+  hr: ['hr_admin'], hr_settings: ['hr_admin'],
+  // 采购、库管在工程项目部、工厂、门店也常见(项目材料员、车间库管、配送中心)
+  purchaser: ['procurement', 'warehouse', 'engineering', 'production'],
+  warehouse_keeper: ['procurement', 'warehouse', 'engineering', 'production', 'store'],
+  scm_settings: ['procurement', 'warehouse'],
+  trade_staff: ['sales', 'marketing'],
+  eng_staff: ['engineering', 'marketing'], eng_settings: ['engineering'],
+  mfg_staff: ['production'],
+  store_staff: ['store'], store_settings: ['store'],
+  fleet_staff: ['fleet'], fleet_driver: ['fleet'], fleet_settings: ['fleet'],
+};
+
+/**
+ * 跨模块检查:fns = 本人(或岗位)所在部门的职能(主部门、兼职部门、在任岗位所在部门);
+ * 返回不符合的角色 code。所在部门都没归类职能时无法判断,不拦。
+ */
+export function crossModuleRoles(roleCodes: readonly string[], fns: readonly (string | null | undefined)[]): string[] {
+  const known = fns.filter((f): f is string => !!f && f !== 'other');
+  if (!known.length) return [];
+  return [...new Set(roleCodes)].filter((r) => ROLE_FUNCTIONS[r] && !ROLE_FUNCTIONS[r].some((f) => known.includes(f)));
+}
 /** 永不推荐的角色 */
 export const NEVER_RECOMMEND = ['super_admin', 'sysadmin', 'secadmin', 'auditor'];
 
@@ -158,6 +189,13 @@ const RULES: Rule[] = [
   { duty: ['store_manager', 'store_clerk'], roles: ['store_staff'], whyZh: '职责 = 店长 / 店员 → 日结、会员、门店要货', whyEn: 'Duty = store staff → daily settlement, members, store requisitions' },
   { duty: ['dispatcher'], roles: ['fleet_staff'], whyZh: '职责 = 调度 → 运单、派车、回单、车辆维护', whyEn: 'Duty = dispatcher → waybills, trips, PODs, vehicles' },
   { duty: ['driver'], roles: ['fleet_driver'], whyZh: '职责 = 司机 → 记出车费用', whyEn: 'Duty = driver → trip expenses' },
+  // 设置包:只推荐给该模块部门的负责人 / 主管(普通职员只办业务,不改设置)
+  { fn: ['finance'], level: ['head', 'supervisor'], roles: ['finance_settings'], whyZh: '财务部门负责人 / 主管 → 财务设置(科目、资金账户、币种汇率、税码、帐套与对接)', whyEn: 'Finance head / supervisor → finance settings' },
+  { fn: ['hr_admin'], level: ['head', 'supervisor'], roles: ['hr_settings'], whyZh: '人事行政负责人 / 主管 → 薪酬、宿舍、合同类型与范本、知识库维护', whyEn: 'HR & admin head / supervisor → payroll, dorm, contract and knowledge-base settings' },
+  { fn: ['procurement', 'warehouse'], level: ['head', 'supervisor'], roles: ['scm_settings'], whyZh: '采购 / 仓储负责人 / 主管 → 供应链设置(仓库、期初库存)', whyEn: 'Procurement / warehouse head / supervisor → supply chain settings' },
+  { fn: ['engineering'], level: ['head', 'supervisor'], roles: ['eng_settings'], whyZh: '工程项目负责人 / 主管 → 工程设置(劳务班组、机械设备)', whyEn: 'Engineering head / supervisor → engineering settings' },
+  { fn: ['store'], level: ['head', 'supervisor'], roles: ['store_settings'], whyZh: '门店 / 餐饮 / 酒店负责人 / 主管 → 门店设置(门店、收款渠道、上下限、餐标、房型)', whyEn: 'Store / F&B / hotel head / supervisor → store settings' },
+  { fn: ['fleet'], level: ['head', 'supervisor'], roles: ['fleet_settings'], whyZh: '车队负责人 / 主管 → 运输设置(车辆、证照、运价)', whyEn: 'Fleet head / supervisor → transport settings' },
 ];
 
 /**
