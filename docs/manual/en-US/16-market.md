@@ -5,7 +5,7 @@ order: 16
 
 # Marketing & Sales
 
-Entry: the Marketing & Sales section of the Business space in the left icon bar, containing business partners, opportunities, marketing activities, bids (engineering), quotations (trading) and service tickets. You can also start them from the Marketing & Sales group under Workbench → Start. Both engineering and trading staff can create these documents; department managers see their department and executives see everything.
+Entry: the Marketing & Sales section of the Business space in the left icon bar, containing opportunities, marketing activities, bids (engineering), quotations (trading) and service tickets; Business Partners are under "Data Entry → Marketing". You can also start them from the Marketing & Sales group under Workbench → Start. Both engineering and trading staff can create these documents; department managers see their department and executives see everything.
 
 | Document | Purpose | Key checks | Default flow |
 |---|---|---|---|

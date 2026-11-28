@@ -5,7 +5,7 @@ order: 19
 
 # Retail
 
-Entry: the **Retail** board in the **Business** space (for companies with Retail or Catering): Price Change, Promotion, Store Requisition, Stock Transfer and Item Margin; Store Stock Levels are under "Settings → Retail". It builds on the Store Operations base: the price book drives prices on daily settlements, and stock moves from the distribution warehouse to stores by transfer.
+Entry: the **Retail** board in the **Business** space (for companies with Retail or Catering): Price Change, Promotion, Store Requisition, Stock Transfer and Item Margin; Store Stock Levels are under "Data Entry → Retail". It builds on the Store Operations base: the price book drives prices on daily settlements, and stock moves from the distribution warehouse to stores by transfer.
 
 | Document / master | Purpose | Key checks | Default flow |
 |---|---|---|---|

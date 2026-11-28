@@ -7,13 +7,13 @@ order: 10
 
 This chapter is for administrators; regular employees do not need to read it. Each function requires the corresponding administrative permission.
 
-## How the Settings space is organised
+## Data Entry and Settings
 
-"Settings" at the bottom of the left icon bar is organised by board, just like "Business": **General Affairs** (Payroll, Office), **Finance** (Finance Data), **Contracts & Legal** (Contract Management), **Common** (Supply Chain), **Industry** (Engineering, Store Operations, Retail, Catering, Hotel, Transport), and finally **System** (Organization & Access, System). Data query, Data Center and Analytics for managers are under a separate "Data" icon (see the Analytics chapter). Each board holds only that module's settings - master data maintenance and parameters such as the chart of accounts, warehouses, labour teams, room types, vehicles and freight rates, payroll parameters and contract types. Day-to-day documents, ledgers and dashboards stay in "Business".
+Two spaces in the left icon bar hold system data. **Data Entry** is where original data (master data) is created, edited and deleted. It is organised by board, just like "Business": **General Affairs** (Payroll, Office), **Finance** (Finance Data), **Contracts & Legal** (Contract Management), **Common** (Marketing, Supply Chain) and **Industry** (Engineering, Store Operations, Retail, Catering, Hotel, Transport; shown for the industries the company has enabled) - for example the chart of accounts, business partners, items, warehouses, projects, labour teams, room types, vehicles and freight rates, payroll profiles and contract types. Only supervisors holding the matching module maintenance permission see it. Everyone else can still pick this data when filling in documents; they just cannot change it. **Settings** is pinned at the bottom and holds parameters (Finance Settings & Integration, Country Pack Parameters, Payroll Settings) and system administration (Organization & Access, Approval Workflows, Numbering Rules, Print Templates, Theme, AI, Integrations, Data Maintenance). Data query, Data Center and Analytics for managers are under a separate "Data" icon (see the Analytics chapter). Day-to-day documents, ledgers and dashboards stay in "Business".
 
-- **Shown by permission**: you see a board only if you can maintain it; users with no settings permission at all (regular employees) do not see the Settings icon. Personal settings (password, signature, delegation, etc.) are in the avatar menu at the top right and available to everyone.
-- **Shown by enabled industry**: industry settings follow the industry boards in "Business" - an industry the company has not enabled appears in neither; once enabled it appears in both.
-- Business partners, items, projects and members are looked up every day, so they stay on their "Business" boards, with editing shown by permission.
+- **Shown by permission**: you see a board only if you can maintain it; users with no maintenance permission at all (regular employees) do not see the Data Entry or Settings icons. Personal settings (password, signature, delegation, etc.) are in the avatar menu at the top right and available to everyone.
+- **Shown by enabled industry**: industry boards in "Data Entry" follow the industry boards in "Business" - an industry the company has not enabled appears in neither; once enabled it appears in both.
+- Member records are registered by store staff day to day and stay under "Business → Store Operations".
 - Drop-down selections when filling in documents (choosing a warehouse, an account, etc.) are unaffected and need no settings permission.
 
 ## Organization Structure
@@ -84,7 +84,7 @@ When AI is not configured, employees see a "Not Configured" message; the "System
 
 ## Master Data Maintenance
 
-Master data includes currencies and exchange rates, expense items, project records, business partners (customers, suppliers, subcontractors), and materials (including HS codes). They now live in their own sections: Chart of Accounts, Bank & Cash Accounts, Currencies, Daily FX Rates and Tax Codes under "Settings → Finance Data"; Partners under "Business → Marketing"; Projects under "Business → Engineering → Analysis"; Materials under "Business → Supply Chain" and Warehouses under "Settings → Supply Chain".
+Master data includes currencies and exchange rates, expense items, project records, business partners (customers, suppliers, subcontractors), and materials (including HS codes). They now live in their own sections: Chart of Accounts, Bank & Cash Accounts, Currencies, Daily FX Rates and Tax Codes under "Data Entry → Finance Data"; Business Partners and Projects under "Data Entry → Marketing"; Items and Warehouses under "Data Entry → Supply Chain" (Country Pack Parameters and Finance Settings & Integration stay under "Settings → Finance Data").
 
 **Who maintains what**: each module has one settings permission; holding it lets you maintain that module's data (create, edit, deactivate, Excel import and delete) and nothing else:
 
@@ -97,7 +97,7 @@ Master data includes currencies and exchange rates, expense items, project recor
 | Catering / Hotel / Transport / Dormitory settings | Group meal rates / room types / vehicles, licences, freight rates / dorm rooms |
 | Payroll settings | Payroll parameters, salary profiles (drafting, paying and bank files are "Run payroll") |
 | Contract settings | Contract types, contract templates |
-| Shared master data | Business partners, items, projects (used by every area, so they stay in "Business") |
+| Shared master data | Business partners, items, projects (used by every area, maintained in "Data Entry") |
 
 Members are maintained day to day by store staff with "Maintain members". Grant these permissions per module in "Settings → Roles"; give them only to senior positions in that module.
 

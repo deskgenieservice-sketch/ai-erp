@@ -7,9 +7,9 @@ order: 22
 
 ## Hotel
 
-Entry: the **Hotel** board in the **Business** space (for companies with Hospitality): Night Audit Report, Daily Sales Settlement and Hotel KPIs; Room Types are under "Settings → Hotel".
+Entry: the **Hotel** board in the **Business** space (for companies with Hospitality): Night Audit Report, Daily Sales Settlement and Hotel KPIs; Room Types are under "Data Entry → Hotel".
 
-A hotel is a store of type *Hotel*, created under Settings → Store Operations → Stores with stock deduction set to *No stock deduction*. Reservations, room assignment and check-in / out stay in the front-desk system (PMS). The ERP handles two things: money and operating statistics.
+A hotel is a store of type *Hotel*, created under Data Entry → Store Operations → Stores with stock deduction set to *No stock deduction*. Reservations, room assignment and check-in / out stay in the front-desk system (PMS). The ERP handles two things: money and operating statistics.
 
 | Document / master | Purpose | Key checks | Default flow |
 |---|---|---|---|
@@ -35,7 +35,7 @@ The night audit has no voucher; the settlement posts the money.
 
 ## Staff Dormitory
 
-Entry: "Business → Office → Staff Dormitory", **available to every company** (construction camps, factory dorms, hotel staff quarters; shown once the company enables the Staff Dormitory module): Dorm Check-in, Dorm Check-out and Beds & Charges; Dorm Rooms are under "Settings → Office → Dorm Rooms". HR handles it by default, and the department head approves.
+Entry: "Business → Office → Staff Dormitory", **available to every company** (construction camps, factory dorms, hotel staff quarters; shown once the company enables the Staff Dormitory module): Dorm Check-in, Dorm Check-out and Beds & Charges; Dorm Rooms are under "Data Entry → Office → Dorm Rooms". HR handles it by default, and the department head approves.
 
 | Document / master | Purpose | Key checks | Default flow |
 |---|---|---|---|

@@ -5,7 +5,7 @@ order: 20
 
 # Transport
 
-Entry: the **Transport** board in the **Business** space (for companies with the Logistics industry): Waybill, Dispatch / Trip, Proof of Delivery, Trip Expenses, Vehicle Service, Fleet Board and Trip Profit; the Vehicles, Vehicle & Driver Licences and Freight Rates masters are under "Settings → Transport" (for users who maintain them).
+Entry: the **Transport** board in the **Business** space (for companies with the Logistics industry): Waybill, Dispatch / Trip, Proof of Delivery, Trip Expenses, Vehicle Service, Fleet Board and Trip Profit; the Vehicles, Vehicle & Driver Licences and Freight Rates masters are under "Data Entry → Transport" (for users who maintain them).
 
 The main flow is **Waybill → Trip → Proof of Delivery (POD)**. A waybill is one customer consignment. It can be split across several vehicles and trips. Each trip recognises freight revenue on the signed quantity when it returns.
 

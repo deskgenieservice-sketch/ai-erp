@@ -6,13 +6,13 @@
 //   - 空间下第一层是板块(可折叠),板块内按业务流程先后排,可用 group 加阶段小标题
 //   - 部门不作为菜单层级,由权限决定每个人能看到什么;一个空间里没有可见页面就整块隐藏
 //   - 业务模块板块 / 模块专属页面标 module,按当前公司开通的业务模块显示(key 与后端 core/biz-modules.ts 一致)
-//   - 设置与业务分开:各板块的设置页(基础资料维护、参数配置)写在该板块 / 分组的 settings 里,不在业务菜单显示,
-//     由 settingsFromBiz 按业务的分区 / 板块结构自动生成到「设置」空间——板块与模块标记都取自业务板块,
+//   - 录入 / 设置与业务分开:各板块的原始数据维护页(标 entry,如会计科目、仓库、往来单位)与参数配置页写在该板块 / 分组的 settings 里,
+//     不在业务菜单显示,由 spaceFromBiz 按业务的分区 / 板块结构分别自动生成到「录入」「设置」空间——板块与模块标记都取自业务板块,
 //     行业开通联动天然一致(scripts/nav-check 校验);没有任何设置权限的人整个「设置」图标都不出现
 // 新增页面:在对应空间 / 板块里加一行即可,路由仍在 modules/index.tsx 注册
 // ============================================================
 import {
-  AccountBookOutlined, ApartmentOutlined, AuditOutlined, AppstoreOutlined, BlockOutlined, ClusterOutlined, TeamOutlined, BarChartOutlined, BuildOutlined, CalculatorOutlined,
+  AccountBookOutlined, ApartmentOutlined, FormOutlined, AuditOutlined, AppstoreOutlined, BlockOutlined, ClusterOutlined, TeamOutlined, BarChartOutlined, BuildOutlined, CalculatorOutlined,
   BankOutlined, CarOutlined, CoffeeOutlined, ControlOutlined, DatabaseOutlined, FileDoneOutlined, GlobalOutlined, HddOutlined,
   HomeOutlined, InboxOutlined, LineChartOutlined, MessageOutlined, PayCircleOutlined, ProfileOutlined,
   RiseOutlined, SafetyCertificateOutlined, SendOutlined,
@@ -40,8 +40,10 @@ export interface MenuDef {
   keywords?: string[];
   /** 除 perm 外还须同时具备的权限(如基础资料设置页:维护权限 + 基础资料查看权限,后者是页面路由的要求) */
   alsoPerm?: string;
-  /** 该板块 / 分组的设置页:不在业务菜单显示,自动生成到「设置」空间的同名板块(见 settingsFromBiz) */
+  /** 该板块 / 分组的录入页与设置页:不在业务菜单显示,标 entry 的生成到「录入」空间,其余到「设置」空间的同名板块(见 spaceFromBiz) */
   settings?: MenuDef[];
+  /** 原始数据维护页(放「录入」空间);不标 = 参数配置页(放「设置」空间) */
+  entry?: boolean;
   /** 菜单页内的页签(设置类页面),顶栏搜索可直达:path = 菜单 path + ?tab=<tab>;页面须用 useTabParam 支持 ?tab= */
   sections?: MenuSection[];
   children?: MenuDef[];
@@ -85,7 +87,7 @@ const md = (entity: string, labelKey: string): MenuDef =>
   ({ key: `md-${entity}`, labelKey, path: `/masterdata/${entity}`, perm: 'masterdata:view' });
 /** 基础资料设置页:菜单只给有该模块设置权限的人(managePerm 与后端 entities.ts 的维护权限一致,每个模块一个设置权限) */
 const mdSet = (entity: string, labelKey: string, managePerm: string): MenuDef =>
-  ({ ...md(entity, labelKey), perm: managePerm, alsoPerm: 'masterdata:view' });
+  ({ ...md(entity, labelKey), perm: managePerm, alsoPerm: 'masterdata:view', entry: true });
 const page = (path: string, labelKey: string, perm?: string, extra?: Partial<MenuDef>): MenuDef =>
   ({ key: path, labelKey, path, perm, ...extra });
 const group = (key: string, labelKey: string, children: MenuDef[], settings?: MenuDef[]): MenuDef => ({ key, labelKey, group: true, children, settings });
@@ -119,7 +121,7 @@ const BIZ_MENUS: MenuDef[] = [
     // 我的工资条:人人可看本人的
     page('/payroll/my', 'payroll.menuMy', undefined, { keywords: ['工资条', '薪资', '工资', 'payslip', 'salary'] }),
   ], 'payroll', [
-    page('/payroll/profiles', 'payroll.menuProfiles', 'payroll:settings', { keywords: ['薪资档案', '工资'] }),
+    page('/payroll/profiles', 'payroll.menuProfiles', 'payroll:settings', { keywords: ['薪资档案', '工资'], entry: true }),
     page('/payroll/settings', 'payroll.menuSettings', 'payroll:settings', { keywords: ['薪资设置', '个税', '社保'] }),
   ]),
   board('admin-office', 'nav.office', <InboxOutlined />, [
@@ -218,12 +220,15 @@ const BIZ_MENUS: MenuDef[] = [
   heading('sec-general', 'nav.secGeneral', <BlockOutlined />, '#d46b08'),
   // 签约之前:客户、商机、市场活动、投标、报价;签约之后的客户服务
   board('market', 'nav.market', <RiseOutlined />, [
-    md('partner', 'menu.mdPartner'),
     only('market', doc('opportunity', 'market:opp')),
     only('market', doc('marketing_activity', 'market:act')),
     only('eng_project', doc('bid', 'eng:bid')),
     only('sales', doc('quotation', 'trade:qt')),
     only('market', doc('service_ticket', 'market:svc')),
+  ], undefined, [
+    // 往来单位、项目档案各行业通用:人人可在填单时选用,增删改只给有维护权限的人(在「录入」里)
+    mdSet('partner', 'menu.mdPartner', 'masterdata:manage'),
+    mdSet('project', 'menu.mdProject', 'masterdata:manage'),
   ]),
   // 以上「市场运营」与下面供应链是通用板块;其后是行业板块
   // 各行业共用:采购与库存
@@ -238,8 +243,7 @@ const BIZ_MENUS: MenuDef[] = [
     doc('stock_transfer', 'trade:tr'),
     doc('stock_count', 'trade:pd'),
     page('/trade/stock', 'menu.stock', 'trade:stock:view'),
-    md('item', 'menu.mdItem'),
-  ], 'scm', [mdSet('warehouse', 'menu.mdWarehouse', 'scm:settings')]),
+  ], 'scm', [mdSet('item', 'menu.mdItem', 'masterdata:manage'), mdSet('warehouse', 'menu.mdWarehouse', 'scm:settings')]),
   // 工程项目按业务子类分组,方便查找
   heading('sec-industry', 'nav.secIndustry', <ClusterOutlined />, '#389e0d'),
   board('eng', 'menu.engineering', <BuildOutlined />, [
@@ -291,7 +295,6 @@ const BIZ_MENUS: MenuDef[] = [
       page('/eng/dashboard', 'menu.engDashboard', 'eng:dashboard:view', { keywords: ['看板', 'dashboard'] }),
       page('/eng/relations', 'menu.projectRelations', 'eng:dashboard:view'),
       page('/eng/cost-budget', 'nav.costBudget', 'eng:cb:view', { module: 'eng_closeout' }),
-      md('project', 'menu.mdProject'),
     ]),
   ], 'eng_project'),
   board('trade', 'nav.trade', <GlobalOutlined />, [
@@ -359,23 +362,28 @@ const BIZ_MENUS: MenuDef[] = [
   // ponytail: 零售 / 餐饮 / 酒店 / 运输的行业板块在门店运营底座之上逐个加
 ];
 
+/** 生成的空间:录入(原始数据维护,板块 key 前缀 ent-)/ 设置(参数配置,前缀 set-) */
+export const SPACE_PREFIX = { entry: 'ent-', settings: 'set-' } as const;
+
 /**
- * 由业务菜单生成「设置」空间的业务部分:分区标题、板块(名称、图标、模块)与业务一一对应,只收各板块 / 分组的 settings。
- * 分组上的模块(如宿舍、工程资源)下放到其设置页上,所以行业 / 模块开通与业务板块同口径,不会出现
- * 「业务板块没开、设置却能看到」或反过来的情况。没有设置页的板块不生成。
+ * 由业务菜单生成「录入」或「设置」空间的业务部分:分区标题、板块(名称、图标、模块)与业务一一对应,
+ * 只收各板块 / 分组 settings 里对应的页(entry 标记区分)。分组上的模块(如宿舍、工程资源)下放到页上,
+ * 所以行业 / 模块开通与业务板块同口径,不会出现「业务板块没开、录入 / 设置却能看到」或反过来。没有对应页的板块不生成。
  */
-export function settingsFromBiz(menus: MenuDef[]): MenuDef[] {
+export function spaceFromBiz(menus: MenuDef[], which: keyof typeof SPACE_PREFIX): MenuDef[] {
+  const pick = (list: MenuDef[] = []) => list.filter((x) => !!x.entry === (which === 'entry'));
   const collect = (m: MenuDef, inherited?: string): MenuDef[] => {
     const mod = m.module ?? inherited;
-    const own = (m.settings ?? []).map((x) => (x.module || !mod ? x : { ...x, module: mod }));
+    const own = pick(m.settings).map((x) => (x.module || !mod ? x : { ...x, module: mod }));
     return [...own, ...(m.children ?? []).filter((c) => c.group).flatMap((c) => collect(c, mod))];
   };
+  const prefix = SPACE_PREFIX[which];
   return menus.flatMap((m): MenuDef[] => {
-    if (m.heading) return [{ ...m, key: `set-${m.key}` }];
+    if (m.heading) return [{ ...m, key: `${prefix}${m.key}` }];
     if (!m.children || m.group) return [];
-    // 板块自己的模块留在设置板块上,板块内的分组模块下放到设置页
-    const items = [...(m.settings ?? []), ...m.children.filter((c) => c.group).flatMap((c) => collect(c))];
-    return items.length ? [board(`set-${m.key}`, m.labelKey, m.icon, items, m.module)] : [];
+    // 板块自己的模块留在生成的板块上,板块内的分组模块下放到页上
+    const items = [...pick(m.settings), ...m.children.filter((c) => c.group).flatMap((c) => collect(c))];
+    return items.length ? [board(`${prefix}${m.key}`, m.labelKey, m.icon, items, m.module)] : [];
   });
 }
 
@@ -396,6 +404,12 @@ export const NAV: SpaceDef[] = [
     menus: BIZ_MENUS,
   },
   {
+    // 录入 = 原始数据(基础资料)的增删改:与业务同结构,按各模块的维护权限显示——只有岗位管理人员(设置包)有;
+    // 其他人照样能在填单时选用这些资料,只是看不到「录入」按钮
+    key: 'entry', labelKey: 'nav.entry', titleKey: 'nav.entryTitle', icon: <FormOutlined />,
+    menus: spaceFromBiz(BIZ_MENUS, 'entry'),
+  },
+  {
     // 数据 = 管理人员看数:每一页单独授权(角色里给),看到的范围取角色的数据范围——部门负责人看本部门及下级,公司领导看全公司;
     // 岗位权限推荐给「负责人」层级推荐部门经理、给公司领导推荐公司领导角色,两者都带数据权限,管理员可改;普通员工没有,图标不出现
     key: 'data', labelKey: 'nav.data', titleKey: 'nav.data', icon: <BarChartOutlined />,
@@ -407,10 +421,10 @@ export const NAV: SpaceDef[] = [
     ],
   },
   {
-    // 设置 = 各板块的设置(与业务同结构,按设置权限显示)+ 系统级管理(管理员)
+    // 设置 = 各板块的参数配置(与业务同结构,按设置权限显示)+ 系统级管理(管理员)
     key: 'sys', labelKey: 'nav.sys', titleKey: 'nav.sysTitle', icon: <SettingOutlined />, bottom: true,
     menus: [
-      ...settingsFromBiz(BIZ_MENUS),
+      ...spaceFromBiz(BIZ_MENUS, 'settings'),
       heading('sec-sys', 'nav.secSys', <ControlOutlined />, '#595959'),
       board('iam', 'nav.iam', <ApartmentOutlined />, [
         page('/setup', 'setup.menu', 'system:org:manage', { keywords: ['开通引导', '初始化', '向导', '设置向导', 'setup', 'onboarding'] }),

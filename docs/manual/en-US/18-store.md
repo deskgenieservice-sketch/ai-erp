@@ -5,7 +5,7 @@ order: 18
 
 # Store Operations
 
-Entry: the **Store Operations** board in the **Business** space (shown when a company has Retail, Catering, Hospitality or Transport enabled): Daily Sales Settlement, Member Top-up, Store Daily Report and Members; the Stores and Payment Channels masters are under "Settings → Store Operations" (for users who maintain them). It is the shared base for the four industries: when a POS, hotel front desk or dispatch system is connected later, it only needs to write daily settlements; stock, vouchers, reconciliation and reports stay the same.
+Entry: the **Store Operations** board in the **Business** space (shown when a company has Retail, Catering, Hospitality or Transport enabled): Daily Sales Settlement, Member Top-up, Store Daily Report and Members; the Stores and Payment Channels masters are under "Data Entry → Store Operations" (for users who maintain them). It is the shared base for the four industries: when a POS, hotel front desk or dispatch system is connected later, it only needs to write daily settlements; stock, vouchers, reconciliation and reports stay the same.
 
 | Document / master | Purpose | Key checks | Default flow |
 |---|---|---|---|
@@ -15,7 +15,7 @@ Entry: the **Store Operations** board in the **Business** space (shown when a co
 | Daily sales settlement | A store's sales for a day or shift plus payments by channel | Payments = total; customer for on-account; enough member balance; enough stock | Store manager → Finance |
 | Member top-up | Member top-up with optional bonus | Cash / card / transfer / mobile only; member currency must match | Store manager |
 
-**Stores**: department (revenue and approvals), operating project (create under Master Data → Projects with type *Store Operations*), stock deduction: *items sold* (retail), *by recipe* (catering: dishes with an approved BOM deduct ingredients) or *none* (hotels, fleets). Items flagged *Service* (rooms, freight, service fees) never deduct stock.
+**Stores**: department (revenue and approvals), operating project (create under Data Entry → Marketing → Projects with type *Store Operations*), stock deduction: *items sold* (retail), *by recipe* (catering: dishes with an approved BOM deduct ingredients) or *none* (hotels, fleets). Items flagged *Service* (rooms, freight, service fees) never deduct stock.
 
 **Daily sales settlement**: enter or import (Excel from the POS / front desk) sales lines (prices include tax by default), then payments by channel — on account needs a customer, member balance needs a member. On approval stock is deducted at moving average cost, member balances are reduced, and the voucher is Dr cash / card settlements in transit (net of fees) / bank charges / receivables / member contract liabilities, Cr store revenue (net) + output VAT, plus Dr cost of sales Cr inventory.
 

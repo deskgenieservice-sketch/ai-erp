@@ -35,7 +35,7 @@ Approvers are determined by the department head in the organization structure. C
 
 ### 7. The exchange rate is wrong. What should I do?
 
-The rate is taken by document date from "Settings → Finance Data → Daily FX Rates" (or the currency's default rate if none is found). First check the document date; if it is correct, ask Finance to add or correct the rate for that date, then save the draft again to recalculate.
+The rate is taken by document date from "Data Entry → Finance Data → Daily FX Rates" (or the currency's default rate if none is found). First check the document date; if it is correct, ask Finance to add or correct the rate for that date, then save the draft again to recalculate.
 
 ### 8. An attachment failed to upload. What should I check?
 
