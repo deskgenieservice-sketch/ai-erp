@@ -9,9 +9,11 @@
 import { halfDays } from '../../core/half-days';
 import { z } from 'zod';
 import { BizException } from '../../common/http';
-import { ATT, BTRIP_BACK_STAGE, contractAttachments, ISSUE_STAGE, LEAVE_BACK_STAGE, POA_ISSUE_STAGE, SIGN_STAGE, TRIP_BACK_STAGE, TRIP_READY_STAGE } from '../docengine/stage-kits';
+import { att, ATT, BTRIP_BACK_STAGE, contractAttachments, ISSUE_STAGE, LEAVE_BACK_STAGE, POA_ISSUE_STAGE, SIGN_STAGE, TRIP_BACK_STAGE, TRIP_READY_STAGE } from '../docengine/stage-kits';
 import { DocDef, SectionMeta } from '../docengine/doc-def';
 import { D } from '../docengine/review-kit';
+import { lockRow } from '../../core/row-lock';
+import { Prisma } from '@prisma/client';
 import { bizDayEnd, bizDayStart, bizToday } from '../../core/biz-date';
 import { travelAccountOf, VEHICLES } from '../finance/finance.defs';
 import { checkSupplement, normalizeSupplement, rootTripId, TripKind } from '../finance/trip-matter';
@@ -372,6 +374,12 @@ const WAGE_BASIS = opts([['monthly', '月薪', 'Monthly'], ['daily', '日薪', '
 const ymd = (v: unknown) => (v ? new Date(String(v instanceof Date ? v.toISOString() : v)).toISOString().slice(0, 10) : null);
 const num = (v: unknown) => (v === null || v === undefined || v === '' ? null : Number(v));
 
+/** 收付款单表头:未收付余额;已停止且多收付时为应退回金额 */
+const fundHeader = (d: Record<string, unknown> & { id: string }) => {
+  const diff = D(d.currentAmount).sub(D(d.settledAmount));
+  return { partnerId: d.counterpartyId, sourceType: 'contract_approval', sourceId: d.id, totalAmount: num((d.status === 'terminated' ? diff.abs() : Prisma.Decimal.max(diff, 0)).toFixed(2)) };
+};
+
 /** 各栏目组提交时必填的合同要素(与字段 requiredWhenShown 对应) */
 const TERMS_REQUIRED: Record<string, string[]> = {
   construction: ['contractMode', 'startDate', 'finishDate'],
@@ -536,15 +544,29 @@ export const contractApproval: DocDef = {
       },
     });
   },
-  // 可生成的后续单据:业务类只能生成对应的业务执行单(且只生成一次);直进财务的只能按方向做收款或付款
+  // 已停止的合同仍可下推:只用于办理终止结算差额(补付 / 退回)
+  pushStatuses: ['approved', 'terminated'],
+  // 可生成的后续单据:
+  //   生效中:补充合同、停止合同(已有审批中的补充 / 停止单时不给);业务类只能生成对应业务执行单(只一次);直进财务的按方向收款或付款
+  //   已停止:直进财务的按终止结算差额 —— 还欠的按原方向收付,多收付的反方向退回
   pushTargets: async (d, db) => {
-    if (!d.hasAmount || !d.financeMode || d.status !== 'approved') return [];
+    const normal = d.incomeExpense === 'income' ? 'receipt' : 'payment';
+    if (d.status === 'terminated') {
+      if (!d.hasAmount || d.financeMode !== 'direct') return [];
+      const diff = D(d.currentAmount).sub(D(d.settledAmount));
+      return diff.gt(0.005) ? [normal] : diff.lt(-0.005) ? [normal === 'receipt' ? 'payment' : 'receipt'] : [];
+    }
+    if (d.status !== 'approved') return [];
+    const where = { originalId: d.id, status: 'approving' };
+    const busy = (await db.contractSupplement.count({ where })) + (await db.contractTermination.count({ where }));
+    const out = busy ? [] : ['contract_supplement', 'contract_termination'];
+    if (!d.hasAmount || !d.financeMode) return out;
     if (d.financeMode === 'business') {
       const target = String(d.businessDocType ?? '');
       const made = target ? await db.docLink.count({ where: { fromType: 'contract_approval', fromId: d.id, toType: target } }) : 1;
-      return made ? [] : [target];
+      return made ? out : [target, ...out];
     }
-    return [d.incomeExpense === 'income' ? 'receipt' : 'payment'];
+    return [normal, ...out];
   },
   pushTo: [
     {
@@ -563,15 +585,12 @@ export const contractApproval: DocDef = {
       target: 'purchase_order', labelZh: '生成采购订单', labelEn: 'Create purchase order',
       map: (d) => ({ header: { supplierId: d.counterpartyId, projectId: d.projectId, paymentTerm: d.paymentTerms ?? null, deliveryDate: ymd(d.deliveryDate) }, lines: [] }),
     },
-    // 直进财务的合同:登记收款 / 付款,金额带出未收付余额(超额规则见付款单校验)
-    {
-      target: 'receipt', labelZh: '登记收款', labelEn: 'Record receipt',
-      map: (d) => ({ header: { partnerId: d.counterpartyId, sourceType: 'contract_approval', sourceId: d.id, totalAmount: Math.max(0, num(D(d.currentAmount).sub(D(d.settledAmount))) ?? 0) }, lines: [] }),
-    },
-    {
-      target: 'payment', labelZh: '登记付款', labelEn: 'Record payment',
-      map: (d) => ({ header: { partnerId: d.counterpartyId, sourceType: 'contract_approval', sourceId: d.id, totalAmount: Math.max(0, num(D(d.currentAmount).sub(D(d.settledAmount))) ?? 0) }, lines: [] }),
-    },
+    // 直进财务的合同:登记收款 / 付款,金额带出未收付余额(超额规则见付款单校验);已停止的带出终止结算差额
+    { target: 'receipt', labelZh: '登记收款', labelEn: 'Record receipt', map: (d) => ({ header: fundHeader(d), lines: [] }) },
+    { target: 'payment', labelZh: '登记付款', labelEn: 'Record payment', map: (d) => ({ header: fundHeader(d), lines: [] }) },
+    // 补充合同 / 停止合同:带上原合同与币种,其余在单据上填
+    { target: 'contract_supplement', labelZh: '补充合同', labelEn: 'Supplementary contract', map: (d) => ({ header: { originalId: d.id, currency: d.currency, changeType: 'none' }, lines: [] }) },
+    { target: 'contract_termination', labelZh: '停止合同', labelEn: 'Stop contract', map: (d) => ({ header: { originalId: d.id, currency: d.currency, totalAmount: d.hasAmount ? num(d.settledAmount) : null }, lines: [] }) },
   ],
   // 旧列 contractType 同步写类型编码(历史报表 / 台账兼容);不涉及金额时收支方向记为 none
   // 栏目组按合同类型写入(前端选类型时也会带上,以服务端为准);不涉及金额时合同金额记 0
@@ -641,4 +660,155 @@ export const poaRequest: DocDef = {
   launchGroup: LEGAL,
 };
 
-export const OA_DEFS = [sealRequest, suppliesRequest, assetRequest, leaveRequest, businessTrip, overseasTrip, hiringRequest, contractApproval, poaRequest];
+// ---------------- 补充合同 / 停止合同(合同商法 §20)----------------
+
+/** 原合同(合同审批单)快照:补充 / 停止单保存时写入,只读展示 */
+async function originalOf(db: Prisma.TransactionClient, id: unknown) {
+  const o = id ? await db.contractApproval.findUnique({ where: { id: String(id) } }) : null;
+  if (!o) throw new BizException('validation.failed', 400, undefined, [{ path: 'originalId', message: '原合同不存在' }]);
+  return o;
+}
+const fail = (path: string, message: string) => new BizException('validation.failed', 400, undefined, [{ path, message }]);
+/** 同一份原合同不能同时有两张审批中的补充 / 停止单(先后生效,避免金额互相覆盖) */
+async function assertNoInflight(db: Prisma.TransactionClient, originalId: string, selfId?: string) {
+  const where = { originalId, status: 'approving', ...(selfId ? { id: { not: selfId } } : {}) };
+  const [a, b] = await Promise.all([db.contractSupplement.count({ where }), db.contractTermination.count({ where })]);
+  if (a || b) throw fail('originalId', '这份合同已有审批中的补充合同或停止申请,请等其办结后再发起');
+}
+const ORIG_FIELDS = [
+  { key: 'originalId', labelZh: '原合同', labelEn: 'Original Contract', type: 'ref' as const, ref: 'doc:contract_approval' as const, readonly: true, section: 'orig', list: true },
+  { key: 'origName', labelZh: '合同名称', labelEn: 'Contract Name', type: 'text' as const, readonly: true, section: 'orig', span: 12, list: true },
+  { key: 'origAmount', labelZh: '现行合同额', labelEn: 'Current Amount', type: 'money' as const, readonly: true, section: 'orig' },
+  { key: 'origSettled', labelZh: '已收付', labelEn: 'Settled', type: 'money' as const, readonly: true, section: 'orig' },
+  { key: 'origHasAmount', labelZh: '涉及金额', labelEn: 'Involves payment', type: 'boolean' as const, hidden: true, section: 'orig' },
+];
+const CHANGE_TYPES = opts([['increase', '调增合同额', 'Increase'], ['decrease', '调减合同额', 'Decrease'], ['none', '金额不变(只改期限 / 条款)', 'No amount change']]);
+
+export const contractSupplement: DocDef = {
+  code: 'contract_supplement', nameZh: '补充合同', nameEn: 'Supplementary Contract', prefix: 'BC', perm: 'legal:supp',
+  model: 'contractSupplement', amountFromHeader: true, amountLabel: { zh: '变更金额', en: 'Change Amount' },
+  amountOptionalWhen: { field: 'changeType', equals: 'none' },
+  sections: [
+    { key: 'orig', titleZh: '原合同', titleEn: 'Original Contract' },
+    { key: 'basic', titleZh: '补充内容', titleEn: 'Supplement' },
+    // 金额变更:调增 / 调减时显示(变更金额 = 内置金额栏,币种同原合同)
+    { key: 'biz', titleZh: '金额变更', titleEn: 'Amount Change', showWhen: { field: 'changeType', in: ['increase', 'decrease'] } },
+  ],
+  fields: [
+    ...ORIG_FIELDS,
+    { key: 'origEndDate', labelZh: '原到期日', labelEn: 'Original Expiry', type: 'date', readonly: true, section: 'orig' },
+    { key: 'changeType', labelZh: '合同额变更', labelEn: 'Amount Change', type: 'select', options: CHANGE_TYPES, required: true, section: 'basic', span: 8, list: true },
+    { key: 'newEndDate', labelZh: '变更后到期日(不变留空)', labelEn: 'New Expiry (blank = unchanged)', type: 'date', section: 'basic' },
+    { key: 'reason', labelZh: '补充原因', labelEn: 'Reason', type: 'textarea', required: true, section: 'basic', span: 24 },
+    { key: 'termChanges', labelZh: '条款变更说明', labelEn: 'Changes to Terms', type: 'textarea', section: 'basic', span: 24 },
+    { key: 'signedDate', labelZh: '签订日期', labelEn: 'Signed Date', type: 'date', readonly: true, section: 'basic' },
+    { key: 'newAmount', labelZh: '变更后合同额', labelEn: 'New Contract Amount', type: 'money', readonly: true, section: 'biz', list: true },
+  ],
+  headerSchema: z.object({
+    originalId: z.string().min(1).max(40), changeType: enumOf(CHANGE_TYPES), newEndDate: optDate,
+    reason: reqStr(2000), termChanges: optStr(2000),
+  }),
+  defaults: () => ({ changeType: 'none' }),
+  // 快照原合同;变更后合同额 = 现行合同额 ± 变更金额(审批通过时按当时的现行合同额重算)
+  computeHeader: async (db, h, total) => {
+    const o = await originalOf(db, h.originalId);
+    const sign = h.changeType === 'increase' ? 1 : h.changeType === 'decrease' ? -1 : 0;
+    return {
+      origName: o.contractName, origHasAmount: o.hasAmount, origAmount: o.currentAmount, origSettled: o.settledAmount, origEndDate: o.endDate,
+      newAmount: o.hasAmount ? D(o.currentAmount).add(D(total).mul(sign)) : null,
+    };
+  },
+  validate: async (db, d) => {
+    const o = await originalOf(db, d.originalId);
+    if (o.status !== 'approved') throw fail('originalId', '只能对已生效(审批通过、未停止)的合同发起补充合同');
+    await assertNoInflight(db, o.id, d.id);
+    if (d.changeType !== 'none') {
+      if (!o.hasAmount) throw fail('changeType', '原合同不涉及金额,不能调整合同额');
+      if (d.currency !== o.currency) throw new BizException('trade.currencyMismatch', 400, { currency: o.currency });
+      const next = D(o.currentAmount).add(D(d.totalAmount).mul(d.changeType === 'increase' ? 1 : -1));
+      if (next.lt(D(o.settledAmount))) throw fail('totalAmount', `调减后合同额 ${next.toFixed(2)} 不能低于已收付 ${D(o.settledAmount).toFixed(2)}`);
+    }
+    if (d.changeType === 'none' && !d.newEndDate && !String(d.termChanges ?? '').trim()) throw fail('termChanges', '金额不变时须写明期限或条款的变更');
+  },
+  // 生效:更新原合同的现行合同额(按此刻的现行合同额计算,避免与其他变更互相覆盖)与到期日
+  onApproved: async (db, d) => {
+    await lockRow(db, 'contractApproval', String(d.originalId));
+    const o = await originalOf(db, d.originalId);
+    const next = d.changeType === 'none' || !o.hasAmount ? D(o.currentAmount) : D(o.currentAmount).add(D(d.totalAmount).mul(d.changeType === 'increase' ? 1 : -1));
+    if (next.lt(D(o.settledAmount))) throw fail('totalAmount', `调减后合同额不能低于已收付 ${D(o.settledAmount).toFixed(2)}`);
+    await db.contractApproval.update({ where: { id: o.id }, data: { currentAmount: next, ...(d.newEndDate ? { endDate: new Date(String(d.newEndDate instanceof Date ? d.newEndDate.toISOString() : d.newEndDate)) } : {}) } });
+    await db.contractSupplement.update({ where: { id: d.id }, data: { newAmount: o.hasAmount ? next : null } });
+  },
+  conditionFields: [{ key: 'baseAmount', nameZh: '本位币变更金额', nameEn: 'Base change amount' }, { key: 'changeType', nameZh: '合同额变更', nameEn: 'Amount change' }],
+  stages: [SIGN_STAGE],
+  attachmentTypes: [
+    att('body', '补充协议正文', 'Supplementary Agreement', { requiredOnSubmit: true }),
+    att('signed', '签署版', 'Signed Copy', { stage: 'sign' }),
+    att('related', '相关资料', 'Supporting Documents'),
+  ],
+  title: (d) => `补充合同 ${d.origName ?? ''}`,
+  app: app('FileAddOutlined', '#52c41a', 8),
+  launchGroup: LEGAL,
+};
+
+export const contractTermination: DocDef = {
+  code: 'contract_termination', nameZh: '停止合同', nameEn: 'Contract Termination', prefix: 'TZ', perm: 'legal:stop',
+  model: 'contractTermination', amountFromHeader: true, amountLabel: { zh: '终止结算金额', en: 'Termination Settlement' },
+  amountOptionalWhen: { field: 'origHasAmount', equals: false },
+  sections: [
+    { key: 'orig', titleZh: '原合同', titleEn: 'Original Contract' },
+    { key: 'basic', titleZh: '停止信息', titleEn: 'Termination' },
+    // 终止结算:双方确认的最终应收付总额;差额 = 结算金额 − 已收付
+    { key: 'biz', titleZh: '终止结算', titleEn: 'Settlement', showWhen: { field: 'origHasAmount', equals: true } },
+  ],
+  fields: [
+    ...ORIG_FIELDS,
+    { key: 'stopDate', labelZh: '停止日期', labelEn: 'Stop Date', type: 'date', required: true, section: 'basic', list: true },
+    { key: 'reason', labelZh: '停止原因', labelEn: 'Reason', type: 'textarea', required: true, section: 'basic', span: 24 },
+    { key: 'diffAmount', labelZh: '差额', labelEn: 'Difference', type: 'money', readonly: true, section: 'biz' },
+    { key: 'diffNote', labelZh: '差额处理', labelEn: 'Difference Handling', type: 'text', readonly: true, section: 'biz', span: 12 },
+  ],
+  headerSchema: z.object({ originalId: z.string().min(1).max(40), stopDate: isoDate, reason: reqStr(2000) }),
+  computeHeader: async (db, h, total) => {
+    const o = await originalOf(db, h.originalId);
+    const diff = D(total).sub(D(o.settledAmount));
+    const income = o.incomeExpense === 'income';
+    const abs = diff.abs().toFixed(2);
+    const note = !o.hasAmount || diff.abs().lt(0.005) ? '无差额' : diff.gt(0)
+      ? (income ? `对方还需支付 ${abs}` : `我方还需补付 ${abs}`)
+      : (income ? `我方需退还 ${abs}` : `对方应退还 ${abs}`);
+    return { origName: o.contractName, origHasAmount: o.hasAmount, origAmount: o.currentAmount, origSettled: o.settledAmount, diffAmount: o.hasAmount ? diff.abs() : null, diffNote: note };
+  },
+  validate: async (db, d) => {
+    const o = await originalOf(db, d.originalId);
+    if (o.status !== 'approved') throw fail('originalId', '只能停止已生效(审批通过、未停止)的合同');
+    await assertNoInflight(db, o.id, d.id);
+    if (o.hasAmount && d.currency !== o.currency) throw new BizException('trade.currencyMismatch', 400, { currency: o.currency });
+  },
+  // 生效:原合同「已停止」(永久留存);终止结算金额成为新的收付上限(差额按补付 / 退回办理);未执行的收付款计划收回
+  onApproved: async (db, d) => {
+    await lockRow(db, 'contractApproval', String(d.originalId));
+    const o = await originalOf(db, d.originalId);
+    if (o.status !== 'approved') throw fail('originalId', '原合同已停止');
+    await db.contractApproval.update({ where: { id: o.id }, data: { status: 'terminated', ...(o.hasAmount ? { currentAmount: D(d.totalAmount) } : {}) } });
+    // 收付款计划:按到期先后用已收付冲抵,已结清的保留,部分结清的截到已结金额,其余删除
+    const plans = await db.contractPaymentPlan.findMany({ where: { contractType: 'contract_approval', contractId: o.id }, orderBy: [{ dueDate: 'asc' }, { seq: 'asc' }] });
+    let left = D(o.settledAmount);
+    for (const p of plans) {
+      const take = Prisma.Decimal.min(D(p.amount), Prisma.Decimal.max(left, 0));
+      left = left.sub(take);
+      if (take.lte(0)) await db.contractPaymentPlan.delete({ where: { id: p.id } });
+      else if (take.lt(D(p.amount))) await db.contractPaymentPlan.update({ where: { id: p.id }, data: { amount: take, remark: `${p.remark ?? ''}(合同停止,截至已结金额)`.slice(0, 200) } });
+    }
+  },
+  conditionFields: [{ key: 'baseAmount', nameZh: '本位币结算金额', nameEn: 'Base settlement' }],
+  attachmentTypes: [
+    att('agreement', '终止协议', 'Termination Agreement', { requiredOnSubmit: true }),
+    att('related', '相关资料', 'Supporting Documents'),
+  ],
+  title: (d) => `停止合同 ${d.origName ?? ''}`,
+  app: app('StopOutlined', '#f5222d', 9),
+  launchGroup: LEGAL,
+};
+
+export const OA_DEFS = [sealRequest, suppliesRequest, assetRequest, leaveRequest, businessTrip, overseasTrip, hiringRequest, contractApproval, contractSupplement, contractTermination, poaRequest];

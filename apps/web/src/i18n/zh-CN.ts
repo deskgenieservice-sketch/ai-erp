@@ -51,7 +51,7 @@ const zhCN = {
   },
   doc: {
     basicInfo: '基本信息', bizInfo: '业务信息', status: {
-      draft: '制单', approving: '审批中', approved: '已完成', rejected: '已驳回', withdrawn: '已撤回',
+      draft: '制单', approving: '审批中', approved: '已完成', rejected: '已驳回', withdrawn: '已撤回', terminated: '已停止',
     },
     autoNo: '保存后自动生成', submitConfirm: '提交后将进入审批流程,确定提交吗?', submitted: '已提交审批',
     withdrawConfirm: '确定撤回该单据吗?撤回后可修改再提交。', withdrawn: '已撤回', lineInvalid: '第 {{row}} 行:{{field}}必填',

@@ -52,7 +52,7 @@ const enUS: Messages = {
   },
   doc: {
     basicInfo: 'Basic Information', bizInfo: 'Business Information', status: {
-      draft: 'Draft', approving: 'In approval', approved: 'Completed', rejected: 'Rejected', withdrawn: 'Withdrawn',
+      draft: 'Draft', approving: 'In approval', approved: 'Completed', rejected: 'Rejected', withdrawn: 'Withdrawn', terminated: 'Stopped',
     },
     autoNo: 'Generated on save', submitConfirm: 'The document will enter the approval workflow. Submit now?', submitted: 'Submitted for approval',
     withdrawConfirm: 'Withdraw this document? You can edit and resubmit it afterwards.', withdrawn: 'Withdrawn', lineInvalid: 'Line {{row}}: {{field}} is required',

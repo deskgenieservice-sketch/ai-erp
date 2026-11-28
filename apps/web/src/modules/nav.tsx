@@ -207,6 +207,8 @@ export const NAV: SpaceDef[] = [
       board('legal', 'contract.menuManage', <SafetyCertificateOutlined />, [
         page('/contracts/mine', 'myc.menu', 'legal:contract:view', { keywords: ['我的合同', '合同台账', '合同进度', '撤回合同', 'my contracts'] }),
         doc('contract_approval', 'legal:contract'),
+        doc('contract_supplement', 'legal:supp'),
+        doc('contract_termination', 'legal:stop'),
         page('/contracts/ledger', 'ctr.menuLedger', undefined, { keywords: ['合同台账', '合同', 'contract'] }),
         page('/contracts/templates', 'contract.menuTemplates', undefined, { keywords: ['合同范本', '范本', '模板', '合同模板', 'template'] }),
         { ...md('contract-type', 'contract.menuTypes'), perm: 'legal:template:manage', keywords: ['合同类型', '合同分类', 'contract type'] },

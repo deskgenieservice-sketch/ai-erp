@@ -11,6 +11,7 @@ import { AuditService } from '../../core/core.module';
 import { BizException, ZodPipe } from '../../common/http';
 import { PrismaService } from '../../common/prisma';
 import { DocEngineService } from '../docengine/doc-engine.service';
+import { DocAccessService } from '../../core/doc-access';
 
 export const TEMPLATE_PERM = 'legal:template:manage';
 export const TEMPLATE_DOC = 'contract_template';
@@ -37,6 +38,19 @@ const TAB_OF = (r: { status: string; financePushedAt?: unknown }): (typeof LEDGE
   if (r.status === 'terminated') return ['stopped'];
   return [];
 };
+/** 台账里的「收付 / 生成」按钮:生效中按进财务方式;已停止只办理终止结算差额(还欠的按原方向,多收付的反方向退回) */
+function pushTargetOf(r: Record<string, unknown>, bizMade: boolean): string | null {
+  const normal = r.incomeExpense === 'income' ? 'receipt' : 'payment';
+  if (r.status === 'terminated') {
+    if (r.financeMode !== 'direct') return null;
+    const diff = Number(r.currentAmount ?? 0) - Number(r.settledAmount ?? 0);
+    return diff > 0.005 ? normal : diff < -0.005 ? (normal === 'receipt' ? 'payment' : 'receipt') : null;
+  }
+  if (r.status !== 'approved' || !r.financeMode) return null;
+  if (r.financeMode === 'direct') return normal;
+  return bizMade ? null : (r.businessDocType as string) ?? null;
+}
+
 const mineQuery = z.object({
   tab: z.enum(LEDGER_TABS).default('todo'),
   scope: z.enum(['mine', 'all']).default('mine'),
@@ -51,7 +65,24 @@ const listQuery = z.object({
 
 @Controller('contracts')
 export class ContractLegalController {
-  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly engine: DocEngineService) {}
+  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly engine: DocEngineService, private readonly access: DocAccessService) {}
+
+  /** 合同的补充 / 停止记录(版本历史):能看这份合同的人可看;按时间先后 */
+  @Get('history/:id')
+  async history(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    await this.access.assertCanView(u, 'contract_approval', id);
+    const [sups, stops] = await Promise.all([
+      this.prisma.contractSupplement.findMany({ where: { originalId: id }, orderBy: { createdAt: 'asc' }, select: { id: true, docNo: true, status: true, changeType: true, totalAmount: true, currency: true, origAmount: true, newAmount: true, origEndDate: true, newEndDate: true, reason: true, termChanges: true, createdAt: true } }),
+      this.prisma.contractTermination.findMany({ where: { originalId: id }, orderBy: { createdAt: 'asc' }, select: { id: true, docNo: true, status: true, totalAmount: true, currency: true, origSettled: true, stopDate: true, reason: true, diffNote: true, createdAt: true } }),
+    ]);
+    const ids = [...sups.map((x) => x.id), ...stops.map((x) => x.id)];
+    const ev = ids.length ? await this.prisma.docEvent.findMany({ where: { docId: { in: ids }, event: 'approved' }, select: { docId: true, at: true } }) : [];
+    const at = (docId: string) => ev.find((e) => e.docId === docId)?.at ?? null;
+    return [
+      ...sups.map((x) => ({ kind: 'supplement' as const, docType: 'contract_supplement', ...x, approvedAt: at(x.id) })),
+      ...stops.map((x) => ({ kind: 'termination' as const, docType: 'contract_termination', ...x, approvedAt: at(x.id) })),
+    ].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+  }
 
   /**
    * 我的合同台账:默认本人发起 / 承办的合同(scope=all 时按数据权限看全部);各页签计数一并返回。
@@ -78,7 +109,7 @@ export class ContractLegalController {
     ]);
     const users = await this.prisma.user.findMany({ where: { id: { in: [...new Set(tasks.map((t) => t.assigneeId))] } }, select: { id: true, nameZh: true, nameEn: true } });
     // 已推送财务:经业务单进财务的,带出已生成的业务执行单(主合同 / 分包合同 / 销售合同 / 采购订单)
-    const links = q.tab === 'finance' && ids.length ? await this.prisma.docLink.findMany({ where: { fromType: def.code, fromId: { in: ids }, relation: 'push' }, select: { fromId: true, toType: true, toId: true } }) : [];
+    const links = ['finance', 'done', 'stopped'].includes(q.tab) && ids.length ? await this.prisma.docLink.findMany({ where: { fromType: def.code, fromId: { in: ids }, relation: 'push' }, select: { fromId: true, toType: true, toId: true } }) : [];
     const bizDocs = new Map<string, { docType: string; id: string; docNo: string; status: string }>();
     for (const t of [...new Set(links.map((l) => l.toType))]) {
       const td = this.engine.listDefs().find((x) => x.code === t);
@@ -86,6 +117,11 @@ export class ContractLegalController {
       const rows2 = await (this.prisma as unknown as Record<string, { findMany(a: object): Promise<{ id: string; docNo: string; status: string }[]> }>)[td.model].findMany({ where: { id: { in: links.filter((l) => l.toType === t).map((l) => l.toId) } }, select: { id: true, docNo: true, status: true } });
       for (const b of rows2) bizDocs.set(b.id, { docType: t, ...b });
     }
+    // 生效中的合同:是否有审批中的补充 / 停止单(有则不再给补充 / 停止按钮)
+    const busyIds = new Set(ids.length && q.tab === 'done' ? [
+      ...(await this.prisma.contractSupplement.findMany({ where: { originalId: { in: ids }, status: 'approving' }, select: { originalId: true } })).map((x) => x.originalId),
+      ...(await this.prisma.contractTermination.findMany({ where: { originalId: { in: ids }, status: 'approving' }, select: { originalId: true } })).map((x) => x.originalId),
+    ] : []);
     const now = Date.now();
     return {
       counts,
@@ -117,9 +153,10 @@ export class ContractLegalController {
             withdraw: r.status === 'approving' && inst?.status === 'running' && inst.initiatorId === u.id && !inst.approvedAt,
             edit: isOwner && ['draft', 'withdrawn', 'rejected'].includes(String(r.status)),
             // 可生成的后续单据:直进财务 → 登记收款 / 付款;经业务单 → 生成对应业务单(只生成一次)
-            pushTarget: r.status !== 'approved' || !r.financeMode ? null
-              : r.financeMode === 'direct' ? (r.incomeExpense === 'income' ? 'receipt' : 'payment')
-                : (links.some((l) => l.fromId === id && l.toType === r.businessDocType) ? null : r.businessDocType ?? null),
+            pushTarget: pushTargetOf(r, links.some((l) => l.fromId === id && l.toType === r.businessDocType)),
+            // 生效中的合同可发起补充合同 / 停止合同(没有审批中的补充 / 停止单时)
+            supplement: r.status === 'approved' && !busyIds.has(id),
+            stop: r.status === 'approved' && !busyIds.has(id),
           },
         };
       }),

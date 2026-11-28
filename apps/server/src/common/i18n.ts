@@ -24,6 +24,7 @@ const messages: Dict = {
   'doc.notOwner': { zh: '只有制单人可以执行此操作', en: 'Only the creator can perform this action' },
   'contract.notDirect': { zh: '这份合同经业务单据收付(如主合同、分包合同、销售合同、采购订单),请在对应业务单据上办理收付款', en: 'This contract is settled through its business document (main contract, subcontract, sales contract or purchase order); record payments there' },
   'contract.overPay': { zh: '付款超出合同未付余额 {over}(未付余额 {left},容差 {tol}),请先发起补充合同调整合同额', en: 'Payment exceeds the unpaid contract balance by {over} (balance {left}, tolerance {tol}); raise a supplementary contract first' },
+  'contract.overStop': { zh: '已停止的合同只能按终止结算差额收付,本次最多 {max}', en: 'A stopped contract can only settle its termination difference; at most {max} this time' },
   'contract.templateInUse': { zh: '该范本已被 {n} 份合同引用,不能删除;如不再使用请改为「已废止」', en: 'This template is used by {n} contract(s) and cannot be deleted; mark it obsolete instead' },
   'wf.noDefinition': { zh: '未配置审批流程:{docType}', en: 'No workflow configured for: {docType}' },
   'wf.noAssignee': { zh: '审批节点「{step}」找不到审批人', en: 'No approver found for step "{step}"' },

@@ -12,7 +12,7 @@ const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const optStr = (max: number) => z.string().trim().max(max).nullish().transform((v) => v || null);
 const opts = (pairs: [string, string, string][]) => pairs.map(([value, labelZh, labelEn]) => ({ value, labelZh, labelEn }));
 
-const att = (key: string, labelZh: string, labelEn: string, extra: Partial<AttachmentType> = {}): AttachmentType => ({ key, labelZh, labelEn, ...extra });
+export const att = (key: string, labelZh: string, labelEn: string, extra: Partial<AttachmentType> = {}): AttachmentType => ({ key, labelZh, labelEn, ...extra });
 
 // ---------------- 合同 ----------------
 

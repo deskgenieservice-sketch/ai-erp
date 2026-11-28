@@ -5592,3 +5592,72 @@ model ContractTemplate {
 
   @@index([contractTypeCode, status])
 }
+
+/// 补充合同(合同商法 §20):对已生效合同的金额 / 期限 / 条款变更;审批通过后更新原合同的现行合同额与到期日
+model ContractSupplement {
+  id            String    @id @default(cuid())
+  docNo         String    @unique
+  docDate       DateTime  @db.Date
+  status        String    @default("draft")
+  deptId        String
+  ownerId       String
+  createdById   String
+  wfInstanceId  String?
+  /// 原合同(ContractApproval.id),只能从原合同下推
+  originalId    String
+  /// 原合同快照(保存时写入,只读)
+  origName      String?
+  origHasAmount Boolean   @default(true)
+  origAmount    Decimal?  @db.Decimal(18, 2)
+  origSettled   Decimal?  @db.Decimal(18, 2)
+  origEndDate   DateTime? @db.Date
+  /// 变更:increase 调增 / decrease 调减 / none 金额不变;金额 = totalAmount(变更金额)
+  changeType    String    @default("none")
+  newAmount     Decimal?  @db.Decimal(18, 2)
+  newEndDate    DateTime? @db.Date
+  reason        String
+  termChanges   String?
+  signedDate    DateTime? @db.Date
+  currency      String
+  rate          Decimal   @db.Decimal(18, 10)
+  totalAmount   Decimal   @default(0) @db.Decimal(18, 2)
+  baseAmount    Decimal   @default(0) @db.Decimal(18, 2)
+  remark        String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([originalId])
+  @@index([deptId, docDate])
+}
+
+/// 停止合同申请(合同商法 §20):审批通过后原合同变为「已停止」(永久留存),收回未执行的收付款计划,差额待补付 / 待退
+model ContractTermination {
+  id            String    @id @default(cuid())
+  docNo         String    @unique
+  docDate       DateTime  @db.Date
+  status        String    @default("draft")
+  deptId        String
+  ownerId       String
+  createdById   String
+  wfInstanceId  String?
+  originalId    String
+  origName      String?
+  origHasAmount Boolean   @default(true)
+  origAmount    Decimal?  @db.Decimal(18, 2)
+  origSettled   Decimal?  @db.Decimal(18, 2)
+  reason        String
+  stopDate      DateTime  @db.Date
+  /// 差额 = 终止结算金额(totalAmount)− 已收付;差额处理说明(系统按收支方向生成)
+  diffAmount    Decimal?  @db.Decimal(18, 2)
+  diffNote      String?
+  currency      String
+  rate          Decimal   @db.Decimal(18, 10)
+  totalAmount   Decimal   @default(0) @db.Decimal(18, 2)
+  baseAmount    Decimal   @default(0) @db.Decimal(18, 2)
+  remark        String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([originalId])
+  @@index([deptId, docDate])
+}

@@ -25,7 +25,7 @@ const D = (n: number) => new Prisma.Decimal(n);
 // ---------------- 角色 ----------------
 // 员工可发起的申请:报销、差旅、借款、业务支付、保证金,以及行政 / 人事 / 法务申请
 // 「数据」板块(数据中心 / 分析看板 / 查数)只给超级管理员(权限 *),不进任何角色;需要时管理员可在角色权限里单独授予
-const EMP = ['expense:claim:view', 'expense:claim:create', 'kb:view', 'iam:permreq:view', 'iam:permreq:create', ...['finance:travel', 'finance:loan', 'finance:payreq', 'finance:deposit', 'oa:seal', 'oa:supplies', 'oa:asset', 'hr:leave', 'hr:btrip', 'hr:trip', 'hr:hiring', 'legal:contract', 'legal:poa'].flatMap((p) => [`${p}:view`, `${p}:create`])];
+const EMP = ['expense:claim:view', 'expense:claim:create', 'kb:view', 'iam:permreq:view', 'iam:permreq:create', ...['finance:travel', 'finance:loan', 'finance:payreq', 'finance:deposit', 'oa:seal', 'oa:supplies', 'oa:asset', 'hr:leave', 'hr:btrip', 'hr:trip', 'hr:hiring', 'legal:contract', 'legal:supp', 'legal:stop', 'legal:poa'].flatMap((p) => [`${p}:view`, `${p}:create`])];
 // 人事单据:入职 / 调岗 / 离职
 const HR_DOCS_ALL = ['hr:onboard', 'hr:transfer', 'hr:resign'].flatMap((p) => [`${p}:view`, `${p}:create`]);
 const FIN_ALL = ['finance:voucher:view', 'finance:voucher:manage', 'finance:settings', 'finance:cashier', 'finance:asset:view', 'finance:asset:create'];
@@ -518,6 +518,8 @@ async function seedRest(org: Record<string, string>, uid: Record<string, string>
     ['overseas_trip', '因公出国(境)审批', 'Overseas Trip Approval', [leader, fin, { ...ceo(0), condition: null }]],
     ['hiring_request', '用工审批', 'Hiring Approval', [leader, { ...ceo(0), condition: null }]],
     ['contract_approval', '合同审批', 'Contract Approval', [leader, fin, ceo(500_000)]],
+    ['contract_supplement', '补充合同', 'Supplementary Contract', [leader, fin, ceo(500_000)]],
+    ['contract_termination', '停止合同', 'Contract Termination', [leader, { key: 'legal', nameZh: '法务审核', nameEn: 'Legal Review', assignee: { type: 'deptLeaderOf', value: 'OFF' } }, fin]],
     ['poa_request', '授权委托审批', 'Power of Attorney Approval', [leader, { ...ceo(0), condition: null }]],
     ['purchase_inquiry', '采购询价比价审批', 'Purchase RFQ Approval', [leader, fin]],
     ['sales_contract', '销售合同审批', 'Sales Contract Approval', [leader, ceo(1_000_000)]],

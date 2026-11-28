@@ -639,7 +639,8 @@ const FUND_SOURCES: Record<string, { model: 'contractApproval' | 'salesContract'
   commission_settlement: { model: 'commissionSettlement', cap: 'totalAmount', done: 'settledAmount', kind: 'payment', needApproved: true },
   export_refund: { model: 'exportRefund', cap: 'totalAmount', done: 'receivedAmount', kind: 'receipt', needApproved: true },
   // 合同审批单(合同商法,直进财务的合同):收入合同只能收款、支出合同只能付款;上限为现行合同额(含补充合同),超额规则见 contractOver
-  contract_approval: { model: 'contractApproval', cap: 'currentAmount', done: 'settledAmount', needApproved: true },
+  // 生效中与已停止(办理终止结算差额)都可以,状态在 contractOver 里判断
+  contract_approval: { model: 'contractApproval', cap: 'currentAmount', done: 'settledAmount' },
 };
 
 /**
@@ -647,8 +648,16 @@ const FUND_SOURCES: Record<string, { model: 'contractApproval' | 'salesContract'
  * 付款超额:超出部分在容差内(现行合同额 × 容差比例,且不超过上限金额)须填超额说明,超出容差须先发补充合同
  */
 async function contractOver(db: Prisma.TransactionClient, kind: 'receipt' | 'payment', d: DocRecord, src: Record<string, unknown>, left: Prisma.Decimal) {
+  if (!['approved', 'terminated'].includes(String(src.status))) throw new BizException('trade.fundSourceNotApproved');
   if (src.financeMode !== 'direct') throw new BizException('contract.notDirect');
-  if ((src.incomeExpense === 'income' ? 'receipt' : 'payment') !== kind) throw new BizException('trade.fundSourceKind');
+  const normal = src.incomeExpense === 'income' ? 'receipt' : 'payment';
+  // 已停止:只能按终止结算差额收付——还欠的按原方向收付(不超过差额),多收付的反方向退回(不超过多出部分),不适用容差
+  if (src.status === 'terminated') {
+    const max = kind === normal ? Prisma.Decimal.max(left, 0) : Prisma.Decimal.max(left.neg(), 0);
+    if (D(d.totalAmount).gt(max)) throw new BizException('contract.overStop', 400, { max: max.toFixed(2) });
+    return;
+  }
+  if (normal !== kind) throw new BizException('trade.fundSourceKind');
   const over = D(d.totalAmount).sub(left);
   if (kind === 'receipt' || over.lte(0)) return;
   const saved = ((await db.setting.findUnique({ where: { key: 'finance' } }))?.value ?? {}) as { contractOverpay?: { percent?: number; maxAmount?: number | null } };
@@ -719,7 +728,13 @@ function fundBill(kind: 'receipt' | 'payment'): DocDef {
     onApproved: async (db, d) => {
       const cfg = d.sourceType ? FUND_SOURCES[String(d.sourceType)] : undefined;
       if (!cfg || !d.sourceId) return;
-      await (db[cfg.model] as unknown as Finder).update({ where: { id: String(d.sourceId) }, data: { [cfg.done]: { increment: D(d.totalAmount) } } });
+      // 合同反方向的收付(已停止合同的退款)冲减已收付
+      let refund = false;
+      if (cfg.model === 'contractApproval') {
+        const c = await db.contractApproval.findUnique({ where: { id: String(d.sourceId) }, select: { incomeExpense: true } });
+        refund = (c?.incomeExpense === 'income' ? 'receipt' : 'payment') !== kind;
+      }
+      await (db[cfg.model] as unknown as Finder).update({ where: { id: String(d.sourceId) }, data: { [cfg.done]: refund ? { decrement: D(d.totalAmount) } : { increment: D(d.totalAmount) } } });
     },
     stages: [isReceipt ? RECEIVE_FUND_STAGE : PAY_STAGE], attachmentTypes: PAY_ATTACHMENTS, postOn: 'paid',
     app: { category: 'trade', icon: 'TransactionOutlined', color: isReceipt ? '#52c41a' : '#f5222d', sort: isReceipt ? 6 : 7 },
