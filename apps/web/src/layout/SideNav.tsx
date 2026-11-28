@@ -277,13 +277,12 @@ export function SpaceMenu({ space, selected, onPick }: { space: SpaceDef; select
   );
 }
 
-/** 置顶醒目入口卡片:浅主题色底 + 左侧主色竖条 + 图标、标题与小字说明;随主题主色联动,选中时底色加深 */
+/** 置顶醒目入口:左侧主色竖条 + 图标、标题与小字说明(无背景色);随主题主色联动,选中 / 悬停时标题变主色 */
 function FeaturedCard({ item, active, onPick }: { item: MenuDef; active: boolean; onPick: () => void }) {
   const { t } = useTranslation();
   const { theme } = useTheme();
   const primary = theme.primaryColor;
   const [hover, setHover] = useState(false);
-  const pct = active ? 22 : hover ? 17 : 12;
   return (
     <div
       role="button" tabIndex={0} aria-current={active ? 'page' : undefined}
@@ -292,13 +291,12 @@ function FeaturedCard({ item, active, onPick }: { item: MenuDef; active: boolean
       onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
       style={{
         display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', cursor: 'pointer', outlineOffset: 2,
-        borderRadius: theme.borderRadius + 4, borderLeft: `3px solid ${primary}`,
-        background: `color-mix(in srgb, ${primary} ${pct}%, #fff)`, transition: 'background .15s',
+        borderLeft: `3px solid ${primary}`, transition: 'color .15s',
       }}
     >
       <span aria-hidden style={{ fontSize: 20, color: primary, lineHeight: 1, display: 'flex' }}>{item.icon}</span>
       <span style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.3, minWidth: 0 }}>
-        <span style={{ fontWeight: 600, fontSize: 14, color: '#1f2329' }}>{t(item.labelKey)}</span>
+        <span style={{ fontWeight: 600, fontSize: 14, color: active || hover ? primary : '#1f2329' }}>{t(item.labelKey)}</span>
         {item.subKey && <span style={{ fontSize: 12, color: '#6b7280' }}>{t(item.subKey)}</span>}
       </span>
     </div>
