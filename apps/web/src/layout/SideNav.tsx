@@ -236,6 +236,8 @@ export function SpaceMenu({ space, selected, onPick }: { space: SpaceDef; select
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected, space.key]);
 
+  // 置顶醒目入口(业务发起):卡片单独渲染在菜单上方,不进 Menu
+  const featured = menus.filter((m) => m.featured && m.path);
   const toItems = (list: MenuDef[]): MenuProps['items'] =>
     list.map((m) => {
       // 分区标题(业务里的 综合 / 财务 / 通用 / 行业):不可折叠、不可点
@@ -256,16 +258,49 @@ export function SpaceMenu({ space, selected, onPick }: { space: SpaceDef; select
 
   return (
     <ConfigProvider theme={{ components: { Menu: { itemBg: 'transparent', subMenuItemBg: 'transparent', itemHeight: 38, groupTitleFontSize: 12 } } }}>
+      {featured.length > 0 && (
+        <div style={{ position: 'sticky', top: 0, zIndex: 2, background: '#fff', padding: '10px 10px 6px' }}>
+          {featured.map((m) => <FeaturedCard key={m.key} item={m} active={selected === m.key} onPick={() => onPick(m.path!)} />)}
+        </div>
+      )}
       <Menu
         mode="inline"
         theme="light"
         selectedKeys={selected ? [selected] : []}
         openKeys={open}
         onOpenChange={setOpen}
-        items={toItems(menus)}
+        items={toItems(menus.filter((m) => !m.featured))}
         onClick={({ key }) => paths[key] && onPick(paths[key])}
         style={{ borderInlineEnd: 'none', paddingBlock: 4 }}
       />
     </ConfigProvider>
+  );
+}
+
+/** 置顶醒目入口卡片:浅主题色底 + 左侧主色竖条 + 图标、标题与小字说明;随主题主色联动,选中时底色加深 */
+function FeaturedCard({ item, active, onPick }: { item: MenuDef; active: boolean; onPick: () => void }) {
+  const { t } = useTranslation();
+  const { theme } = useTheme();
+  const primary = theme.primaryColor;
+  const [hover, setHover] = useState(false);
+  const pct = active ? 22 : hover ? 17 : 12;
+  return (
+    <div
+      role="button" tabIndex={0} aria-current={active ? 'page' : undefined}
+      onClick={onPick}
+      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPick(); } }}
+      onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
+      style={{
+        display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', cursor: 'pointer', outlineOffset: 2,
+        borderRadius: theme.borderRadius + 4, borderLeft: `3px solid ${primary}`,
+        background: `color-mix(in srgb, ${primary} ${pct}%, #fff)`, transition: 'background .15s',
+      }}
+    >
+      <span aria-hidden style={{ fontSize: 20, color: primary, lineHeight: 1, display: 'flex' }}>{item.icon}</span>
+      <span style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.3, minWidth: 0 }}>
+        <span style={{ fontWeight: 600, fontSize: 14, color: '#1f2329' }}>{t(item.labelKey)}</span>
+        {item.subKey && <span style={{ fontSize: 12, color: '#6b7280' }}>{t(item.subKey)}</span>}
+      </span>
+    </div>
   );
 }

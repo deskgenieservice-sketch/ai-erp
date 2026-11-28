@@ -14,7 +14,7 @@ export default {
       finClaim: '报账', finFund: '资金', finGl: '核算', finAsset: '资产', finTax: '税务与发票', finClose: '期末与报表', finBase: '财务资料',
       hr: '人事', pay: '薪酬', office: '行政', legal: '合同法务', iam: '组织与权限',
       hrOnboard: '入职审批', hrTransfer: '调岗审批', hrResign: '离职审批',
-      collapse: '收起菜单', expand: '展开菜单', secMarket: '市场运营', secSupply: '供应链', marketBoard: '市场与客户', supplyBoard: '采购与库存', secIndustry: '行业', secSys: '系统', entry: '录入', entryTitle: '原始数据录入', allApps: '全部应用', hideApps: '收起全部', other: '其他', permRequest: '权限申请', switchCompany: '切换公司', allCompanies: '全部公司', aiHide: '隐藏助手', aiShow: '显示智能助手', locked: '未开通,点击申请',
+      collapse: '收起菜单', expand: '展开菜单', secMarket: '市场运营', launchSub: '新建申请 / 单据', secSupply: '供应链', marketBoard: '市场与客户', supplyBoard: '采购与库存', secIndustry: '行业', secSys: '系统', entry: '录入', entryTitle: '原始数据录入', allApps: '全部应用', hideApps: '收起全部', other: '其他', permRequest: '权限申请', switchCompany: '切换公司', allCompanies: '全部公司', aiHide: '隐藏助手', aiShow: '显示智能助手', locked: '未开通,点击申请',
     },
   },
   'en-US': {
@@ -31,7 +31,7 @@ export default {
       finClaim: 'Claims', finFund: 'Treasury', finGl: 'Accounting', finAsset: 'Fixed Assets', finTax: 'Tax & Invoices', finClose: 'Period End & Reports', finBase: 'Finance Data',
       hr: 'HR', pay: 'Payroll', office: 'Office', legal: 'Contracts & Legal', iam: 'Organization & Access',
       hrOnboard: 'Onboarding', hrTransfer: 'Transfer', hrResign: 'Resignation',
-      collapse: 'Collapse menu', expand: 'Expand menu', secMarket: 'Marketing', secSupply: 'Supply Chain', marketBoard: 'Customers', supplyBoard: 'Purchasing', secIndustry: 'Industry', secSys: 'System', entry: 'Data Entry', entryTitle: 'Master Data Entry', allApps: 'All apps', hideApps: 'Hide all', other: 'Other', permRequest: 'Access Requests', switchCompany: 'Switch company', allCompanies: 'All companies', aiHide: 'Hide assistant', aiShow: 'Show AI assistant', locked: 'Not enabled - click to request',
+      collapse: 'Collapse menu', expand: 'Expand menu', secMarket: 'Marketing', launchSub: 'Start a request', secSupply: 'Supply Chain', marketBoard: 'Customers', supplyBoard: 'Purchasing', secIndustry: 'Industry', secSys: 'System', entry: 'Data Entry', entryTitle: 'Master Data Entry', allApps: 'All apps', hideApps: 'Hide all', other: 'Other', permRequest: 'Access Requests', switchCompany: 'Switch company', allCompanies: 'All companies', aiHide: 'Hide assistant', aiShow: 'Show AI assistant', locked: 'Not enabled - click to request',
     },
   },
 };

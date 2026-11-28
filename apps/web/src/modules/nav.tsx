@@ -44,6 +44,9 @@ export interface MenuDef {
   settings?: MenuDef[];
   /** 原始数据维护页(放「录入」空间);不标 = 参数配置页(放「设置」空间) */
   entry?: boolean;
+  /** 置顶醒目入口(如「业务发起」):二级菜单顶部渲染成卡片,固定不随菜单滚动;subKey = 卡片小字说明 */
+  featured?: boolean;
+  subKey?: string;
   /** 菜单页内的页签(设置类页面),顶栏搜索可直达:path = 菜单 path + ?tab=<tab>;页面须用 useTabParam 支持 ?tab= */
   sections?: MenuSection[];
   children?: MenuDef[];
@@ -103,7 +106,7 @@ const VOUCHER = 'finance:voucher:view';
 /** 业务空间的菜单(含各板块的 settings 声明,设置空间据此生成) */
 const BIZ_MENUS: MenuDef[] = [
   // 业务发起:按板块列出本人有权新建的全部单据,一点即开
-  page('/flow/launch', 'menu.launch', undefined, { icon: <SendOutlined />, keywords: ['发起', '新建', '新建单据', '发起申请', '申请', '新建审批', '权限申请', '报销', '请假', 'launch', 'new', 'request'] }),
+  page('/flow/launch', 'menu.launch', undefined, { icon: <SendOutlined />, featured: true, subKey: 'nav.launchSub', keywords: ['发起', '新建', '新建单据', '发起申请', '申请', '新建审批', '权限申请', '报销', '请假', 'launch', 'new', 'request'] }),
   heading('sec-org', 'nav.org', <TeamOutlined />, '#722ed1'),
   board('hr', 'nav.hr', <UserOutlined />, [
     doc('hiring_request', 'hr:hiring'),
