@@ -5,7 +5,7 @@ order: 21
 
 # Catering
 
-Entry: the **Catering** board in the **Business** space (for companies with Catering or Hospitality): Recipes, Kitchen Production, Kitchen Issue, Group Meal Billing, Food Cost Analysis and Group Meal Rates. It builds on Store Operations. Menu prices, promotions, store requisitions and transfers come from the **Retail** board, which catering companies also see.
+Entry: the **Catering** board in the **Business** space (for companies with Catering or Hospitality): Recipes, Kitchen Production, Kitchen Issue, Group Meal Billing, Food Cost Analysis; Group Meal Rates are under "Settings → Catering". It builds on Store Operations. Menu prices, promotions, store requisitions and transfers come from the **Retail** board, which catering companies also see.
 
 | Document / master | Purpose | Key checks | Default flow |
 |---|---|---|---|
@@ -15,7 +15,7 @@ Entry: the **Catering** board in the **Business** space (for companies with Cate
 | Group meal billing | Bills a customer by date × meal × servings. Price 0 takes the agreed meal rate. Excel import supported | Dates inside the period. A date + meal cannot be billed twice, including on other bills | Store manager → Finance |
 | Group meal rate | Customer (+ canteen) + meal → price per serving, with a validity period | — | — |
 
-**Store setup** (Store Operations · Stores):
+**Store setup** (Settings → Store Operations → Stores):
 - **Restaurant**: set the type to *Restaurant* and stock deduction to *Deduct by recipe*. Each dish sold on a daily settlement deducts its ingredients; this is the theoretical usage.
 - **Canteen**: set the type to *Canteen* and stock deduction to *No stock deduction*. Ingredient cost comes from kitchen issues.
 - **Central kitchen**: just a warehouse. A canteen may share it.

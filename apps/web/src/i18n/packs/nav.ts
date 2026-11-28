@@ -5,7 +5,7 @@ export default {
       more: '更多', back: '返回', language: '语言', help: '帮助中心',
       im: '消息', aiAssistant: 'AI助手', aiAssistantTip: 'AI助手(可上下拖动)', work: '工作台', home: '首页',
       biz: '业务', bizTitle: '业务中心', fin: '财务', finTitle: '财务中心',
-      org: '综合', orgTitle: '综合管理', data: '数据', dataTitle: '数据与知识', sys: '设置', sysTitle: '系统设置',
+      org: '综合', orgTitle: '综合管理', data: '数据', dataTitle: '数据与知识', sys: '设置', sysTitle: '设置',
       market: '市场运营', trade: '国际贸易', supply: '供应链', mfg: '生产制造', mrp: '缺料分析', store: '门店运营', storeDaily: '门店日报', retail: '零售业务', itemMargin: '商品毛利', mdStockLevel: '门店商品上下限', mdStore: '门店', mdMember: '会员', mdChannel: '收款渠道', hotel: '酒店业务', hotelKpi: '酒店经营指标', mdRoomType: '客房房型', dorm: '员工宿舍', dormBoard: '床位看板与住宿费', mdDormRoom: '宿舍房间', catering: '餐饮业务', foodCost: '餐饮成本分析', recipe: '菜品配方', mdMealRate: '团餐餐标', logistics: '运输业务', fleet: '车队看板', tripProfit: '单车单趟利润', mdVehicle: '车辆', mdLicense: '车辆与司机证照', mdFreightRate: '运价',
       engBiz: '项目经营', engMgmt: '工程管理', engAnalysis: '项目分析',
       engContract: '合同与计量', engSub: '分包管理', engPlan: '经营计划', engSchedule: '进度管理', engMaterial: '物资管理', engQs: '质量安全',
@@ -14,7 +14,7 @@ export default {
       finClaim: '报账', finFund: '资金', finGl: '核算', finAsset: '资产', finTax: '税务与发票', finClose: '期末与报表', finBase: '财务资料',
       hr: '人事', pay: '薪酬', office: '行政', legal: '合同法务', iam: '组织与权限',
       hrOnboard: '入职审批', hrTransfer: '调岗审批', hrResign: '离职审批',
-      collapse: '收起菜单', expand: '展开菜单', secGeneral: '通用', secIndustry: '行业', allApps: '全部应用', hideApps: '收起全部', other: '其他', permRequest: '权限申请', switchCompany: '切换公司', allCompanies: '全部公司', aiHide: '隐藏助手', aiShow: '显示智能助手', locked: '未开通,点击申请',
+      collapse: '收起菜单', expand: '展开菜单', secGeneral: '通用', secIndustry: '行业', secSys: '系统', allApps: '全部应用', hideApps: '收起全部', other: '其他', permRequest: '权限申请', switchCompany: '切换公司', allCompanies: '全部公司', aiHide: '隐藏助手', aiShow: '显示智能助手', locked: '未开通,点击申请',
     },
   },
   'en-US': {
@@ -31,7 +31,7 @@ export default {
       finClaim: 'Claims', finFund: 'Treasury', finGl: 'Accounting', finAsset: 'Fixed Assets', finTax: 'Tax & Invoices', finClose: 'Period End & Reports', finBase: 'Finance Data',
       hr: 'HR', pay: 'Payroll', office: 'Office', legal: 'Contracts & Legal', iam: 'Organization & Access',
       hrOnboard: 'Onboarding', hrTransfer: 'Transfer', hrResign: 'Resignation',
-      collapse: 'Collapse menu', expand: 'Expand menu', secGeneral: 'Common', secIndustry: 'Industry', allApps: 'All apps', hideApps: 'Hide all', other: 'Other', permRequest: 'Access Requests', switchCompany: 'Switch company', allCompanies: 'All companies', aiHide: 'Hide assistant', aiShow: 'Show AI assistant', locked: 'Not enabled - click to request',
+      collapse: 'Collapse menu', expand: 'Expand menu', secGeneral: 'Common', secIndustry: 'Industry', secSys: 'System', allApps: 'All apps', hideApps: 'Hide all', other: 'Other', permRequest: 'Access Requests', switchCompany: 'Switch company', allCompanies: 'All companies', aiHide: 'Hide assistant', aiShow: 'Show AI assistant', locked: 'Not enabled - click to request',
     },
   },
 };

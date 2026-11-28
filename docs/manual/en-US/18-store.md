@@ -5,7 +5,7 @@ order: 18
 
 # Store Operations
 
-Entry: the **Store Operations** board in the **Business** space (shown when a company has Retail, Catering, Hospitality or Transport enabled): Daily Sales Settlement, Member Top-up, Store Daily Report, Stores, Members and Payment Channels. It is the shared base for the four industries: when a POS, hotel front desk or dispatch system is connected later, it only needs to write daily settlements; stock, vouchers, reconciliation and reports stay the same.
+Entry: the **Store Operations** board in the **Business** space (shown when a company has Retail, Catering, Hospitality or Transport enabled): Daily Sales Settlement, Member Top-up, Store Daily Report and Members; the Stores and Payment Channels masters are under "Settings → Store Operations" (for users who maintain them). It is the shared base for the four industries: when a POS, hotel front desk or dispatch system is connected later, it only needs to write daily settlements; stock, vouchers, reconciliation and reports stay the same.
 
 | Document / master | Purpose | Key checks | Default flow |
 |---|---|---|---|

@@ -6,6 +6,9 @@
 //   - 空间下第一层是板块(可折叠),板块内按业务流程先后排,可用 group 加阶段小标题
 //   - 部门不作为菜单层级,由权限决定每个人能看到什么;一个空间里没有可见页面就整块隐藏
 //   - 业务模块板块 / 模块专属页面标 module,按当前公司开通的业务模块显示(key 与后端 core/biz-modules.ts 一致)
+//   - 设置与业务分开:各板块的设置页(基础资料维护、参数配置)写在该板块 / 分组的 settings 里,不在业务菜单显示,
+//     由 settingsFromBiz 按业务的分区 / 板块结构自动生成到「设置」空间——板块与模块标记都取自业务板块,
+//     行业开通联动天然一致(scripts/nav-check 校验);没有任何设置权限的人整个「设置」图标都不出现
 // 新增页面:在对应空间 / 板块里加一行即可,路由仍在 modules/index.tsx 注册
 // ============================================================
 import {
@@ -35,6 +38,10 @@ export interface MenuDef {
   module?: string;
   /** 顶栏搜索的同义词(中英文,不求全,放最常搜的几个) */
   keywords?: string[];
+  /** 除 perm 外还须同时具备的权限(如基础资料设置页:维护权限 + 基础资料查看权限,后者是页面路由的要求) */
+  alsoPerm?: string;
+  /** 该板块 / 分组的设置页:不在业务菜单显示,自动生成到「设置」空间的同名板块(见 settingsFromBiz) */
+  settings?: MenuDef[];
   /** 菜单页内的页签(设置类页面),顶栏搜索可直达:path = 菜单 path + ?tab=<tab>;页面须用 useTabParam 支持 ?tab= */
   sections?: MenuSection[];
   children?: MenuDef[];
@@ -76,16 +83,301 @@ const doc = (code: string, perm: string, labelKey = `doctype.${code}`): MenuDef 
 /** 基础资料菜单项 */
 const md = (entity: string, labelKey: string): MenuDef =>
   ({ key: `md-${entity}`, labelKey, path: `/masterdata/${entity}`, perm: 'masterdata:view' });
+/** 基础资料设置页:菜单只给有维护权限的人(managePerm 与后端 entities.ts 的维护权限一致) */
+const mdSet = (entity: string, labelKey: string, managePerm = 'masterdata:manage'): MenuDef =>
+  ({ ...md(entity, labelKey), perm: managePerm, alsoPerm: 'masterdata:view' });
 const page = (path: string, labelKey: string, perm?: string, extra?: Partial<MenuDef>): MenuDef =>
   ({ key: path, labelKey, path, perm, ...extra });
-const group = (key: string, labelKey: string, children: MenuDef[]): MenuDef => ({ key, labelKey, group: true, children });
+const group = (key: string, labelKey: string, children: MenuDef[], settings?: MenuDef[]): MenuDef => ({ key, labelKey, group: true, children, settings });
 /** 分区小标题:后面的板块(直到下一个分区标题)都属于这个分区 */
 const heading = (key: string, labelKey: string, icon: ReactNode, color: string): MenuDef => ({ key, labelKey, icon, color, heading: true });
-const board = (key: string, labelKey: string, icon: ReactNode, children: MenuDef[], module?: string): MenuDef => ({ key, labelKey, icon, children, module });
+const board = (key: string, labelKey: string, icon: ReactNode, children: MenuDef[], module?: string, settings?: MenuDef[]): MenuDef =>
+  ({ key, labelKey, icon, children, module, settings });
 /** 给菜单项 / 阶段分组标模块(板块里只有部分页面属于另一个模块时用) */
 const only = (module: string, m: MenuDef): MenuDef => ({ ...m, module });
 
 const VOUCHER = 'finance:voucher:view';
+
+/** 业务空间的菜单(含各板块的 settings 声明,设置空间据此生成) */
+const BIZ_MENUS: MenuDef[] = [
+  // 业务发起:按板块列出本人有权新建的全部单据,一点即开
+  page('/flow/launch', 'menu.launch', undefined, { icon: <SendOutlined />, keywords: ['发起', '新建', '新建单据', '发起申请', '申请', '新建审批', '权限申请', '报销', '请假', 'launch', 'new', 'request'] }),
+  heading('sec-org', 'nav.org', <TeamOutlined />, '#722ed1'),
+  board('hr', 'nav.hr', <UserOutlined />, [
+    doc('hiring_request', 'hr:hiring'),
+    doc('hr_onboard', 'hr:onboard', 'nav.hrOnboard'),
+    doc('hr_transfer', 'hr:transfer', 'nav.hrTransfer'),
+    doc('hr_resign', 'hr:resign', 'nav.hrResign'),
+    doc('leave_request', 'hr:leave'),
+    doc('business_trip', 'hr:btrip'),
+    doc('overseas_trip', 'hr:trip'),
+    page('/hr/employee-documents', 'org2.menuDocs'),
+    // 通讯录不再单列:员工在「消息 → 通讯录」里查人;增删人员、授权在「设置 → 用户管理」(仅管理员)
+  ]),
+  board('pay', 'nav.pay', <PayCircleOutlined />, [
+    doc('payroll', 'hr:payroll'),
+    // 我的工资条:人人可看本人的
+    page('/payroll/my', 'payroll.menuMy', undefined, { keywords: ['工资条', '薪资', '工资', 'payslip', 'salary'] }),
+  ], 'payroll', [
+    page('/payroll/profiles', 'payroll.menuProfiles', 'payroll:manage', { keywords: ['薪资档案', '工资'] }),
+    page('/payroll/settings', 'payroll.menuSettings', 'payroll:manage', { keywords: ['薪资设置', '个税', '社保'] }),
+  ]),
+  board('admin-office', 'nav.office', <InboxOutlined />, [
+    doc('seal_request', 'oa:seal'),
+    page('/office/seals', 'org2.menuSeals'),
+    doc('supplies_request', 'oa:supplies'),
+    doc('asset_request', 'oa:asset'),
+    // 权限申请:员工申请开通功能 / 数据权限
+    doc('perm_request', 'iam:permreq', 'nav.permRequest'),
+    // 知识库(制度 / 手册):人人可看,只显示当前界面语言的文档
+    page('/kb', 'menu.kb', 'kb:view', { keywords: ['制度', '手册', '知识库', 'knowledge'] }),
+    // 员工宿舍(工程营地、工厂宿舍等,行政管理):开通宿舍模块的公司才显示
+    only('dorm', group('dorm', 'nav.dorm', [
+      doc('dorm_checkin', 'dorm:rz'),
+      doc('dorm_checkout', 'dorm:ts'),
+      page('/dorm/board', 'nav.dormBoard', 'dorm:report:view', { keywords: ['宿舍', '床位', '住宿费', '公寓', 'dorm'] }),
+    ], [mdSet('dorm-room', 'nav.mdDormRoom', 'dorm:master:manage')])),
+  ]),
+  heading('sec-fin', 'nav.fin', <AccountBookOutlined />, '#08979c'),
+  board('fin-claim', 'nav.finClaim', <FileDoneOutlined />, [
+    page('/expense/claims', 'menu.expenseClaim', 'expense:claim:view', { keywords: ['报销', '费用', 'expense'] }),
+    doc('travel_claim', 'finance:travel'),
+    doc('loan_bill', 'finance:loan'),
+    doc('payment_request', 'finance:payreq'),
+    doc('deposit_payment', 'finance:deposit'),
+  ]),
+  board('fin-fund', 'nav.finFund', <WalletOutlined />, [
+    doc('receipt', 'trade:receipt'),
+    doc('payment', 'trade:payment'),
+    page('/finance/cashier', 'menu.cashier', 'finance:cashier', { keywords: ['出纳', '银行', '日记账', 'cash'] }),
+    page('/finance/cash-forecast', 'fplan.menuForecast', 'finance:fundplan:view', { keywords: ['资金预测', '现金流', 'forecast'] }),
+    doc('dept_budget', 'finance:budget'),
+    page('/finance/budget-execution', 'fplan.menuBudget', 'finance:budget:view', { keywords: ['预算', 'budget'] }),
+  ]),
+  board('fin-gl', 'nav.finGl', <CalculatorOutlined />, [
+    page('/finance/alerts', 'falert.menu', VOUCHER, { keywords: ['预警', '告警', '风险', 'alert', 'warning'] }),
+    page('/finance/vouchers', 'menu.vouchers', VOUCHER, { keywords: ['记账凭证', 'voucher', 'journal'] }),
+    page('/finance/trial-balance', 'menu.trialBalance', VOUCHER, { keywords: ['试算平衡', '余额表'] }),
+    page('/finance/ledger', 'menu.ledger', VOUCHER, { keywords: ['明细账', '总账', 'ledger'] }),
+    page('/finance/arap', 'menu.arap', VOUCHER, { keywords: ['应收', '应付', '往来', 'AR', 'AP'] }),
+    page('/finance/opening', 'menu.openingBalance', VOUCHER, { keywords: ['期初', '开账', '期初余额'] }),
+  ]),
+  board('fin-asset', 'nav.finAsset', <HddOutlined />, [
+    doc('fixed_asset', 'finance:asset'),
+    doc('asset_change', 'finance:asset'),
+    page('/finance/assets', 'menu.assets', 'finance:asset:view', { keywords: ['折旧', '固定资产', 'depreciation'] }),
+  ]),
+  board('fin-tax', 'nav.finTax', <ProfileOutlined />, [
+    doc('sales_invoice', 'finance:invoice'),
+    doc('purchase_invoice', 'finance:invoice'),
+    page('/finance/tax', 'menu.tax', VOUCHER, { keywords: ['增值税', 'VAT', '税务', 'tax'] }),
+    page('/finance/einvoice', 'ngpack.menuEinv', VOUCHER, { keywords: ['电子发票', '发票', 'invoice'] }),
+    page('/finance/tax-calendar', 'ngpack.menuCalendar', VOUCHER, { keywords: ['报税', '申报', '截止', 'deadline', 'filing'] }),
+    page('/finance/capital-allowance', 'ngpack.menuCa', VOUCHER, { keywords: ['资本减免', '折旧抵税'] }),
+    page('/finance/tax-computation', 'ngpack.menuComp', VOUCHER, { keywords: ['税务计算', '所得税', 'tax computation'] }),
+  ]),
+  board('fin-close', 'nav.finClose', <LineChartOutlined />, [
+    page('/finance/fx-revaluation', 'menu.fxRevaluation', VOUCHER, { keywords: ['汇兑', '汇率重估'] }),
+    page('/finance/close', 'menu.periodClose', VOUCHER, { keywords: ['结账', '月结', 'closing'] }),
+    page('/finance/statements', 'menu.statements', VOUCHER, { keywords: ['资产负债表', '利润表', '现金流量表', 'balance sheet', 'P&L', '报表'] }),
+  ]),
+  // 财务资料与参数:整块只在「设置 → 财务」里
+  board('fin-base', 'nav.finBase', <DatabaseOutlined />, [], undefined, [
+    mdSet('account', 'menu.mdAccount', 'finance:settings'),
+    mdSet('bank-account', 'menu.mdBankAccount', 'finance:settings'),
+    mdSet('currency', 'menu.mdCurrency'),
+    mdSet('exchange-rate', 'menu.mdFxRate', 'finance:settings'),
+    mdSet('tax-code', 'menu.mdTaxCode', 'finance:settings'),
+    // 国家参数(税率、门槛等):财务设置权限可改;页面本身要求能看凭证
+    page('/finance/country-params', 'ngpack.menuParams', 'finance:settings', { alsoPerm: VOUCHER }),
+    page('/finance/settings', 'menu.financeSettings', 'finance:settings', {
+    keywords: ['账套', '科目映射', '财务配置', 'settings'],
+    sections: [
+      { key: 'accounts', labelKey: 'fin.tabAccounts', tab: 'accounts', keywords: ['科目','account'] },
+      { key: 'budget', labelKey: 'fplan.budgetSet', tab: 'budget', keywords: ['预算','budget'] },
+      { key: 'books', labelKey: 'fin.tabBooks', tab: 'books', keywords: ['账套','book'] },
+      { key: 'connector', labelKey: 'fin.tabConnector', tab: 'connector', keywords: ['财务软件','金蝶','用友','kingdee','sap'] },
+      { key: 'mapping', labelKey: 'fin.tabMapping', tab: 'mapping', keywords: ['映射','对照','mapping'] },
+      { key: 'einvoice', labelKey: 'ngpack.einvProviderTitle', tab: 'einvoice', keywords: ['电子发票','服务商','e-invoice'] },
+    ],
+  }),
+  ]),
+  // 合同商法(ARCHITECTURE §20):合同是经营入口,所有行业都用,独立成区
+  heading('sec-legal', 'contract.secLegal', <AuditOutlined />, '#c41d7f'),
+  board('legal', 'contract.menuManage', <SafetyCertificateOutlined />, [
+    page('/contracts/mine', 'myc.menu', 'legal:contract:view', { keywords: ['我的合同', '合同台账', '合同进度', '撤回合同', 'my contracts'] }),
+    doc('contract_approval', 'legal:contract'),
+    doc('contract_supplement', 'legal:supp'),
+    doc('contract_termination', 'legal:stop'),
+    page('/contracts/ledger', 'ctr.menuLedger', undefined, { keywords: ['合同台账', '合同', 'contract'] }),
+    page('/contracts/templates', 'contract.menuTemplates', undefined, { keywords: ['合同范本', '范本', '模板', '合同模板', 'template'] }),
+    doc('poa_request', 'legal:poa'),
+  ], undefined, [
+    { ...mdSet('contract-type', 'contract.menuTypes', 'legal:template:manage'), keywords: ['合同类型', '合同分类', 'contract type'] },
+  ]),
+  heading('sec-general', 'nav.secGeneral', <BlockOutlined />, '#d46b08'),
+  // 签约之前:客户、商机、市场活动、投标、报价;签约之后的客户服务
+  board('market', 'nav.market', <RiseOutlined />, [
+    md('partner', 'menu.mdPartner'),
+    only('market', doc('opportunity', 'market:opp')),
+    only('market', doc('marketing_activity', 'market:act')),
+    only('eng_project', doc('bid', 'eng:bid')),
+    only('sales', doc('quotation', 'trade:qt')),
+    only('market', doc('service_ticket', 'market:svc')),
+  ]),
+  // 以上「市场运营」与下面供应链是通用板块;其后是行业板块
+  // 各行业共用:采购与库存
+  board('supply', 'nav.supply', <ShoppingCartOutlined />, [
+    doc('purchase_requisition', 'trade:pq'),
+    doc('purchase_inquiry', 'trade:rq'),
+    doc('purchase_order', 'trade:po'),
+    doc('goods_receipt', 'trade:gr'),
+    doc('purchase_return', 'trade:pt'),
+    doc('landed_cost', 'trade:lc'),
+    page('/trade/shipments', 'nav.shipments', 'trade:po:view', { keywords: ['物流', '在途', 'shipment'] }),
+    doc('stock_transfer', 'trade:tr'),
+    doc('stock_count', 'trade:pd'),
+    page('/trade/stock', 'menu.stock', 'trade:stock:view'),
+    md('item', 'menu.mdItem'),
+  ], 'scm', [mdSet('warehouse', 'menu.mdWarehouse')]),
+  // 工程项目按业务子类分组,方便查找
+  heading('sec-industry', 'nav.secIndustry', <ClusterOutlined />, '#389e0d'),
+  board('eng', 'menu.engineering', <BuildOutlined />, [
+    group('eng-contract', 'nav.engContract', [
+      doc('project_setup', 'eng:ps'),
+      doc('main_contract', 'eng:mc'),
+      doc('variation_order', 'eng:vo'),
+      doc('owner_measurement', 'eng:om'),
+      only('eng_closeout', doc('final_settlement', 'eng:fs')),
+      only('eng_closeout', doc('retention_release', 'eng:rr')),
+      page('/eng/retention', 'nav.retentionLedger', 'eng:rr:view', { keywords: ['质保金', 'retention'], module: 'eng_closeout' }),
+    ]),
+    group('eng-sub', 'nav.engSub', [
+      doc('sub_contract', 'eng:sub'),
+      doc('sub_variation', 'eng:svo'),
+      doc('sub_settlement', 'eng:ss'),
+      only('eng_closeout', doc('sub_final_settlement', 'eng:sfs')),
+      only('eng_closeout', doc('sub_retention_release', 'eng:srr')),
+    ]),
+    group('eng-plan', 'nav.engPlan', [
+      doc('business_plan', 'eng:bp'),
+      page('/eng/plan-execution', 'nav.planExecution', 'eng:bp:view'),
+      only('eng_closeout', doc('cost_budget', 'eng:cb')),
+    ]),
+    group('eng-schedule', 'nav.engSchedule', [
+      doc('schedule_plan', 'eng:sp'),
+      doc('progress_report', 'eng:pr'),
+      page('/eng/gantt', 'menu.gantt', 'eng:sp:view', { keywords: ['甘特', '进度计划', 'gantt'] }),
+      only('eng_site', doc('construction_log', 'eng:cl')),
+    ]),
+    group('eng-material', 'nav.engMaterial', [
+      doc('material_plan', 'eng:mp'),
+      // 材料入库单 = 入库单(与供应链共用,填所属项目与需用计划)
+      { ...doc('goods_receipt', 'trade:gr', 'nav.materialReceipt'), key: 'eng-goods-receipt' },
+      doc('material_issue', 'eng:mi'),
+      doc('material_return', 'eng:mr'),
+      { ...page('/trade/stock', 'menu.stock', 'trade:stock:view', { keywords: ['库存', '仓库', 'stock'] }), key: 'eng-stock' },
+    ]),
+    only('eng_resources', group('eng-resource', 'nav.engResource', [
+      doc('labor_timesheet', 'eng:lg'),
+      doc('equipment_usage', 'eng:tb'),
+      page('/eng/equipment', 'nav.equipmentLedger', 'eng:tb:view'),
+    ], [mdSet('labor-team', 'nav.mdLaborTeam'), mdSet('equipment', 'nav.mdEquipment')])),
+    only('eng_site', group('eng-qs', 'nav.engQs', [
+      doc('quality_inspection', 'eng:qi'),
+      doc('safety_inspection', 'eng:si'),
+    ])),
+    group('eng-analysis', 'nav.engAnalysis', [
+      page('/eng/dashboard', 'menu.engDashboard', 'eng:dashboard:view', { keywords: ['看板', 'dashboard'] }),
+      page('/eng/relations', 'menu.projectRelations', 'eng:dashboard:view'),
+      page('/eng/cost-budget', 'nav.costBudget', 'eng:cb:view', { module: 'eng_closeout' }),
+      md('project', 'menu.mdProject'),
+    ]),
+  ], 'eng_project'),
+  board('trade', 'nav.trade', <GlobalOutlined />, [
+    doc('sales_contract', 'trade:sc'),
+    doc('delivery_note', 'trade:dn'),
+    doc('sales_return', 'trade:sr'),
+    only('trade_intl', doc('commission_settlement', 'trade:yj')),
+    only('trade_intl', doc('export_refund', 'trade:ts')),
+  ], 'sales'),
+  // 制造:BOM → 生产工单 → 领料 → 完工入库;缺料分析生成采购申请
+  board('mfg', 'nav.mfg', <ToolOutlined />, [
+    doc('bom', 'mfg:bom'),
+    doc('production_order', 'mfg:mo'),
+    doc('production_issue', 'mfg:ll'),
+    doc('production_return', 'mfg:tl'),
+    doc('production_receipt', 'mfg:wg'),
+    only('mfg_cost', doc('work_report', 'mfg:bg')),
+    only('mfg_cost', doc('cost_allocation', 'mfg:ft')),
+    page('/mfg/mrp', 'nav.mrp', 'mfg:mo:view', { keywords: ['MRP', '缺料', '物料需求'] }),
+  ], 'mfg'),
+  // 门店运营底座:零售 / 餐饮 / 酒店共用(日结、会员储值、门店日报;门店 / 收款渠道 / 会员档案)
+  board('store', 'nav.store', <ShopOutlined />, [
+    doc('daily_settlement', 'store:rj'),
+    doc('member_topup', 'store:cz'),
+    page('/store/daily', 'nav.storeDaily', 'store:report:view'),
+    // 会员档案是店员日常维护,留在业务里
+    md('member', 'nav.mdMember'),
+  ], 'store', [mdSet('store', 'nav.mdStore'), mdSet('payment-channel', 'nav.mdChannel')]),
+  // 零售(零售 / 餐饮):价格与促销、门店要货、商品毛利
+  board('retail', 'nav.retail', <TagsOutlined />, [
+    doc('price_change', 'retail:tj'),
+    doc('promotion', 'retail:cx'),
+    doc('store_requisition', 'retail:yh'),
+    { ...doc('stock_transfer', 'trade:tr'), key: 'retail-transfer' },
+    page('/retail/margin', 'nav.itemMargin', 'retail:report:view'),
+  ], 'retail', [mdSet('store-stock-level', 'nav.mdStockLevel')]),
+  // 餐饮(餐饮 / 酒店):菜品配方(BOM)、中央厨房加工、厨房领用、团餐结算、成本分析;配送用零售板块的门店要货与调拨
+  board('catering', 'nav.catering', <CoffeeOutlined />, [
+    { ...doc('bom', 'mfg:bom', 'nav.recipe'), key: 'catering-bom' },
+    doc('kitchen_production', 'catering:jg'),
+    doc('kitchen_issue', 'catering:ly'),
+    doc('group_meal', 'catering:tc'),
+    page('/catering/cost', 'nav.foodCost', 'catering:report:view'),
+  ], 'catering', [mdSet('meal-rate', 'nav.mdMealRate', 'catering:master:manage')]),
+  // 酒店:夜审日报(收入与收款走门店运营的销售日结单)、经营指标、客房房型
+  board('hotel', 'nav.hotel', <BankOutlined />, [
+    doc('night_audit', 'hotel:ys'),
+    { ...doc('daily_settlement', 'store:rj'), key: 'hotel-settlement' },
+    page('/hotel/kpi', 'nav.hotelKpi', 'hotel:report:view'),
+  ], 'hotel', [mdSet('room-type', 'nav.mdRoomType', 'hotel:master:manage')]),
+  // 运输:运单 → 派车 → 回单签收;出车费用、维修保养;车队看板与单车单趟利润;车辆 / 证照 / 运价
+  board('logistics', 'nav.logistics', <CarOutlined />, [
+    doc('waybill', 'logistics:yd'),
+    doc('trip', 'logistics:pc'),
+    doc('trip_pod', 'logistics:hd'),
+    doc('trip_expense', 'logistics:fy'),
+    doc('vehicle_service', 'logistics:by'),
+    page('/logistics/fleet', 'nav.fleet', 'logistics:report:view'),
+    page('/logistics/profit', 'nav.tripProfit', 'logistics:report:view'),
+  ], 'logistics', [
+    mdSet('vehicle', 'nav.mdVehicle', 'logistics:master:manage'),
+    mdSet('vehicle-license', 'nav.mdLicense', 'logistics:master:manage'),
+    mdSet('freight-rate', 'nav.mdFreightRate', 'logistics:master:manage'),
+  ]),
+  // ponytail: 零售 / 餐饮 / 酒店 / 运输的行业板块在门店运营底座之上逐个加
+];
+
+/**
+ * 由业务菜单生成「设置」空间的业务部分:分区标题、板块(名称、图标、模块)与业务一一对应,只收各板块 / 分组的 settings。
+ * 分组上的模块(如宿舍、工程资源)下放到其设置页上,所以行业 / 模块开通与业务板块同口径,不会出现
+ * 「业务板块没开、设置却能看到」或反过来的情况。没有设置页的板块不生成。
+ */
+export function settingsFromBiz(menus: MenuDef[]): MenuDef[] {
+  const collect = (m: MenuDef, inherited?: string): MenuDef[] => {
+    const mod = m.module ?? inherited;
+    const own = (m.settings ?? []).map((x) => (x.module || !mod ? x : { ...x, module: mod }));
+    return [...own, ...(m.children ?? []).filter((c) => c.group).flatMap((c) => collect(c, mod))];
+  };
+  return menus.flatMap((m): MenuDef[] => {
+    if (m.heading) return [{ ...m, key: `set-${m.key}` }];
+    if (!m.children || m.group) return [];
+    // 板块自己的模块留在设置板块上,板块内的分组模块下放到设置页
+    const items = [...(m.settings ?? []), ...m.children.filter((c) => c.group).flatMap((c) => collect(c))];
+    return items.length ? [board(`set-${m.key}`, m.labelKey, m.icon, items, m.module)] : [];
+  });
+}
 
 export const NAV: SpaceDef[] = [
   {
@@ -101,272 +393,14 @@ export const NAV: SpaceDef[] = [
   {
     // 业务 = 公司的全部办事入口:业务发起 + 各板块的单据与查询。分区顺序:综合(人人都用)→ 财务 → 通用 → 行业
     key: 'biz', labelKey: 'nav.biz', titleKey: 'nav.bizTitle', icon: <AppstoreOutlined />,
-    menus: [
-      // 业务发起:按板块列出本人有权新建的全部单据,一点即开
-      page('/flow/launch', 'menu.launch', undefined, { icon: <SendOutlined />, keywords: ['发起', '新建', '新建单据', '发起申请', '申请', '新建审批', '权限申请', '报销', '请假', 'launch', 'new', 'request'] }),
-      heading('sec-org', 'nav.org', <TeamOutlined />, '#722ed1'),
-      board('hr', 'nav.hr', <UserOutlined />, [
-        doc('hiring_request', 'hr:hiring'),
-        doc('hr_onboard', 'hr:onboard', 'nav.hrOnboard'),
-        doc('hr_transfer', 'hr:transfer', 'nav.hrTransfer'),
-        doc('hr_resign', 'hr:resign', 'nav.hrResign'),
-        doc('leave_request', 'hr:leave'),
-        doc('business_trip', 'hr:btrip'),
-        doc('overseas_trip', 'hr:trip'),
-        page('/hr/employee-documents', 'org2.menuDocs'),
-        // 通讯录不再单列:员工在「消息 → 通讯录」里查人;增删人员、授权在「设置 → 用户管理」(仅管理员)
-      ]),
-      board('pay', 'nav.pay', <PayCircleOutlined />, [
-        doc('payroll', 'hr:payroll'),
-        page('/payroll/profiles', 'payroll.menuProfiles', 'payroll:manage', { keywords: ['薪资档案', '工资'] }),
-        page('/payroll/settings', 'payroll.menuSettings', 'payroll:manage', { keywords: ['薪资设置', '个税', '社保'] }),
-        // 我的工资条:人人可看本人的
-        page('/payroll/my', 'payroll.menuMy', undefined, { keywords: ['工资条', '薪资', '工资', 'payslip', 'salary'] }),
-      ], 'payroll'),
-      board('admin-office', 'nav.office', <InboxOutlined />, [
-        doc('seal_request', 'oa:seal'),
-        page('/office/seals', 'org2.menuSeals'),
-        doc('supplies_request', 'oa:supplies'),
-        doc('asset_request', 'oa:asset'),
-        // 权限申请:员工申请开通功能 / 数据权限
-        doc('perm_request', 'iam:permreq', 'nav.permRequest'),
-        // 知识库(制度 / 手册):人人可看,只显示当前界面语言的文档
-        page('/kb', 'menu.kb', 'kb:view', { keywords: ['制度', '手册', '知识库', 'knowledge'] }),
-        // 员工宿舍(工程营地、工厂宿舍等,行政管理):开通宿舍模块的公司才显示
-        only('dorm', group('dorm', 'nav.dorm', [
-          doc('dorm_checkin', 'dorm:rz'),
-          doc('dorm_checkout', 'dorm:ts'),
-          page('/dorm/board', 'nav.dormBoard', 'dorm:report:view', { keywords: ['宿舍', '床位', '住宿费', '公寓', 'dorm'] }),
-          md('dorm-room', 'nav.mdDormRoom'),
-        ])),
-      ]),
-      heading('sec-fin', 'nav.fin', <AccountBookOutlined />, '#08979c'),
-      board('fin-claim', 'nav.finClaim', <FileDoneOutlined />, [
-        page('/expense/claims', 'menu.expenseClaim', 'expense:claim:view', { keywords: ['报销', '费用', 'expense'] }),
-        doc('travel_claim', 'finance:travel'),
-        doc('loan_bill', 'finance:loan'),
-        doc('payment_request', 'finance:payreq'),
-        doc('deposit_payment', 'finance:deposit'),
-      ]),
-      board('fin-fund', 'nav.finFund', <WalletOutlined />, [
-        doc('receipt', 'trade:receipt'),
-        doc('payment', 'trade:payment'),
-        page('/finance/cashier', 'menu.cashier', 'finance:cashier', { keywords: ['出纳', '银行', '日记账', 'cash'] }),
-        page('/finance/cash-forecast', 'fplan.menuForecast', 'finance:fundplan:view', { keywords: ['资金预测', '现金流', 'forecast'] }),
-        doc('dept_budget', 'finance:budget'),
-        page('/finance/budget-execution', 'fplan.menuBudget', 'finance:budget:view', { keywords: ['预算', 'budget'] }),
-      ]),
-      board('fin-gl', 'nav.finGl', <CalculatorOutlined />, [
-        page('/finance/alerts', 'falert.menu', VOUCHER, { keywords: ['预警', '告警', '风险', 'alert', 'warning'] }),
-        page('/finance/vouchers', 'menu.vouchers', VOUCHER, { keywords: ['记账凭证', 'voucher', 'journal'] }),
-        page('/finance/trial-balance', 'menu.trialBalance', VOUCHER, { keywords: ['试算平衡', '余额表'] }),
-        page('/finance/ledger', 'menu.ledger', VOUCHER, { keywords: ['明细账', '总账', 'ledger'] }),
-        page('/finance/arap', 'menu.arap', VOUCHER, { keywords: ['应收', '应付', '往来', 'AR', 'AP'] }),
-        page('/finance/opening', 'menu.openingBalance', VOUCHER, { keywords: ['期初', '开账', '期初余额'] }),
-      ]),
-      board('fin-asset', 'nav.finAsset', <HddOutlined />, [
-        doc('fixed_asset', 'finance:asset'),
-        doc('asset_change', 'finance:asset'),
-        page('/finance/assets', 'menu.assets', 'finance:asset:view', { keywords: ['折旧', '固定资产', 'depreciation'] }),
-      ]),
-      board('fin-tax', 'nav.finTax', <ProfileOutlined />, [
-        doc('sales_invoice', 'finance:invoice'),
-        doc('purchase_invoice', 'finance:invoice'),
-        page('/finance/tax', 'menu.tax', VOUCHER, { keywords: ['增值税', 'VAT', '税务', 'tax'] }),
-        page('/finance/einvoice', 'ngpack.menuEinv', VOUCHER, { keywords: ['电子发票', '发票', 'invoice'] }),
-        page('/finance/tax-calendar', 'ngpack.menuCalendar', VOUCHER, { keywords: ['报税', '申报', '截止', 'deadline', 'filing'] }),
-        page('/finance/capital-allowance', 'ngpack.menuCa', VOUCHER, { keywords: ['资本减免', '折旧抵税'] }),
-        page('/finance/tax-computation', 'ngpack.menuComp', VOUCHER, { keywords: ['税务计算', '所得税', 'tax computation'] }),
-        page('/finance/country-params', 'ngpack.menuParams', VOUCHER),
-      ]),
-      board('fin-close', 'nav.finClose', <LineChartOutlined />, [
-        page('/finance/fx-revaluation', 'menu.fxRevaluation', VOUCHER, { keywords: ['汇兑', '汇率重估'] }),
-        page('/finance/close', 'menu.periodClose', VOUCHER, { keywords: ['结账', '月结', 'closing'] }),
-        page('/finance/statements', 'menu.statements', VOUCHER, { keywords: ['资产负债表', '利润表', '现金流量表', 'balance sheet', 'P&L', '报表'] }),
-      ]),
-      board('fin-base', 'nav.finBase', <DatabaseOutlined />, [
-        md('account', 'menu.mdAccount'),
-        md('bank-account', 'menu.mdBankAccount'),
-        md('currency', 'menu.mdCurrency'),
-        md('exchange-rate', 'menu.mdFxRate'),
-        md('tax-code', 'menu.mdTaxCode'),
-        page('/finance/settings', 'menu.financeSettings', 'finance:settings', {
-        keywords: ['账套', '科目映射', '财务配置', 'settings'],
-        sections: [
-          { key: 'accounts', labelKey: 'fin.tabAccounts', tab: 'accounts', keywords: ['科目','account'] },
-          { key: 'budget', labelKey: 'fplan.budgetSet', tab: 'budget', keywords: ['预算','budget'] },
-          { key: 'books', labelKey: 'fin.tabBooks', tab: 'books', keywords: ['账套','book'] },
-          { key: 'connector', labelKey: 'fin.tabConnector', tab: 'connector', keywords: ['财务软件','金蝶','用友','kingdee','sap'] },
-          { key: 'mapping', labelKey: 'fin.tabMapping', tab: 'mapping', keywords: ['映射','对照','mapping'] },
-          { key: 'einvoice', labelKey: 'ngpack.einvProviderTitle', tab: 'einvoice', keywords: ['电子发票','服务商','e-invoice'] },
-        ],
-      }),
-      ]),
-      // 合同商法(ARCHITECTURE §20):合同是经营入口,所有行业都用,独立成区
-      heading('sec-legal', 'contract.secLegal', <AuditOutlined />, '#c41d7f'),
-      board('legal', 'contract.menuManage', <SafetyCertificateOutlined />, [
-        page('/contracts/mine', 'myc.menu', 'legal:contract:view', { keywords: ['我的合同', '合同台账', '合同进度', '撤回合同', 'my contracts'] }),
-        doc('contract_approval', 'legal:contract'),
-        doc('contract_supplement', 'legal:supp'),
-        doc('contract_termination', 'legal:stop'),
-        page('/contracts/ledger', 'ctr.menuLedger', undefined, { keywords: ['合同台账', '合同', 'contract'] }),
-        page('/contracts/templates', 'contract.menuTemplates', undefined, { keywords: ['合同范本', '范本', '模板', '合同模板', 'template'] }),
-        { ...md('contract-type', 'contract.menuTypes'), perm: 'legal:template:manage', keywords: ['合同类型', '合同分类', 'contract type'] },
-        doc('poa_request', 'legal:poa'),
-      ]),
-      heading('sec-general', 'nav.secGeneral', <BlockOutlined />, '#d46b08'),
-      // 签约之前:客户、商机、市场活动、投标、报价;签约之后的客户服务
-      board('market', 'nav.market', <RiseOutlined />, [
-        md('partner', 'menu.mdPartner'),
-        only('market', doc('opportunity', 'market:opp')),
-        only('market', doc('marketing_activity', 'market:act')),
-        only('eng_project', doc('bid', 'eng:bid')),
-        only('sales', doc('quotation', 'trade:qt')),
-        only('market', doc('service_ticket', 'market:svc')),
-      ]),
-      // 以上「市场运营」与下面供应链是通用板块;其后是行业板块
-      // 各行业共用:采购与库存
-      board('supply', 'nav.supply', <ShoppingCartOutlined />, [
-        doc('purchase_requisition', 'trade:pq'),
-        doc('purchase_inquiry', 'trade:rq'),
-        doc('purchase_order', 'trade:po'),
-        doc('goods_receipt', 'trade:gr'),
-        doc('purchase_return', 'trade:pt'),
-        doc('landed_cost', 'trade:lc'),
-        page('/trade/shipments', 'nav.shipments', 'trade:po:view', { keywords: ['物流', '在途', 'shipment'] }),
-        doc('stock_transfer', 'trade:tr'),
-        doc('stock_count', 'trade:pd'),
-        page('/trade/stock', 'menu.stock', 'trade:stock:view'),
-        md('item', 'menu.mdItem'),
-        md('warehouse', 'menu.mdWarehouse'),
-      ], 'scm'),
-      // 工程项目按业务子类分组,方便查找
-      heading('sec-industry', 'nav.secIndustry', <ClusterOutlined />, '#389e0d'),
-      board('eng', 'menu.engineering', <BuildOutlined />, [
-        group('eng-contract', 'nav.engContract', [
-          doc('project_setup', 'eng:ps'),
-          doc('main_contract', 'eng:mc'),
-          doc('variation_order', 'eng:vo'),
-          doc('owner_measurement', 'eng:om'),
-          only('eng_closeout', doc('final_settlement', 'eng:fs')),
-          only('eng_closeout', doc('retention_release', 'eng:rr')),
-          page('/eng/retention', 'nav.retentionLedger', 'eng:rr:view', { keywords: ['质保金', 'retention'], module: 'eng_closeout' }),
-        ]),
-        group('eng-sub', 'nav.engSub', [
-          doc('sub_contract', 'eng:sub'),
-          doc('sub_variation', 'eng:svo'),
-          doc('sub_settlement', 'eng:ss'),
-          only('eng_closeout', doc('sub_final_settlement', 'eng:sfs')),
-          only('eng_closeout', doc('sub_retention_release', 'eng:srr')),
-        ]),
-        group('eng-plan', 'nav.engPlan', [
-          doc('business_plan', 'eng:bp'),
-          page('/eng/plan-execution', 'nav.planExecution', 'eng:bp:view'),
-          only('eng_closeout', doc('cost_budget', 'eng:cb')),
-        ]),
-        group('eng-schedule', 'nav.engSchedule', [
-          doc('schedule_plan', 'eng:sp'),
-          doc('progress_report', 'eng:pr'),
-          page('/eng/gantt', 'menu.gantt', 'eng:sp:view', { keywords: ['甘特', '进度计划', 'gantt'] }),
-          only('eng_site', doc('construction_log', 'eng:cl')),
-        ]),
-        group('eng-material', 'nav.engMaterial', [
-          doc('material_plan', 'eng:mp'),
-          // 材料入库单 = 入库单(与供应链共用,填所属项目与需用计划)
-          { ...doc('goods_receipt', 'trade:gr', 'nav.materialReceipt'), key: 'eng-goods-receipt' },
-          doc('material_issue', 'eng:mi'),
-          doc('material_return', 'eng:mr'),
-          { ...page('/trade/stock', 'menu.stock', 'trade:stock:view', { keywords: ['库存', '仓库', 'stock'] }), key: 'eng-stock' },
-        ]),
-        only('eng_resources', group('eng-resource', 'nav.engResource', [
-          md('labor-team', 'nav.mdLaborTeam'),
-          doc('labor_timesheet', 'eng:lg'),
-          md('equipment', 'nav.mdEquipment'),
-          doc('equipment_usage', 'eng:tb'),
-          page('/eng/equipment', 'nav.equipmentLedger', 'eng:tb:view'),
-        ])),
-        only('eng_site', group('eng-qs', 'nav.engQs', [
-          doc('quality_inspection', 'eng:qi'),
-          doc('safety_inspection', 'eng:si'),
-        ])),
-        group('eng-analysis', 'nav.engAnalysis', [
-          page('/eng/dashboard', 'menu.engDashboard', 'eng:dashboard:view', { keywords: ['看板', 'dashboard'] }),
-          page('/eng/relations', 'menu.projectRelations', 'eng:dashboard:view'),
-          page('/eng/cost-budget', 'nav.costBudget', 'eng:cb:view', { module: 'eng_closeout' }),
-          md('project', 'menu.mdProject'),
-        ]),
-      ], 'eng_project'),
-      board('trade', 'nav.trade', <GlobalOutlined />, [
-        doc('sales_contract', 'trade:sc'),
-        doc('delivery_note', 'trade:dn'),
-        doc('sales_return', 'trade:sr'),
-        only('trade_intl', doc('commission_settlement', 'trade:yj')),
-        only('trade_intl', doc('export_refund', 'trade:ts')),
-      ], 'sales'),
-      // 制造:BOM → 生产工单 → 领料 → 完工入库;缺料分析生成采购申请
-      board('mfg', 'nav.mfg', <ToolOutlined />, [
-        doc('bom', 'mfg:bom'),
-        doc('production_order', 'mfg:mo'),
-        doc('production_issue', 'mfg:ll'),
-        doc('production_return', 'mfg:tl'),
-        doc('production_receipt', 'mfg:wg'),
-        only('mfg_cost', doc('work_report', 'mfg:bg')),
-        only('mfg_cost', doc('cost_allocation', 'mfg:ft')),
-        page('/mfg/mrp', 'nav.mrp', 'mfg:mo:view', { keywords: ['MRP', '缺料', '物料需求'] }),
-      ], 'mfg'),
-      // 门店运营底座:零售 / 餐饮 / 酒店共用(日结、会员储值、门店日报;门店 / 收款渠道 / 会员档案)
-      board('store', 'nav.store', <ShopOutlined />, [
-        doc('daily_settlement', 'store:rj'),
-        doc('member_topup', 'store:cz'),
-        page('/store/daily', 'nav.storeDaily', 'store:report:view'),
-        md('store', 'nav.mdStore'),
-        md('member', 'nav.mdMember'),
-        md('payment-channel', 'nav.mdChannel'),
-      ], 'store'),
-      // 零售(零售 / 餐饮):价格与促销、门店要货、商品毛利
-      board('retail', 'nav.retail', <TagsOutlined />, [
-        doc('price_change', 'retail:tj'),
-        doc('promotion', 'retail:cx'),
-        doc('store_requisition', 'retail:yh'),
-        { ...doc('stock_transfer', 'trade:tr'), key: 'retail-transfer' },
-        page('/retail/margin', 'nav.itemMargin', 'retail:report:view'),
-        md('store-stock-level', 'nav.mdStockLevel'),
-      ], 'retail'),
-      // 餐饮(餐饮 / 酒店):菜品配方(BOM)、中央厨房加工、厨房领用、团餐结算、成本分析;配送用零售板块的门店要货与调拨
-      board('catering', 'nav.catering', <CoffeeOutlined />, [
-        { ...doc('bom', 'mfg:bom', 'nav.recipe'), key: 'catering-bom' },
-        doc('kitchen_production', 'catering:jg'),
-        doc('kitchen_issue', 'catering:ly'),
-        doc('group_meal', 'catering:tc'),
-        page('/catering/cost', 'nav.foodCost', 'catering:report:view'),
-        md('meal-rate', 'nav.mdMealRate'),
-      ], 'catering'),
-      // 酒店:夜审日报(收入与收款走门店运营的销售日结单)、经营指标、客房房型
-      board('hotel', 'nav.hotel', <BankOutlined />, [
-        doc('night_audit', 'hotel:ys'),
-        { ...doc('daily_settlement', 'store:rj'), key: 'hotel-settlement' },
-        page('/hotel/kpi', 'nav.hotelKpi', 'hotel:report:view'),
-        md('room-type', 'nav.mdRoomType'),
-      ], 'hotel'),
-      // 运输:运单 → 派车 → 回单签收;出车费用、维修保养;车队看板与单车单趟利润;车辆 / 证照 / 运价
-      board('logistics', 'nav.logistics', <CarOutlined />, [
-        doc('waybill', 'logistics:yd'),
-        doc('trip', 'logistics:pc'),
-        doc('trip_pod', 'logistics:hd'),
-        doc('trip_expense', 'logistics:fy'),
-        doc('vehicle_service', 'logistics:by'),
-        page('/logistics/fleet', 'nav.fleet', 'logistics:report:view'),
-        page('/logistics/profit', 'nav.tripProfit', 'logistics:report:view'),
-        md('vehicle', 'nav.mdVehicle'),
-        md('vehicle-license', 'nav.mdLicense'),
-        md('freight-rate', 'nav.mdFreightRate'),
-      ], 'logistics'),
-      // ponytail: 零售 / 餐饮 / 酒店 / 运输的行业板块在门店运营底座之上逐个加
-    ],
+    menus: BIZ_MENUS,
   },
   {
+    // 设置 = 各板块的设置(与业务同结构,按设置权限显示)+ 系统级管理(管理员)
     key: 'sys', labelKey: 'nav.sys', titleKey: 'nav.sysTitle', icon: <SettingOutlined />, bottom: true,
     menus: [
+      ...settingsFromBiz(BIZ_MENUS),
+      heading('sec-sys', 'nav.secSys', <ControlOutlined />, '#595959'),
       board('iam', 'nav.iam', <ApartmentOutlined />, [
         page('/setup', 'setup.menu', 'system:org:manage', { keywords: ['开通引导', '初始化', '向导', '设置向导', 'setup', 'onboarding'] }),
         page('/admin/orgs', 'menu.orgs', 'system:org:manage', { keywords: ['部门', '公司', '组织架构', 'org', 'department'] }),
@@ -443,6 +477,7 @@ export const moduleOn = (module: string | undefined, modules: readonly string[] 
 export function visibleMenus(list: MenuDef[], can: (perm: string) => boolean, modules?: readonly string[] | null): MenuDef[] {
   const kept = list.flatMap((m) => {
     if (m.perm && !can(m.perm)) return [];
+    if (m.alsoPerm && !can(m.alsoPerm)) return [];
     if (!moduleOn(m.module, modules)) return [];
     if (!m.children) return [m];
     const children = visibleMenus(m.children, can, modules);

@@ -7,6 +7,15 @@ order: 10
 
 This chapter is for administrators; regular employees do not need to read it. Each function requires the corresponding administrative permission.
 
+## How the Settings space is organised
+
+"Settings" at the bottom of the left icon bar is organised by board, just like "Business": **General Affairs** (Payroll, Office), **Finance** (Finance Data), **Contracts & Legal** (Contract Management), **Common** (Supply Chain), **Industry** (Engineering, Store Operations, Retail, Catering, Hotel, Transport), and finally **System** (Organization & Access, Data, System). Each board holds only that module's settings - master data maintenance and parameters such as the chart of accounts, warehouses, labour teams, room types, vehicles and freight rates, payroll parameters and contract types. Day-to-day documents, ledgers and dashboards stay in "Business".
+
+- **Shown by permission**: you see a board only if you can maintain it; users with no settings permission at all (regular employees) do not see the Settings icon. Personal settings (password, signature, delegation, etc.) are in the avatar menu at the top right and available to everyone.
+- **Shown by enabled industry**: industry settings follow the industry boards in "Business" - an industry the company has not enabled appears in neither; once enabled it appears in both.
+- Business partners, items, projects and members are looked up every day, so they stay on their "Business" boards, with editing shown by permission.
+- Drop-down selections when filling in documents (choosing a warehouse, an account, etc.) are unaffected and need no settings permission.
+
 ## Organization Structure
 
 The organization structure maintains companies and departments as a tree.
@@ -71,7 +80,7 @@ When AI is not configured, employees see a "Not Configured" message; the "System
 
 ## Master Data Maintenance
 
-Master data includes currencies and exchange rates, expense items, project records, business partners (customers, suppliers, subcontractors), and materials (including HS codes). They now live in their own sections: Chart of Accounts, Bank & Cash Accounts, Currencies, Daily FX Rates and Tax Codes under "Business → Finance Data"; Partners under "Business → Marketing"; Projects under "Business → Engineering → Analysis"; Materials and Warehouses under "Business → Supply Chain".
+Master data includes currencies and exchange rates, expense items, project records, business partners (customers, suppliers, subcontractors), and materials (including HS codes). They now live in their own sections: Chart of Accounts, Bank & Cash Accounts, Currencies, Daily FX Rates and Tax Codes under "Settings → Finance Data"; Partners under "Business → Marketing"; Projects under "Business → Engineering → Analysis"; Materials under "Business → Supply Chain" and Warehouses under "Settings → Supply Chain".
 
 - Exchange rates have two layers: "Daily FX Rates" are maintained per effective date (by Finance; Excel import is supported, and importing the same currency and date updates the existing rate). The "Default rate" under Currencies is used only when no daily rate is found.
 - Documents take the rate by **document date**: the latest rate whose effective date is on or before the document date. For example, with USD 7.10 effective 1 Nov and 7.15 effective 15 Nov, a document dated 10 Nov uses 7.10 and one dated 15 Nov or later uses 7.15.

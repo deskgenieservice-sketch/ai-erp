@@ -94,7 +94,7 @@ Menu: Business → Claims → Travel Expense Claim (separate from the general ex
 
 ## Chart of Accounts
 
-Menu: Business → Finance Data → Chart of Accounts. **Only Finance staff can maintain it.**
+Menu: Settings → Finance Data → Chart of Accounts. **Only Finance staff can maintain it.**
 
 | Field | Description |
 |---|---|
@@ -256,7 +256,7 @@ The system has its own general ledger: besides auto-generated business vouchers,
 
 Open "Business → Treasury → Cashier" (permission `finance:cashier`, granted to Finance Staff and the Cashier role). The Cashier role handles money and can view vouchers but **cannot approve them** (segregation of duties).
 
-**Bank & cash accounts** (Business → Finance Data → Bank & Cash Accounts, maintained with the finance-settings permission): each bank account or cash box maps to one GL account plus a currency. A GL account + currency pair can belong to only one account; **if you hold several bank accounts in the same currency, give each its own sub-account** (e.g. 1002.01, 1002.02). Receipts and payments let you pick the receiving / paying account and the voucher posts to its GL account; loans, payment requests and deposits raised by staff use the first bank account (by sort order) in the document currency.
+**Bank & cash accounts** (Settings → Finance Data → Bank & Cash Accounts, maintained with the finance-settings permission): each bank account or cash box maps to one GL account plus a currency. A GL account + currency pair can belong to only one account; **if you hold several bank accounts in the same currency, give each its own sub-account** (e.g. 1002.01, 1002.02). Receipts and payments let you pick the receiving / paying account and the voucher posts to its GL account; loans, payment requests and deposits raised by staff use the first bank account (by sort order) in the document currency.
 
 **Fund report**: opening, receipts, payments and closing per account in the original currency, plus the closing balance in base currency. Figures come straight from approved vouchers, so cashier and accounting always agree; pending vouchers and deactivated ledgers are excluded.
 
@@ -324,7 +324,7 @@ Note: alerts only check; they never change accounting data. The reconciliation c
 
 ## Country pack and tax calendar (Nigeria)
 
-Local rates, due dates and thresholds that change and differ by country live in a "country pack": Business → Tax → Country Pack Parameters. Nigeria is the first pack. Every parameter shows a source link and starts as **Pending**: a local accountant should verify it against the source and click Confirm. Changing a value sets it back to Pending; who confirmed it and when is recorded. Pending parameters are still used, the page just flags them.
+Local rates, due dates and thresholds that change and differ by country live in a "country pack": Settings → Finance Data → Country Pack Parameters. Nigeria is the first pack. Every parameter shows a source link and starts as **Pending**: a local accountant should verify it against the source and click Confirm. Changing a value sets it back to Pending; who confirmed it and when is recorded. Pending parameters are still used, the page just flags them.
 
 **Company tax profile** (top of the Tax Calendar page): pick a company and click "Edit profile" to choose its tax country. Small company, VAT registration, e-invoicing tier and minimum effective tax rate are each "auto-detected, manually overridable": the system uses last full fiscal year income (income accounts) and net fixed assets, and shows its basis. If the books are incomplete you can type in turnover / net fixed assets, or set any single item to Yes / No. Professional services firms are never small companies. **Missing invoices never block any business process**; the profile only affects tax treatment and the calendar.
 
@@ -352,7 +352,7 @@ A tag shows whether the net increase agrees with the actual change in cash accou
 
 ## Tax ledger (PRC VAT / Nigerian VAT and WHT)
 
-**Accounts and tax codes**: taxes payable is split into sub-accounts: 2221.01 input VAT, 2221.02 output VAT, 2221.04 VAT payable (PRC); 2221.10 output VAT, 2221.11 input VAT, 2221.12 VAT payable - net, 2221.13 WHT payable (Nigeria); 2221.99 other taxes; 1221.03 WHT receivable (deducted by customers, creditable against income tax). "Business → Finance Data → Tax Codes" ships PRC VAT 13% / 9% / 6% (output and input), Nigerian VAT 7.5% and WHT 2.5% / 5% / 10% (withheld and credit); users with the finance-settings permission can edit them. (In earlier versions 2221 was a posting account; it is now a parent and the "taxes payable" account setting moves to 2221.99 automatically.)
+**Accounts and tax codes**: taxes payable is split into sub-accounts: 2221.01 input VAT, 2221.02 output VAT, 2221.04 VAT payable (PRC); 2221.10 output VAT, 2221.11 input VAT, 2221.12 VAT payable - net, 2221.13 WHT payable (Nigeria); 2221.99 other taxes; 1221.03 WHT receivable (deducted by customers, creditable against income tax). "Settings → Finance Data → Tax Codes" ships PRC VAT 13% / 9% / 6% (output and input), Nigerian VAT 7.5% and WHT 2.5% / 5% / 10% (withheld and credit); users with the finance-settings permission can edit them. (In earlier versions 2221 was a posting account; it is now a parent and the "taxes payable" account setting moves to 2221.99 automatically.)
 
 **Tax codes on vouchers**: when a manual voucher line uses a tax account you can pick a tax code and enter the taxable base (blank = tax ÷ rate). The code must belong to that account. Untagged lines fall under the account's default code (first by sort order). Reversals carry the code and base.
 
@@ -398,11 +398,11 @@ Translation method (IAS 21 presentation-currency translation; functional currenc
 - The cash flow statement is also translated month by month, with an extra line "Effect of exchange rate changes on cash (translation)" (closing cash - opening cash - translated net increase); no voucher drill-down is offered in a presentation currency;
 - With base-currency reporting both the reserve and OCI are 0.
 
-Notes: rates come from Business → Finance Data → Daily FX Rates (latest effective on or before the date, falling back to the currency default rate); month-end rates approximate transaction-date rates and this does not replace formal consolidation; switching the standard does not change ledger data.
+Notes: rates come from Settings → Finance Data → Daily FX Rates (latest effective on or before the date, falling back to the currency default rate); month-end rates approximate transaction-date rates and this does not replace formal consolidation; switching the standard does not change ledger data.
 
 ## Payroll
 
-Entries: "Payroll Profiles", "Payroll Settings" and "Payroll" under "Business → Payroll"; employees view their own slips in "Business → Payroll → My Payslips".
+Entries: "Payroll Profiles" and "Payroll Settings" under "Settings → Payroll", and "Payroll" under "Business → Payroll"; employees view their own slips in "Business → Payroll → My Payslips".
 
 1. "Payroll Profiles": maintain basic salary, allowances and tax scheme (Nigeria / China) per employee;
 2. "Payroll Settings": review and maintain pension, NHF and NSITF rates and tax bands;

@@ -259,7 +259,7 @@ Each line of an approved receipt is a **batch**. A material issue draws from bat
 
 ## Labour Teams and Timesheets
 
-**Labour Teams** (Business → Engineering → Labour & Equipment → Labour Teams, master data): code (blank = auto LT…), name, team leader, phone, current project, **labour subcontractor** (a business partner, optional), pay mode (daily / piece / monthly), default day rate and currency, headcount on the roll. Only teams and headcounts are kept — there is no worker register.
+**Labour Teams** (Settings → Engineering → Labour Teams, master data): code (blank = auto LT…), name, team leader, phone, current project, **labour subcontractor** (a business partner, optional), pay mode (daily / piece / monthly), default day rate and currency, headcount on the roll. Only teams and headcounts are kept — there is no worker register.
 
 **Labour Timesheet** (prefix LG, permission eng:lg) settles one team on one project for one month (YYYY-MM).
 
@@ -272,7 +272,7 @@ Each line of an approved receipt is a **batch**. A material issue draws from bat
 
 ## Equipment and Usage Records
 
-**Equipment** (Business → Engineering → Labour & Equipment → Equipment, master data): code (blank = auto EQ…), name, model, **own / rented**, linked fixed asset card (own equipment, optional), lessor (rented equipment, a business partner), rate unit (hour / shift / day / month), rate (rental price or internal cost rate for own equipment) and currency, current project, status (idle / in use / under repair / exited).
+**Equipment** (Settings → Engineering → Equipment, master data): code (blank = auto EQ…), name, model, **own / rented**, linked fixed asset card (own equipment, optional), lessor (rented equipment, a business partner), rate unit (hour / shift / day / month), rate (rental price or internal cost rate for own equipment) and currency, current project, status (idle / in use / under repair / exited).
 
 **Equipment Usage** (prefix TB, permission eng:tb) records equipment use by project and month.
 

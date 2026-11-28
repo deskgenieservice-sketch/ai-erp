@@ -5,7 +5,7 @@ order: 23
 
 # Contracts & Legal
 
-Contracts are where business starts, in every industry. Open "Business" in the left icon bar → the "Contracts & Legal" group → "Contract Management": My Contracts, Contract Approval, Contract Ledger, Contract Templates, Contract Types and Power of Attorney.
+Contracts are where business starts, in every industry. Open "Business" in the left icon bar → the "Contracts & Legal" group → "Contract Management": My Contracts, Contract Approval, Supplementary Contract, Contract Termination, Contract Ledger, Contract Templates and Power of Attorney; Contract Types are under "Settings → Contract Management".
 
 ## Contract Approval: choose the type first
 
@@ -94,7 +94,7 @@ A contract can have only **one supplementary contract or termination in approval
 
 ## Contract Types
 
-"Business → Contract Management → Contract Types" (requires "Maintain contract templates & types"). Add, edit or deactivate types:
+"Settings → Contract Management → Contract Types" (requires "Maintain contract templates & types"). Add, edit or deactivate types:
 
 - **Category**: Income / Expense / No amount. **Has amount by default**: the default for "Involves payment" on new contracts.
 - **Module**: leave blank for a common type shown to every company; with a module (e.g. engineering projects, supply chain), the type is shown only when the company has enabled that module.
