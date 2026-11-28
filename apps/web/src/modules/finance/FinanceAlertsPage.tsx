@@ -16,14 +16,44 @@ const LEVEL_COLOR: Record<Level, string> = { critical: 'red', warn: 'orange', in
 const STATUS_COLOR: Record<Status, string> = { open: 'red', ack: 'gold', closed: 'default' };
 interface AlertRow {
   id: string; rule: string; key: string; level: Level; companyId: string | null; title: string; content: string | null; docType: string | null; docId: string | null;
+  /** 多语言:标题 / 内容词条与参数(后端 alerts.ts AlertI18n);旧数据没有时用存的中文 */
+  data: { _i18n?: { t: string; c?: string; p?: Record<string, unknown> } } | null;
   status: Status; firstAt: string; lastAt: string; closedAt: string | null; note: string | null; route: string | null;
 }
 interface ListResult { list: AlertRow[]; counts: Record<Level, number> }
 interface Digest { date: string; text: string; ai: boolean }
 interface ScanResult { created: number; reopened: number; closed: number; failedRules: string[] }
 
+/** 按界面语言出预警标题 / 内容:名称类参数 { zh, en } 取当前语言;对账差异等由几项拼成 */
+function useAlertText() {
+  const { t, i18n } = useTranslation();
+  const en = i18n.language.startsWith('en');
+  const params = (p: Record<string, unknown> = {}) =>
+    Object.fromEntries(Object.entries(p).map(([k, v]) => {
+      if (!v || typeof v !== 'object' || !('zh' in v)) return [k, v];
+      const n = v as unknown as { zh: string; en?: string };
+      return [k, (en && n.en) || n.zh];
+    }));
+  const title = (r: AlertRow) => (r.data?._i18n ? t(`falert.m.${r.data._i18n.t}`, params(r.data._i18n.p)) : r.title);
+  const content = (r: AlertRow) => {
+    const x = r.data?._i18n;
+    if (!x?.c) return r.content;
+    const p = params(x.p);
+    if (x.c === 'reconcileC') {
+      const parts = [
+        p.missing ? t('falert.m.rcMissing', p) : '', p.orphans ? t('falert.m.rcOrphans', p) : '', p.subledger ? t('falert.m.rcSubledger', p) : '',
+        p.warehouses ? t('falert.m.rcWarehouses', p) : '', p.depreciation ? t('falert.m.rcDepreciation') : '',
+      ].filter(Boolean);
+      return t('falert.m.reconcileC', { parts: parts.join(t('falert.m.sep')) });
+    }
+    return t(`falert.m.${x.c}`, p) + (x.c === 'einvRejectedC' && p.reason ? t('falert.m.einvReason', p) : '');
+  };
+  return { title, content };
+}
+
 export default function FinanceAlertsPage() {
   const { t } = useTranslation();
+  const text = useAlertText();
   const { message } = App.useApp();
   const navigate = useNavigate();
   const md = useMasterdata();
@@ -117,11 +147,11 @@ export default function FinanceAlertsPage() {
         <Table<AlertRow>
           rowKey="id" size="small" bordered loading={q.loading} dataSource={q.data?.list ?? []} scroll={{ x: 'max-content' }}
           pagination={{ pageSize: 20, hideOnSinglePage: true, showTotal: (n) => `${t('common.total')} ${n}` }}
-          expandable={{ expandedRowRender: (r) => <div style={{ whiteSpace: 'pre-wrap' }}>{[r.content, r.note ? `${t('falert.note')}: ${r.note}` : ''].filter(Boolean).join('\n')}</div>, rowExpandable: (r) => !!(r.content || r.note) }}
+          expandable={{ expandedRowRender: (r) => <div style={{ whiteSpace: 'pre-wrap' }}>{[text.content(r), r.note ? `${t('falert.note')}: ${r.note}` : ''].filter(Boolean).join('\n')}</div>, rowExpandable: (r) => !!(r.content || r.note) }}
           columns={[
             { title: t('falert.level'), dataIndex: 'level', width: 80, render: (v: Level) => <Tag color={LEVEL_COLOR[v]}>{t(`falert.${v}`)}</Tag> },
             { title: t('falert.rule'), dataIndex: 'rule', width: 120, render: (v: string) => t(`falert.rule_${v}`) },
-            { title: t('falert.titleCol'), dataIndex: 'title', render: (v: string, r) => (r.route ? <Typography.Link title={t('falert.jump')} onClick={() => navigate(r.route!)}>{v}</Typography.Link> : v) },
+            { title: t('falert.titleCol'), dataIndex: 'title', render: (_: string, r) => (r.route ? <Typography.Link title={t('falert.jump')} onClick={() => navigate(r.route!)}>{text.title(r)}</Typography.Link> : text.title(r)) },
             { title: t('falert.company'), dataIndex: 'companyId', width: 140, render: (v: string | null) => (v ? pickName(md?.orgs.find((o) => o.id === v)) : '-') },
             { title: t('falert.firstAt'), dataIndex: 'firstAt', width: 160, render: (v: string) => dateTime(v) },
             { title: t('falert.lastAt'), dataIndex: 'lastAt', width: 160, render: (v: string) => dateTime(v) },

@@ -34,9 +34,16 @@ export const ALERT_RULES = ['voucher_failure', 'reconcile', 'cash_gap', 'budget'
 export type AlertRule = (typeof ALERT_RULES)[number];
 export type AlertLevel = 'info' | 'warn' | 'critical';
 
+/**
+ * 预警文字的多语言:t / c = 标题 / 内容的词条(前端 falert.m.<词条>),p = 参数;
+ * 名称类参数给 { zh, en },前端按界面语言取。存在 data._i18n;title / content 仍存中文(推送消息、日报、旧前端用)
+ */
+export interface AlertI18n { t: string; c?: string; p?: Record<string, unknown> }
+const bi = (zh: string | null | undefined, en: string | null | undefined) => ({ zh: zh ?? '', en: en || zh || '' });
+
 export interface AlertCandidate {
   rule: AlertRule; key: string; level: AlertLevel; companyId: string | null; title: string; content?: string | null;
-  data?: Record<string, unknown>; docType?: string | null; docId?: string | null;
+  data?: Record<string, unknown>; docType?: string | null; docId?: string | null; i18n?: AlertI18n;
 }
 
 export interface AlertDigest { date: string; text: string; ai: boolean }
@@ -78,6 +85,7 @@ export class FinanceAlertService {
       companyId: f.companyId, title: `凭证生成失败:${f.docNo ?? f.docId}`,
       content: `${f.textZh}(已重试 ${f.attempts} 次,首次失败 ${f.createdAt.toISOString().slice(0, 10)})`,
       data: { message: f.message, attempts: f.attempts, createdAt: f.createdAt }, docType: f.docType, docId: f.docId,
+      i18n: { t: 'voucherFailure', c: 'voucherFailureC', p: { doc: f.docNo ?? f.docId, text: bi(f.textZh, f.textEn), attempts: f.attempts, since: f.createdAt.toISOString().slice(0, 10) } },
     }));
   }
 
@@ -100,6 +108,7 @@ export class FinanceAlertService {
       out.push({
         rule: 'reconcile', key: `${b.id}:${period}`, level: 'warn', companyId: b.companyId, title: `账实核对有差异:${b.nameZh} ${period}`,
         content: `${parts.join(';')}。请在「账实核对」处理后再结账。`, data: { bookId: b.id, period, ...s },
+        i18n: { t: 'reconcile', c: 'reconcileC', p: { book: bi(b.nameZh, b.nameEn), period, missing: s.missing, orphans: s.orphans, subledger: s.subledgerDiffs.join(', '), warehouses: s.unassignedWarehouses, depreciation: !!s.depreciationPending } },
       });
     }
     return out;
@@ -118,6 +127,7 @@ export class FinanceAlertService {
         rule: 'cash_gap', key: c.currency, level: 'critical', companyId: null, title: `资金缺口:${c.currency} 将出现负余额`,
         content: `${c.currency} 在「${when}」期末余额为 ${c.closing[i]},缺口 ${r2(-c.closing[i])}(期初 ${c.opening})。请安排回款或融资。`,
         data: { currency: c.currency, bucket: b.key, from: b.from, closing: c.closing[i], gap: r2(-c.closing[i]), opening: c.opening },
+        i18n: { t: 'cashGap', c: b.key === 'overdue' ? 'cashGapNowC' : 'cashGapC', p: { currency: c.currency, from: String(b.from).slice(0, 10), closing: c.closing[i], gap: r2(-c.closing[i]), opening: c.opening } },
       });
     }
     return out;
@@ -132,12 +142,16 @@ export class FinanceAlertService {
     const out: AlertCandidate[] = [];
     for (const r of res.rows) {
       if (r.rate === null || r.rate < st.budgetWarnPct) continue;
-      const acc = await this.prisma.account.findUnique({ where: { code: r.accountCode }, select: { nameZh: true } });
+      const acc = await this.prisma.account.findUnique({ where: { code: r.accountCode }, select: { nameZh: true, nameEn: true } });
       out.push({
         rule: 'budget', key: `${r.budgetId}:${r.accountCode}:${period}`, level: r.rate >= 100 ? 'critical' : 'warn', companyId: await companyOfOrg(this.prisma, r.deptId),
         title: `预算${r.rate >= 100 ? '超支' : '预警'}:${r.deptNameZh} ${r.accountCode} ${acc?.nameZh ?? ''} 执行率 ${r.rate}%`.replace(/\s+/g, ' '),
         content: `${period} 截至本期预算 ${r.budgetToDate},已发生 ${r.actual},在途 ${r.committed},可用 ${r.available}(${r.currency})。预算单 ${r.docNo}。`,
         data: { ...r },
+        i18n: {
+          t: r.rate >= 100 ? 'budgetOver' : 'budgetWarn', c: 'budgetC',
+          p: { dept: bi(r.deptNameZh, r.deptNameEn), account: r.accountCode, accountName: bi(acc?.nameZh, acc?.nameEn), rate: r.rate, period, budget: r.budgetToDate, actual: r.actual, committed: r.committed, available: r.available, currency: r.currency, docNo: r.docNo },
+        },
       });
     }
     return out;
@@ -166,6 +180,10 @@ export class FinanceAlertService {
             content: `计划 ${l.dueDate.toISOString().slice(0, 10)} ${dir}款,尚未${dir}清 ${alloc[i].remaining} ${c.currency}(计划 ${Number(l.amount)},已冲抵 ${alloc[i].settled})。`,
             data: { contractType: ref.contractType, contractId: ref.contractId, planId: l.id, term: l.term, dueDate: l.dueDate, days, remaining: alloc[i].remaining, currency: c.currency, direction: c.direction },
             docType: ref.contractType, docId: ref.contractId,
+            i18n: {
+              t: c.direction === 'in' ? 'receivableOverdue' : 'payableOverdue', c: c.direction === 'in' ? 'planOverdueInC' : 'planOverdueOutC',
+              p: { docNo: c.docNo, term: l.term, days, due: l.dueDate.toISOString().slice(0, 10), remaining: alloc[i].remaining, currency: c.currency, amount: Number(l.amount), settled: alloc[i].settled },
+            },
           });
         });
       } catch (e) {
@@ -184,6 +202,7 @@ export class FinanceAlertService {
       title: `汇率待确认:${r.currency} ${r.effectiveDate.toISOString().slice(0, 10)}`,
       content: `自动抓取的 ${r.currency} 汇率 ${Number(r.rate)} 较上次波动超过阈值,已存为停用。请在「日期汇率」核对后启用(或改为人工录入)。`,
       data: { currency: r.currency, quoteCurrency: r.quoteCurrency, rate: Number(r.rate), effectiveDate: r.effectiveDate },
+      i18n: { t: 'fxPending', c: 'fxPendingC', p: { currency: r.currency, date: r.effectiveDate.toISOString().slice(0, 10), rate: Number(r.rate) } },
     }));
   }
 
@@ -213,6 +232,7 @@ export class FinanceAlertService {
         title: `合同超收:${r.docNo} ${r.contractName} 超收 ${r.currency} ${over.toFixed(2)}`,
         content: `已收 ${Number(r.settledAmount).toFixed(2)},现行合同额 ${Number(r.currentAmount).toFixed(2)}。请发起补充合同调增合同额,或安排退款。`,
         data: { currency: r.currency, over, settled: Number(r.settledAmount), current: Number(r.currentAmount) }, docType: 'contract_approval', docId: r.id,
+        i18n: { t: 'contractOver', c: 'contractOverC', p: { docNo: r.docNo, name: r.contractName, currency: r.currency, over: over.toFixed(2), settled: Number(r.settledAmount).toFixed(2), current: Number(r.currentAmount).toFixed(2) } },
       });
     }
     return out;
@@ -237,6 +257,10 @@ export class FinanceAlertService {
         title: `${rejected ? '电子发票被拒' : '电子发票未完成'}:${r.invoiceNo}`,
         content: `${r.einvB2c ? 'B2C' : 'B2B/B2G'} 销项发票 ${r.invoiceNo}(${r.docNo},开票日 ${r.invoiceDate.toISOString().slice(0, 10)})尚未取得 NRS 校验回执,已拖 ${Math.max(days, 0)} 天${rejected ? `;接入商返回:${r.einvMessage ?? '被拒'}` : ''}。请在发票详情「电子发票」面板提交或回填。`,
         data: { invoiceId: r.id, invoiceNo: r.invoiceNo, einvStatus: r.einvStatus, b2c: r.einvB2c, days }, docType: 'sales_invoice', docId: r.id,
+        i18n: {
+          t: rejected ? 'einvRejected' : 'einvMissing', c: rejected ? 'einvRejectedC' : 'einvMissingC',
+          p: { invoiceNo: r.invoiceNo, kind: r.einvB2c ? 'B2C' : 'B2B/B2G', docNo: r.docNo, date: r.invoiceDate.toISOString().slice(0, 10), days: Math.max(days, 0), reason: r.einvMessage ?? '' },
+        },
       });
     }
     return out;
@@ -300,7 +324,8 @@ export class FinanceAlertService {
       if (seen.has(id)) continue;
       seen.add(id);
       const fields = {
-        level: c.level, companyId: c.companyId, title: c.title, content: c.content ?? null, data: c.data === undefined ? Prisma.DbNull : json(JSON.parse(JSON.stringify(c.data))),
+        level: c.level, companyId: c.companyId, title: c.title, content: c.content ?? null,
+        data: c.data === undefined && !c.i18n ? Prisma.DbNull : json(JSON.parse(JSON.stringify({ ...(c.data ?? {}), ...(c.i18n ? { _i18n: c.i18n } : {}) }))),
         docType: c.docType ?? null, docId: c.docId ?? null, lastAt: now,
       };
       const old = await this.prisma.financeAlert.findUnique({ where: { rule_key: { rule: c.rule, key: c.key } } });

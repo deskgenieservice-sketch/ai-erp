@@ -26,7 +26,11 @@ export interface CalendarItem {
   filing: { id: string; filedAt: Date; filedBy: string | null; reference: string | null; note: string | null } | null;
 }
 
-export interface TaxCandidate { key: string; level: 'warn' | 'critical'; companyId: string; title: string; content: string; data: Record<string, unknown> }
+export interface TaxCandidate {
+  key: string; level: 'warn' | 'critical'; companyId: string; title: string; content: string; data: Record<string, unknown>;
+  /** 预警文字的多语言词条与参数(见 alerts.ts AlertI18n) */
+  i18n: { t: string; c: string; p: Record<string, unknown> };
+}
 
 const HORIZON_MONTHS = 3;
 const ANNUAL_LOOKBACK_DAYS = 366;
@@ -121,7 +125,7 @@ export class TaxCalendarService {
   /** 全部有国家包的公司的待办申报:即将到期 warn、逾期 critical;已申报不出候选(预警随之自动关闭) */
   async collectCandidates(today = bizToday()): Promise<TaxCandidate[]> {
     const out: TaxCandidate[] = [];
-    const orgs = await this.prisma.org.findMany({ where: { type: 'company' }, select: { id: true, nameZh: true } });
+    const orgs = await this.prisma.org.findMany({ where: { type: 'company' }, select: { id: true, nameZh: true, nameEn: true } });
     for (const o of orgs) {
       const cal = await this.forCompany(o.id, today);
       for (const it of cal.items) {
@@ -131,6 +135,10 @@ export class TaxCalendarService {
           key: `${o.id}:${it.item}:${it.period}`, level: overdue ? 'critical' : 'warn', companyId: o.id,
           title: `税务申报${overdue ? `已逾期 ${-it.daysLeft} 天` : `即将到期(${it.daysLeft} 天)`}:${o.nameZh} ${it.nameZh} ${it.period}`,
           content: `截止日 ${it.dueDate}。申报后在「税务日历」点「标记已申报」,预警自动关闭。`,
+          i18n: {
+            t: overdue ? 'taxOverdue' : 'taxDueSoon', c: 'taxC',
+            p: { days: overdue ? -it.daysLeft : it.daysLeft, company: { zh: o.nameZh, en: o.nameEn || o.nameZh }, item: { zh: it.nameZh, en: it.nameEn || it.nameZh }, period: it.period, due: it.dueDate },
+          },
           data: { item: it.item, period: it.period, dueDate: it.dueDate, daysLeft: it.daysLeft, country: cal.country },
         });
       }
