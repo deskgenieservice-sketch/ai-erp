@@ -12,6 +12,7 @@ import { ReactNode, TouchEvent, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router';
 import type { SpaceDef } from '../modules/nav';
+import { resetSpaceOpen } from './navOpen';
 
 const MAX_TABS = 5;
 const MORE = '__more';
@@ -55,6 +56,8 @@ export function MobileNav({ spaces, current, badges, onSingle, renderMenu }: Pro
 
   function openSheet(key: string, replace = false) {
     openedThisSession = true;
+    // 呼出另一个空间的菜单:板块默认全部收起(当前所在页面的板块仍会自动展开)
+    if (key !== sheetKey && key !== current) resetSpaceOpen(key);
     // 已开着菜单时切换空间:替换当前这条,返回键仍是一次收起
     navigate(location.pathname + location.search, { state: { ...(state ?? {}), navSheet: key }, replace: replace || !!sheetKey });
   }

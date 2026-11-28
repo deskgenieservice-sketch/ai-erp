@@ -17,6 +17,7 @@ import { readableOn } from '../utils/format';
 import { useMobile } from '../utils/useMobile';
 import { MobileNav } from './MobileNav';
 import { useUnread } from './unreadStore';
+import { OPEN_KEY, resetSpaceOpen } from './navOpen';
 
 const COLLAPSE_KEY = 'erp_sider_collapsed';
 const LAST_KEY = 'erp_nav_last';
@@ -87,6 +88,8 @@ export function SideNav() {
     }
     setSpaceKey(s.key);
     if (hasMenu) {
+      // 切到另一个空间:二级菜单的板块默认全部收起(不沿用上次展开的状态)
+      resetSpaceOpen(s.key);
       // 有二级菜单的空间:切换菜单,内容区留白(不能停在上一个空间的页面上,否则图标和内容对不上),
       // 等用户点具体菜单项再打开页面
       navigate(`/space/${s.key}`);
@@ -139,13 +142,14 @@ export function SideNav() {
     return (
       <MobileNav
         spaces={spaces} current={hit?.space ?? space?.key} badges={badges} onSingle={enterSpace}
-        renderMenu={(s, onPick) => <SpaceMenu space={s} selected={hit?.space === s.key ? hit.item : undefined} onPick={onPick} />}
+        renderMenu={(s, onPick) => <SpaceMenu key={s.key} space={s} selected={hit?.space === s.key ? hit.item : undefined} onPick={onPick} />}
       />
     );
   }
 
   const hasMenu = !!space?.menus?.length;
-  const menu = hasMenu && space ? <SpaceMenu space={space} selected={hit?.space === space.key ? hit.item : undefined} onPick={(p) => navigate(p)} /> : null;
+  // key = 空间:切换空间时重新挂载,按本地记录(切换时已清空)重新取展开状态
+  const menu = hasMenu && space ? <SpaceMenu key={space.key} space={space} selected={hit?.space === space.key ? hit.item : undefined} onPick={(p) => navigate(p)} /> : null;
   const showColumn = hasMenu && !collapsed;
 
   return (
@@ -193,8 +197,10 @@ function ColumnHeader({ title, action }: { title: string; action: ReactNode }) {
   );
 }
 
-/** 二级菜单:板块与其中的子分类都可折叠,子分类默认收起、点开才展开。展开状态按空间记在本地,窗口缩放 / 抽屉切换重新挂载后保持 */
-const OPEN_KEY = 'erp_nav_open';
+/**
+ * 二级菜单:板块与其中的子分类都可折叠,默认收起、点开才展开。展开状态按空间记在本地(窗口缩放 / 抽屉切换重新挂载后保持);
+ * 从别的空间切进来时清空(见 navOpen.ts),板块回到全部收起
+ */
 
 export function SpaceMenu({ space, selected, onPick }: { space: SpaceDef; selected?: string; onPick: (path: string) => void }) {
   const { t } = useTranslation();

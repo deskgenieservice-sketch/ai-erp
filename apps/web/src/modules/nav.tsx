@@ -1,6 +1,6 @@
 // ============================================================
 // 导航结构(唯一来源):左侧图标栏 = 空间,右侧二级菜单 = 板块 / 流程阶段 / 页面
-//   消息 · 工作台 · 业务 · 财务 · 综合 · 数据 · 设置
+//   消息 · 工作台 · 业务 · 录入 · 数据 · 设置(业务分区:综合 / 财务 / 合同商法 / 市场运营 / 供应链 / 行业)
 // 规则:
 //   - 空间尽量概括,只放 7 个;行业板块(工程、贸易,以后的制造、零售)挂在「业务」下面
 //   - 空间下第一层是板块(可折叠),板块内按业务流程先后排,可用 group 加阶段小标题
@@ -12,7 +12,7 @@
 // 新增页面:在对应空间 / 板块里加一行即可,路由仍在 modules/index.tsx 注册
 // ============================================================
 import {
-  AccountBookOutlined, ApartmentOutlined, FormOutlined, AuditOutlined, AppstoreOutlined, BlockOutlined, ClusterOutlined, TeamOutlined, BarChartOutlined, BuildOutlined, CalculatorOutlined,
+  AccountBookOutlined, ApartmentOutlined, FormOutlined, AuditOutlined, AppstoreOutlined, ClusterOutlined, TeamOutlined, BarChartOutlined, BuildOutlined, CalculatorOutlined,
   BankOutlined, CarOutlined, CoffeeOutlined, ControlOutlined, DatabaseOutlined, FileDoneOutlined, GlobalOutlined, HddOutlined,
   HomeOutlined, InboxOutlined, LineChartOutlined, MessageOutlined, PayCircleOutlined, ProfileOutlined,
   RiseOutlined, SafetyCertificateOutlined, SendOutlined,
@@ -217,9 +217,10 @@ const BIZ_MENUS: MenuDef[] = [
   ], undefined, [
     { ...mdSet('contract-type', 'contract.menuTypes', 'legal:template:manage'), keywords: ['合同类型', '合同分类', 'contract type'] },
   ]),
-  heading('sec-general', 'nav.secGeneral', <BlockOutlined />, '#d46b08'),
+  // 市场运营与供应链各成一个分区(与合同商法平级):各行业都用,单列出来便于查找
+  heading('sec-market', 'nav.secMarket', <RiseOutlined />, '#d46b08'),
   // 签约之前:客户、商机、市场活动、投标、报价;签约之后的客户服务
-  board('market', 'nav.market', <RiseOutlined />, [
+  board('market', 'nav.marketBoard', <TeamOutlined />, [
     only('market', doc('opportunity', 'market:opp')),
     only('market', doc('marketing_activity', 'market:act')),
     only('eng_project', doc('bid', 'eng:bid')),
@@ -230,9 +231,9 @@ const BIZ_MENUS: MenuDef[] = [
     mdSet('partner', 'menu.mdPartner', 'masterdata:manage'),
     mdSet('project', 'menu.mdProject', 'masterdata:manage'),
   ]),
-  // 以上「市场运营」与下面供应链是通用板块;其后是行业板块
+  heading('sec-supply', 'nav.secSupply', <ShoppingCartOutlined />, '#1677ff'),
   // 各行业共用:采购与库存
-  board('supply', 'nav.supply', <ShoppingCartOutlined />, [
+  board('supply', 'nav.supplyBoard', <InboxOutlined />, [
     doc('purchase_requisition', 'trade:pq'),
     doc('purchase_inquiry', 'trade:rq'),
     doc('purchase_order', 'trade:po'),

@@ -5,18 +5,18 @@ order: 13
 
 # Engineering Projects
 
-The engineering module covers "Project Initiation → Bid → Main Contract → Owner Measurement → Receipt" and "Subcontract → Subcontractor Settlement → Payment", plus a project dashboard that summarises revenue, cost and gross profit. Open it from the "Business" space in the left icon bar, under the Engineering section, grouped as: Contract & Measurement (Project Initiation, Main Contract, Variation Order, Owner Measurement, Final Settlement, Retention Collection, Retention Ledger), Subcontracting (Subcontract, Subcontract Variation, Subcontractor Settlement, Subcontract Final Settlement, Retention Release), Business Plan (Project Business Plan, Plan Execution, Cost Budget), Schedule (Schedule, Progress Report, Schedule Gantt, Construction Log), Materials (Material Plan, Material Receipt, Material Issue, Material Return, Stock), Quality & Safety (Quality Inspection, Safety Inspection), Labour & Equipment (Labour Timesheet, Equipment Usage, Equipment Ledger; Labour Teams and Equipment are under "Data Entry → Engineering") and Analysis (Project Dashboard, Project Overview, Cost Budget Execution; Projects are under "Data Entry → Marketing"); Bid Quotation is under "Business → Marketing". All engineering documents work like trading documents: add, save, submit, generate, print, export, attachments, discussion and related documents.
+The engineering module covers "Project Initiation → Bid → Main Contract → Owner Measurement → Receipt" and "Subcontract → Subcontractor Settlement → Payment", plus a project dashboard that summarises revenue, cost and gross profit. Open it from the "Business" space in the left icon bar, under the Engineering section, grouped as: Contract & Measurement (Project Initiation, Main Contract, Variation Order, Owner Measurement, Final Settlement, Retention Collection, Retention Ledger), Subcontracting (Subcontract, Subcontract Variation, Subcontractor Settlement, Subcontract Final Settlement, Retention Release), Business Plan (Project Business Plan, Plan Execution, Cost Budget), Schedule (Schedule, Progress Report, Schedule Gantt, Construction Log), Materials (Material Plan, Material Receipt, Material Issue, Material Return, Stock), Quality & Safety (Quality Inspection, Safety Inspection), Labour & Equipment (Labour Timesheet, Equipment Usage, Equipment Ledger; Labour Teams and Equipment are under "Data Entry → Engineering") and Analysis (Project Dashboard, Project Overview, Cost Budget Execution; Projects are under "Data Entry → Customers"); Bid Quotation is under "Business → Customers". All engineering documents work like trading documents: add, save, submit, generate, print, export, attachments, discussion and related documents.
 
 ## Document chain and "Generate"
 
 ```
-Project Initiation ─approved→ Project Record (Data Entry → Marketing → Projects)
+Project Initiation ─approved→ Project Record (Data Entry → Customers → Projects)
 Bid Quotation ─generate "Won → Main Contract"→ Main Contract ─generate→ Owner Measurement ─generate→ Receipt
                                                  └generate→ Variation Order (on approval, updates the contract BOQ and value)
 Subcontract ─generate→ Subcontractor Settlement ─generate→ Payment
 ```
 
-1. When a project initiation is approved, the system creates a "Project Record" automatically, visible under "Data Entry → Marketing → Projects";
+1. When a project initiation is approved, the system creates a "Project Record" automatically, visible under "Data Entry → Customers → Projects";
 2. After winning a bid, click "Generate" on the bid quotation and choose "Won → Main Contract";
 3. After the main contract is approved, generate an owner measurement; after the measurement is approved, Finance generates a receipt from it;
 4. After a subcontract is approved, generate a subcontractor settlement; after the settlement is approved, generate a payment;

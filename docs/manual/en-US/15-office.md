@@ -27,4 +27,4 @@ Menu "Business → Claims":
 
 ## Purchase Requisition
 
-Menu "Business → Supply Chain → Purchase Requisition": the requesting department enters items, quantities and estimated prices per project. After department-head approval, generate an RFQ or a purchase order directly. Engineering material plans can also generate requisitions.
+Menu "Business → Purchasing → Purchase Requisition": the requesting department enters items, quantities and estimated prices per project. After department-head approval, generate an RFQ or a purchase order directly. Engineering material plans can also generate requisitions.

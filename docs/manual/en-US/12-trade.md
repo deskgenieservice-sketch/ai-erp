@@ -5,7 +5,7 @@ order: 12
 
 # Trading
 
-The trading module covers the full chain "Quotation → Sales Contract → Purchasing → Goods Receipt → Delivery & Customs → Receipts & Payments". Open it from the "Business" space in the left icon bar: Sales Quotation is under "Business → Marketing"; Sales Contract and Delivery Note under "Business → Trading"; Purchase Requisition, RFQ, Purchase Order, Goods Receipt and Inventory under "Business → Supply Chain"; Receipt and Payment under "Business → Treasury". All trading documents work the same way.
+The trading module covers the full chain "Quotation → Sales Contract → Purchasing → Goods Receipt → Delivery & Customs → Receipts & Payments". Open it from the "Business" space in the left icon bar: Sales Quotation is under "Business → Customers"; Sales Contract and Delivery Note under "Business → Trading"; Purchase Requisition, RFQ, Purchase Order, Goods Receipt and Inventory under "Business → Purchasing"; Receipt and Payment under "Business → Treasury". All trading documents work the same way.
 
 ## Document chain and "Generate"
 
@@ -94,7 +94,7 @@ Default payment approval: Department Head → Finance, plus General Manager abov
 
 ## Inventory
 
-"Business → Supply Chain → Inventory" shows the on-hand quantity, average cost and stock value per item and warehouse. Click "Moves" to see every stock movement (with unit cost and amount) and jump to its document. Inventory is only changed by approved goods receipts, delivery notes, returns, stock counts, transfers and landed cost allocations; it cannot be edited manually.
+"Business → Purchasing → Inventory" shows the on-hand quantity, average cost and stock value per item and warehouse. Click "Moves" to see every stock movement (with unit cost and amount) and jump to its document. Inventory is only changed by approved goods receipts, delivery notes, returns, stock counts, transfers and landed cost allocations; it cannot be edited manually.
 
 **Costing (moving weighted average)**, calculated separately for each item and warehouse:
 

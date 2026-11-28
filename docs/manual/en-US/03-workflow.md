@@ -23,7 +23,7 @@ Click any row to open the document. You can filter by document number, reason, o
 On the "New Document" page you can start various business processes.
 
 1. Open "Business → New Document".
-2. Cards are grouped by board, the same as the left navigation (e.g. "Claims", "HR"); the colored top bar shows the group (General Affairs / Finance / Common / Industry). Find the business you want, for example "General Expense Claim" under "Claims", or use the search box at the top right.
+2. Cards are grouped by board, the same as the left navigation (e.g. "Claims", "HR"); the colored top bar shows the group (General Affairs / Finance / Contracts & Legal / Marketing / Supply Chain / Industry). Find the business you want, for example "General Expense Claim" under "Claims", or use the search box at the top right.
 3. Click the card to open the new document page.
 
 Gray cards marked "Planned" are processes that have not been released and cannot be started yet.
