@@ -49,6 +49,7 @@ import { TravelAllocations } from './TravelAllocations';
 import { BUDGET_CHECK_DOC_TYPES, BudgetCheckPanel } from '../finance/BudgetCheckPanel';
 import { PLAN_DOC_TYPES, PaymentPlanPanel } from '../finance/PaymentPlanPanel';
 import { EInvoicePanel } from '../finance/EInvoicePanel';
+import { ContractHistoryPanel } from '../contracts/ContractHistoryPanel';
 import { SettlementPayments } from './SettlementPayments';
 import { DocRefSelect } from './DocRefSelect';
 import { clearPageCtx, setPageCtx } from '../../layout/pageContext';
@@ -956,6 +957,8 @@ export default function BizFormPage() {
       {/* 合同收付款计划(草稿也能排)/ 审批中单据的预算占用 */}
       {/* 合同审批单只有直进财务的(租赁 / 服务 / 用工等)才有收付款计划;经业务单进财务的在主合同等上排计划 */}
       {!isNew && PLAN_DOC_TYPES.includes(docType) && (docType !== 'contract_approval' || doc.financeMode === 'direct') && <PaymentPlanPanel docType={docType} id={id!} refreshKey={version} />}
+      {/* 合同的补充 / 停止记录(生效中或已停止的合同审批单) */}
+      {!isNew && docType === 'contract_approval' && ['approved', 'terminated'].includes(doc.status) && <ContractHistoryPanel id={id!} hasAmount={!!doc.hasAmount} refreshKey={version} />}
       {/* 销项发票的电子发票(NRS):只提示、不阻断审批 */}
       {!isNew && docType === 'sales_invoice' && <EInvoicePanel invoiceId={id!} refreshKey={version} />}
       {!isNew && doc.status === 'approving' && BUDGET_CHECK_DOC_TYPES.includes(docType) && <BudgetCheckPanel docType={docType} id={id!} refreshKey={version} />}

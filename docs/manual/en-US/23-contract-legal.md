@@ -39,9 +39,9 @@ Guarantees, compliance and signing & filing work as before. On submit the system
 |---|---|---|
 | Drafts / To revise | Not yet submitted, withdrawn by you, or rejected | Continue editing, submit, **delete** |
 | In approval | Current step, handler, days waiting (orange from 3 days, red from 7) | View, **withdraw** (no need to ask the approver to send it back) |
-| Completed | Approved contracts with approval, signing and expiry dates | View |
+| Completed | Approved contracts in force, with approval, signing and expiry dates | View, **Supplement** (raise a supplementary contract), **Stop** (raise a contract termination) |
 | Sent to Finance | Contracts sent to Finance: current amount, settled, outstanding, over-received, and the Finance route (settled directly / business document created) | Record payment / receipt, or create the main contract or other business document |
-| Stopped | Stopped contracts ("Stop contract" comes in a later step) | View |
+| Stopped | Contracts whose termination was approved: settlement amount, settled, difference (still owed / to refund / settled) | View, **Settle difference** (pay the balance or record the refund) |
 
 Deletion: only the creator can delete, and only contracts that were **never approved** (drafts, withdrawn, rejected); the approval comments stay in the audit log. **An approved contract can never be deleted**; use "Stop contract" to end it.
 
@@ -55,11 +55,34 @@ Contracts that involve payment **go to Finance automatically when approved**, in
   - When the payment or receipt is approved, the contract's "Settled" amount goes up automatically.
 - **Through a business document** (main construction, construction subcontract, sales, export, purchase): use "Create main contract / subcontract / sales contract / purchase order"; the counterparty, project, schedule, retention, incoterm, etc. are filled in, you complete the lines and save. Measurement, settlement and payments are then handled on that document. Each contract can create its business document only once.
 
-**Over-payment and over-receipt** (against the "Current amount", which will later include supplementary contracts):
+**Over-payment and over-receipt** (against the "Current amount", which is adjusted when a supplementary contract takes effect):
 
 - Paying or receiving less is fine - the obligation is still running.
 - **Over-payment**: the excess is allowed within the tolerance (1% of the current amount by default; change it in "Finance Settings → Budget control → Contract over-payment tolerance", optionally with a cap) but the payment needs an over-payment reason; beyond the tolerance it is blocked - raise a supplementary contract first.
 - **Over-receipt**: never blocked. The excess is marked "Over-received" in the ledger and raises the "Contract over-received" finance alert; follow up with a supplementary contract or a refund.
+
+## Supplementary contracts
+
+To change the amount, extend the term or amend clauses of a contract in force, raise a "Supplementary contract": click "Supplement" in "My Contracts → Completed", or "Push → Supplementary contract" on the contract page. The original contract, current amount, settled amount and original expiry are filled in.
+
+- **Amount change**: increase / decrease / no change (term or clauses only). For an increase or decrease enter the change amount, in the contract's currency; the amount after a decrease cannot fall below what has been settled. Contracts with no amount can only use "No change".
+- **New expiry**: leave blank if unchanged. **Reason** is required; with no amount change, fill in the new expiry or the changes to terms (at least one).
+- Upload the supplementary agreement (required); the approval flow is the same as for contract approvals (including seal, signing and filing).
+- **Once approved**: the original contract's current amount = the current amount at that moment ± the change amount, and its expiry is updated. A payment blocked for exceeding the tolerance can go ahead once the supplement takes effect.
+
+## Stopping a contract
+
+An approved contract is **never deleted**; to end it, raise a "Contract termination": click "Stop" in "Completed", or "Push → Stop contract" on the contract page.
+
+- Enter the **stop date** and **reason**, and upload the termination agreement (required).
+- For contracts involving payment, enter the **settlement amount**: the final total both parties agree is payable, defaulting to the amount already settled; it can be 0. The difference and how to handle it are worked out for you ("we still owe / counterparty still owes / we must refund / counterparty must refund …" or "no difference"). Contracts with no amount have no settlement amount.
+- Approval: department head → legal review (head of General Office) → finance review.
+- **Once approved**: the original contract becomes "Stopped" (kept permanently, always viewable); its current amount becomes the settlement amount; **unexecuted payment plans are withdrawn** - settled amounts are applied to instalments by due date, fully settled instalments stay, a partly settled one is cut to the settled amount, and the rest are removed.
+- **Settling the difference** (contracts settled directly): click "Settle difference" in "My Contracts → Stopped". An amount still owed is paid / received in the normal direction, up to the difference; an amount over-settled is refunded in the opposite direction (a receipt for an expense contract, a payment for an income contract), and the approved refund reduces "Settled". The over-payment tolerance does not apply to stopped contracts. For contracts settled through a business document, settle the difference on that document.
+
+A contract can have only **one supplementary contract or termination in approval** at a time; raise the next one after it is finished, so amounts never overwrite each other. A stopped contract cannot be supplemented or stopped again.
+
+**Supplements / Termination history**: the contract page lists every supplementary contract and termination of the contract in date order - type, number, status, the change (amount ±, expiry change, settlement and difference), reason and effective date (a grey date is the date raised, not yet effective); click the number to open it.
 
 ## Contract Templates
 
@@ -76,4 +99,4 @@ Contracts that involve payment **go to Finance automatically when approved**, in
 - **Category**: Income / Expense / No amount. **Has amount by default**: the default for "Involves payment" on new contracts.
 - **Module**: leave blank for a common type shown to every company; with a module (e.g. engineering projects, supply chain), the type is shown only when the company has enabled that module.
 - **Field profile**: which set of contract terms the type shows (construction / sales / purchase / lease / service / labour / common fields only).
-- **Business document after approval** is reserved for the next step (pushing approved contracts to Finance and creating main contracts, subcontracts, sales contracts or purchase orders).
+- **Business document after approval**: when set (main contract / subcontract / sales contract / purchase order), the approved contract reaches Finance through that document; when blank, the contract is settled directly. See "Sending contracts to Finance" above.

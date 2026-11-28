@@ -380,6 +380,9 @@ const fundHeader = (d: Record<string, unknown> & { id: string }) => {
   return { partnerId: d.counterpartyId, sourceType: 'contract_approval', sourceId: d.id, totalAmount: num((d.status === 'terminated' ? diff.abs() : Prisma.Decimal.max(diff, 0)).toFixed(2)) };
 };
 
+/** 补充 / 停止单上的原合同快照(只读展示) */
+const origSnap = (d: Record<string, unknown>) => ({ origName: d.contractName, origHasAmount: !!d.hasAmount, origAmount: num(d.currentAmount), origSettled: num(d.settledAmount) });
+
 /** 各栏目组提交时必填的合同要素(与字段 requiredWhenShown 对应) */
 const TERMS_REQUIRED: Record<string, string[]> = {
   construction: ['contractMode', 'startDate', 'finishDate'],
@@ -589,8 +592,9 @@ export const contractApproval: DocDef = {
     { target: 'receipt', labelZh: '登记收款', labelEn: 'Record receipt', map: (d) => ({ header: fundHeader(d), lines: [] }) },
     { target: 'payment', labelZh: '登记付款', labelEn: 'Record payment', map: (d) => ({ header: fundHeader(d), lines: [] }) },
     // 补充合同 / 停止合同:带上原合同与币种,其余在单据上填
-    { target: 'contract_supplement', labelZh: '补充合同', labelEn: 'Supplementary contract', map: (d) => ({ header: { originalId: d.id, currency: d.currency, changeType: 'none' }, lines: [] }) },
-    { target: 'contract_termination', labelZh: '停止合同', labelEn: 'Stop contract', map: (d) => ({ header: { originalId: d.id, currency: d.currency, totalAmount: d.hasAmount ? num(d.settledAmount) : null }, lines: [] }) },
+    // 原合同快照一并带上,新建页即按是否涉及金额显示对应栏目(保存时服务端重算)
+    { target: 'contract_supplement', labelZh: '补充合同', labelEn: 'Supplementary contract', map: (d) => ({ header: { originalId: d.id, currency: d.currency, changeType: 'none', ...origSnap(d), origEndDate: ymd(d.endDate) }, lines: [] }) },
+    { target: 'contract_termination', labelZh: '停止合同', labelEn: 'Stop contract', map: (d) => ({ header: { originalId: d.id, currency: d.currency, totalAmount: d.hasAmount ? num(d.settledAmount) : null, ...origSnap(d) }, lines: [] }) },
   ],
   // 旧列 contractType 同步写类型编码(历史报表 / 台账兼容);不涉及金额时收支方向记为 none
   // 栏目组按合同类型写入(前端选类型时也会带上,以服务端为准);不涉及金额时合同金额记 0
@@ -754,7 +758,8 @@ export const contractSupplement: DocDef = {
 export const contractTermination: DocDef = {
   code: 'contract_termination', nameZh: '停止合同', nameEn: 'Contract Termination', prefix: 'TZ', perm: 'legal:stop',
   model: 'contractTermination', amountFromHeader: true, amountLabel: { zh: '终止结算金额', en: 'Termination Settlement' },
-  amountOptionalWhen: { field: 'origHasAmount', equals: false },
+  // 终止结算金额可以为 0(没收付也不欠款);不涉及金额的合同不填(校验见 validate)
+  amountOptionalWhen: true,
   sections: [
     { key: 'orig', titleZh: '原合同', titleEn: 'Original Contract' },
     { key: 'basic', titleZh: '停止信息', titleEn: 'Termination' },
@@ -784,6 +789,7 @@ export const contractTermination: DocDef = {
     if (o.status !== 'approved') throw fail('originalId', '只能停止已生效(审批通过、未停止)的合同');
     await assertNoInflight(db, o.id, d.id);
     if (o.hasAmount && d.currency !== o.currency) throw new BizException('trade.currencyMismatch', 400, { currency: o.currency });
+    if (!o.hasAmount && D(d.totalAmount).gt(0)) throw fail('totalAmount', '原合同不涉及金额,不填终止结算金额');
   },
   // 生效:原合同「已停止」(永久留存);终止结算金额成为新的收付上限(差额按补付 / 退回办理);未执行的收付款计划收回
   onApproved: async (db, d) => {

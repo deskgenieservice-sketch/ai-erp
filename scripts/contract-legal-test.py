@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""合同商法(第 1 阶段)端到端测试(只用标准库):合同类型清单与维护权限、合同范本库(权限 / 上传 / 下载 / 现行筛选 / 删除规则)、
+"""合同商法(第 1–5 阶段)端到端测试(只用标准库):合同类型清单与维护权限、合同范本库(权限 / 上传 / 下载 / 现行筛选 / 删除规则)、
 合同审批单第一栏(合同类型、是否涉及金额、收支方向、选用范本)的保存与校验。
 
 用法:python3 scripts/contract-legal-test.py [API地址]
@@ -247,7 +247,7 @@ try:
     plan = ok(call("GET", f"/finance/payment-plans/contract_approval/{svc['id']}", T["zhangsan"]))
     check("合同收付款计划可用(未排期 = 合同额)", float(plan["unplanned"]) == 1_000_000 and plan["contract"]["direction"] == "out", {k: plan.get(k) for k in ("unplanned", "planned")})
     det = ok(call("GET", f"/biz/contract_approval/{svc['id']}", T["zhangsan"]))
-    check("单据页只给「登记付款」一个下推目标", det["actions"].get("pushTargets") == ["payment"], det["actions"].get("pushTargets"))
+    check("单据页收付只给「登记付款」(另有补充 / 停止合同)", det["actions"].get("pushTargets") == ["payment", "contract_supplement", "contract_termination"], det["actions"].get("pushTargets"))
     pd = ok(call("POST", f"/biz/contract_approval/{svc['id']}/push/payment", T["wangwu"]))
     check("登记付款带出来源与未付余额", pd.get("sourceType") == "contract_approval" and pd.get("sourceId") == svc["id"] and float(pd.get("totalAmount") or 0) == 1_000_000, {k: pd.get(k) for k in ("sourceType", "totalAmount")})
     st, _ = call("POST", f"/biz/contract_approval/{svc['id']}/push/receipt", T["wangwu"])
@@ -298,13 +298,122 @@ try:
     ok(call("POST", f"/biz/contract_approval/{bz['id']}/submit", T["zhangsan"], {}))
     b = approve_all("contract_approval", bz["id"])
     check("施工分包:经业务单进财务", b.get("financeMode") == "business" and b.get("businessDocType") == "sub_contract", {k: b.get(k) for k in ("financeMode", "businessDocType")})
-    check("只能生成分包合同", ok(call("GET", f"/biz/contract_approval/{bz['id']}", T["zhangsan"]))["actions"].get("pushTargets") == ["sub_contract"])
+    bzp = ok(call("GET", f"/biz/contract_approval/{bz['id']}", T["zhangsan"]))["actions"].get("pushTargets")
+    check("业务单只能生成分包合同(另有补充 / 停止合同)", bzp == ["sub_contract", "contract_supplement", "contract_termination"], bzp)
     sd = ok(call("POST", f"/biz/contract_approval/{bz['id']}/push/sub_contract", T["admin"]))
     check("生成分包合同带出分包商与质保金比例", sd.get("subcontractorId") == base["counterpartyId"] and float(sd.get("retentionRate") or 0) == 5, {k: sd.get(k) for k in ("subcontractorId", "retentionRate")})
     st, _ = call("POST", f"/biz/contract_approval/{bz['id']}/push/payment", T["wangwu"])
     check("经业务单进财务的合同不能直接登记付款", st == 400, st)
     fb = row("finance", bz["id"])
     check("台账提示待生成分包合同", bool(fb and fb["actions"]["pushTarget"] == "sub_contract" and fb["businessDoc"] is None), fb)
+
+    print("⑧ 补充合同 / 停止合同(第 5 阶段)")
+    def approved_contract(name, **extra):
+        """新建 → 上传正文 → 提交 → 全部同意,返回生效的合同审批单"""
+        c0 = ok(call("POST", "/biz/contract_approval", T["zhangsan"], {**base, "templateId": None, "contractName": f"{name}{TAG}", **extra}))
+        upload(T["zhangsan"], "contract_approval", c0["id"], "合同正文.pdf", "body")
+        ok(call("POST", f"/biz/contract_approval/{c0['id']}/submit", T["zhangsan"], {}))
+        return approve_all("contract_approval", c0["id"])
+
+    def follow_up(orig_id, target, att_cat, user="zhangsan", **fields):
+        """从合同下推补充 / 停止单 → 保存 → 上传必传附件 → 提交;返回 (单据 id, 提交状态码, 提交返回)"""
+        draft = ok(call("POST", f"/biz/contract_approval/{orig_id}/push/{target}", T[user]))
+        did = ok(call("POST", f"/biz/{target}", T[user], {**draft, **fields, "_source": {"type": "contract_approval", "id": orig_id}}))["id"]
+        upload(T[user], target, did, "协议.pdf", att_cat)
+        st2, res2 = call("POST", f"/biz/{target}/{did}/submit", T[user], {})
+        return did, st2, json.dumps(res2, ensure_ascii=False)
+
+    def fund(kind, orig_id, amount):
+        """按合同下推收款 / 付款单并提交;返回 (单据 id, 提交状态码, 提交返回)"""
+        dd = ok(call("POST", f"/biz/contract_approval/{orig_id}/push/{kind}", T["wangwu"]))
+        fid = ok(call("POST", f"/biz/{kind}", T["wangwu"], {**dd, "totalAmount": amount, "_source": {"type": "contract_approval", "id": orig_id}}))["id"]
+        st2, res2 = call("POST", f"/biz/{kind}/{fid}/submit", T["wangwu"], {})
+        return fid, st2, json.dumps(res2, ensure_ascii=False)
+
+    c8 = approved_contract("测试补充停止合同", totalAmount=500_000)
+    check("生效合同的下推目标含补充合同、停止合同", {"payment", "contract_supplement", "contract_termination"} <= set(c8["actions"].get("pushTargets") or []), c8["actions"].get("pushTargets"))
+    r8 = row("done", c8["id"])
+    check("台账「已完成」给补充 / 停止按钮", bool(r8 and r8["actions"]["supplement"] and r8["actions"]["stop"]), r8 and r8["actions"])
+    f1, st, msg = fund("payment", c8["id"], 200_000)
+    approve_all("payment", f1)
+    sd8 = ok(call("POST", f"/biz/contract_approval/{c8['id']}/push/contract_supplement", T["zhangsan"]))
+    check("下推补充合同带出原合同与币种", sd8.get("originalId") == c8["id"] and sd8.get("currency") == c8["currency"] and sd8.get("changeType") == "none", {k: sd8.get(k) for k in ("originalId", "currency", "changeType")})
+
+    # a) 补充合同:校验
+    s_bad, st, msg = follow_up(c8["id"], "contract_supplement", "body", changeType="none", reason="测试", totalAmount=0)
+    check("金额不变且不改期限 / 条款不能提交", st == 400 and "期限或条款" in msg, msg[:200])
+    call("DELETE", f"/biz/contract_supplement/{s_bad}", T["zhangsan"])
+    s_low, st, msg = follow_up(c8["id"], "contract_supplement", "body", changeType="decrease", reason="减量", totalAmount=400_000)
+    check("调减后低于已收付不能提交", st == 400 and "已收付" in msg, msg[:200])
+    call("DELETE", f"/biz/contract_supplement/{s_low}", T["zhangsan"])
+    # b) 调增 10 万 + 延期:审批中不能再发起停止;生效后更新现行合同额与到期日
+    s_ok, st, msg = follow_up(c8["id"], "contract_supplement", "body", changeType="increase", reason="增加服务内容", totalAmount=100_000, newEndDate="2028-12-31")
+    check("调增 10 万并延期可提交", st in (200, 201), msg[:200])
+    check("补充合同审批中:台账不给补充 / 停止按钮", not (row("done", c8["id"]) or {}).get("actions", {}).get("stop", True))
+    st, _ = call("POST", f"/biz/contract_approval/{c8['id']}/push/contract_termination", T["zhangsan"])
+    check("有审批中的补充合同时不能下推停止合同", st == 400, st)
+    s_doc = approve_all("contract_supplement", s_ok)
+    c8b = ok(call("GET", f"/biz/contract_approval/{c8['id']}", T["zhangsan"]))
+    check("补充合同生效:现行合同额 60 万、到期日延至 2028-12-31", float(c8b.get("currentAmount") or 0) == 600_000 and str(c8b.get("endDate") or "").startswith("2028-12-31"),
+          {k: c8b.get(k) for k in ("currentAmount", "endDate")})
+    check("补充合同记下变更后合同额", s_doc["status"] == "approved" and float(s_doc.get("newAmount") or 0) == 600_000, {k: s_doc.get(k) for k in ("status", "newAmount")})
+
+    # c) 停止合同:结算 25 万(已付 20 万 → 我方还需补付 5 万);未执行的收付款计划收回
+    ok(call("PUT", f"/finance/payment-plans/contract_approval/{c8['id']}", T["admin"], {"lines": [
+        {"term": "首期", "dueDate": "2027-01-31", "amount": 300_000}, {"term": "尾款", "dueDate": "2027-06-30", "amount": 300_000}]}))
+    t_ok, st, msg = follow_up(c8["id"], "contract_termination", "agreement", stopDate="2027-03-31", reason="项目取消,双方协商终止", totalAmount=250_000)
+    check("停止合同可提交", st in (200, 201), msg[:200])
+    t_doc = ok(call("GET", f"/biz/contract_termination/{t_ok}", T["zhangsan"]))
+    check("停止单算出差额处理:我方还需补付 50000", "我方还需补付 50000" in str(t_doc.get("diffNote")) and float(t_doc.get("origSettled") or 0) == 200_000, {k: t_doc.get(k) for k in ("diffNote", "origSettled")})
+    approve_all("contract_termination", t_ok)
+    c8c = ok(call("GET", f"/biz/contract_approval/{c8['id']}", T["zhangsan"]))
+    check("停止生效:原合同「已停止」,现行合同额 = 结算金额 25 万", c8c["status"] == "terminated" and float(c8c.get("currentAmount") or 0) == 250_000, {k: c8c.get(k) for k in ("status", "currentAmount")})
+    lines = ok(call("GET", f"/finance/payment-plans/contract_approval/{c8['id']}", T["zhangsan"]))["lines"]
+    check("收付款计划收回:首期截到已付 20 万,尾款删除", len(lines) == 1 and float(lines[0]["amount"]) == 200_000, [(x["term"], x["amount"]) for x in lines])
+    check("已停止的合同只能下推补付差额", c8c["actions"].get("pushTargets") == ["payment"], c8c["actions"].get("pushTargets"))
+    rs = row("stopped", c8["id"])
+    check("台账「已停止」:办理差额(付款),无补充 / 停止按钮", bool(rs and rs["actions"]["pushTarget"] == "payment" and not rs["actions"]["supplement"] and not rs["actions"]["stop"]), rs and rs["actions"])
+    check("「已完成」不再包含已停止的合同", row("done", c8["id"]) is None)
+    hist = ok(call("GET", f"/contracts/history/{c8['id']}", T["zhangsan"]))
+    check("合同历史:补充 + 停止各一条且都已生效", [h["kind"] for h in hist] == ["supplement", "termination"] and all(h["approvedAt"] for h in hist), [(h["kind"], h["status"], h["approvedAt"]) for h in hist])
+    st, _ = call("GET", f"/contracts/history/{c8['id']}", T["zhaoliu"])
+    check("看不到合同的人不能看历史", st == 403, st)
+    pdd = ok(call("POST", f"/biz/contract_approval/{c8['id']}/push/payment", T["wangwu"]))
+    check("补付差额带出 5 万", float(pdd.get("totalAmount") or 0) == 50_000, pdd.get("totalAmount"))
+    f2, st, msg = fund("payment", c8["id"], 60_000)
+    check("已停止的合同付款不能超过差额(不适用容差)", st == 400 and "终止结算差额" in msg, msg[:200])
+    call("DELETE", f"/biz/payment/{f2}", T["wangwu"])
+    f3, st, msg = fund("payment", c8["id"], 50_000)
+    check("补付差额 5 万可提交", st in (200, 201), msg[:200])
+    approve_all("payment", f3)
+    c8d = ok(call("GET", f"/biz/contract_approval/{c8['id']}", T["zhangsan"]))
+    check("结清后已收付 25 万、无可下推", float(c8d.get("settledAmount") or 0) == 250_000 and not c8d["actions"].get("pushTargets"), {k: c8d.get(k) for k in ("settledAmount",)} | {"push": c8d["actions"].get("pushTargets")})
+    st, _ = call("POST", f"/biz/contract_approval/{c8['id']}/push/contract_supplement", T["zhangsan"])
+    check("已停止的合同不能再补充", st == 400, st)
+    st, _ = call("DELETE", f"/biz/contract_approval/{c8['id']}", T["admin"])
+    check("已停止的合同不能删除", st in (400, 403), st)
+
+    # d) 多付退回:⑦ 的服务合同已付 100.5 万,结算 90 万 → 对方应退还 10.5 万,登记收款冲减已收付
+    t2, st, msg = follow_up(svc["id"], "contract_termination", "agreement", stopDate="2027-03-31", reason="服务提前结束", totalAmount=900_000)
+    check("多付的合同可提交停止", st in (200, 201), msg[:200])
+    approve_all("contract_termination", t2)
+    sv = ok(call("GET", f"/biz/contract_approval/{svc['id']}", T["zhangsan"]))
+    check("多付:只能下推收款(对方退回)", sv["status"] == "terminated" and sv["actions"].get("pushTargets") == ["receipt"], (sv["status"], sv["actions"].get("pushTargets")))
+    rdd = ok(call("POST", f"/biz/contract_approval/{svc['id']}/push/receipt", T["wangwu"]))
+    check("退回金额带出 10.5 万", float(rdd.get("totalAmount") or 0) == 105_000, rdd.get("totalAmount"))
+    f4, st, msg = fund("receipt", svc["id"], 105_000)
+    check("登记对方退款可提交", st in (200, 201), msg[:200])
+    approve_all("receipt", f4)
+    check("退款冲减已收付至 90 万", float(ok(call("GET", f"/biz/contract_approval/{svc['id']}", T["zhangsan"])).get("settledAmount") or 0) == 900_000)
+
+    # e) 不涉及金额的合同(保密协议):停止不填结算金额
+    nda = approved_contract("测试保密协议", contractTypeCode="nda", hasAmount=False, incomeExpense="none", totalAmount=0)
+    check("保密协议生效且不进财务", nda["status"] == "approved" and not nda.get("financeMode"), {k: nda.get(k) for k in ("status", "financeMode")})
+    t3, st, msg = follow_up(nda["id"], "contract_termination", "agreement", stopDate="2027-03-31", reason="合作结束", totalAmount=0)
+    check("无金额合同停止不需结算金额", st in (200, 201), msg[:200])
+    approve_all("contract_termination", t3)
+    nd = ok(call("GET", f"/biz/contract_approval/{nda['id']}", T["zhangsan"]))
+    check("无金额合同停止后无可下推", nd["status"] == "terminated" and not nd["actions"].get("pushTargets"), (nd["status"], nd["actions"].get("pushTargets")))
 
     print("④ 范本删除规则")
     st, res = call("DELETE", f"/contracts/templates/{tpl['id']}", T["admin"])

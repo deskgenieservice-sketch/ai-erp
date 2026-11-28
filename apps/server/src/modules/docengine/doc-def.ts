@@ -167,7 +167,7 @@ export interface DocDef {
   /** 制单人可删除的状态,默认只有 draft;只能放宽到「从未审批通过」的状态(withdrawn / rejected),删除时审批记录写入审计 */
   deletableStatuses?: ('draft' | 'withdrawn' | 'rejected')[];
   /** 表头金额在某字段满足条件时允许为 0 / 留空(如合同审批单「不涉及金额」),默认表头金额必须大于 0 */
-  amountOptionalWhen?: { field: string; equals: unknown };
+  amountOptionalWhen?: { field: string; equals: unknown } | true;
   /** 表头「金额」栏的名称(默认「金额」),如竣工结算的「审定结算金额」、质保金退还的「本次退还金额」 */
   amountLabel?: { zh: string; en: string };
   /** 明细派生计算:返回要覆盖的字段(须含 qty 与 price,金额 = qty × price),如差旅行合计 = 各项费用之和 */

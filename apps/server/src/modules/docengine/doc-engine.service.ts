@@ -512,7 +512,9 @@ export class DocEngineService {
     }
     if (def.amountFromHeader) {
       // 条件允许为 0(如合同「不涉及金额」):金额留空或 0 都按 0 记
-      const zeroOk = def.amountOptionalWhen && (merged[def.amountOptionalWhen.field] ?? biz[def.amountOptionalWhen.field]) === def.amountOptionalWhen.equals;
+      // true = 金额始终可为 0(如停止合同的终止结算金额:没收付也没欠款时就是 0)
+      const opt = def.amountOptionalWhen;
+      const zeroOk = opt === true || (!!opt && (merged[opt.field] ?? biz[opt.field]) === opt.equals);
       total = D(zeroOk ? z.coerce.number().min(0).max(1e13).parse(merged.totalAmount || 0) : z.coerce.number().positive().parse(merged.totalAmount)).toDecimalPlaces(2);
     } else if (!withLines) {
       // 无明细的合同(框架协议填上限金额,意向书 / 普通协议可为 0)

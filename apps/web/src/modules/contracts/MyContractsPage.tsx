@@ -1,7 +1,7 @@
 // 我的合同台账(合同商法):本人发起 / 承办的合同按进度分页签——
 // 待修改(制单 / 撤回 / 驳回,可继续编辑或删除)· 审批中(当前节点、处理人、停留天数,可撤回)· 已完成 · 已推送财务 · 已停止。
 // 审批通过过的合同永不删除;「全部」按数据权限看他人的合同(只读)
-import { DeleteOutlined, EditOutlined, ForkOutlined, PlusOutlined, RollbackOutlined, SearchOutlined } from '@ant-design/icons';
+import { DeleteOutlined, EditOutlined, FileAddOutlined, ForkOutlined, PlusOutlined, RollbackOutlined, SearchOutlined, StopOutlined } from '@ant-design/icons';
 import { App, Badge, Button, Card, Input, Popconfirm, Segmented, Space, Table, Tabs, Tag, Tooltip, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { useState } from 'react';
@@ -21,7 +21,7 @@ interface Row {
   currentStep: Named | null; assignees: Named[]; stayDays: number | null; approvedAt: string | null; signedAt: string | null;
   financeMode: 'direct' | 'business' | null; businessDocType: string | null; currentAmount: string; settledAmount: string; overAmount: number;
   businessDoc: { docType: string; id: string; docNo: string; status: string } | null;
-  actions: { delete: boolean; withdraw: boolean; edit: boolean; pushTarget: string | null };
+  actions: { delete: boolean; withdraw: boolean; edit: boolean; pushTarget: string | null; supplement: boolean; stop: boolean };
 }
 interface Resp { counts: Record<Tab, number>; items: Row[]; refNames: Record<string, RefName> }
 
@@ -97,16 +97,32 @@ export default function MyContractsPage() {
       { title: t('myc.signed'), key: 'sg', width: 110, render: (_: unknown, r: Row) => (r.signedDate ? dayjs(r.signedDate).format('YYYY-MM-DD') : <Typography.Text type="secondary">{t('myc.unsigned')}</Typography.Text>) },
       { title: t('myc.endDate'), key: 'end', width: 110, render: (_: unknown, r: Row) => (r.endDate ? dayjs(r.endDate).format('YYYY-MM-DD') : '-') },
     ] : []),
+    // 已停止:终止结算金额(停止后的现行合同额)、已收付、差额(正 = 还需按原方向收付,负 = 多收付需退回)
+    ...(tab === 'stopped' ? [
+      { title: t('myc.settlement'), key: 'stl', width: 140, align: 'right' as const, render: (_: unknown, r: Row) => (r.hasAmount ? money(r.currentAmount) : '-') },
+      { title: t('myc.settled'), key: 'set', width: 140, align: 'right' as const, render: (_: unknown, r: Row) => (r.hasAmount && r.financeMode === 'direct' ? money(r.settledAmount) : '-') },
+      { title: t('myc.diff'), key: 'diff', width: 190, render: (_: unknown, r: Row) => {
+        if (!r.hasAmount || r.financeMode !== 'direct') return '-';
+        const diff = num(r.currentAmount) - num(r.settledAmount);
+        if (Math.abs(diff) < 0.005) return <Tag color="green">{t('myc.diffNone')}</Tag>;
+        const owe = diff > 0; // 还欠:收入合同对方补付 / 支出合同我方补付;多收付:反方向退回
+        const income = r.incomeExpense === 'income';
+        return <Tag color="orange">{t(owe ? (income ? 'myc.diffTheyPay' : 'myc.diffWePay') : (income ? 'myc.diffWeRefund' : 'myc.diffTheyRefund'), { amount: money(Math.abs(diff)) })}</Tag>;
+      } },
+    ] : []),
     ...(tab === 'todo' ? [{ title: t('myc.updated'), key: 'up', width: 140, render: (_: unknown, r: Row) => dayjs(r.updatedAt).format('YYYY-MM-DD HH:mm') }] : []),
     {
-      title: t('common.actions'), key: 'act', width: tab === 'finance' ? 200 : 150, fixed: 'right' as const, render: (_: unknown, r: Row) => (
+      title: t('common.actions'), key: 'act', width: tab === 'finance' || tab === 'done' ? 220 : tab === 'stopped' ? 170 : 150, fixed: 'right' as const, render: (_: unknown, r: Row) => (
         <Space size={4}>
           {r.actions.edit && <Tooltip title={t('myc.continue')}><Button size="small" icon={<EditOutlined />} onClick={() => open(r)} /></Tooltip>}
           {r.actions.pushTarget && (
             <Button size="small" type={r.financeMode === 'business' ? 'primary' : 'default'} icon={<ForkOutlined />} onClick={() => void pushTo(r, r.actions.pushTarget!)}>
-              {t(`myc.push_${r.actions.pushTarget}`, { defaultValue: t('myc.pushBiz') })}
+              {r.status === 'terminated' ? t('myc.settleDiff') : t(`myc.push_${r.actions.pushTarget}`, { defaultValue: t('myc.pushBiz') })}
             </Button>
           )}
+          {/* 生效中的合同:补充合同 / 停止合同(同一份合同同时只能有一张审批中的补充 / 停止单) */}
+          {r.actions.supplement && <Tooltip title={t('myc.supplementTip')}><Button size="small" icon={<FileAddOutlined />} onClick={() => void pushTo(r, 'contract_supplement')}>{t('myc.supplement')}</Button></Tooltip>}
+          {r.actions.stop && <Tooltip title={t('myc.stopTip')}><Button size="small" danger icon={<StopOutlined />} onClick={() => void pushTo(r, 'contract_termination')}>{t('myc.stop')}</Button></Tooltip>}
           {r.actions.withdraw && (
             <Popconfirm title={t('myc.withdrawConfirm')} onConfirm={() => void withdraw(r)}>
               <Tooltip title={t('myc.withdraw')}><Button size="small" icon={<RollbackOutlined />} /></Tooltip>
@@ -142,7 +158,7 @@ export default function MyContractsPage() {
       />
       {tab === 'finance' && <Typography.Paragraph type="secondary" style={{ fontSize: 12 }}>{t('myc.financeTip')}</Typography.Paragraph>}
       <Table<Row> size="small" rowKey="id" loading={q.loading} dataSource={q.data?.items ?? []} columns={columns}
-        pagination={{ pageSize: 20, hideOnSinglePage: true }} scroll={{ x: tab === 'finance' ? 1400 : 1100 }}
+        pagination={{ pageSize: 20, hideOnSinglePage: true }} scroll={{ x: tab === 'finance' || tab === 'stopped' ? 1400 : tab === 'done' ? 1250 : 1100 }}
         locale={{ emptyText: t(`myc.empty_${tab}`) }} />
     </Card>
   );
