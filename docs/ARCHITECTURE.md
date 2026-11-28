@@ -150,7 +150,8 @@
 | `KbService.retrieve()` | `server/src/modules/kb` | 任意 AI 能力接知识库 |
 | 主数据实体配置 | `server/src/modules/masterdata/entities.ts` | 新主数据只写配置即可得到增删改查界面 |
 | `FrontModule` | `web/src/modules/index.tsx` | 路由、单据跳转 |
-| `NAV` | `web/src/modules/nav.tsx` | 导航唯一来源:图标栏 7 个空间(消息 / 工作台 / 业务 / 财务 / 综合 / 数据 / 设置)→ 板块 → 流程阶段 → 页面;行业板块(工程、贸易,以后制造、零售)挂在「业务」下,采购库存作为共用的「供应链」;部门不作菜单层级,由权限决定可见 |
+| 第三方平台接入(预留,未实现) | 参照 `server/src/modules/finance/connectors.ts` 的适配器模式 | 美团、携程、eBay、Jumia、Paystack 等:有需求时先做「平台账单 Excel / CSV 导入 + 字段映射 + 按平台单号去重」生成单据(无需接口授权);再做平台连接器框架(授权凭据放环境变量 / 加密存储、定时拉取、原始数据暂存、映射成单据、失败重试与日志,入口「设置 → 集成」),每个平台一个适配器。对外推送已有 Webhook;机器调用本系统接口需另加服务账号 / API Key(目前只有用户登录令牌) |
+| `NAV` | `web/src/modules/nav.tsx` | 导航唯一来源:图标栏空间(消息 / 工作台 / 业务 / 录入 / 数据 / 设置)→ 板块 → 页面;录入 / 设置由业务板块的 settings 声明自动生成(`spaceFromBiz`),改后跑 `pnpm nav:check` |
 
 
 ## 8. P1+ / P2 设计
