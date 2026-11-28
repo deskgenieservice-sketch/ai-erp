@@ -145,7 +145,7 @@ const CHANNEL_KINDS = [
 
 export const ENTITIES: EntityDef[] = [
   {
-    key: 'currency', model: 'currency', idField: 'code', nameZh: '币种与汇率', nameEn: 'Currencies & FX',
+    key: 'currency', model: 'currency', idField: 'code', nameZh: '币种与汇率', nameEn: 'Currencies & FX', managePerm: 'finance:settings', manageByPermOnly: true,
     activeField: { key: 'isActive', activeValue: true, inactiveValue: false },
     searchFields: ['code', 'nameZh', 'nameEn'], orderBy: { sort: 'asc' },
     fields: [
@@ -164,7 +164,7 @@ export const ENTITIES: EntityDef[] = [
   },
   {
     // 单据按日期取汇率:生效日 ≤ 单据日期的最近一条;没有则用币种默认汇率(core/fx.ts)
-    key: 'exchange-rate', model: 'exchangeRate', idField: 'id', nameZh: '日期汇率', nameEn: 'Daily FX Rates', managePerm: 'finance:settings',
+    key: 'exchange-rate', model: 'exchangeRate', idField: 'id', nameZh: '日期汇率', nameEn: 'Daily FX Rates', managePerm: 'finance:settings', manageByPermOnly: true,
     activeField: { key: 'isActive', activeValue: true, inactiveValue: false },
     searchFields: ['currency', 'remark'], orderBy: { effectiveDate: 'desc' }, matchKey: ['currency', 'quoteCurrency', 'effectiveDate'],
     fields: [
@@ -264,7 +264,7 @@ export const ENTITIES: EntityDef[] = [
     }),
   },
   {
-    key: 'warehouse', model: 'warehouse', autoCode: 'warehouse', idField: 'id', nameZh: '仓库', nameEn: 'Warehouses',
+    key: 'warehouse', model: 'warehouse', autoCode: 'warehouse', idField: 'id', nameZh: '仓库', nameEn: 'Warehouses', managePerm: 'scm:settings', manageByPermOnly: true,
     activeField: { key: 'isActive', activeValue: true, inactiveValue: false },
     searchFields: ['code', 'nameZh', 'nameEn', 'location'], orderBy: { code: 'asc' },
     fields: [
@@ -277,7 +277,7 @@ export const ENTITIES: EntityDef[] = [
     schema: z.object({ code: codeField, nameZh: str(60).min(1), nameEn: str(120).min(1), location: opt(200), companyId: optId }),
   },
   {
-    key: 'account', model: 'account', idField: 'id', nameZh: '会计科目', nameEn: 'Chart of Accounts', managePerm: 'finance:settings',
+    key: 'account', model: 'account', idField: 'id', nameZh: '会计科目', nameEn: 'Chart of Accounts', managePerm: 'finance:settings', manageByPermOnly: true,
     activeField: { key: 'isActive', activeValue: true, inactiveValue: false },
     searchFields: ['code', 'nameZh', 'nameEn', 'externalCode'], orderBy: { code: 'asc' },
     fields: [
@@ -312,7 +312,7 @@ export const ENTITIES: EntityDef[] = [
     }),
   },
   {
-    key: 'bank-account', model: 'bankAccount', idField: 'id', nameZh: '资金账户', nameEn: 'Bank & Cash Accounts', managePerm: 'finance:settings',
+    key: 'bank-account', model: 'bankAccount', idField: 'id', nameZh: '资金账户', nameEn: 'Bank & Cash Accounts', managePerm: 'finance:settings', manageByPermOnly: true,
     activeField: { key: 'isActive', activeValue: true, inactiveValue: false },
     searchFields: ['code', 'nameZh', 'nameEn', 'bankName', 'accountNo'], orderBy: { sort: 'asc' },
     fields: [
@@ -338,7 +338,7 @@ export const ENTITIES: EntityDef[] = [
     }),
   },
   {
-    key: 'tax-code', model: 'taxCode', idField: 'id', nameZh: '税码', nameEn: 'Tax Codes', managePerm: 'finance:settings',
+    key: 'tax-code', model: 'taxCode', idField: 'id', nameZh: '税码', nameEn: 'Tax Codes', managePerm: 'finance:settings', manageByPermOnly: true,
     activeField: { key: 'isActive', activeValue: true, inactiveValue: false },
     searchFields: ['code', 'nameZh', 'nameEn', 'glAccountCode'], orderBy: { sort: 'asc' },
     fields: [
@@ -371,7 +371,7 @@ export const ENTITIES: EntityDef[] = [
   },
   {
     // 工程资源:劳务班组(只到班组与人数,不做工人花名册)
-    key: 'labor-team', model: 'laborTeam', autoCode: 'laborTeam', idField: 'id', nameZh: '劳务班组', nameEn: 'Labour Teams',
+    key: 'labor-team', model: 'laborTeam', autoCode: 'laborTeam', idField: 'id', nameZh: '劳务班组', nameEn: 'Labour Teams', managePerm: 'eng:settings', manageByPermOnly: true,
     activeField: { key: 'isActive', activeValue: true, inactiveValue: false },
     searchFields: ['code', 'nameZh', 'nameEn', 'leaderName', 'phone'], orderBy: { code: 'asc' },
     fields: [
@@ -397,7 +397,7 @@ export const ENTITIES: EntityDef[] = [
   },
   {
     // 工程资源:机械设备(自有 / 租赁)
-    key: 'equipment', model: 'equipment', autoCode: 'equipment', idField: 'id', nameZh: '机械设备', nameEn: 'Equipment',
+    key: 'equipment', model: 'equipment', autoCode: 'equipment', idField: 'id', nameZh: '机械设备', nameEn: 'Equipment', managePerm: 'eng:settings', manageByPermOnly: true,
     activeField: { key: 'isActive', activeValue: true, inactiveValue: false },
     searchFields: ['code', 'nameZh', 'nameEn', 'model'], orderBy: { code: 'asc' },
     fields: [
@@ -425,7 +425,7 @@ export const ENTITIES: EntityDef[] = [
   },
   {
     // 门店运营底座:门店 / 站点(零售门店、餐厅、酒店、车队)
-    key: 'store', model: 'store', autoCode: 'store', idField: 'id', nameZh: '门店', nameEn: 'Stores',
+    key: 'store', model: 'store', autoCode: 'store', idField: 'id', nameZh: '门店', nameEn: 'Stores', managePerm: 'store:settings', manageByPermOnly: true,
     activeField: { key: 'isActive', activeValue: true, inactiveValue: false },
     searchFields: ['code', 'nameZh', 'nameEn', 'address'], orderBy: { code: 'asc' },
     fields: [
@@ -446,7 +446,7 @@ export const ENTITIES: EntityDef[] = [
   },
   {
     // 收款渠道:清算科目 + 手续费率;挂账记应收、会员储值冲合同负债,这两类不填科目
-    key: 'payment-channel', model: 'paymentChannel', idField: 'id', nameZh: '收款渠道', nameEn: 'Payment Channels',
+    key: 'payment-channel', model: 'paymentChannel', idField: 'id', nameZh: '收款渠道', nameEn: 'Payment Channels', managePerm: 'store:settings', manageByPermOnly: true,
     activeField: { key: 'isActive', activeValue: true, inactiveValue: false },
     searchFields: ['code', 'nameZh', 'nameEn'], orderBy: { sort: 'asc' },
     fields: [
@@ -484,7 +484,7 @@ export const ENTITIES: EntityDef[] = [
   },
   {
     // 零售:门店商品库存上下限(门店要货单按「低于下限补到上限」生成建议量)
-    key: 'store-stock-level', model: 'storeStockLevel', idField: 'id', nameZh: '门店商品上下限', nameEn: 'Store Stock Levels',
+    key: 'store-stock-level', model: 'storeStockLevel', idField: 'id', nameZh: '门店商品上下限', nameEn: 'Store Stock Levels', managePerm: 'retail:settings', manageByPermOnly: true,
     activeField: { key: 'isActive', activeValue: true, inactiveValue: false },
     searchFields: [], orderBy: { storeId: 'asc' }, matchKey: ['storeId', 'itemId'],
     fields: [
@@ -663,7 +663,7 @@ export const ENTITIES: EntityDef[] = [
   },
   {
     // 当地科目映射:集团统一科目 → 各国当地法定科目表(出当地报表 / 报送时用)
-    key: 'account-map', model: 'accountMap', idField: 'id', nameZh: '当地科目映射', nameEn: 'Local chart mapping', managePerm: 'finance:settings',
+    key: 'account-map', model: 'accountMap', idField: 'id', nameZh: '当地科目映射', nameEn: 'Local chart mapping', managePerm: 'finance:settings', manageByPermOnly: true,
     activeField: { key: 'isActive', activeValue: true, inactiveValue: false }, alwaysActive: true,
     searchFields: ['chart', 'accountCode', 'localCode', 'localName'], orderBy: { accountCode: 'asc' }, matchKey: ['chart', 'accountCode'],
     fields: [

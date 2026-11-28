@@ -108,6 +108,7 @@ export class StoreModule implements OnModuleInit {
         ]),
         { code: 'store:report:view', nameZh: '门店日报与会员流水', nameEn: 'Store daily report & member ledger' },
         { code: 'store:member:manage', nameZh: '会员档案维护', nameEn: 'Maintain members' },
+        { code: 'store:settings', nameZh: '门店设置(门店、收款渠道)', nameEn: 'Store settings (stores, payment channels)' },
       ],
       apps: [
         ...STORE_DEFS.map((d) => ({

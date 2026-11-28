@@ -29,7 +29,7 @@ export class StockOpeningController {
   constructor(private readonly prisma: PrismaService, private readonly audit: AuditService) {}
 
   @Get('template')
-  @RequirePerm('masterdata:manage')
+  @RequirePerm('scm:settings')
   async template(@Res({ passthrough: true }) res: Response) {
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet('期初库存');
@@ -45,7 +45,7 @@ export class StockOpeningController {
 
   /** 导入期初库存;date = 期初日期(默认今天,一般取启用日前一天) */
   @Post()
-  @RequirePerm('masterdata:manage')
+  @RequirePerm('scm:settings')
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 10 * 1024 * 1024 } }))
   async import(@CurrentUser() u: AuthUser, @UploadedFile() file: Express.Multer.File | undefined, @Query('date') date?: string) {
     if (!file) throw new BizException('validation.failed');

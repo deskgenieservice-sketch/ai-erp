@@ -89,12 +89,12 @@ A contract can have only **one supplementary contract or termination in approval
 "Business → Contract Management → Contract Templates". Everyone can search templates by type and status and download them.
 
 - Status: **Pending legal review** (default for new templates), **Current** (can be chosen for new contracts), **Obsolete** (no longer offered). Drafts prepared by the system stay pending until a local lawyer confirms them.
-- People with the "Maintain contract templates & types" permission can add templates, edit details, upload files (Word / PDF, etc.), mark them obsolete and delete them.
+- People with the "Contract settings" permission can add templates, edit details, upload files (Word / PDF, etc.), mark them obsolete and delete them.
 - A template used by a contract cannot be deleted, so the contract can always show which template it used; mark it obsolete instead.
 
 ## Contract Types
 
-"Settings → Contract Management → Contract Types" (requires "Maintain contract templates & types"). Add, edit or deactivate types:
+"Settings → Contract Management → Contract Types" (requires "Contract settings"). Add, edit or deactivate types:
 
 - **Category**: Income / Expense / No amount. **Has amount by default**: the default for "Involves payment" on new contracts.
 - **Module**: leave blank for a common type shown to every company; with a module (e.g. engineering projects, supply chain), the type is shown only when the company has enabled that module.

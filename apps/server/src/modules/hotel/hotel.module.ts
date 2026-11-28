@@ -161,7 +161,7 @@ export class HotelModule implements OnModuleInit {
       permissions: [
         ...perms(HOTEL_DEFS),
         { code: 'hotel:report:view', nameZh: '酒店经营指标', nameEn: 'Hotel KPIs' },
-        { code: 'hotel:master:manage', nameZh: '维护客房房型', nameEn: 'Maintain room types' },
+        { code: 'hotel:master:manage', nameZh: '酒店设置(客房房型)', nameEn: 'Hotel settings (room types)' },
       ],
       apps: [
         ...apps(HOTEL_DEFS),
@@ -173,7 +173,7 @@ export class HotelModule implements OnModuleInit {
       permissions: [
         ...perms(DORM_DEFS),
         { code: 'dorm:report:view', nameZh: '床位看板与住宿费清单', nameEn: 'Bed board & housing charges' },
-        { code: 'dorm:master:manage', nameZh: '维护宿舍房间', nameEn: 'Maintain dorm rooms' },
+        { code: 'dorm:master:manage', nameZh: '宿舍设置(宿舍房间)', nameEn: 'Dormitory settings (dorm rooms)' },
       ],
       apps: [
         ...apps(DORM_DEFS),

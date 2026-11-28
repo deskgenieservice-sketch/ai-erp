@@ -191,6 +191,7 @@ export class TradeModule implements OnModuleInit {
           { code: `${d.perm}:create`, nameZh: `${d.nameZh}-新建/提交`, nameEn: `${d.nameEn} - create & submit` },
         ]),
         { code: 'trade:stock:view', nameZh: '库存查询', nameEn: 'View inventory' },
+        { code: 'scm:settings', nameZh: '供应链设置(仓库、期初库存)', nameEn: 'Supply chain settings (warehouses, opening stock)' },
       ],
       apps: [
         ...ALL_DEFS.map((d) => ({

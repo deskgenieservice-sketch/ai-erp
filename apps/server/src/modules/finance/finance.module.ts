@@ -572,7 +572,7 @@ export class FinanceModule implements OnModuleInit {
         ]),
         { code: 'finance:voucher:view', nameZh: '查看凭证与科目余额表', nameEn: 'View vouchers & trial balance' },
         { code: 'finance:voucher:manage', nameZh: '凭证审核与推送', nameEn: 'Review & push vouchers' },
-        { code: 'finance:settings', nameZh: '财务设置(科目、帐套、对接)', nameEn: 'Finance settings' },
+        { code: 'finance:settings', nameZh: '财务设置(科目、资金账户、币种汇率、税码、国家参数、帐套、对接)', nameEn: 'Finance settings (accounts, bank accounts, currencies & FX, tax codes, country parameters, books, integration)' },
         { code: 'finance:cashier', nameZh: '出纳(资金日报、日记账、银行对账)', nameEn: 'Cashier (fund report, journals, bank reconciliation)' },
         { code: 'finance:fundplan:view', nameZh: '资金预测查看', nameEn: 'View cash forecast' },
         { code: 'finance:fundplan:edit', nameZh: '维护全部合同收付款计划', nameEn: 'Edit all contract payment plans' },

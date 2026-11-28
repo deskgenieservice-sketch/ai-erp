@@ -605,6 +605,7 @@ export class EngineeringModule implements OnModuleInit {
         ]),
         { code: 'eng:dashboard:view', nameZh: '项目看板', nameEn: 'Project dashboard' },
         { code: 'eng:member:manage', nameZh: '项目成员管理(全部项目)', nameEn: 'Manage project members (all projects)' },
+        { code: 'eng:settings', nameZh: '工程设置(劳务班组、机械设备)', nameEn: 'Engineering settings (labour teams, equipment)' },
       ],
       apps: [
         ...ENG_DEFS.map((d) => ({

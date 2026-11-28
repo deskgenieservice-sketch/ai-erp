@@ -235,7 +235,7 @@ export class CateringModule implements OnModuleInit {
           { code: `${d.perm}:create`, nameZh: `${d.nameZh}-新建/提交`, nameEn: `${d.nameEn} - create & submit` },
         ]),
         { code: 'catering:report:view', nameZh: '菜品成本卡与食材成本率', nameEn: 'Dish costing & food cost reports' },
-        { code: 'catering:master:manage', nameZh: '维护团餐餐标', nameEn: 'Maintain group meal rates' },
+        { code: 'catering:master:manage', nameZh: '餐饮设置(团餐餐标)', nameEn: 'Catering settings (group meal rates)' },
       ],
       apps: [
         ...CATERING_DEFS.map((d) => ({

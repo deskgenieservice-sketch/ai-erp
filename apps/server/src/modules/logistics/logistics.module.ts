@@ -210,7 +210,7 @@ export class LogisticsModule implements OnModuleInit {
           { code: `${d.perm}:create`, nameZh: `${d.nameZh}-新建/提交`, nameEn: `${d.nameEn} - create & submit` },
         ]),
         { code: 'logistics:report:view', nameZh: '车队看板与单车单趟利润', nameEn: 'Fleet board & trip profit' },
-        { code: 'logistics:master:manage', nameZh: '维护车辆 / 证照 / 运价', nameEn: 'Maintain vehicles, licences & rates' },
+        { code: 'logistics:master:manage', nameZh: '运输设置(车辆、证照、运价)', nameEn: 'Transport settings (vehicles, licences, freight rates)' },
       ],
       apps: [
         ...LOGISTICS_DEFS.map((d) => ({

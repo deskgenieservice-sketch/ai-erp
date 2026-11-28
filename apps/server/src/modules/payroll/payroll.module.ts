@@ -80,7 +80,7 @@ export class PayrollController {
   // ---------------- 工资档案 ----------------
 
   @Get('profiles')
-  @RequirePerm('payroll:manage')
+  @RequirePerm('payroll:settings')
   async profiles(@Query(new ZodPipe(listProfileQuery)) q: z.infer<typeof listProfileQuery>) {
     const rows = await this.prisma.employeeProfile.findMany({
       where: q.keyword ? { OR: [{ empNo: { contains: q.keyword, mode: 'insensitive' } }, { user: { nameZh: { contains: q.keyword, mode: 'insensitive' } } }, { user: { username: { contains: q.keyword, mode: 'insensitive' } } }] } : {},
@@ -91,7 +91,7 @@ export class PayrollController {
   }
 
   @Post('profiles')
-  @RequirePerm('payroll:manage')
+  @RequirePerm('payroll:settings')
   async createProfile(@CurrentUser() u: AuthUser, @Body(new ZodPipe(profileCreate)) dto: z.infer<typeof profileCreate>) {
     const user = await this.prisma.user.findUnique({ where: { id: dto.userId }, select: { id: true } });
     if (!user) throw new BizException('common.notFound', 404);
@@ -102,7 +102,7 @@ export class PayrollController {
   }
 
   @Put('profiles/:id')
-  @RequirePerm('payroll:manage')
+  @RequirePerm('payroll:settings')
   async updateProfile(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body(new ZodPipe(profileUpdate)) dto: z.infer<typeof profileUpdate>) {
     if (!(await this.prisma.employeeProfile.findUnique({ where: { id } }))) throw new BizException('common.notFound', 404);
     await this.prisma.employeeProfile.update({ where: { id }, data: dto }).catch(this.dupError);
@@ -118,13 +118,13 @@ export class PayrollController {
   // ---------------- 工资参数 ----------------
 
   @Get('params')
-  @RequirePerm('payroll:manage')
+  @RequirePerm('payroll:settings')
   params(): Promise<PayrollParams> {
     return payrollParams(this.prisma);
   }
 
   @Put('params')
-  @RequirePerm('payroll:manage')
+  @RequirePerm('payroll:settings')
   async saveParams(@CurrentUser() u: AuthUser, @Body(new ZodPipe(paramsSchema)) dto: z.infer<typeof paramsSchema>) {
     const value = dto as unknown as Prisma.InputJsonValue;
     await this.prisma.setting.upsert({ where: { key: PAYROLL_PARAMS_KEY }, create: { key: PAYROLL_PARAMS_KEY, value, updatedBy: u.id }, update: { value, updatedBy: u.id } });
@@ -253,7 +253,8 @@ export class PayrollModule implements OnModuleInit {
       permissions: [
         { code: `${payroll.perm}:view`, nameZh: `${payroll.nameZh}-查看`, nameEn: `${payroll.nameEn} - view` },
         { code: `${payroll.perm}:create`, nameZh: `${payroll.nameZh}-新建/提交`, nameEn: `${payroll.nameEn} - create & submit` },
-        { code: 'payroll:manage', nameZh: '工资管理(档案、参数、生成草稿、发放、银行文件)', nameEn: 'Payroll management (profiles, parameters, drafts, payment, bank file)' },
+        { code: 'payroll:settings', nameZh: '薪酬设置(工资参数、工资档案)', nameEn: 'Payroll settings (parameters, salary profiles)' },
+        { code: 'payroll:manage', nameZh: '工资办理(生成草稿、发放、银行文件)', nameEn: 'Run payroll (draft, payment, bank file)' },
       ],
       apps: [
         { code: 'payroll', category: payroll.app.category, nameZh: payroll.nameZh, nameEn: payroll.nameEn, icon: payroll.app.icon, color: payroll.app.color, route: `/biz/${payroll.code}`, status: 'ready', perm: `${payroll.perm}:view`, sort: payroll.app.sort },

@@ -35,8 +35,9 @@ export default function StockPage() {
   const [moving, setMoving] = useState<StockRow | null>(null);
 
   const { data, loading, reload } = useApi(() => api<StockRow[]>('/trade/stock', { query }), [JSON.stringify(query)]);
-  const { me } = useAuth();
-  const canOpening = !!me?.permissions?.some((p) => p === '*' || p === 'masterdata:manage');
+  const { can } = useAuth();
+  // 导入期初库存属于供应链设置
+  const canOpening = can('scm:settings');
   const [openingOpen, setOpeningOpen] = useState(false);
   const moves = useApi(
     () => (moving ? api<MoveRow[]>('/trade/stock/moves', { query: { itemId: moving.itemId, warehouseId: moving.warehouseId } }) : Promise.resolve([])),

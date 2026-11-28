@@ -82,6 +82,21 @@ When AI is not configured, employees see a "Not Configured" message; the "System
 
 Master data includes currencies and exchange rates, expense items, project records, business partners (customers, suppliers, subcontractors), and materials (including HS codes). They now live in their own sections: Chart of Accounts, Bank & Cash Accounts, Currencies, Daily FX Rates and Tax Codes under "Settings → Finance Data"; Partners under "Business → Marketing"; Projects under "Business → Engineering → Analysis"; Materials under "Business → Supply Chain" and Warehouses under "Settings → Supply Chain".
 
+**Who maintains what**: each module has one settings permission; holding it lets you maintain that module's data (create, edit, deactivate, Excel import and delete) and nothing else:
+
+| Settings permission | Data maintained |
+|---|---|
+| Finance settings | Chart of accounts, bank & cash accounts, currencies & FX, daily FX rates, tax codes, local account mapping, country parameters, books & integration |
+| Supply chain settings | Warehouses, opening stock import |
+| Engineering settings | Labour teams, equipment |
+| Store settings / Retail settings | Stores, payment channels / store stock levels |
+| Catering / Hotel / Transport / Dormitory settings | Group meal rates / room types / vehicles, licences, freight rates / dorm rooms |
+| Payroll settings | Payroll parameters, salary profiles (drafting, paying and bank files are "Run payroll") |
+| Contract settings | Contract types, contract templates |
+| Shared master data | Business partners, items, projects (used by every area, so they stay in "Business") |
+
+Members are maintained day to day by store staff with "Maintain members". Grant these permissions per module in "Settings → Roles"; give them only to senior positions in that module.
+
 - Exchange rates have two layers: "Daily FX Rates" are maintained per effective date (by Finance; Excel import is supported, and importing the same currency and date updates the existing rate). The "Default rate" under Currencies is used only when no daily rate is found.
 - Documents take the rate by **document date**: the latest rate whose effective date is on or before the document date. For example, with USD 7.10 effective 1 Nov and 7.15 effective 15 Nov, a document dated 10 Nov uses 7.10 and one dated 15 Nov or later uses 7.15.
 - A saved document keeps the rate it was saved with; later rate changes do not affect it. Saving a draft again recalculates with the current rate.

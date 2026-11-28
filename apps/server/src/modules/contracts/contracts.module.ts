@@ -142,7 +142,7 @@ export class ContractsModule implements OnModuleInit {
   onModuleInit() {
     this.registry.registerModule({
       code: 'contracts', nameZh: '合同台账', nameEn: 'Contract Ledger',
-      permissions: [{ code: TEMPLATE_PERM, nameZh: '合同范本与合同类型维护', nameEn: 'Maintain contract templates & types' }],
+      permissions: [{ code: TEMPLATE_PERM, nameZh: '合同设置(合同类型、范本维护)', nameEn: 'Contract settings (contract types, templates)' }],
       apps: [
         { code: 'contract-ledger', category: 'office', nameZh: '合同台账', nameEn: 'Contract Ledger', icon: 'ContainerOutlined', color: '#13c2c2', route: '/contracts/ledger', status: 'ready', sort: 15 },
         { code: 'contract-templates', category: 'office', nameZh: '合同范本库', nameEn: 'Contract Templates', icon: 'FileWordOutlined', color: '#13c2c2', route: '/contracts/templates', status: 'ready', sort: 16 },

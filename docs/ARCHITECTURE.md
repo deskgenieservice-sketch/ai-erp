@@ -532,6 +532,8 @@ ponytail:单据编号全集团连续、基础资料与财务设置全集团共�
 - **设置页的菜单权限 = 维护权限**(与 `masterdata/entities.ts` 的 managePerm 一致,另要求 `masterdata:view`,即页面路由的要求,菜单字段 `alsoPerm`);网址不变,单据里的下拉选择不受影响。
 - 留在业务里的资料页:往来单位、物料、项目档案(业务人员日常要查)、会员(店员日常维护)、期初余额(凭证审核权限办理)。
 
-**后续**:② 每个模块一个设置权限(拆 `masterdata:manage` 等粗码,迁移时现有持有人自动获得);③ 岗位权限包按「模块 × 层级」配置 + 跨模块护栏(兼岗 / 临时授权为例外)。盘点数据见 `.tmp/perm-inventory/`(227 个权限码;`legal:template:manage` / `data:center` / `ask:use` 无角色持有;`expense:view_all` 不在权限目录)。
+**② 每个模块一个设置权限**(已完成):`finance:settings`(含币种与汇率)、`scm:settings`(仓库、期初库存)、`eng:settings`(班组、设备)、`store:settings`(门店、收款渠道)、`retail:settings`(上下限)、`payroll:settings`(工资参数、档案;生成 / 发放 / 银行文件仍是 `payroll:manage`)、`legal:template:manage`、`catering|hotel|dorm|logistics:master:manage`,名称统一「××设置(…)」;基础资料实体 `managePerm` + `manageByPermOnly`,只看所属模块权限;`masterdata:manage` 只剩往来单位 / 物料 / 项目档案。顺带修复:基础资料模板下载 / 导入 / 删除原写死要求 `masterdata:manage`,模块权限持有人用不了。迁移 20261128600000 让原持有人自动获得新权限(系统管理员不再能改币种与汇率,归财务设置)。测试 `scripts/module-settings-test.py`。
+
+**后续**:③ 岗位权限包按「模块 × 层级」配置 + 跨模块护栏(兼岗 / 临时授权为例外)。盘点数据见 `.tmp/perm-inventory/`(227 个权限码;`legal:template:manage` / `data:center` / `ask:use` 无角色持有;`expense:view_all` 不在权限目录)。
 
 **「数据」空间**(2026-11):左侧图标栏「业务」与「设置」之间新增「数据」,放数据中心、数据分析、查数、自然语言查数,每页单独授权(`data:center` / `analytics:view` / `ask:use`),一项都没有的人图标不出现。内置「部门经理」「公司领导」默认带这三个权限(迁移 20261128500000_data_space),岗位权限推荐据此推荐给负责人层级 / 公司领导,管理员确认后生效、可改。看数范围取角色数据范围(资源 `data_center`,未单独设置时用角色默认):数据中心 `DataCenterService.viewerDepts` 统一算范围,六个页签与概览积压都按范围统计(流程实例经里程碑部门过滤),非管理员不能指定别的公司;报表订阅推送用 `loadAuthUser`(从登录守卫抽出的共用函数)按订阅人当时的权限与范围统计,无权限不推送。测试 `scripts/data-space-test.py`。

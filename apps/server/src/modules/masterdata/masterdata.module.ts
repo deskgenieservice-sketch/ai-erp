@@ -224,8 +224,7 @@ class MasterdataAdminController {
     return e;
   }
 
-  /** 实体可单独指定维护权限(如会计科目只允许财务维护) */
-  /** 维护权限:通用 masterdata:manage(manageByPermOnly 的实体不要求)+ 实体自己的 managePerm */
+  /** 维护权限:通用 masterdata:manage(manageByPermOnly 的实体不要求,只看所属模块的设置权限)+ 实体自己的 managePerm */
   private assertManage(u: AuthUser, e: EntityDef) {
     if (!e.manageByPermOnly && !hasPerm(u, 'masterdata:manage')) throw new BizException('common.forbidden', 403);
     if (e.managePerm && !hasPerm(u, e.managePerm)) throw new BizException('common.forbidden', 403);
@@ -363,9 +362,10 @@ class MasterdataAdminController {
 
   /** 导入模板:表头 + 一行灰色斜体的填写说明(导入时自动跳过) */
   @Get(':entity/template')
-  @RequirePerm('masterdata:manage')
-  async template(@Param('entity') key: string, @Res({ passthrough: true }) res: Response) {
+  @RequirePerm('masterdata:view')
+  async template(@CurrentUser() u: AuthUser, @Param('entity') key: string, @Res({ passthrough: true }) res: Response) {
     const e = this.entity(key);
+    this.assertManage(u, e);
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet(e.nameZh);
     // ref 字段(项目 / 往来单位等)按 id 存库,不能在表格里手填,模板与导入都不含
@@ -390,7 +390,7 @@ class MasterdataAdminController {
 
   /** 导入:按编码判断存在则更新、否则新增;逐行独立处理,失败行汇总返回 */
   @Post(':entity/import')
-  @RequirePerm('masterdata:manage')
+  @RequirePerm('masterdata:view') // 维护权限按实体在 assertManage 判断
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 5 * 1024 * 1024 } }))
   async importExcel(
     @CurrentUser() u: AuthUser, @Param('entity') key: string, @UploadedFile() file: Express.Multer.File | undefined,
@@ -593,7 +593,7 @@ class MasterdataAdminController {
   }
 
   @Delete(':entity/:id')
-  @RequirePerm('masterdata:manage')
+  @RequirePerm('masterdata:view') // 维护权限按实体在 assertManage 判断
   async remove(@CurrentUser() u: AuthUser, @Param('entity') key: string, @Param('id') id: string) {
     const e = this.entity(key);
     this.assertManage(u, e);
@@ -635,7 +635,7 @@ export class MasterdataModule implements OnModuleInit {
       ],
       permissions: [
         { code: 'masterdata:view', nameZh: '查看基础数据', nameEn: 'View master data' },
-        { code: 'masterdata:manage', nameZh: '维护基础数据', nameEn: 'Manage master data' },
+        { code: 'masterdata:manage', nameZh: '通用基础资料维护(往来单位、物料、项目档案)', nameEn: 'Shared master data (partners, items, projects)' },
       ],
       apps: [
         // —— 基础数据(P1 已上线)——

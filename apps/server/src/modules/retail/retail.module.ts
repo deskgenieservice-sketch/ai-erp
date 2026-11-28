@@ -97,6 +97,7 @@ export class RetailModule implements OnModuleInit {
           { code: `${d.perm}:create`, nameZh: `${d.nameZh}-新建/提交`, nameEn: `${d.nameEn} - create & submit` },
         ]),
         { code: 'retail:report:view', nameZh: '商品毛利', nameEn: 'Item margin report' },
+        { code: 'retail:settings', nameZh: '零售设置(门店商品上下限)', nameEn: 'Retail settings (store stock levels)' },
       ],
       apps: [
         ...RETAIL_DEFS.map((d) => ({

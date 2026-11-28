@@ -83,8 +83,8 @@ const doc = (code: string, perm: string, labelKey = `doctype.${code}`): MenuDef 
 /** 基础资料菜单项 */
 const md = (entity: string, labelKey: string): MenuDef =>
   ({ key: `md-${entity}`, labelKey, path: `/masterdata/${entity}`, perm: 'masterdata:view' });
-/** 基础资料设置页:菜单只给有维护权限的人(managePerm 与后端 entities.ts 的维护权限一致) */
-const mdSet = (entity: string, labelKey: string, managePerm = 'masterdata:manage'): MenuDef =>
+/** 基础资料设置页:菜单只给有该模块设置权限的人(managePerm 与后端 entities.ts 的维护权限一致,每个模块一个设置权限) */
+const mdSet = (entity: string, labelKey: string, managePerm: string): MenuDef =>
   ({ ...md(entity, labelKey), perm: managePerm, alsoPerm: 'masterdata:view' });
 const page = (path: string, labelKey: string, perm?: string, extra?: Partial<MenuDef>): MenuDef =>
   ({ key: path, labelKey, path, perm, ...extra });
@@ -119,8 +119,8 @@ const BIZ_MENUS: MenuDef[] = [
     // 我的工资条:人人可看本人的
     page('/payroll/my', 'payroll.menuMy', undefined, { keywords: ['工资条', '薪资', '工资', 'payslip', 'salary'] }),
   ], 'payroll', [
-    page('/payroll/profiles', 'payroll.menuProfiles', 'payroll:manage', { keywords: ['薪资档案', '工资'] }),
-    page('/payroll/settings', 'payroll.menuSettings', 'payroll:manage', { keywords: ['薪资设置', '个税', '社保'] }),
+    page('/payroll/profiles', 'payroll.menuProfiles', 'payroll:settings', { keywords: ['薪资档案', '工资'] }),
+    page('/payroll/settings', 'payroll.menuSettings', 'payroll:settings', { keywords: ['薪资设置', '个税', '社保'] }),
   ]),
   board('admin-office', 'nav.office', <InboxOutlined />, [
     doc('seal_request', 'oa:seal'),
@@ -185,7 +185,7 @@ const BIZ_MENUS: MenuDef[] = [
   board('fin-base', 'nav.finBase', <DatabaseOutlined />, [], undefined, [
     mdSet('account', 'menu.mdAccount', 'finance:settings'),
     mdSet('bank-account', 'menu.mdBankAccount', 'finance:settings'),
-    mdSet('currency', 'menu.mdCurrency'),
+    mdSet('currency', 'menu.mdCurrency', 'finance:settings'),
     mdSet('exchange-rate', 'menu.mdFxRate', 'finance:settings'),
     mdSet('tax-code', 'menu.mdTaxCode', 'finance:settings'),
     // 国家参数(税率、门槛等):财务设置权限可改;页面本身要求能看凭证
@@ -239,7 +239,7 @@ const BIZ_MENUS: MenuDef[] = [
     doc('stock_count', 'trade:pd'),
     page('/trade/stock', 'menu.stock', 'trade:stock:view'),
     md('item', 'menu.mdItem'),
-  ], 'scm', [mdSet('warehouse', 'menu.mdWarehouse')]),
+  ], 'scm', [mdSet('warehouse', 'menu.mdWarehouse', 'scm:settings')]),
   // 工程项目按业务子类分组,方便查找
   heading('sec-industry', 'nav.secIndustry', <ClusterOutlined />, '#389e0d'),
   board('eng', 'menu.engineering', <BuildOutlined />, [
@@ -282,7 +282,7 @@ const BIZ_MENUS: MenuDef[] = [
       doc('labor_timesheet', 'eng:lg'),
       doc('equipment_usage', 'eng:tb'),
       page('/eng/equipment', 'nav.equipmentLedger', 'eng:tb:view'),
-    ], [mdSet('labor-team', 'nav.mdLaborTeam'), mdSet('equipment', 'nav.mdEquipment')])),
+    ], [mdSet('labor-team', 'nav.mdLaborTeam', 'eng:settings'), mdSet('equipment', 'nav.mdEquipment', 'eng:settings')])),
     only('eng_site', group('eng-qs', 'nav.engQs', [
       doc('quality_inspection', 'eng:qi'),
       doc('safety_inspection', 'eng:si'),
@@ -319,7 +319,7 @@ const BIZ_MENUS: MenuDef[] = [
     page('/store/daily', 'nav.storeDaily', 'store:report:view'),
     // 会员档案是店员日常维护,留在业务里
     md('member', 'nav.mdMember'),
-  ], 'store', [mdSet('store', 'nav.mdStore'), mdSet('payment-channel', 'nav.mdChannel')]),
+  ], 'store', [mdSet('store', 'nav.mdStore', 'store:settings'), mdSet('payment-channel', 'nav.mdChannel', 'store:settings')]),
   // 零售(零售 / 餐饮):价格与促销、门店要货、商品毛利
   board('retail', 'nav.retail', <TagsOutlined />, [
     doc('price_change', 'retail:tj'),
@@ -327,7 +327,7 @@ const BIZ_MENUS: MenuDef[] = [
     doc('store_requisition', 'retail:yh'),
     { ...doc('stock_transfer', 'trade:tr'), key: 'retail-transfer' },
     page('/retail/margin', 'nav.itemMargin', 'retail:report:view'),
-  ], 'retail', [mdSet('store-stock-level', 'nav.mdStockLevel')]),
+  ], 'retail', [mdSet('store-stock-level', 'nav.mdStockLevel', 'retail:settings')]),
   // 餐饮(餐饮 / 酒店):菜品配方(BOM)、中央厨房加工、厨房领用、团餐结算、成本分析;配送用零售板块的门店要货与调拨
   board('catering', 'nav.catering', <CoffeeOutlined />, [
     { ...doc('bom', 'mfg:bom', 'nav.recipe'), key: 'catering-bom' },
