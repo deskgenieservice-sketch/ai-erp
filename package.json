@@ -14,7 +14,8 @@
     "build": "pnpm -r build",
     "db:seed:prod": "pnpm --filter server seed:prod",
     "nav:check": "node apps/web/scripts/run-nav-check.mjs",
-    "ai:check": "node apps/web/scripts/run-nav-check.mjs ai-match-check"
+    "ai:check": "node apps/web/scripts/run-nav-check.mjs ai-match-check",
+    "pack:check": "node scripts/pack-check.mjs"
   },
   "packageManager": "pnpm@11.9.0"
 }

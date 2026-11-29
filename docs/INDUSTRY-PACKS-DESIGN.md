@@ -1,0 +1,147 @@
+# 行业包设计稿(待定稿)
+
+> 2026-11-29 · 进度:① 框架 ✅、② 运输试点 ✅(删目录演练通过),③ 推广其余 6 个行业进行中。状态:**已定稿(用户按 §6 建议全部采用:A 开关式、B 允许关闭在途审完、C 接受核心 schema 反向关系声明、D 启动同步内置角色、E 销售拆回核心、F 加法务职能、G 职能暂不改多选)**,实施中。
+> 背景:用户定的程序结构——**基本框架与行业特点分开**;行业在后台勾选添加 / 去掉,对应功能随之开通 / 解除;加进来的行业必须与现有体系**无缝对接**。
+
+## 0. 目标与不做的事
+
+**目标**
+1. 新增一个行业 = 新建行业目录 + 写一份「行业包清单」,**核心代码一行不改**。
+2. 后台勾选行业 → 带出模块 → 菜单、单据、权限、角色推荐、数据指标自动出现;取消勾选 → 自动隐藏。
+3. 关闭行业**不删数据**:历史单据照常查看、审批完、凭证保留。
+4. 有自动检查守住边界(核心不准 import 行业;清单前后一致),不靠人记。
+
+**不做**
+- 不做 Odoo 式「运行时安装 / 卸载代码包」:所有行业代码随系统一起部署,只做开关(业界对照见 §1)。
+- 不做第三方插件市场、不做运行时动态建表。
+- 本期不改业务逻辑,只调整「行业信息放在哪、核心怎么读到」。
+
+## 1. 业界做法与本系统选型
+
+| 路线 | 做法 | 代表 | 关掉时的数据 |
+|---|---|---|---|
+| 开关式 | 代码都在,后台勾选启用 | ERPNext 早期行业领域、NetSuite 启用功能、Dynamics 365 配置开关、SAP 业务功能开关 | SAP 开了不能关;国内财务软件模块启用后有数据一般不让停用 |
+| 安装式 | 每个行业一个包,装上才有 | Odoo 应用、ERPNext 后拆出的独立 App、NetSuite SuiteApp | Odoo 卸载连表带数据一起删 |
+
+**选开关式**(现状已是):一套部署、升级不分叉、关闭不丢数据。「安装式」的好处(行业代码彼此独立)用「行业包目录 + 接入约定 + 自动检查」在开关式里得到。
+
+## 2. 概念
+
+| 概念 | 含义 | 例 |
+|---|---|---|
+| 模块(module) | 最小开关单位,决定一组菜单 / 单据 / 权限是否可用 | `logistics`(运输车队)、`mfg`(生产)、`mfg_cost`(生产成本) |
+| 行业(industry) | 一组模块的推荐组合,开通时一键带出,之后可再增减模块 | 运输 = logistics + payroll |
+| 行业包(pack) | 一个行业目录:代码 + 一份清单,声明它提供哪些模块、属于哪个行业、带哪些职能 / 角色 / 指标 | `modules/logistics/` + `logistics.pack.ts` |
+| 核心(core) | 系统底座 + 通用业务(见 docs/DEPARTMENTS.md、ARCHITECTURE §22) | 单据引擎、财务、人事、供应链、合同 |
+
+依赖方向只允许:**行业 → 核心**、**行业 → 行业(须在清单 requires 声明)**;**核心 → 行业一律禁止**。
+
+## 3. 现状:哪些已经能「行业自己报到」,哪些还写在核心里
+
+| 行业要提供的东西 | 现在在哪 | 状态 |
+|---|---|---|
+| 单据定义 | 各模块注册到单据引擎 | ✅ |
+| 记账规则 | `registerPostingRule`(各模块 `xx.posting.ts`) | ✅ 11-29 |
+| 基础资料 | `registerEntity`(运输已用) | ✅ 11-29(其余行业的基础资料仍在 masterdata/entities.ts,未 import 行业代码,可后续搬) |
+| 权限点、工作台应用 | 各模块 `registerModule` | ✅ |
+| 审批、检索、AI、打印、自定义字段 | 单据注册后自动获得 | ✅ |
+| 语言包 | `web/src/i18n/packs/*.ts` 自动合并 | ✅ |
+| **模块与行业清单** | `core/biz-modules.ts`:`BIZ_MODULES`、`INDUSTRIES`、`group` 枚举写死行业名 | ⚠️ 加行业改核心 |
+| **部门职能 / 岗位职责 / 角色归属** | `iam/perm-recommend.ts`:`DEPT_FUNCTIONS`、`DUTIES`、`ROLE_FUNCTIONS` 含 车队 / 门店 / 生产 / 工程 | ⚠️ 加行业改核心 |
+| **内置角色** | `prisma/seed.ts`(eng_staff、mfg_staff、store_staff、fleet_staff、fleet_driver、store_settings…),已有库靠迁移补授权 | ⚠️ 加行业改核心 |
+| **菜单** | `web/src/modules/nav.tsx` 集中声明(24 个板块,含行业板块与同义词表 DOC_KEYWORDS) | ⚠️ 加行业改核心 |
+| **前端路由** | `web/src/modules/index.tsx` 的 `MODULES` 数组手工列出 | ⚠️ 加行业改核心 |
+| **数据中心行业指标** | `analytics.module.ts` 写死工程产值(owner_measurement) | ⚠️ 加行业改核心 |
+| **数据库表** | 一个 `schema.prisma`(行业表与核心表同文件) | ⚠️ 见 §6 决策 C |
+
+## 4. 设计
+
+### 4.1 服务端行业包清单
+
+每个行业目录一个 `xx.pack.ts`,模块加载时 `registerPack(...)`(与记账规则同一套路)。核心新增 `core/packs.ts`:接口 + 注册表 + 校验。
+
+```ts
+// apps/server/src/modules/logistics/logistics.pack.ts(示意)
+registerPack({
+  key: 'logistics',
+  modules: [
+    { key: 'logistics', nameZh: '运输车队', nameEn: 'Fleet', requires: [], descZh: '运单、派车、回单、出车费用、维保' },
+  ],
+  industry: { key: 'logistics', nameZh: '运输', nameEn: 'Logistics', modules: ['logistics', 'payroll'], sort: 70 },
+  deptFunctions: [{ key: 'fleet', nameZh: '车队 / 运输', keywords: ['车队', '运输', '调度'] }],
+  duties: [{ key: 'dispatcher', nameZh: '调度', scope: ['fleet'] }, { key: 'driver', nameZh: '司机', scope: ['fleet'] }],
+  roles: [
+    { code: 'fleet_staff', nameZh: '车队调度', permissions: ['logistics:*'], functions: ['fleet'], recommendFor: ['dispatcher'] },
+    { code: 'fleet_driver', nameZh: '司机', permissions: ['logistics:trip:view'], functions: ['fleet'], recommendFor: ['driver'] },
+    { code: 'fleet_settings', nameZh: '运输设置', permissions: ['logistics:settings'], functions: ['fleet'], settingsPack: true },
+  ],
+  metrics: [],   // 数据中心指标来源(工程把「产值 = 业主计量」放这里)
+});
+```
+
+核心改为**读注册表**,自身只保留核心部分:
+- `biz-modules.ts`:常开模块 + 通用模块(scm、market、payroll、dorm、sales)写在核心;行业模块、行业预设从 packs 汇总;`group` 改为字符串(取自 pack)。
+- `perm-recommend.ts`:核心职能(管理层、财务、人事行政、采购、仓储、销售、市场、信息技术、**商法合规**)+ packs 的职能 / 职责 / 角色归属。
+- **内置角色同步**:启动时按 packs 声明 upsert 内置角色——角色不存在就建;已存在只**补**缺的权限,不删管理员加的、也不覆盖管理员改的名称。取代「每加一个行业角色写一条迁移」。
+- 数据中心:`registerMetricSource`,工程产值等从 analytics 里搬回工程包。
+- 启动校验(失败即启动报错,开发期就暴露):模块 key 不重复;requires 指向存在的模块;角色权限点都已由 registerModule 声明;记账规则 / 单据的 module 标记指向存在的模块。
+
+### 4.2 前端行业包清单
+
+每个行业前端目录一个 `pack.tsx`,用 `import.meta.glob('./*/pack.tsx', { eager: true })` 自动收集(与语言包同一做法),`index.tsx` / `nav.tsx` 不再手工列行业:
+
+```tsx
+// apps/web/src/modules/logistics/pack.tsx(示意)
+export default {
+  key: 'logistics',
+  frontModule: { code: 'logistics', routes: [...], docRoutes: {...} },
+  boards: [{ area: 'industry', sort: 70, board: board('biz-logistics', 'nav.logistics', <CarOutlined />, [...], 'logistics', [...settings]) }],
+  docKeywords: { trip: ['派车', '安排车辆'], trip_expense: ['油费', '过路费'] },
+} satisfies FrontPack;
+```
+
+- `nav.tsx` 只写核心板块(综合 / 财务 / 合同商法 / 市场运营 / 供应链 / **销售**),在「行业」分区按 sort 拼入各包的 boards;录入 / 设置空间照旧由 settings 声明自动生成。
+- `DOC_KEYWORDS` 拆成核心部分 + 各包 `docKeywords`。
+- `pnpm nav:check`、`pnpm ai:check` 照常工作(读的是拼好的 NAV)。
+
+### 4.3 数据库
+
+Prisma 6 支持多文件 schema:`prisma/schema/core.prisma` + `prisma/schema/logistics.prisma`…;仍是一个数据库、一条迁移历史(迁移文件照旧放 `prisma/migrations`)。行业表放行业文件,引用核心表(Org、User、Project、Partner、Item…)正常建关系。限制见决策 C。
+
+### 4.4 关闭行业的行为
+
+| 场景 | 行为 | 现状 |
+|---|---|---|
+| 菜单 / 工作台应用 | 隐藏 | ✅ |
+| 新建 / 提交 / 下推 | 拒绝 | ✅(`assertModule`) |
+| 历史单据查看、在途审批、凭证 | 照常 | ✅ |
+| 定时任务(如运输证照到期提醒) | 只对开通该模块的公司执行 | ⚠️ 待逐个核对,未开通的公司不该收到提醒 |
+| 关闭前提示 | 有审批中单据时提示「还有 N 张在途,可继续审完」 | ⚠️ 新增 |
+
+### 4.5 自动检查(守边界)
+
+新增 `pnpm pack:check`,三项:
+1. 核心不 import 行业:ARCHITECTURE §22 的 grep 固化成脚本。
+2. **删目录演练**:临时把某行业的 `pack` 注册与目录排除出编译,核心 `tsc` 必须通过(证明真的没缠)。
+3. 清单一致性:前端 pack 的 boards 引用的模块 key = 服务端 pack 声明的模块;行业间依赖都在 requires 里声明。
+
+## 5. 实施步骤(定稿后)
+
+| 步 | 内容 | 验收 | 估计 |
+|---|---|---|---|
+| ① 框架 | `core/packs.ts`(接口、注册表、启动校验、内置角色同步);biz-modules / perm-recommend 改读注册表,7 个行业的数据**原地**暂留一份兼容 | 现有全量测试不变;nav:check 通过 | 半天 |
+| ② 运输试点 | 服务端 pack、前端 pack、`logistics.prisma`、角色从 seed 迁到 pack、证照提醒按模块过滤 | logistics-test、module-settings-test、perm-recommend-test、nav:check、删目录演练通过 | 1 天 |
+| ③ 推广 | 其余 6 个行业照运输模板搬(机械活,交子代理);工程产值指标迁回工程包;「销售」板块从「国际贸易」拆回核心 | 全量回归 + pack:check | 1–2 天 |
+| ④ 收尾 | pack:check 进 README;ARCHITECTURE 定稿;「新增行业开发指南」(照着做一个新行业的步骤清单) | 文档 | 半天 |
+
+## 6. 需要你定的决策
+
+| # | 问题 | 选项 | 建议 |
+|---|---|---|---|
+| A | 路线 | 开关式 / 安装式 | **开关式**(§1) |
+| B | 关闭行业时还有审批中的单据 | ① 不让关;② 允许关,在途单据可审完 | **②**(现行为),关前提示数量 |
+| C | 数据库拆文件后,Prisma 要求核心表里也写上指向行业表的「反向关系字段」(如组织表上的 `vehicles Vehicle[]`),否则校验不过 | ① 接受:核心 schema 留这些声明行(只是声明,不影响代码边界,删目录演练只验 TS 代码);② 行业表不对核心表建 Prisma 关系,只存 id + 数据库外键(核心 schema 干净,但行业代码查关联要手写) | **①**,在核心 schema 里把这些行集中、标注「行业反向关系」 |
+| D | 内置行业角色 | ① 继续写迁移;② 启动时按清单同步(只补不删) | **②** |
+| E | 「销售」(合同 / 发货 / 退货)归属 | 留在「国际贸易」/ 拆成核心「销售」板块 | **拆回核心**,国际贸易只留佣金、出口退税 |
+| F | 法务部门职能 | 加 `legal`(商法合规)到核心职能 | **加**(docs/DEPARTMENTS.md 第四节) |
+| G | 部门职能单选 / 多选 | 保持单选 / 改多选(小公司合并部门) | 本期**不改**,单独评估 |

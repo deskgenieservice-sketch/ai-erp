@@ -5,6 +5,8 @@ import { join, resolve } from 'node:path';
 config({ path: resolve(__dirname, '../../../.env') });
 
 import 'reflect-metadata';
+// 行业包清单必须在应用其他代码之前加载(见 core/load-packs.ts)
+import './core/load-packs';
 import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';

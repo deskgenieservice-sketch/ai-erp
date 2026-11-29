@@ -3,6 +3,7 @@
 // 新增业务模块:在 modules/ 下建目录,导出一个 FrontModule,加到 MODULES 数组即可;
 // 路由、页签标题、单据跳转会自动接上;菜单入口统一在 modules/nav.tsx 里按空间 / 板块挂。
 // ============================================================
+import { packFrontModules } from './packs';
 import { lazy, ReactNode } from 'react';
 import { leafItems, NAV } from './nav';
 
@@ -48,11 +49,9 @@ const EquipmentLedgerPage = lazy(() => import('./engineering/EquipmentLedgerPage
 const MrpPage = lazy(() => import('./manufacturing/MrpPage'));
 const StoreDailyPage = lazy(() => import('./store/StoreDailyPage'));
 const ItemMarginPage = lazy(() => import('./retail/ItemMarginPage'));
-const FleetPage = lazy(() => import('./logistics/FleetPage'));
 const FoodCostPage = lazy(() => import('./catering/FoodCostPage'));
 const HotelKpiPage = lazy(() => import('./hotel/HotelKpiPage'));
 const DormPage = lazy(() => import('./hotel/DormPage'));
-const TripProfitPage = lazy(() => import('./logistics/TripProfitPage'));
 const VoucherPage = lazy(() => import('./finance/VoucherPage'));
 const TrialBalancePage = lazy(() => import('./finance/TrialBalancePage'));
 const FxRevaluationPage = lazy(() => import('./finance/FxRevaluationPage'));
@@ -268,8 +267,6 @@ const store: FrontModule = {
     { path: '/hotel/kpi', element: <HotelKpiPage />, titleKey: 'nav.hotelKpi', perm: 'hotel:report:view' },
     { path: '/dorm/board', element: <DormPage />, titleKey: 'nav.dormBoard', perm: 'dorm:report:view' },
     { path: '/catering/cost', element: <FoodCostPage />, titleKey: 'nav.foodCost', perm: 'catering:report:view' },
-    { path: '/logistics/fleet', element: <FleetPage />, titleKey: 'nav.fleet', perm: 'logistics:report:view' },
-    { path: '/logistics/profit', element: <TripProfitPage />, titleKey: 'nav.tripProfit', perm: 'logistics:report:view' },
   ],
   docRoutes: Object.fromEntries(['daily_settlement', 'member_topup', 'price_change', 'promotion', 'store_requisition'].map((c) => [c, (id: string) => `/biz/${c}/${id}`])),
 };
@@ -346,7 +343,8 @@ const admin: FrontModule = {
   ],
 };
 
-export const MODULES: FrontModule[] = [workbench, flow, common, expense, office, market, trade, engineering, manufacturing, store, masterdata, roadmap, knowledge, admin];
+// 行业包的路由由 modules/*/pack.tsx 提供(packs.ts 自动收集),新增行业不用改这里
+export const MODULES: FrontModule[] = [workbench, flow, common, expense, office, market, trade, engineering, manufacturing, store, masterdata, roadmap, knowledge, admin, ...packFrontModules()];
 
 export const ALL_ROUTES = MODULES.flatMap((m) => m.routes ?? []);
 export const DOC_ROUTES: Record<string, (id: string) => string> = Object.assign({}, ...MODULES.map((m) => m.docRoutes ?? {}));

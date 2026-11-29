@@ -14,7 +14,7 @@ export interface BizModuleDef {
   nameZh: string;
   nameEn: string;
   /** 分组(界面按组展示) */
-  group: 'general' | 'engineering' | 'sales' | 'manufacturing' | 'store' | 'logistics';
+  group: string;
   /** 依赖的模块:开通本模块时自动带上 */
   requires: string[];
   descZh: string;
@@ -47,7 +47,6 @@ export const BIZ_MODULES: BizModuleDef[] = [
   { key: 'catering', group: 'store', nameZh: '餐饮', nameEn: 'Catering', requires: ['store', 'bom'], descZh: '中央厨房加工、厨房领用、团餐结算、餐饮成本', descEn: 'Central kitchen, kitchen issues, group meals, food cost', linkZh: '配方用物料清单,中央厨房加工与厨房领用走库存,团餐结算出应收', linkEn: 'Recipes use BOM; kitchen production and issues use stock; group meals post receivables' },
   { key: 'hotel', group: 'store', nameZh: '酒店', nameEn: 'Hotel', requires: ['store'], descZh: '房型、夜审日报、经营指标', descEn: 'Room types, night audit, hotel KPIs', linkZh: '房费收入走门店日结;夜审核对日结房费', linkEn: 'Room revenue flows through store settlements; night audit reconciles them' },
 
-  { key: 'logistics', group: 'logistics', nameZh: '运输车队', nameEn: 'Fleet & Haulage', requires: [], descZh: '车辆证照、运价、运单派车回单、出车费用、维修保养', descEn: 'Vehicles, rates, waybills, trips, PODs, trip expenses, maintenance', linkZh: '回单签收确认运费收入,出车费用冲司机借支,维修保养计入车辆成本,都自动出凭证', linkEn: 'PODs recognise freight revenue, trip expenses clear driver advances, maintenance goes to vehicle cost, all with vouchers' },
 ];
 
 export const MODULE_KEYS = BIZ_MODULES.map((m) => m.key);
@@ -68,20 +67,21 @@ export interface IndustryDef {
   key: string;
   nameZh: string;
   nameEn: string;
-  /** 推荐模块(依赖由 expandModules 补齐,不必列) */
+  /** 列表排序(行业包的行业按同一口径插入;「通用 / 服务」999 总在最后) */
+  sort?: number;
+    /** 推荐模块(依赖由 expandModules 补齐,不必列) */
   modules: string[];
 }
 
 /** 行业 → 推荐模块。新建公司时按所选行业的并集预勾选,用户可再加减 */
 export const INDUSTRIES: IndustryDef[] = [
-  { key: 'engineering', nameZh: '工程', nameEn: 'Engineering', modules: ['eng_project', 'eng_site', 'eng_closeout', 'eng_resources', 'market', 'payroll', 'dorm'] },
-  { key: 'trade', nameZh: '贸易', nameEn: 'Trading', modules: ['sales', 'trade_intl', 'market', 'payroll'] },
-  { key: 'manufacturing', nameZh: '制造', nameEn: 'Manufacturing', modules: ['sales', 'mfg', 'mfg_cost', 'payroll'] },
-  { key: 'retail', nameZh: '零售', nameEn: 'Retail', modules: ['retail', 'payroll'] },
-  { key: 'catering', nameZh: '餐饮', nameEn: 'Catering', modules: ['catering', 'retail', 'payroll'] },
-  { key: 'hospitality', nameZh: '酒店', nameEn: 'Hospitality', modules: ['hotel', 'catering', 'payroll', 'dorm'] },
-  { key: 'logistics', nameZh: '运输', nameEn: 'Logistics', modules: ['logistics', 'payroll'] },
-  { key: 'general', nameZh: '通用 / 服务', nameEn: 'General / Services', modules: ['payroll'] },
+  { key: 'engineering', nameZh: '工程', nameEn: 'Engineering', modules: ['eng_project', 'eng_site', 'eng_closeout', 'eng_resources', 'market', 'payroll', 'dorm'], sort: 10 },
+  { key: 'trade', nameZh: '贸易', nameEn: 'Trading', modules: ['sales', 'trade_intl', 'market', 'payroll'], sort: 20 },
+  { key: 'manufacturing', nameZh: '制造', nameEn: 'Manufacturing', modules: ['sales', 'mfg', 'mfg_cost', 'payroll'], sort: 30 },
+  { key: 'retail', nameZh: '零售', nameEn: 'Retail', modules: ['retail', 'payroll'], sort: 40 },
+  { key: 'catering', nameZh: '餐饮', nameEn: 'Catering', modules: ['catering', 'retail', 'payroll'], sort: 50 },
+  { key: 'hospitality', nameZh: '酒店', nameEn: 'Hospitality', modules: ['hotel', 'catering', 'payroll', 'dorm'], sort: 60 },
+  { key: 'general', nameZh: '通用 / 服务', nameEn: 'General / Services', modules: ['payroll'], sort: 999 },
 ];
 
 export const INDUSTRY_KEYS = INDUSTRIES.map((i) => i.key);

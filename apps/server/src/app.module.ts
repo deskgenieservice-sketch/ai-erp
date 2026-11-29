@@ -1,5 +1,5 @@
-// 根模块。新增业务模块:在 modules/ 下建目录,写好 xxx.module.ts,加到下面 imports 即可
-import { Module } from '@nestjs/common';
+// 根模块。新增核心模块:在 modules/ 下建目录,写好 xxx.module.ts,加到下面 imports;新增行业:在 modules/<行业>/ 放 pack.ts 即可,这里不用改
+import { Module, Type } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
 import { AuthGuard } from './common/auth';
@@ -34,7 +34,7 @@ import { TradeModule } from './modules/trade/trade.module';
 import { MfgModule } from './modules/manufacturing/mfg.module';
 import { StoreModule } from './modules/store/store.module';
 import { RetailModule } from './modules/retail/retail.module';
-import { LogisticsModule } from './modules/logistics/logistics.module';
+import { packNestModules } from './core/packs';
 import { CateringModule } from './modules/catering/catering.module';
 import { HotelModule } from './modules/hotel/hotel.module';
 import { WorkbenchModule } from './modules/workbench/workbench.module';
@@ -70,7 +70,8 @@ import { WorkflowModule } from './modules/workflow/workflow.module';
     MfgModule,
     StoreModule,
     RetailModule,
-    LogisticsModule,
+    // 行业包的 Nest 模块(各行业 pack.ts 声明,core/load-packs 已在 main.ts 最前加载)
+    ...(packNestModules() as Type[]),
     CateringModule,
     HotelModule,
     EngineeringModule,

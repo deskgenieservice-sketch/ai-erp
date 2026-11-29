@@ -10,3 +10,4 @@ uploads/
 
 # Python 测试脚本缓存
 __pycache__/
+apps/server/.pack-drill/

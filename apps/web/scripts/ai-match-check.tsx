@@ -5,6 +5,7 @@
 //   pnpm ai:check --dump                          列出全部功能条目(中文名 / 面包屑 / 关键词),写题目时对照用
 // 题库:scripts/fixtures/ai-questions.json 的 nav 期望(与 kb-retrieval-test.py 共用);任一失败退出码为 1
 // 视角:全部权限 + 全部行业模块(管理员);标了 known 的题只提示不算失败(写明原因,别用它掩盖新问题)
+import './front-packs';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import zhCN from '../src/i18n/zh-CN';

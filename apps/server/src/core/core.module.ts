@@ -11,6 +11,7 @@ import { OrgService } from './org';
 import { DocEventService } from './doc-events';
 import { Registry } from './registry';
 import { CustomFieldService } from './custom-fields';
+import { PackRoleSync } from './pack-roles';
 
 /** 单据编号:默认 前缀 + yyyyMMdd + 4 位流水(如 BX202611190001),规则可在「编码规则」里调整 */
 @Injectable()
@@ -33,7 +34,7 @@ export class AuditService {
 
 @Global()
 @Module({
-  providers: [Registry, WebhookOutbox, DomainEvents, NumberingService, AuditService, DataScopeService, DocAccessService, FieldPermsService, OrgService, DocEventService, CustomFieldService],
-  exports: [Registry, WebhookOutbox, DomainEvents, NumberingService, AuditService, DataScopeService, DocAccessService, FieldPermsService, OrgService, DocEventService, CustomFieldService],
+  providers: [Registry, WebhookOutbox, DomainEvents, NumberingService, AuditService, DataScopeService, DocAccessService, FieldPermsService, OrgService, DocEventService, CustomFieldService, PackRoleSync],
+  exports: [Registry, WebhookOutbox, DomainEvents, NumberingService, AuditService, DataScopeService, DocAccessService, FieldPermsService, OrgService, DocEventService, CustomFieldService, PackRoleSync],
 })
 export class CoreModule {}

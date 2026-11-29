@@ -1,5 +1,7 @@
 // 导航自检:录入 / 设置空间与业务板块的行业 / 模块联动、页面权限、普通员工看不到录入 / 设置 / 数据空间。
 // 用法:pnpm nav:check(仓库根目录)。改了 nav.tsx 的板块、模块标记或 settings 后跑一遍;任一项失败退出码为 1。
+import './server-packs';
+import './front-packs';
 import { BIZ_MODULES } from '../../server/src/core/biz-modules';
 import { MenuDef, NAV, SPACE_PREFIX, visibleMenus, leafItems } from '../src/modules/nav';
 import { readFileSync } from 'node:fs';

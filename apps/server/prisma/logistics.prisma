@@ -1,0 +1,315 @@
+// 运输行业包的数据表(行业包设计 docs/INDUSTRY-PACKS-DESIGN.md §4.3:prisma/ 目录即多文件 schema,迁移仍在 prisma/migrations)
+// 核心表(Org、User、Project…)上指向这些表的反向关系字段按决策 C 留在 schema.prisma 里
+
+/// 车辆档案:自有车 / 外协车(挂靠、临时雇车);运单、派车、出车费用、维修都挂车辆;经营项目决定凭证记入哪个项目
+model Vehicle {
+  id              String    @id @default(cuid())
+  code            String    @unique
+  plateNo         String    @unique // 车牌号
+  nameZh          String
+  nameEn          String
+  vehicleType     String    @default("truck") // truck 普通货车 / van 厢式车 / tanker 罐车 / flatbed 平板车 / tipper 自卸车 / pickup 皮卡 / bus 客车 / other
+  capacity        Decimal?  @db.Decimal(18, 3) // 核定载重(吨)
+  ownership       String    @default("own") // own 自有 / hired 外协
+  ownerPartnerId  String? // 外协车的车主(往来单位,外协运费挂应付)
+  driverId        String? // 默认司机(人员)
+  deptId          String // 所属车队(部门)
+  projectId       String // 经营项目(凭证项目核算)
+  odometer        Decimal   @default(0) @db.Decimal(18, 1) // 当前里程(km,回单 / 维修回写取大值)
+  nextServiceKm   Decimal?  @db.Decimal(18, 1) // 下次保养里程
+  nextServiceDate DateTime? @db.Date // 下次保养日期
+  status          String    @default("idle") // idle 空闲 / onTrip 出车中 / repair 维修 / retired 报废
+  remark          String?
+  isActive        Boolean   @default(true)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+}
+
+/// 车辆与司机证照:行驶证、保险、车检、营运证、司机驾驶证;到期前按提醒规则提醒
+model VehicleLicense {
+  id         String    @id @default(cuid())
+  vehicleId  String? // 车辆证照填车辆
+  driverId   String? // 司机证照填人员
+  kind       String // registration 行驶证 / insurance 保险 / roadworthiness 车检 / permit 营运证 / driver_license 驾驶证 / other
+  number     String?
+  issueDate  DateTime? @db.Date
+  expiryDate DateTime  @db.Date
+  remark     String?
+  isActive   Boolean   @default(true)
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@index([expiryDate])
+}
+
+/// 运价:客户 + 起运地 + 目的地(+ 车型)+ 计费单位 → 单价;客户为空 = 标准运价;运单单价填 0 时按它带出
+model FreightRate {
+  id          String    @id @default(cuid())
+  customerId  String? // 空 = 标准运价
+  origin      String
+  destination String
+  vehicleType String? // 空 = 不限车型
+  chargeUnit  String // ton 按吨 / trip 按车次 / piece 按件 / cbm 按方
+  price       Decimal   @db.Decimal(18, 4)
+  currency    String
+  startDate   DateTime  @db.Date
+  endDate     DateTime? @db.Date
+  remark      String?
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([origin, destination])
+}
+
+/// 运单(托运单):客户委托的一票运输业务;审批后下推派车单(大票可分多车多趟),回单签收后确认收入
+model Waybill {
+  id             String        @id @default(cuid())
+  docNo          String        @unique
+  custom         Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
+  docDate        DateTime      @db.Date
+  status         String        @default("draft")
+  deptId         String
+  ownerId        String
+  createdById    String
+  wfInstanceId   String?
+  customerId     String
+  origin         String
+  destination    String
+  chargeUnit     String        @default("ton")
+  vehicleType    String? // 需求车型(取运价用)
+  pickupDate     DateTime?     @db.Date
+  deliverBy      DateTime?     @db.Date
+  consignee      String?
+  consigneePhone String?
+  taxInclusive   Boolean       @default(true)
+  currency       String
+  rate           Decimal       @db.Decimal(18, 10)
+  totalAmount    Decimal       @default(0) @db.Decimal(18, 2) // 预计运费
+  baseAmount     Decimal       @default(0) @db.Decimal(18, 2)
+  remark         String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  lines          WaybillLine[]
+
+  @@index([customerId, docDate])
+}
+
+model WaybillLine {
+  id            String   @id @default(cuid())
+  docId         String
+  doc           Waybill  @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq           Int
+  cargo         String // 货物
+  qty           Decimal  @db.Decimal(18, 3) // 计费量(吨 / 车次 / 件 / 方)
+  price         Decimal  @db.Decimal(18, 4)
+  amount        Decimal  @db.Decimal(18, 2)
+  ratePrice     Decimal? @db.Decimal(18, 4) // 运价表单价(保存时带出)
+  dispatchedQty Decimal  @default(0) @db.Decimal(18, 3) // 已派车(派车单审批回写)
+  deliveredQty  Decimal  @default(0) @db.Decimal(18, 3) // 已签收(回单审批回写)
+  remark        String?
+
+  @@index([docId])
+}
+
+/// 派车单(一趟车):车辆 + 司机 + 装车明细(来自运单);审批即发车,回单签收后完成本趟
+model Trip {
+  id             String     @id @default(cuid())
+  docNo          String     @unique
+  custom         Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
+  docDate        DateTime   @db.Date
+  status         String     @default("draft")
+  deptId         String
+  ownerId        String
+  createdById    String
+  wfInstanceId   String?
+  waybillId      String? // 来源运单(空 = 空驶 / 自用趟次,没有收入)
+  customerId     String?
+  origin         String
+  destination    String
+  vehicleId      String
+  driverId       String? // 草稿可空(空 = 车辆默认司机),提交时必填
+  departDate     DateTime   @db.Date
+  planReturnDate DateTime?  @db.Date
+  odometerStart  Decimal?   @db.Decimal(18, 1)
+  hireFee        Decimal    @default(0) @db.Decimal(18, 2) // 外协运费(付给车主)
+  hirePartnerId  String? // 外协车主(保存时取车辆档案)
+  projectId      String
+  // 回单签收后回写
+  podId          String?
+  returnDate     DateTime?  @db.Date
+  odometerEnd    Decimal?   @db.Decimal(18, 1)
+  currency       String
+  rate           Decimal    @db.Decimal(18, 10)
+  totalAmount    Decimal    @default(0) @db.Decimal(18, 2) // 本趟预计运费
+  baseAmount     Decimal    @default(0) @db.Decimal(18, 2)
+  remark         String?
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+  lines          TripLine[]
+
+  @@index([vehicleId, departDate])
+  @@index([waybillId])
+}
+
+model TripLine {
+  id         String   @id @default(cuid())
+  docId      String
+  doc        Trip     @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq        Int
+  sourceLine String? // 运单行
+  cargo      String
+  qty        Decimal  @db.Decimal(18, 3) // 装车量
+  price      Decimal  @db.Decimal(18, 4) // 运单单价
+  amount     Decimal  @db.Decimal(18, 2)
+  signedQty  Decimal? @db.Decimal(18, 3) // 签收量(回单回写)
+  remark     String?
+
+  @@index([docId])
+}
+
+/// 回单签收单:一趟车回来后按签收量确认运费收入(借应收 贷运输收入 + 销项税),外协运费挂车主应付;回写运单已签收、车辆里程
+model TripPod {
+  id            String        @id @default(cuid())
+  docNo         String        @unique
+  custom        Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
+  docDate       DateTime      @db.Date
+  status        String        @default("draft")
+  deptId        String
+  ownerId       String
+  createdById   String
+  wfInstanceId  String?
+  tripId        String
+  waybillId     String?
+  customerId    String?
+  vehicleId     String
+  projectId     String
+  returnDate    DateTime      @db.Date
+  odometerEnd   Decimal?      @db.Decimal(18, 1)
+  signedBy      String? // 签收人
+  hireFee       Decimal       @default(0) @db.Decimal(18, 2) // 取派车单
+  hirePartnerId String?
+  taxInclusive  Boolean       @default(true)
+  netAmount     Decimal       @default(0) @db.Decimal(18, 2)
+  taxAmount     Decimal       @default(0) @db.Decimal(18, 2)
+  currency      String
+  rate          Decimal       @db.Decimal(18, 10)
+  totalAmount   Decimal       @default(0) @db.Decimal(18, 2) // 运费收入(价税合计)
+  baseAmount    Decimal       @default(0) @db.Decimal(18, 2)
+  remark        String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  lines         TripPodLine[]
+
+  @@index([tripId])
+}
+
+model TripPodLine {
+  id         String   @id @default(cuid())
+  docId      String
+  doc        TripPod  @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq        Int
+  sourceLine String? // 派车单行
+  cargo      String
+  loadedQty  Decimal? @db.Decimal(18, 3) // 装车量
+  qty        Decimal  @db.Decimal(18, 3) // 签收计费量
+  lossQty    Decimal  @default(0) @db.Decimal(18, 3) // 货损 / 短少
+  price      Decimal  @db.Decimal(18, 4)
+  amount     Decimal  @db.Decimal(18, 2)
+  taxCode    String?
+  taxRate    Decimal  @default(0) @db.Decimal(6, 3)
+  taxAmount  Decimal  @default(0) @db.Decimal(18, 2)
+  netAmount  Decimal  @default(0) @db.Decimal(18, 2)
+  remark     String?
+
+  @@index([docId])
+}
+
+/// 出车费用单:油费、路桥费、路检及装卸杂费(常无票)、司机补贴等;按趟次或按车辆记运输成本
+model TripExpense {
+  id           String            @id @default(cuid())
+  docNo        String            @unique
+  custom       Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
+  docDate      DateTime          @db.Date
+  status       String            @default("draft")
+  deptId       String
+  ownerId      String
+  createdById  String
+  wfInstanceId String?
+  vehicleId    String
+  tripId       String? // 来源派车单(空 = 不分趟次的车辆费用)
+  driverId     String?
+  payMode      String            @default("advance") // advance 冲司机借支 / reimburse 司机垫付待报销 / company 公司已付
+  projectId    String
+  currency     String
+  rate         Decimal           @db.Decimal(18, 10)
+  totalAmount  Decimal           @default(0) @db.Decimal(18, 2)
+  baseAmount   Decimal           @default(0) @db.Decimal(18, 2)
+  remark       String?
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+  lines        TripExpenseLine[]
+
+  @@index([vehicleId, docDate])
+  @@index([tripId])
+}
+
+model TripExpenseLine {
+  id         String      @id @default(cuid())
+  docId      String
+  doc        TripExpense @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq        Int
+  kind       String // fuel 油费 / toll 路桥费 / levy 路检及杂费 / loading 装卸费 / allowance 司机补贴 / parking 停车 / repair 途中维修 / other
+  qty        Decimal     @db.Decimal(18, 3) // 油费填升数,其余填 1
+  price      Decimal     @db.Decimal(18, 4)
+  amount     Decimal     @db.Decimal(18, 2)
+  hasInvoice Boolean     @default(true) // 有无票据
+  remark     String?
+
+  @@index([docId])
+}
+
+/// 车辆维修保养单:保养、维修、换胎、年检;记运输成本(挂修理厂应付或公司已付),回写车辆里程与下次保养
+model VehicleService {
+  id              String               @id @default(cuid())
+  docNo           String               @unique
+  custom          Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
+  docDate         DateTime             @db.Date
+  status          String               @default("draft")
+  deptId          String
+  ownerId         String
+  createdById     String
+  wfInstanceId    String?
+  vehicleId       String
+  serviceKind     String               @default("maintenance") // maintenance 保养 / repair 维修 / tyre 轮胎 / inspection 年检 / other
+  vendorId        String? // 修理厂(往来单位)
+  payMode         String               @default("payable") // payable 挂修理厂应付 / company 公司已付
+  odometer        Decimal?             @db.Decimal(18, 1)
+  nextServiceKm   Decimal?             @db.Decimal(18, 1)
+  nextServiceDate DateTime?            @db.Date
+  projectId       String
+  currency        String
+  rate            Decimal              @db.Decimal(18, 10)
+  totalAmount     Decimal              @default(0) @db.Decimal(18, 2)
+  baseAmount      Decimal              @default(0) @db.Decimal(18, 2)
+  remark          String?
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+  lines           VehicleServiceLine[]
+
+  @@index([vehicleId, docDate])
+}
+
+model VehicleServiceLine {
+  id      String         @id @default(cuid())
+  docId   String
+  doc     VehicleService @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq     Int
+  content String // 项目 / 配件
+  qty     Decimal        @db.Decimal(18, 3)
+  price   Decimal        @db.Decimal(18, 4)
+  amount  Decimal        @db.Decimal(18, 2)
+  remark  String?
+
+  @@index([docId])
+}

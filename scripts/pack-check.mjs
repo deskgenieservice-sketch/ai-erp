@@ -1,0 +1,90 @@
+#!/usr/bin/env node
+// 行业包边界自检(设计 docs/INDUSTRY-PACKS-DESIGN.md §4.5)。
+// 用法(仓库根目录):
+//   pnpm pack:check                 ① 核心不引用行业目录(前后端) ③ 前后端清单 key / sort 一致
+//   pnpm pack:check --drill         再加 ② 删目录演练:逐个复制服务端源码、删掉该行业目录,核心仍须通过类型检查(每个包约 1 分钟)
+//   pnpm pack:check --drill logistics   只演练指定的包
+// 行业目录 = 含 pack.ts(服务端)/ pack.tsx(前端)的 modules 子目录,自动识别,不用维护名单。任一项不过退出码 1。
+import { cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { spawnSync } from 'node:child_process';
+
+const ROOT = process.cwd();
+const SERVER = join(ROOT, 'apps/server');
+const WEB = join(ROOT, 'apps/web');
+const args = process.argv.slice(2);
+const drillIdx = args.indexOf('--drill');
+const drillOnly = drillIdx >= 0 ? args.slice(drillIdx + 1).filter((a) => !a.startsWith('--')) : null;
+let failed = 0;
+const check = (name, ok, detail) => {
+  if (!ok) failed++;
+  console.log(`  ${ok ? '✓' : '✗'} ${name}${ok || !detail ? '' : `\n      ${detail}`}`);
+};
+
+const packDirs = (modulesDir, file) => readdirSync(modulesDir, { withFileTypes: true })
+  .filter((d) => d.isDirectory() && existsSync(join(modulesDir, d.name, file))).map((d) => d.name);
+const walk = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((d) => {
+  const p = join(dir, d.name);
+  return d.isDirectory() ? walk(p) : /\.(ts|tsx)$/.test(d.name) ? [p] : [];
+});
+
+const serverModules = join(SERVER, 'src/modules');
+const webModules = join(WEB, 'src/modules');
+const serverPacks = packDirs(serverModules, 'pack.ts');
+const webPacks = packDirs(webModules, 'pack.tsx');
+console.log(`行业包:服务端 ${serverPacks.join(', ') || '(无)'};前端 ${webPacks.join(', ') || '(无)'}`);
+
+// ① 核心不引用行业目录:行业目录外的文件里不能出现 import … from '<…>/<行业>/…'
+console.log('① 核心不引用行业目录');
+const importsOf = (file) => [...readFileSync(file, 'utf8').matchAll(/(?:from|import|require)\s*\(?\s*['"`]([^'"`]+)['"`]/g)].map((m) => m[1]);
+const scan = (srcDir, modulesDir, packs) => {
+  const bad = [];
+  for (const file of walk(srcDir)) {
+    const rel = relative(modulesDir, file);
+    const own = packs.find((p) => rel === p || rel.startsWith(`${p}/`));
+    if (own) continue; // 行业目录自己的文件不查(行业间依赖由 requires 声明)
+    for (const spec of importsOf(file)) {
+      if (!spec.startsWith('.')) continue;
+      const target = relative(modulesDir, join(file, '..', spec));
+      const hit = packs.find((p) => target === p || target.startsWith(`${p}/`));
+      if (hit) bad.push(`${relative(ROOT, file)} → ${spec}`);
+    }
+  }
+  return bad;
+};
+const serverBad = scan(join(SERVER, 'src'), serverModules, serverPacks);
+check('服务端核心不引用行业目录', !serverBad.length, serverBad.join('\n      '));
+const webBad = scan(join(WEB, 'src'), webModules, webPacks);
+check('前端核心不引用行业目录', !webBad.length, webBad.join('\n      '));
+
+// ③ 前后端清单一致:同名包都在,key / sort 相同
+console.log('③ 前后端清单一致');
+const field = (file, name) => readFileSync(file, 'utf8').match(new RegExp(`^\\s*${name}:\\s*['"]?([\\w-]+)`, 'm'))?.[1];
+for (const p of new Set([...serverPacks, ...webPacks])) {
+  const s = join(serverModules, p, 'pack.ts');
+  const w = join(webModules, p, 'pack.tsx');
+  if (!existsSync(s) || !existsSync(w)) { check(`${p}:前后端都有清单`, false, `服务端 ${existsSync(s) ? '有' : '缺'} pack.ts,前端 ${existsSync(w) ? '有' : '缺'} pack.tsx`); continue; }
+  const sk = field(s, 'key'), wk = field(w, 'key'), ss = field(s, 'sort'), ws = field(w, 'sort');
+  check(`${p}:key / sort 一致`, sk === p && wk === p && ss === ws, `服务端 key=${sk} sort=${ss};前端 key=${wk} sort=${ws}`);
+}
+
+// ② 删目录演练:复制服务端源码到 apps/server/.pack-drill/(node_modules 沿用上级),删掉行业目录后 tsc --noEmit
+if (drillOnly) {
+  console.log('② 删目录演练');
+  const targets = drillOnly.length ? drillOnly : serverPacks;
+  const drill = join(SERVER, '.pack-drill');
+  for (const p of targets) {
+    rmSync(drill, { recursive: true, force: true });
+    cpSync(join(SERVER, 'src'), join(drill, 'src'), { recursive: true });
+    rmSync(join(drill, 'src/modules', p), { recursive: true, force: true });
+    const ts = JSON.parse(readFileSync(join(SERVER, 'tsconfig.json'), 'utf8'));
+    writeFileSync(join(drill, 'tsconfig.json'), JSON.stringify({ ...ts, include: ['src/**/*'] }));
+    const r = spawnSync('npx', ['tsc', '--noEmit', '-p', join(drill, 'tsconfig.json')], { cwd: SERVER, encoding: 'utf8' });
+    const errs = `${r.stdout}${r.stderr}`.split('\n').filter((l) => l.includes('error TS')).slice(0, 5);
+    check(`删掉 ${p} 后核心仍能编译`, r.status === 0, errs.join('\n      '));
+  }
+  rmSync(drill, { recursive: true, force: true });
+}
+
+console.log(failed ? `\n${failed} 项不通过` : '\n全部通过');
+process.exit(failed ? 1 : 0);

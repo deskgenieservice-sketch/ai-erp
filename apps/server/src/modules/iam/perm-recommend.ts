@@ -23,7 +23,6 @@ export const DEPT_FUNCTIONS: (Labeled & { keywords: string[]; defaultDuty?: stri
   { key: 'engineering', nameZh: '工程项目', nameEn: 'Engineering / Projects', defaultDuty: 'engineer', keywords: ['工程', '项目部', '项目', '施工', '技术部', '工地', '营地', 'engineering', 'project', 'construction', 'site'] },
   { key: 'production', nameZh: '生产', nameEn: 'Production', keywords: ['生产', '车间', '制造', '工厂', '厂', '质检', 'production', 'workshop', 'factory', 'plant', 'manufacturing'] },
   { key: 'store', nameZh: '门店 / 餐饮 / 酒店', nameEn: 'Stores / F&B / Hotel', defaultDuty: 'store_clerk', keywords: ['门店', '店', '超市', '餐厅', '食堂', '厨房', '酒店', '前台', '客房', 'store', 'shop', 'outlet', 'restaurant', 'canteen', 'kitchen', 'hotel', 'front desk'] },
-  { key: 'fleet', nameZh: '车队 / 运输', nameEn: 'Fleet / Transport', keywords: ['车队', '运输', '物流', '调度', 'fleet', 'transport', 'haulage', 'logistics', 'dispatch'] },
   { key: 'it', nameZh: '信息技术', nameEn: 'IT', keywords: ['信息', '技术支持', '网络', '电脑', 'it', 'information', 'technology', 'digital'] },
   { key: 'other', nameZh: '其他', nameEn: 'Other', keywords: [] },
 ];
@@ -45,8 +44,6 @@ export const DUTIES: (Labeled & { keywords: string[]; scope?: string[] })[] = [
   { key: 'production_worker', nameZh: '生产工人', nameEn: 'Production Worker', keywords: ['工人', '操作工', '班组', '技工', '普工', 'operator', 'worker', 'fitter', 'welder'] },
   { key: 'store_manager', nameZh: '店长', nameEn: 'Store Manager', keywords: ['店长', '值班经理', '餐厅经理', '大堂经理', '前厅经理', 'store manager', 'shop manager', 'restaurant manager', 'duty manager'] },
   { key: 'store_clerk', nameZh: '店员 / 收银', nameEn: 'Store Clerk / Cashier', keywords: ['店员', '收银', '营业员', '服务员', '厨师', '前台', '接待', 'clerk', 'cashier', 'waiter', 'waitress', 'cook', 'chef', 'receptionist', 'shop assistant'], scope: ['store'] },
-  { key: 'dispatcher', nameZh: '调度', nameEn: 'Dispatcher', keywords: ['调度', '车队长', 'dispatcher', 'fleet manager', 'transport officer'] },
-  { key: 'driver', nameZh: '司机', nameEn: 'Driver', keywords: ['司机', '驾驶员', 'driver'] },
   { key: 'it_admin', nameZh: '信息技术 / 系统管理', nameEn: 'IT / System Admin', keywords: ['网管', '系统管理', '信息技术', '信息化', '信息安全', '网络安全', 'it', 'system admin', 'developer', 'network', 'information security'] },
   { key: 'staff', nameZh: '一般职员', nameEn: 'General Staff', keywords: [] },
 ];
@@ -63,9 +60,9 @@ export const LEVEL_KEYS = LEVELS.map((l) => l.key);
 
 /** 系统角色(种子)所属业务模块:公司没开通该模块就不推荐;不在表里的角色视为常开 */
 export const ROLE_MODULE: Record<string, string> = {
-  eng_staff: 'eng_project', mfg_staff: 'mfg', store_staff: 'store', fleet_staff: 'logistics', fleet_driver: 'logistics',
+  eng_staff: 'eng_project', mfg_staff: 'mfg', store_staff: 'store',
   trade_staff: 'sales', purchaser: 'scm', warehouse_keeper: 'scm',
-  scm_settings: 'scm', eng_settings: 'eng_project', store_settings: 'store', fleet_settings: 'logistics',
+  scm_settings: 'scm', eng_settings: 'eng_project', store_settings: 'store',
 };
 
 /**
@@ -85,7 +82,6 @@ export const ROLE_FUNCTIONS: Record<string, string[]> = {
   eng_staff: ['engineering', 'marketing'], eng_settings: ['engineering'],
   mfg_staff: ['production'],
   store_staff: ['store'], store_settings: ['store'],
-  fleet_staff: ['fleet'], fleet_driver: ['fleet'], fleet_settings: ['fleet'],
 };
 
 /**
@@ -159,7 +155,7 @@ export function classifyPosition(nameZh: string, nameEn: string, deptFunction?: 
 
 export interface RoleReason { role: string; reasonZh: string; reasonEn: string }
 
-interface Rule {
+export interface PackRule {
   /** 命中条件:不写 = 不限 */
   duty?: string[];
   fn?: string[];
@@ -171,7 +167,7 @@ interface Rule {
 }
 
 /** 推荐规则表(按顺序全部匹配,结果取并集) */
-const RULES: Rule[] = [
+export const RECOMMEND_RULES: PackRule[] = [
   { roles: ['employee'], whyZh: '所有员工都能填报本人的报销、请假等申请', whyEn: 'Every employee files their own claims and requests' },
   { duty: ['general_manager'], roles: ['executive'], whyZh: '职责 = 总经理 / 公司领导 → 查看全公司数据', whyEn: 'Duty = general manager → company-wide read access' },
   { fn: ['management'], level: ['head'], roles: ['executive'], whyZh: '管理层负责人 → 查看全公司数据', whyEn: 'Head of management → company-wide read access' },
@@ -187,15 +183,12 @@ const RULES: Rule[] = [
   { fn: ['engineering'], duty: ['staff'], roles: ['eng_staff'], whyZh: '工程项目部门的职员 → 工程单据', whyEn: 'Staff in a project department → project documents' },
   { duty: ['planner'], roles: ['mfg_staff'], whyZh: '职责 = 生产计划 → BOM、工单、领料、完工、缺料分析', whyEn: 'Duty = planner → BOM, work orders, issues, completion, MRP' },
   { duty: ['store_manager', 'store_clerk'], roles: ['store_staff'], whyZh: '职责 = 店长 / 店员 → 日结、会员、门店要货', whyEn: 'Duty = store staff → daily settlement, members, store requisitions' },
-  { duty: ['dispatcher'], roles: ['fleet_staff'], whyZh: '职责 = 调度 → 运单、派车、回单、车辆维护', whyEn: 'Duty = dispatcher → waybills, trips, PODs, vehicles' },
-  { duty: ['driver'], roles: ['fleet_driver'], whyZh: '职责 = 司机 → 记出车费用', whyEn: 'Duty = driver → trip expenses' },
   // 设置包:只推荐给该模块部门的负责人 / 主管(普通职员只办业务,不改设置)
   { fn: ['finance'], level: ['head', 'supervisor'], roles: ['finance_settings'], whyZh: '财务部门负责人 / 主管 → 财务设置(科目、资金账户、币种汇率、税码、帐套与对接)', whyEn: 'Finance head / supervisor → finance settings' },
   { fn: ['hr_admin'], level: ['head', 'supervisor'], roles: ['hr_settings'], whyZh: '人事行政负责人 / 主管 → 薪酬、宿舍、合同类型与范本、知识库维护', whyEn: 'HR & admin head / supervisor → payroll, dorm, contract and knowledge-base settings' },
   { fn: ['procurement', 'warehouse'], level: ['head', 'supervisor'], roles: ['scm_settings'], whyZh: '采购 / 仓储负责人 / 主管 → 供应链设置(仓库、期初库存)', whyEn: 'Procurement / warehouse head / supervisor → supply chain settings' },
   { fn: ['engineering'], level: ['head', 'supervisor'], roles: ['eng_settings'], whyZh: '工程项目负责人 / 主管 → 工程设置(劳务班组、机械设备)', whyEn: 'Engineering head / supervisor → engineering settings' },
   { fn: ['store'], level: ['head', 'supervisor'], roles: ['store_settings'], whyZh: '门店 / 餐饮 / 酒店负责人 / 主管 → 门店设置(门店、收款渠道、上下限、餐标、房型)', whyEn: 'Store / F&B / hotel head / supervisor → store settings' },
-  { fn: ['fleet'], level: ['head', 'supervisor'], roles: ['fleet_settings'], whyZh: '车队负责人 / 主管 → 运输设置(车辆、证照、运价)', whyEn: 'Fleet head / supervisor → transport settings' },
 ];
 
 /**
@@ -212,7 +205,7 @@ export function recommendRoles(
   const notes: { zh: string; en: string }[] = [];
   const existing = { has: (r: string) => rolePerms.has(r) };
   const ok = (r: string) => existing.has(r) && !NEVER_RECOMMEND.includes(r) && (!ROLE_MODULE[r] || modules == null || modules.includes(ROLE_MODULE[r]));
-  for (const rule of RULES) {
+  for (const rule of RECOMMEND_RULES) {
     if (rule.duty && !rule.duty.includes(c.duty ?? '')) continue;
     if (rule.fn && !rule.fn.includes(c.fn ?? '')) continue;
     if (rule.level && !rule.level.includes(c.level ?? '')) continue;

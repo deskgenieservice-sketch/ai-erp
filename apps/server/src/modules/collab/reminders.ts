@@ -10,6 +10,8 @@ import { AuthUser, CurrentUser, RequirePerm } from '../../common/auth';
 import { ZodPipe } from '../../common/http';
 import { PrismaService } from '../../common/prisma';
 import { AuditService } from '../../core/core.module';
+import { moduleOn } from '../../core/biz-modules';
+import { companyOfDept } from '../../core/org';
 import { NotifyService } from './collab.module';
 
 export interface RuleSettings {
@@ -30,6 +32,8 @@ export interface ReminderItem {
   content?: string;
   docType?: string;
   docId?: string;
+  /** 事项所属部门:规则标了 module 时,按该部门所在公司是否开通模块过滤(没开通运输的公司收不到车辆证照提醒) */
+  deptId?: string | null;
 }
 
 export interface ReminderRule {
@@ -37,6 +41,8 @@ export interface ReminderRule {
   nameZh: string;
   nameEn: string;
   defaults: RuleSettings;
+  /** 所属业务模块(见 core/biz-modules):事项带 deptId 时,只发给开通了该模块的公司;不填 = 常开 */
+  module?: string;
   /** 按当前参数收集需要提醒的事项 */
   collect: (settings: RuleSettings, now: Date) => Promise<ReminderItem[]>;
 }
@@ -54,6 +60,15 @@ export class ReminderService implements OnModuleInit, OnModuleDestroy {
 
   // collab.module 与本文件互相引用,用 forwardRef 延迟取类
   constructor(private readonly prisma: PrismaService, @Inject(forwardRef(() => NotifyService)) private readonly notify: NotifyService) {}
+
+  /** 部门所在公司是否开通某模块(口径同单据拦截 assertModule);cache 为本轮的 公司 → 模块 缓存 */
+  private async moduleOnForDept(deptId: string, module: string, cache: Map<string, string[] | null>): Promise<boolean> {
+    const companyId = await companyOfDept(this.prisma, deptId);
+    if (!companyId) return true;
+    if (!cache.has(companyId)) cache.set(companyId, (await this.prisma.org.findUnique({ where: { id: companyId }, select: { modules: true } }))?.modules ?? null);
+    const mods = cache.get(companyId);
+    return mods == null || moduleOn(module, mods);
+  }
 
   register(rule: ReminderRule) {
     this.rules.set(rule.code, rule);
@@ -106,7 +121,10 @@ export class ReminderService implements OnModuleInit, OnModuleDestroy {
         const st = all[rule.code];
         if (!st?.enabled) continue;
         let n = 0;
+        // 公司开通的模块缓存(本轮内):部门 → 公司 → Org.modules(空 = 没设行业 = 全部开通,与单据拦截口径一致)
+        const companyMods = new Map<string, string[] | null>();
         for (const item of await rule.collect(st, now)) {
+          if (rule.module && item.deptId && !(await this.moduleOnForDept(item.deptId, rule.module, companyMods))) continue;
           const key = `${rule.code}:${item.key}`.slice(0, 300);
           const log = await this.prisma.reminderLog.findUnique({ where: { key } });
           if (log && (log.count >= st.maxTimes || now.getTime() - log.sentAt.getTime() < st.repeatDays * 864e5 - 60_000)) continue;

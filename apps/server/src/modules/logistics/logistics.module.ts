@@ -168,6 +168,7 @@ export class LogisticsModule implements OnModuleInit {
     // 证照 N 天内到期(含已过期)与保养日期到期:提醒司机与车队负责人,每 7 天一次,最多 5 次(去重键含到期日,续期后重新计数)
     this.reminders.register({
       code: 'vehicle_due', nameZh: '车辆证照与保养到期提醒', nameEn: 'Vehicle licences & service due',
+      module: 'logistics',
       defaults: { enabled: true, days: 30, repeatDays: 7, maxTimes: 5 },
       collect: async (st, now) => {
         const today = bizTodayDate(now);
@@ -186,7 +187,7 @@ export class LogisticsModule implements OnModuleInit {
           const days = Math.round((l.expiryDate.getTime() - today.getTime()) / 864e5);
           const kind = LICENSE_KINDS.find((k) => k.value === l.kind)?.labelZh ?? l.kind;
           items.push({
-            key: `vehicle_license:${l.id}:${iso(l.expiryDate)}`, userIds,
+            key: `vehicle_license:${l.id}:${iso(l.expiryDate)}`, userIds, deptId: v?.deptId ?? driver?.deptId,
             title: `【证照到期】${v ? `车辆 ${v.plateNo}` : `司机 ${driver?.nameZh ?? ''}`} ${kind}${l.number ? `(${l.number})` : ''}${days >= 0 ? `将于 ${days} 天后` : `已于 ${-days} 天前`}到期(${iso(l.expiryDate)}),请及时续办`,
           });
         }
@@ -195,7 +196,7 @@ export class LogisticsModule implements OnModuleInit {
           const userIds = who(v.driverId, leaders.get(v.deptId));
           if (!userIds.length) continue;
           items.push({
-            key: `vehicle_service:${v.id}:${iso(v.nextServiceDate)}`, userIds,
+            key: `vehicle_service:${v.id}:${iso(v.nextServiceDate)}`, userIds, deptId: v.deptId,
             title: `【保养到期】车辆 ${v.plateNo} 下次保养日期 ${iso(v.nextServiceDate)}${v.nextServiceKm ? ` / 里程 ${v.nextServiceKm.toString()} km(当前 ${v.odometer.toString()} km)` : ''},请安排保养`,
           });
         }
