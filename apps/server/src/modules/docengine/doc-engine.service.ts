@@ -30,6 +30,7 @@ import { applyTax } from './doc-tax';
 import { bizToday } from '../../core/biz-date';
 import { currentCompanyId } from '../../core/request-context';
 import { BIZ_MODULE_MAP, moduleOn } from '../../core/biz-modules';
+import { CF_SECTION, CustomFieldDef, CustomFieldService, whenHolds } from '../../core/custom-fields';
 
 const EDITABLE = ['draft', 'rejected', 'withdrawn'];
 const TIMESTAMP_FIELDS = new Set(['createdAt', 'updatedAt', 'actedAt', 'finishedAt', 'reviewedAt', 'pushedAt']);
@@ -108,7 +109,52 @@ export class DocEngineService {
     private readonly events: DomainEvents,
     private readonly audit: AuditService,
     private readonly docEvents: DocEventService,
+    private readonly cf: CustomFieldService,
   ) {}
+
+  // ---------------- 自定义字段 ----------------
+
+  /** 该单据启用中的自定义字段(表里没有 custom 列的单据一律视为没有) */
+  private customOf(def: DocDef): CustomFieldDef[] {
+    return this.cf.supports(def.model) ? this.cf.active(def.code) : [];
+  }
+
+  /**
+   * 并入自定义字段后的单据定义:只给表单 / 导出 / 打印 / 检索 / AI 描述 / 留痕这些「按字段展示」的地方用。
+   * 不要拿它拼数据库查询(cf_ 不是真实列,值在 custom 列里)——查询、问数、列表关键词仍用原 def
+   */
+  private withCustom(def: DocDef): DocDef {
+    const cfs = this.customOf(def);
+    if (!cfs.length) return def;
+    const sectionKeys = new Set(def.sections.map((s) => s.key));
+    const fields = [...def.fields];
+    let useCustomSection = false;
+    // 按排序依次插入:指定了「排在 X 之后」且 X 在同区块 → 插在 X(及之前已插在 X 后面的自定义字段)之后;否则放区块最后(表单按区块分组,追加到末尾即区块最后)
+    for (const f of cfs) {
+      // 原区块被单据删掉了(版本升级)就退回「自定义字段」区块,字段不会丢
+      const section = sectionKeys.has(f.section) ? f.section : CF_SECTION;
+      if (section === CF_SECTION) useCustomSection = true;
+      const meta: FieldMeta = {
+        key: f.key, labelZh: f.labelZh, labelEn: f.labelEn, type: f.type, required: f.required, list: f.showInList, section, span: f.span,
+        ...(f.type === 'select' ? { options: f.options.map((o) => ({ value: o, labelZh: o, labelEn: o })) } : {}),
+      };
+      const anchor = f.afterKey ? fields.findIndex((x) => x.key === f.afterKey && (x.section ?? 'basic') === section) : -1;
+      if (anchor < 0) { fields.push(meta); continue; }
+      let at = anchor + 1;
+      while (at < fields.length && fields[at].key.startsWith('cf_') && cfs.find((c) => c.key === fields[at].key)?.afterKey === f.afterKey) at++;
+      fields.splice(at, 0, meta);
+    }
+    const sections = useCustomSection ? [...def.sections, { key: CF_SECTION, titleZh: '自定义字段', titleEn: 'Custom Fields' }] : def.sections;
+    return { ...def, fields, sections };
+  }
+
+  /** 单据可放自定义字段的区块与各区块现有字段(管理页选位置用);「自定义字段」区块总在最后 */
+  customLayout(def: DocDef) {
+    const full = this.withCustom(def);
+    const sections = [...def.sections.map((s) => ({ key: s.key, titleZh: s.titleZh, titleEn: s.titleEn })), { key: CF_SECTION, titleZh: '自定义字段', titleEn: 'Custom Fields' }];
+    const fields = full.fields.filter((f) => !f.hidden).map((f) => ({ key: f.key, labelZh: f.labelZh, labelEn: f.labelEn, section: f.section ?? 'basic' }));
+    return { sections, fields };
+  }
 
   // ---------------- 注册 ----------------
 
@@ -297,10 +343,12 @@ export class DocEngineService {
   // ---------------- 读取 ----------------
 
   meta(def: DocDef, user: AuthUser, fp: UserFieldPerms) {
+    // 表单 / 列表 / 打印按 meta 渲染:并入自定义字段(放在最后的「自定义字段」区块)
+    const full = this.withCustom(def);
     return {
       code: def.code, nameZh: def.nameZh, nameEn: def.nameEn, prefix: def.prefix,
-      sections: def.sections,
-      fields: def.fields.map((f) => { const x = FIELD_HINTS[def.code]?.[f.key]; return x ? { ...f, hintZh: x.zh, hintEn: x.en } : f; }),
+      sections: full.sections,
+      fields: full.fields.map((f) => { const x = FIELD_HINTS[def.code]?.[f.key]; return x ? { ...f, hintZh: x.zh, hintEn: x.en } : f; }),
       summaryHint: SUMMARY_HINTS[def.code] ?? DEFAULT_SUMMARY_HINT,
       lineColumns: def.lineColumns ?? [], amountFromHeader: !!def.amountFromHeader, amountLabel: def.amountLabel ?? null,
       plainLines: !!def.plainLines, aiReview: def.aiReview ?? null, totalFlag: def.totalFlag ?? null, tax: def.tax ?? null,
@@ -413,6 +461,8 @@ export class DocEngineService {
     // 单据上的 datetime 字段(如请假起止)保留完整时间
     const dt = def ? new Set(def.fields.filter((f) => f.type === 'datetime').map((f) => f.key)) : null;
     for (const [k, v] of Object.entries(row)) {
+      // 自定义字段的值展开成顶层 cf_ 键(表单 / 列表 / 导出直接按字段 key 取)
+      if (k === 'custom') { if (v && typeof v === 'object') Object.assign(out, v); continue; }
       if (v instanceof Prisma.Decimal) out[k] = v.toString();
       // 业务日期(数据库 @db.Date)输出 YYYY-MM-DD;时间戳类字段保留完整时间
       else if (v instanceof Date && !TIMESTAMP_FIELDS.has(k) && !dt?.has(k)) out[k] = v.toISOString().slice(0, 10);
@@ -555,7 +605,13 @@ export class DocEngineService {
     return {
       rowIds,
       derivedKeys: [...Object.keys(derived), ...Object.keys(taxHeader)],
-      header: { ...biz, ...base, ...derived, ...taxHeader, docDate: new Date(base.docDate), rate, totalAmount: total, baseAmount: total.mul(rate).toDecimalPlaces(2), ...def.fixed },
+      header: {
+        ...biz, ...base, ...derived, ...taxHeader, docDate: new Date(base.docDate), rate, totalAmount: total, baseAmount: total.mul(rate).toDecimalPlaces(2), ...def.fixed,
+        // 自定义字段:按定义校验后整体写入 custom 列(停用字段旧值保留);实时试算不处理
+        ...(!lenient && this.cf.supports(def.model)
+          ? { custom: this.cf.parse(def.code, merged, old?.custom, (sec) => whenHolds(def.sections.find((s) => s.key === sec)?.showWhen, { ...merged, ...biz })) as Prisma.InputJsonValue }
+          : {}),
+      },
       lines,
     };
   }
@@ -831,6 +887,7 @@ export class DocEngineService {
 
   async exportExcel(def: DocDef, user: AuthUser, q: z.infer<typeof listQuery>, lang: 'zh-CN' | 'en-US') {
     const { items } = await this.list(def, user, { ...q, page: 1, pageSize: 500 });
+    const full = this.withCustom(def);
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet(lang === 'en-US' ? def.nameEn : def.nameZh);
     const label = (zh: string, en: string) => (lang === 'en-US' ? en : zh);
@@ -839,6 +896,8 @@ export class DocEngineService {
       { key: 'docDate', header: label('单据日期', 'Date'), width: 12 },
       { key: 'status', header: label('状态', 'Status'), width: 10 },
       ...def.fields.filter((f) => f.list).map((f) => ({ key: f.key, header: label(f.labelZh, f.labelEn), width: 18 })),
+      // 自定义字段全部导出(不论是否列表显示)
+      ...this.customOf(def).map((f) => ({ key: f.key, header: label(f.labelZh, f.labelEn), width: 18 })),
       { key: 'currency', header: label('币种', 'Currency'), width: 8 },
       { key: 'totalAmount', header: label('金额', 'Amount'), width: 16 },
       { key: 'baseAmount', header: label('本位币金额', 'Base Amount'), width: 16 },
@@ -849,9 +908,9 @@ export class DocEngineService {
     for (const r of items) {
       const row: Record<string, unknown> = {};
       for (const c of cols) {
-        const f = def.fields.find((x) => x.key === c.key);
+        const f = full.fields.find((x) => x.key === c.key);
         const v = r[c.key];
-        row[c.key] = f?.ref ? names.get(String(v)) ?? v : ['totalAmount', 'baseAmount'].includes(c.key) ? Number(v ?? 0) : v;
+        row[c.key] = f?.ref ? names.get(String(v)) ?? v : ['totalAmount', 'baseAmount'].includes(c.key) ? Number(v ?? 0) : f?.type === 'boolean' && typeof v === 'boolean' ? label(v ? '是' : '否', v ? 'Yes' : 'No') : v;
       }
       ws.addRow(row);
     }
@@ -951,8 +1010,14 @@ export class DocEngineService {
     const o = this.serialize(old, def);
     const keys: { key: string; label: string }[] = [
       { key: 'docDate', label: '单据日期' }, { key: 'deptId', label: '部门' }, { key: 'ownerId', label: '业务员' }, { key: 'currency', label: '币种' },
-      { key: 'remark', label: '内容简介' }, ...def.fields.map((f) => ({ key: f.key, label: f.labelZh })), { key: 'totalAmount', label: '金额' },
+      { key: 'remark', label: '内容简介' }, ...this.withCustom(def).fields.map((f) => ({ key: f.key, label: f.labelZh })), { key: 'totalAmount', label: '金额' },
     ];
+    // 自定义字段在新表头里是 custom 对象,展开后与原值(serialize 已展开)逐项比
+    if (header.custom !== undefined) {
+      header = this.cf.flatten(header);
+      // 清空的自定义字段不在 custom 里,按 null 参与比较,清空也留痕
+      for (const f of this.customOf(def)) if (!(f.key in header)) header[f.key] = null;
+    }
     const out: { field: string; label: string; from: unknown; to: unknown }[] = [];
     for (const k of keys) {
       if (!(k.key in header)) continue;
@@ -984,14 +1049,17 @@ export class DocEngineService {
 
   private facts(doc: DocRecord): Record<string, unknown> {
     const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(doc)) if (k !== 'lines') out[k] = v instanceof Prisma.Decimal ? Number(v) : v;
+    // 自定义字段展开成 cf_ 键,审批条件可直接引用
+    for (const [k, v] of Object.entries(this.cf.flatten(doc))) if (k !== 'lines') out[k] = v instanceof Prisma.Decimal ? Number(v) : v;
     return out;
   }
 
   private async indexDoc(def: DocDef, id: string): Promise<SearchDoc | null> {
     const doc = await this.load(def, id);
     if (!doc) return null;
-    const texts = def.fields.filter((f) => f.type === 'text' || f.type === 'textarea').map((f) => doc[f.key]);
+    // 自定义的文本 / 下拉字段也进全局检索
+    const flat = this.cf.flatten(doc);
+    const texts = this.withCustom(def).fields.filter((f) => f.type === 'text' || f.type === 'textarea' || (f.type === 'select' && f.key.startsWith('cf_'))).map((f) => flat[f.key]);
     // 关系编码:所属项目 PJ、本合同 CT、上游单据号及其 CT —— 输入任一编码都能搜到相关单据
     const codes: unknown[] = [doc.contractCode];
     if (doc.projectId) codes.push((await this.prisma.project.findUnique({ where: { id: String(doc.projectId) }, select: { code: true } }))?.code);
@@ -1031,7 +1099,9 @@ export class DocEngineService {
       return String(v);
     };
     const show = (f: FieldMeta, r: Record<string, unknown>) => `${f.labelZh}: ${value(f, r[f.key])}`;
-    const header = def.fields.map((f) => show(f, doc)).join('\n');
+    // 自定义字段一并给 AI(值在 custom 列,展开后按字段取)
+    const flatDoc = this.cf.flatten(doc as Record<string, unknown>);
+    const header = this.withCustom(def).fields.map((f) => show(f, flatDoc)).join('\n');
     const lines = (doc.lines ?? []).map((l) => `#${l.seq} ${(def.lineColumns ?? []).map((c) => show(c, l)).join(' | ')} | 金额: ${l.amount}`).join('\n');
     return `单据: ${def.nameZh} ${doc.docNo}\n日期: ${String(this.serialize(doc).docDate)}\n币种: ${doc.currency} 汇率: ${doc.rate}\n合计: ${doc.totalAmount} (本位币 ${doc.baseAmount})\n${header}\n备注: ${doc.remark ?? '-'}\n明细:\n${lines}`;
   }

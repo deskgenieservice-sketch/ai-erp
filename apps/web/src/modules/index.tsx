@@ -78,6 +78,7 @@ const PayrollSettingsPage = lazy(() => import('./payroll/PayrollSettingsPage'));
 const MyPayslipsPage = lazy(() => import('./payroll/MyPayslipsPage'));
 const CodeRulesPage = lazy(() => import('./admin/CodeRulesPage'));
 const PrintTemplatesPage = lazy(() => import('./admin/PrintTemplatesPage'));
+const CustomFieldsPage = lazy(() => import('./admin/CustomFieldsPage'));
 const IntegrationPage = lazy(() => import('./admin/IntegrationPage'));
 const PositionPage = lazy(() => import('./admin/PositionPage'));
 const DirectoryPage = lazy(() => import('./office/DirectoryPage'));
@@ -341,6 +342,7 @@ const admin: FrontModule = {
     { path: '/admin/code-rules', element: <CodeRulesPage />, titleKey: 'menu.codeRules', perm: 'system:coderule' },
     { path: '/admin/integration', element: <IntegrationPage />, titleKey: 'wfx.hook.menu', perm: 'system:integration' },
     { path: '/admin/print-templates', element: <PrintTemplatesPage />, titleKey: 'menu.printTemplates', perm: 'system:print' },
+    { path: '/admin/custom-fields', element: <CustomFieldsPage />, titleKey: 'cfield.menu', perm: 'system:customfield' },
   ],
 };
 

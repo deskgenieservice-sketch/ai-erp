@@ -83,8 +83,71 @@ export interface SpaceDef {
 export const HOME_PATH = '/flow/todo';
 
 /** 通用单据(/biz/:docType)菜单项 */
+/**
+ * 单据的口语同义词(顶栏搜索、AI 助手链接候选共用):用户说的往往不是单据名(「年假」→ 请假审批、「挪仓库」→ 调拨单)。
+ * 只放 ≥2 字、不会和别的单据撞车的说法;「报销」「合同」这类泛词别放。改完跑 pnpm ai:check
+ */
+const DOC_KEYWORDS: Record<string, string[]> = {
+  hiring_request: ['招聘', '招人', '招工', '要招', '用人需求'],
+  hr_onboard: ['入职', '报到', '新员工', '新人入职'],
+  hr_transfer: ['调岗', '调动', '调回', '换岗', '换部门'],
+  hr_resign: ['离职', '辞职', '辞退', '解聘', '劳动合同到期'],
+  leave_request: ['请假', '年假', '病假', '事假', '调休', '婚假', '产假', '丧假', '探亲假'],
+  business_trip: ['出差'],
+  overseas_trip: ['出国', '回国', '出境', '去中国', '境外出差'],
+  seal_request: ['盖章', '用印', '公章', '合同章', '法人章'],
+  supplies_request: ['办公用品', '文具', '打印纸', 'A4纸', '领用办公'],
+  asset_request: ['申购电脑', '资产报废', '资产调拨'],
+  dorm_checkin: ['住宿舍', '入住宿舍', '宿舍登记'],
+  dorm_checkout: ['退宿', '搬出宿舍'],
+  travel_claim: ['差旅', '住宿费', '酒店费', '机票', '车票', '出差报销', '出差补助'],
+  loan_bill: ['借款', '借钱', '备用金', '预支'],
+  payment_request: ['付款申请', '服务费', '没有合同', '无合同付款', '付税'],
+  deposit_payment: ['保证金', '投标保证金', '履约保证金'],
+  sales_invoice: ['开票', '开发票'],
+  purchase_invoice: ['收到发票', '供应商发票'],
+  contract_approval: ['签合同', '合同审批', '租赁合同'],
+  contract_supplement: ['合同金额增加', '合同变更', '增加合同额', '延期合同'],
+  contract_termination: ['终止合同', '解除合同', '合同不做'],
+  poa_request: ['授权书', '委托书', '授权委托'],
+  quotation: ['报价'],
+  purchase_requisition: ['请购', '要买'],
+  purchase_inquiry: ['比价', '询价'],
+  purchase_order: ['下采购单'],
+  goods_receipt: ['到货', '收货'],
+  landed_cost: ['海运费', '清关费', '运杂费', '到岸成本'],
+  stock_transfer: ['挪库', '移库', '转仓', '另一个仓库'],
+  stock_count: ['盘点', '盘库'],
+  delivery_note: ['发货', '报关'],
+  export_refund: ['退税'],
+  project_setup: ['立项', '新项目'],
+  owner_measurement: ['工程量', '业主计量', '进度款申请'],
+  variation_order: ['设计变更', '工程签证'],
+  sub_settlement: ['分包结算', '分包进度款', '对下计量'],
+  sub_retention_release: ['退质保金', '退还质保金'],
+  retention_release: ['收质保金', '收回质保金'],
+  material_issue: ['领料', '领材料', '领钢筋', '领水泥'],
+  material_return: ['退料'],
+  construction_log: ['写日志', '施工记录'],
+  labor_timesheet: ['班组结算', '工人工资', '劳务结算', '点工'],
+  equipment_usage: ['设备台班', '机械使用'],
+  production_receipt: ['完工入库', '生产完'],
+  production_order: ['生产任务', '排产'],
+  work_report: ['报工', '工时'],
+  daily_settlement: ['营业款', '日结', '交款'],
+  member_topup: ['充值', '储值'],
+  price_change: ['调价', '改价'],
+  promotion: ['促销', '打折', '优惠活动'],
+  store_requisition: ['要货', '补货', '门店缺货'],
+  kitchen_production: ['中央厨房', '半成品'],
+  night_audit: ['夜审'],
+  trip: ['派车', '安排车辆', '调度车辆'],
+  trip_pod: ['回单', '签收'],
+  trip_expense: ['油费', '过路费', '出车费用', '加油'],
+  vehicle_service: ['保养', '维修车辆', '修车'],
+};
 const doc = (code: string, perm: string, labelKey = `doctype.${code}`): MenuDef =>
-  ({ key: `biz-${code}`, labelKey, path: `/biz/${code}`, perm: `${perm}:view` });
+  ({ key: `biz-${code}`, labelKey, path: `/biz/${code}`, perm: `${perm}:view`, ...(DOC_KEYWORDS[code] ? { keywords: DOC_KEYWORDS[code] } : {}) });
 /** 基础资料菜单项 */
 const md = (entity: string, labelKey: string): MenuDef =>
   ({ key: `md-${entity}`, labelKey, path: `/masterdata/${entity}`, perm: 'masterdata:view' });
@@ -183,7 +246,7 @@ const BIZ_MENUS: MenuDef[] = [
   ]),
   board('fin-close', 'nav.finClose', <LineChartOutlined />, [
     page('/finance/fx-revaluation', 'menu.fxRevaluation', VOUCHER, { keywords: ['汇兑', '汇率重估'] }),
-    page('/finance/close', 'menu.periodClose', VOUCHER, { keywords: ['结账', '月结', 'closing'] }),
+    page('/finance/close', 'menu.periodClose', VOUCHER, { keywords: ['结账', '月结', '关账', '账怎么结', 'closing'] }),
     page('/finance/statements', 'menu.statements', VOUCHER, { keywords: ['资产负债表', '利润表', '现金流量表', 'balance sheet', 'P&L', '报表'] }),
   ]),
   // 财务资料与参数:整块只在「设置 → 财务」里
@@ -246,7 +309,7 @@ const BIZ_MENUS: MenuDef[] = [
     page('/trade/shipments', 'nav.shipments', 'trade:po:view', { keywords: ['物流', '在途', 'shipment'] }),
     doc('stock_transfer', 'trade:tr'),
     doc('stock_count', 'trade:pd'),
-    page('/trade/stock', 'menu.stock', 'trade:stock:view'),
+    page('/trade/stock', 'menu.stock', 'trade:stock:view', { keywords: ['库存', '还剩多少', '存货', 'stock'] }),
   ], 'scm', [mdSet('item', 'menu.mdItem', 'masterdata:manage'), mdSet('warehouse', 'menu.mdWarehouse', 'scm:settings')]),
   // 工程项目按业务子类分组,方便查找
   heading('sec-industry', 'nav.secIndustry', <ClusterOutlined />, '#389e0d'),
@@ -317,7 +380,7 @@ const BIZ_MENUS: MenuDef[] = [
     doc('production_receipt', 'mfg:wg'),
     only('mfg_cost', doc('work_report', 'mfg:bg')),
     only('mfg_cost', doc('cost_allocation', 'mfg:ft')),
-    page('/mfg/mrp', 'nav.mrp', 'mfg:mo:view', { keywords: ['MRP', '缺料', '物料需求'] }),
+    page('/mfg/mrp', 'nav.mrp', 'mfg:mo:view', { keywords: ['MRP', '缺料', '缺哪些', '物料需求'] }),
   ], 'mfg'),
   // 门店运营底座:零售 / 餐饮 / 酒店共用(日结、会员储值、门店日报;门店 / 收款渠道 / 会员档案)
   board('store', 'nav.store', <ShopOutlined />, [
@@ -419,7 +482,7 @@ export const NAV: SpaceDef[] = [
     key: 'data', labelKey: 'nav.data', titleKey: 'nav.data', icon: <BarChartOutlined />,
     menus: [
       page('/data-center', 'p6.title', 'data:center', { icon: <BarChartOutlined />, keywords: ['数据中心', '数据分析', '统计', '报表'] }),
-      page('/analytics/expense', 'menu.analytics', 'analytics:view', { icon: <LineChartOutlined />, keywords: ['费用分析', '报销分析'] }),
+      page('/analytics/expense', 'menu.analytics', 'analytics:view', { icon: <LineChartOutlined />, keywords: ['费用分析', '报销分析', '花了多少', '开支'] }),
       page('/data/query', 'dq.title', 'ask:use', { icon: <DatabaseOutlined />, keywords: ['查数', '问数', '取数', '查询'] }),
       page('/ask', 'menu.ask', 'ask:use', { icon: <MessageOutlined />, keywords: ['问答', '提问', 'AI'] }),
     ],
@@ -434,7 +497,7 @@ export const NAV: SpaceDef[] = [
         page('/setup', 'setup.menu', 'system:org:manage', { keywords: ['开通引导', '初始化', '向导', '设置向导', 'setup', 'onboarding'] }),
         page('/admin/orgs', 'menu.orgs', 'system:org:manage', { keywords: ['部门', '公司', '组织架构', 'org', 'department'] }),
         page('/admin/positions', 'org2.menuPositions', 'system:org:manage', { keywords: ['岗位', '职位', 'position'] }),
-        page('/admin/users', 'menu.users', 'system:user:manage', { keywords: ['账号', '用户', '密码', 'user', 'account'] }),
+        page('/admin/users', 'menu.users', 'system:user:manage', { keywords: ['账号', '用户', '密码', '导入员工', '批量导入', 'user', 'account'] }),
         page('/admin/roles', 'menu.roles', 'system:role:manage', { keywords: ['权限', '角色', '授权', 'permission', 'role'] }),
         page('/admin/perm-recommend', 'permrec.menu', 'system:role:assign', { keywords: ['权限推荐', '岗位权限', '职责冲突', '推荐角色', 'recommend', 'segregation'] }),
         page('/admin/audit', 'menu.audit', 'system:audit', { keywords: ['日志', '审计', 'log', 'audit'] }),
@@ -451,6 +514,7 @@ export const NAV: SpaceDef[] = [
       }),
         page('/admin/code-rules', 'menu.codeRules', 'system:coderule', { keywords: ['编号', '单号', '编码规则'] }),
         page('/admin/print-templates', 'menu.printTemplates', 'system:print', { keywords: ['打印', '模板', 'print'] }),
+        page('/admin/custom-fields', 'cfield.menu', 'system:customfield', { keywords: ['自定义字段', '加字段', '扩展字段', 'custom field'] }),
         page('/admin/theme', 'menu.theme', 'system:theme', { keywords: ['主题', '外观', '颜色', 'logo'] }),
         page('/admin/ai', 'menu.ai', 'system:ai', { keywords: ['AI', '模型', '大模型'] }),
         page('/admin/integration', 'wfx.hook.menu', 'system:integration', {

@@ -1,0 +1,4 @@
+-- 自定义字段布局:放在哪个区块、排在哪个字段之后、宽度
+ALTER TABLE "CustomField" ADD COLUMN IF NOT EXISTS "section" TEXT NOT NULL DEFAULT 'custom';
+ALTER TABLE "CustomField" ADD COLUMN IF NOT EXISTS "afterKey" TEXT;
+ALTER TABLE "CustomField" ADD COLUMN IF NOT EXISTS "span" INTEGER NOT NULL DEFAULT 6;

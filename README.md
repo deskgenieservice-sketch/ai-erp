@@ -51,6 +51,9 @@ python3 scripts/retail-test.py       # 零售:调价 / 价格表、促销、门�
 python3 scripts/hotel-test.py        # 酒店与员工公寓:房型、夜审日报(出租率 / ADR / RevPAR、与日结房费核对)、经营指标;宿舍入住(床位 / 住满 / 重复入住)、退宿押金、床位看板、月度住宿费 36 项
 python3 scripts/catering-test.py     # 餐饮:配方、中央厨房加工(同单用前行半成品)、配送、日结按配方扣料、盘点差异、厨房领用、团餐餐标与结算、凭证、菜品成本卡与菜单分析、食材成本率 41 项
 python3 scripts/logistics-test.py    # 运输:车辆 / 证照 / 运价、运单 → 派车 → 回单、出车费用(冲借支)、维修保养、凭证、单车单趟利润、车队看板、到期提醒 76 项
+python3 scripts/custom-field-test.py # 自定义字段:权限、布局(区块 / 排在其后 / 宽度)、必填与类型校验、详情 / 列表取值、留痕、检索、导出、审批条件、停用 26 项
+python3 scripts/kb-retrieval-test.py # AI 助手知识库检索:73 道各板块口语提问 → 喂给模型的手册段落是否对(改检索打分 / 换嵌入模型 / 改手册后跑)
+pnpm ai:check --api http://127.0.0.1:3100/api  # AI 助手链接候选:同一题库 → 候选里有没有正确的菜单(改 nav.tsx 同义词后跑;不加 --api 只测字面匹配)
 ```
 
 ## 备份与恢复

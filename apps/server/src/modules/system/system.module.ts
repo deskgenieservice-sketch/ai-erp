@@ -253,6 +253,7 @@ export class SystemModule implements OnModuleInit {
         { code: 'system:integration', nameZh: '集成与 Webhook', nameEn: 'Integrations & webhooks' },
         { code: 'system:coderule', nameZh: '编码规则', nameEn: 'Code rules' },
         { code: 'system:print', nameZh: '打印模板', nameEn: 'Print templates' },
+        { code: 'system:customfield', nameZh: '自定义字段', nameEn: 'Custom fields' },
       ],
       apps: [
         { code: 'theme', category: 'system', nameZh: '主题定制', nameEn: 'Theme', icon: 'BgColorsOutlined', color: '#722ed1', route: '/admin/theme', status: 'ready', perm: 'system:theme', sort: 1 },
@@ -260,6 +261,7 @@ export class SystemModule implements OnModuleInit {
         { code: 'code-rules', category: 'system', nameZh: '编码规则', nameEn: 'Code Rules', icon: 'PartitionOutlined', color: '#2f54eb', route: '/admin/code-rules', status: 'ready', perm: 'system:coderule', sort: 9 },
         { code: 'wf-designer', category: 'system', nameZh: '审批流程配置', nameEn: 'Approval Workflows', icon: 'PartitionOutlined', color: '#eb2f96', route: '/admin/workflows', status: 'ready', perm: 'system:workflow', sort: 10 },
         { code: 'print-tpl', category: 'system', nameZh: '打印模板', nameEn: 'Print Templates', icon: 'PrinterOutlined', color: '#52c41a', route: '/admin/print-templates', status: 'ready', perm: 'system:print', sort: 11 },
+        { code: 'custom-fields', category: 'system', nameZh: '自定义字段', nameEn: 'Custom Fields', icon: 'FormOutlined', color: '#fa8c16', route: '/admin/custom-fields', status: 'ready', perm: 'system:customfield', sort: 12 },
       ],
     });
   }

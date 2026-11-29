@@ -353,6 +353,7 @@ model WfTask {
 model ExpenseClaim {
   id              String             @id @default(cuid())
   docNo           String             @unique
+  custom          Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate         DateTime           @db.Date
   companyId       String
   deptId          String
@@ -648,6 +649,7 @@ model Warehouse {
 model Quotation {
   id           String          @id @default(cuid())
   docNo        String          @unique
+  custom       Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate      DateTime        @db.Date
   status       String          @default("draft")
   deptId       String
@@ -707,6 +709,7 @@ model QuotationLine {
 model SalesContract {
   id                String              @id @default(cuid())
   docNo             String              @unique
+  custom            Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   contractCode      String?             @unique // 合同编码 CT + 年份 + 4 位流水,审批通过时生成;必须归属某个 PJ 项目
   docDate           DateTime            @db.Date
   status            String              @default("draft")
@@ -775,6 +778,7 @@ model SalesContractLine {
 model PurchaseOrder {
   id             String              @id @default(cuid())
   docNo          String              @unique
+  custom         Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   contractCode   String?             @unique // 合同编码 CT + 年份 + 4 位流水,审批通过时生成;必须归属某个 PJ 项目
   docDate        DateTime            @db.Date
   status         String              @default("draft")
@@ -841,6 +845,7 @@ model PurchaseOrderLine {
 model GoodsReceipt {
   id             String             @id @default(cuid())
   docNo          String             @unique
+  custom         Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate        DateTime           @db.Date
   status         String             @default("draft")
   deptId         String
@@ -895,6 +900,7 @@ model GoodsReceiptLine {
 model DeliveryNote {
   id             String             @id @default(cuid())
   docNo          String             @unique
+  custom         Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate        DateTime           @db.Date
   status         String             @default("draft")
   deptId         String
@@ -956,6 +962,7 @@ model FundBill {
   id            String    @id @default(cuid())
   docType       String // receipt | payment
   docNo         String    @unique
+  custom        Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate       DateTime  @db.Date
   status        String    @default("draft")
   deptId        String
@@ -981,12 +988,12 @@ model FundBill {
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
-  partner Partner @relation("FbPartner", fields: [partnerId], references: [id])
-  dept    Org     @relation("FbDept", fields: [deptId], references: [id])
+  partner    Partner @relation("FbPartner", fields: [partnerId], references: [id])
+  dept       Org     @relation("FbDept", fields: [deptId], references: [id])
+  /// 超额说明:付款超出合同未付余额(在容差内)时必填
+  overReason String?
 
   @@index([docType, docDate])
-  /// 超额说明:付款超出合同未付余额(在容差内)时必填
-  overReason   String?
 }
 
 /// 库存台账:入库 +、出库 −;余额 = 按物料/仓库汇总
@@ -1016,6 +1023,7 @@ model StockMove {
 model ProjectSetup {
   id              String    @id @default(cuid())
   docNo           String    @unique
+  custom          Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate         DateTime  @db.Date
   status          String    @default("draft")
   deptId          String
@@ -1054,6 +1062,7 @@ model ProjectSetup {
 model Bid {
   id           String    @id @default(cuid())
   docNo        String    @unique
+  custom       Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate      DateTime  @db.Date
   status       String    @default("draft")
   deptId       String
@@ -1084,6 +1093,7 @@ model Bid {
 model MainContract {
   id                    String             @id @default(cuid())
   docNo                 String             @unique
+  custom                Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   contractCode          String?            @unique // 合同编码 CT + 年份 + 4 位流水,审批通过时生成;必须归属某个 PJ 项目
   docDate               DateTime           @db.Date
   status                String             @default("draft")
@@ -1153,6 +1163,7 @@ model MainContractLine {
 model OwnerMeasurement {
   id              String                 @id @default(cuid())
   docNo           String                 @unique
+  custom          Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate         DateTime               @db.Date
   status          String                 @default("draft")
   deptId          String
@@ -1203,6 +1214,7 @@ model OwnerMeasurementLine {
 model VariationOrder {
   id           String               @id @default(cuid())
   docNo        String               @unique
+  custom       Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate      DateTime             @db.Date
   status       String               @default("draft")
   deptId       String
@@ -1250,6 +1262,7 @@ model VariationOrderLine {
 model SubContract {
   id                    String            @id @default(cuid())
   docNo                 String            @unique
+  custom                Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   contractCode          String?           @unique // 合同编码 CT + 年份 + 4 位流水,审批通过时生成;必须归属某个 PJ 项目
   docDate               DateTime          @db.Date
   status                String            @default("draft")
@@ -1319,6 +1332,7 @@ model SubContractLine {
 model SubSettlement {
   id              String              @id @default(cuid())
   docNo           String              @unique
+  custom          Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate         DateTime            @db.Date
   status          String              @default("draft")
   deptId          String
@@ -1455,6 +1469,7 @@ model ContractPaymentPlan {
 model DeptBudget {
   id           String           @id @default(cuid())
   docNo        String           @unique
+  custom       Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate      DateTime         @db.Date
   status       String           @default("draft")
   deptId       String // 预算部门(= 表头部门)
@@ -1588,6 +1603,7 @@ model VoucherLine {
 model LoanBill {
   id            String    @id @default(cuid())
   docNo         String    @unique
+  custom        Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate       DateTime  @db.Date
   status        String    @default("draft")
   deptId        String
@@ -1621,6 +1637,7 @@ model LoanBill {
 model TravelClaim {
   id             String            @id @default(cuid())
   docNo          String            @unique
+  custom         Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate        DateTime          @db.Date
   status         String            @default("draft")
   deptId         String
@@ -1699,6 +1716,7 @@ model ExternalMapping {
 model PurchaseInquiry {
   id           String                @id @default(cuid())
   docNo        String                @unique
+  custom       Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate      DateTime              @db.Date
   status       String                @default("draft")
   deptId       String
@@ -1745,6 +1763,7 @@ model PurchaseInquiryLine {
 model MaterialIssue {
   id           String              @id @default(cuid())
   docNo        String              @unique
+  custom       Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate      DateTime            @db.Date
   status       String              @default("draft")
   deptId       String
@@ -1788,6 +1807,7 @@ model MaterialIssueLine {
 model MaterialPlan {
   id           String             @id @default(cuid())
   docNo        String             @unique
+  custom       Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate      DateTime           @db.Date
   status       String             @default("draft")
   deptId       String
@@ -1828,6 +1848,7 @@ model MaterialPlanLine {
 model MaterialReturn {
   id           String               @id @default(cuid())
   docNo        String               @unique
+  custom       Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate      DateTime             @db.Date
   status       String               @default("draft")
   deptId       String
@@ -1871,6 +1892,7 @@ model MaterialReturnLine {
 model SchedulePlan {
   id           String             @id @default(cuid())
   docNo        String             @unique
+  custom       Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate      DateTime           @db.Date
   status       String             @default("draft")
   deptId       String
@@ -1919,6 +1941,7 @@ model SchedulePlanLine {
 model ProgressReport {
   id           String               @id @default(cuid())
   docNo        String               @unique
+  custom       Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate      DateTime             @db.Date // 填报日期(数据截止日)
   status       String               @default("draft")
   deptId       String
@@ -1964,6 +1987,7 @@ model ProgressReportLine {
 model SealRequest {
   id           String    @id @default(cuid())
   docNo        String    @unique
+  custom       Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate      DateTime  @db.Date
   status       String    @default("draft")
   deptId       String
@@ -1992,6 +2016,7 @@ model SealRequest {
 model SuppliesRequest {
   id           String                @id @default(cuid())
   docNo        String                @unique
+  custom       Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate      DateTime              @db.Date
   status       String                @default("draft")
   deptId       String
@@ -2031,6 +2056,7 @@ model SuppliesRequestLine {
 model AssetRequest {
   id           String   @id @default(cuid())
   docNo        String   @unique
+  custom       Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate      DateTime @db.Date
   status       String   @default("draft")
   deptId       String
@@ -2060,6 +2086,7 @@ model AssetRequest {
 model LeaveRequest {
   id           String   @id @default(cuid())
   docNo        String   @unique
+  custom       Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate      DateTime @db.Date
   status       String   @default("draft")
   deptId       String
@@ -2087,6 +2114,7 @@ model LeaveRequest {
 model OverseasTrip {
   id           String   @id @default(cuid())
   docNo        String   @unique
+  custom       Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate      DateTime @db.Date
   status       String   @default("draft")
   deptId       String
@@ -2119,6 +2147,7 @@ model OverseasTrip {
 model BusinessTrip {
   id           String   @id @default(cuid())
   docNo        String   @unique
+  custom       Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate      DateTime @db.Date
   status       String   @default("draft")
   deptId       String
@@ -2155,6 +2184,7 @@ model BusinessTrip {
 model HiringRequest {
   id             String    @id @default(cuid())
   docNo          String    @unique
+  custom         Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate        DateTime  @db.Date
   status         String    @default("draft")
   deptId         String
@@ -2184,6 +2214,7 @@ model HiringRequest {
 model ContractApproval {
   id                 String                 @id @default(cuid())
   docNo              String                 @unique
+  custom             Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate            DateTime               @db.Date
   status             String                 @default("draft")
   deptId             String
@@ -2303,6 +2334,7 @@ model ContractApproval {
 model PoaRequest {
   id           String   @id @default(cuid())
   docNo        String   @unique
+  custom       Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate      DateTime @db.Date
   status       String   @default("draft")
   deptId       String
@@ -2331,6 +2363,7 @@ model PoaRequest {
 model PurchaseRequisition {
   id           String                    @id @default(cuid())
   docNo        String                    @unique
+  custom       Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate      DateTime                  @db.Date
   status       String                    @default("draft")
   deptId       String
@@ -2371,6 +2404,7 @@ model PurchaseRequisitionLine {
 model PaymentRequest {
   id            String    @id @default(cuid())
   docNo         String    @unique
+  custom        Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate       DateTime  @db.Date
   status        String    @default("draft")
   deptId        String
@@ -2402,6 +2436,7 @@ model PaymentRequest {
 model DepositPayment {
   id             String    @id @default(cuid())
   docNo          String    @unique
+  custom         Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate        DateTime  @db.Date
   status         String    @default("draft")
   deptId         String
@@ -2538,43 +2573,44 @@ model ArApSettlementLine {
 /// 固定资产卡片(通用单据引擎驱动,审批后入账);折旧按年限平均法逐月计提,期间折旧额由卡片参数确定性算出
 /// docDate = 入账日期;totalAmount / baseAmount = 原值(原币 / 本位币);deptId = 使用部门(折旧费用归属)
 model FixedAsset {
-  id               String    @id @default(cuid())
-  docNo            String    @unique
-  docDate          DateTime  @db.Date
-  status           String    @default("draft")
-  deptId           String
-  ownerId          String // 保管人
-  createdById      String
-  wfInstanceId     String?
-  assetName        String
-  category         String // building / machinery / vehicle / electronic / office / other
-  spec             String?
-  location         String?
-  projectId        String? // 工程项目上的设备:折旧进合同履约成本,并记入项目帐套
-  fundingSource    String    @default("bank") // bank 银行付款 / payable 应付(其他应付款) / opening 期初已入账
-  partnerId        String? // 应付时的供应商
-  salvageRate      Decimal   @default(5) @db.Decimal(6, 2) // 预计净残值率 %
-  usefulLifeMonths Int // 预计使用月数
-  depStartPeriod   String? // 开始计提期间 YYYY-MM;空 = 入账次月
-  openingAccumDep  Decimal   @default(0) @db.Decimal(18, 2) // 期初累计折旧(系统启用前已提,本位币)
-  openingMonths    Int       @default(0) // 期初已提月数
-  expenseAccount   String? // 折旧费用科目;空 = 科目设置里的折旧费用科目
-  disposalDate     DateTime? @db.Date // 处置(报废 / 出售)日期:当月照提,次月起停提
-  disposalReason   String?
-  currency         String
-  rate             Decimal   @db.Decimal(18, 10)
-  totalAmount      Decimal   @default(0) @db.Decimal(18, 2)
-  baseAmount       Decimal   @default(0) @db.Decimal(18, 2)
-  remark           String?
+  id                  String    @id @default(cuid())
+  docNo               String    @unique
+  custom              Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
+  docDate             DateTime  @db.Date
+  status              String    @default("draft")
+  deptId              String
+  ownerId             String // 保管人
+  createdById         String
+  wfInstanceId        String?
+  assetName           String
+  category            String // building / machinery / vehicle / electronic / office / other
+  spec                String?
+  location            String?
+  projectId           String? // 工程项目上的设备:折旧进合同履约成本,并记入项目帐套
+  fundingSource       String    @default("bank") // bank 银行付款 / payable 应付(其他应付款) / opening 期初已入账
+  partnerId           String? // 应付时的供应商
+  salvageRate         Decimal   @default(5) @db.Decimal(6, 2) // 预计净残值率 %
+  usefulLifeMonths    Int // 预计使用月数
+  depStartPeriod      String? // 开始计提期间 YYYY-MM;空 = 入账次月
+  openingAccumDep     Decimal   @default(0) @db.Decimal(18, 2) // 期初累计折旧(系统启用前已提,本位币)
+  openingMonths       Int       @default(0) // 期初已提月数
+  expenseAccount      String? // 折旧费用科目;空 = 科目设置里的折旧费用科目
+  disposalDate        DateTime? @db.Date // 处置(报废 / 出售)日期:当月照提,次月起停提
+  disposalReason      String?
+  currency            String
+  rate                Decimal   @db.Decimal(18, 10)
+  totalAmount         Decimal   @default(0) @db.Decimal(18, 2)
+  baseAmount          Decimal   @default(0) @db.Decimal(18, 2)
+  remark              String?
   /// 税务(尼日利亚资本免税额):类别取自国家包 capitalAllowance 分组;缺失不阻断任何流程,只影响税务口径
-  taxClass         String?
+  taxClass            String?
   /// 进项 VAT / 进口税费是否已缴:yes / no / unknown(NTA s.27(2) 只有已缴的资本支出可计提)
-  taxVatPaid       String    @default("unknown")
+  taxVatPaid          String    @default("unknown")
   /// 系统上线前已在用的旧资产:上线时的税务净值与已用年数
-  taxOpeningWdv    Decimal?  @db.Decimal(18, 2)
+  taxOpeningWdv       Decimal?  @db.Decimal(18, 2)
   taxOpeningYearsUsed Int?
-  createdAt        DateTime  @default(now())
-  updatedAt        DateTime  @updatedAt
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
 
   dept Org @relation("FaDept", fields: [deptId], references: [id])
 
@@ -2585,6 +2621,7 @@ model FixedAsset {
 model AssetChange {
   id                  String   @id @default(cuid())
   docNo               String   @unique
+  custom              Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate             DateTime @db.Date
   status              String   @default("draft")
   deptId              String
@@ -2702,6 +2739,7 @@ model EmployeeProfile {
 model Payroll {
   id                String        @id @default(cuid())
   docNo             String        @unique
+  custom            Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate           DateTime      @db.Date
   status            String        @default("draft")
   deptId            String
@@ -2764,29 +2802,30 @@ model PayrollLine {
 
 /// 发票登记台账(销项 out / 进项 in),不生成凭证
 model Invoice {
-  id           String   @id @default(cuid())
-  docNo        String   @unique
-  docDate      DateTime @db.Date
-  status       String   @default("draft")
-  deptId       String
-  ownerId      String
-  createdById  String
-  wfInstanceId String?
-  direction    String // out 销项 / in 进项
-  partnerId    String
-  invoiceNo    String
-  invoiceDate  DateTime @db.Date
-  irn          String?
-  taxCode      String?
-  taxAmount    Decimal  @default(0) @db.Decimal(18, 2)
-  netAmount    Decimal  @default(0) @db.Decimal(18, 2)
-  sourceType   String?
-  sourceId     String?
-  currency     String
-  rate         Decimal  @db.Decimal(18, 10)
-  totalAmount  Decimal  @default(0) @db.Decimal(18, 2)
-  baseAmount   Decimal  @default(0) @db.Decimal(18, 2)
-  remark       String?
+  id              String    @id @default(cuid())
+  docNo           String    @unique
+  custom          Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
+  docDate         DateTime  @db.Date
+  status          String    @default("draft")
+  deptId          String
+  ownerId         String
+  createdById     String
+  wfInstanceId    String?
+  direction       String // out 销项 / in 进项
+  partnerId       String
+  invoiceNo       String
+  invoiceDate     DateTime  @db.Date
+  irn             String?
+  taxCode         String?
+  taxAmount       Decimal   @default(0) @db.Decimal(18, 2)
+  netAmount       Decimal   @default(0) @db.Decimal(18, 2)
+  sourceType      String?
+  sourceId        String?
+  currency        String
+  rate            Decimal   @db.Decimal(18, 10)
+  totalAmount     Decimal   @default(0) @db.Decimal(18, 2)
+  baseAmount      Decimal   @default(0) @db.Decimal(18, 2)
+  remark          String?
   /// 电子发票(P3 国家包):none 无 / pending 已提交待回执 / validated 已校验(拿到 IRN)/ rejected 被拒 / reported 已上报(B2C);只提示与预警,不阻断任何流程
   einvStatus      String    @default("none")
   einvIrn         String?
@@ -2798,8 +2837,8 @@ model Invoice {
   einvPayload     Json?
   /// B2C 发票:可先开票,24 小时内上报
   einvB2c         Boolean   @default(false)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
   @@index([direction, partnerId, invoiceNo])
   @@index([einvStatus])
@@ -2934,6 +2973,7 @@ model EmployeeDocument {
 model HrOnboard {
   id              String   @id @default(cuid())
   docNo           String   @unique
+  custom          Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate         DateTime @db.Date
   status          String   @default("draft")
   deptId          String
@@ -2970,6 +3010,7 @@ model HrOnboard {
 model HrTransfer {
   id             String    @id @default(cuid())
   docNo          String    @unique
+  custom         Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate        DateTime  @db.Date
   status         String    @default("draft")
   deptId         String
@@ -3001,6 +3042,7 @@ model HrTransfer {
 model HrResign {
   id              String    @id @default(cuid())
   docNo           String    @unique
+  custom          Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate         DateTime  @db.Date
   status          String    @default("draft")
   deptId          String
@@ -3230,6 +3272,7 @@ model MailLog {
 model PermRequest {
   id           String    @id @default(cuid())
   docNo        String    @unique
+  custom       Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate      DateTime  @db.Date
   status       String    @default("draft")
   deptId       String
@@ -3263,6 +3306,7 @@ model PermRequest {
 model ConstructionLog {
   id            String                @id @default(cuid())
   docNo         String                @unique
+  custom        Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate       DateTime              @db.Date
   status        String                @default("draft")
   deptId        String
@@ -3309,6 +3353,7 @@ model ConstructionLogLine {
 model QualityInspection {
   id            String                  @id @default(cuid())
   docNo         String                  @unique
+  custom        Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate       DateTime                @db.Date
   status        String                  @default("draft")
   deptId        String
@@ -3358,6 +3403,7 @@ model QualityInspectionLine {
 model SafetyInspection {
   id            String                 @id @default(cuid())
   docNo         String                 @unique
+  custom        Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate       DateTime               @db.Date
   status        String                 @default("draft")
   deptId        String
@@ -3409,6 +3455,7 @@ model SafetyInspectionLine {
 model Opportunity {
   id            String    @id @default(cuid())
   docNo         String    @unique
+  custom        Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate       DateTime  @db.Date
   status        String    @default("draft")
   deptId        String
@@ -3445,6 +3492,7 @@ model Opportunity {
 model MarketingActivity {
   id           String                  @id @default(cuid())
   docNo        String                  @unique
+  custom       Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate      DateTime                @db.Date
   status       String                  @default("draft")
   deptId       String
@@ -3493,6 +3541,7 @@ model MarketingActivityLine {
 model ServiceTicket {
   id           String    @id @default(cuid())
   docNo        String    @unique
+  custom       Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate      DateTime  @db.Date
   status       String    @default("draft")
   deptId       String
@@ -3555,6 +3604,7 @@ model StockBatchAlloc {
 model BusinessPlan {
   id           String             @id @default(cuid())
   docNo        String             @unique
+  custom       Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate      DateTime           @db.Date
   status       String             @default("draft")
   deptId       String
@@ -3602,6 +3652,7 @@ model BusinessPlanLine {
 model FinalSettlement {
   id              String   @id @default(cuid())
   docNo           String   @unique
+  custom          Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate         DateTime @db.Date
   status          String   @default("draft")
   deptId          String
@@ -3637,6 +3688,7 @@ model FinalSettlement {
 model RetentionRelease {
   id               String    @id @default(cuid())
   docNo            String    @unique
+  custom           Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate          DateTime  @db.Date
   status           String    @default("draft")
   deptId           String
@@ -3667,6 +3719,7 @@ model RetentionRelease {
 model CostBudget {
   id           String           @id @default(cuid())
   docNo        String           @unique
+  custom       Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate      DateTime         @db.Date
   status       String           @default("draft")
   deptId       String
@@ -3749,6 +3802,7 @@ model Equipment {
 model LaborTimesheet {
   id            String               @id @default(cuid())
   docNo         String               @unique
+  custom        Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate       DateTime             @db.Date
   status        String               @default("draft")
   deptId        String
@@ -3792,6 +3846,7 @@ model LaborTimesheetLine {
 model EquipmentUsage {
   id            String               @id @default(cuid())
   docNo         String               @unique
+  custom        Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate       DateTime             @db.Date
   status        String               @default("draft")
   deptId        String
@@ -3863,6 +3918,7 @@ model AiCallLog {
 model SalesReturn {
   id           String            @id @default(cuid())
   docNo        String            @unique
+  custom       Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate      DateTime          @db.Date
   status       String            @default("draft")
   deptId       String
@@ -3909,6 +3965,7 @@ model SalesReturnLine {
 model PurchaseReturn {
   id           String               @id @default(cuid())
   docNo        String               @unique
+  custom       Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate      DateTime             @db.Date
   status       String               @default("draft")
   deptId       String
@@ -3955,6 +4012,7 @@ model PurchaseReturnLine {
 model StockCount {
   id           String           @id @default(cuid())
   docNo        String           @unique
+  custom       Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate      DateTime         @db.Date
   status       String           @default("draft")
   deptId       String
@@ -3995,6 +4053,7 @@ model StockCountLine {
 model StockTransfer {
   id              String              @id @default(cuid())
   docNo           String              @unique
+  custom          Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate         DateTime            @db.Date
   status          String              @default("draft")
   deptId          String
@@ -4033,6 +4092,7 @@ model StockTransferLine {
 model LandedCost {
   id           String           @id @default(cuid())
   docNo        String           @unique
+  custom       Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate      DateTime         @db.Date
   status       String           @default("draft")
   deptId       String
@@ -4092,6 +4152,7 @@ model ShipmentEvent {
 model CommissionSettlement {
   id            String                     @id @default(cuid())
   docNo         String                     @unique
+  custom        Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate       DateTime                   @db.Date
   status        String                     @default("draft")
   deptId        String
@@ -4137,6 +4198,7 @@ model CommissionSettlementLine {
 model ExportRefund {
   id               String             @id @default(cuid())
   docNo            String             @unique
+  custom           Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate          DateTime           @db.Date
   status           String             @default("draft")
   deptId           String
@@ -4190,6 +4252,7 @@ model ExportRefundLine {
 model Bom {
   id           String    @id @default(cuid())
   docNo        String    @unique
+  custom       Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate      DateTime  @db.Date
   status       String    @default("draft")
   deptId       String
@@ -4231,6 +4294,7 @@ model BomLine {
 model ProductionOrder {
   id                  String                @id @default(cuid())
   docNo               String                @unique
+  custom              Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate             DateTime              @db.Date
   status              String                @default("draft")
   deptId              String
@@ -4289,6 +4353,7 @@ model ProductionOrderLine {
 model ProductionIssue {
   id           String                @id @default(cuid())
   docNo        String                @unique
+  custom       Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate      DateTime              @db.Date
   status       String                @default("draft")
   deptId       String
@@ -4333,6 +4398,7 @@ model ProductionIssueLine {
 model ProductionReceipt {
   id           String                  @id @default(cuid())
   docNo        String                  @unique
+  custom       Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate      DateTime                @db.Date
   status       String                  @default("draft")
   deptId       String
@@ -4377,6 +4443,7 @@ model ProductionReceiptLine {
 model ProductionReturn {
   id           String                 @id @default(cuid())
   docNo        String                 @unique
+  custom       Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate      DateTime               @db.Date
   status       String                 @default("draft")
   deptId       String
@@ -4420,6 +4487,7 @@ model ProductionReturnLine {
 model WorkReport {
   id           String           @id @default(cuid())
   docNo        String           @unique
+  custom       Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate      DateTime         @db.Date
   status       String           @default("draft")
   deptId       String
@@ -4460,6 +4528,7 @@ model WorkReportLine {
 model CostAllocation {
   id             String               @id @default(cuid())
   docNo          String               @unique
+  custom         Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate        DateTime             @db.Date
   status         String               @default("draft")
   deptId         String
@@ -4569,6 +4638,7 @@ model MemberTxn {
 model DailySettlement {
   id           String                @id @default(cuid())
   docNo        String                @unique
+  custom       Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate      DateTime              @db.Date // 营业日期
   status       String                @default("draft")
   deptId       String
@@ -4622,6 +4692,7 @@ model DailySettlementLine {
 model MemberTopup {
   id           String   @id @default(cuid())
   docNo        String   @unique
+  custom       Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate      DateTime @db.Date
   status       String   @default("draft")
   deptId       String
@@ -4669,6 +4740,7 @@ model ItemPrice {
 model PriceChange {
   id            String            @id @default(cuid())
   docNo         String            @unique
+  custom        Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate       DateTime          @db.Date
   status        String            @default("draft")
   deptId        String
@@ -4709,6 +4781,7 @@ model PriceChangeLine {
 model Promotion {
   id           String          @id @default(cuid())
   docNo        String          @unique
+  custom       Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate      DateTime        @db.Date
   status       String          @default("draft")
   deptId       String
@@ -4763,6 +4836,7 @@ model StoreStockLevel {
 model StoreRequisition {
   id              String                 @id @default(cuid())
   docNo           String                 @unique
+  custom          Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate         DateTime               @db.Date
   status          String                 @default("draft")
   deptId          String
@@ -4867,6 +4941,7 @@ model FreightRate {
 model Waybill {
   id             String        @id @default(cuid())
   docNo          String        @unique
+  custom         Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate        DateTime      @db.Date
   status         String        @default("draft")
   deptId         String
@@ -4916,6 +4991,7 @@ model WaybillLine {
 model Trip {
   id             String     @id @default(cuid())
   docNo          String     @unique
+  custom         Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate        DateTime   @db.Date
   status         String     @default("draft")
   deptId         String
@@ -4971,6 +5047,7 @@ model TripLine {
 model TripPod {
   id            String        @id @default(cuid())
   docNo         String        @unique
+  custom        Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate       DateTime      @db.Date
   status        String        @default("draft")
   deptId        String
@@ -5027,6 +5104,7 @@ model TripPodLine {
 model TripExpense {
   id           String            @id @default(cuid())
   docNo        String            @unique
+  custom       Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate      DateTime          @db.Date
   status       String            @default("draft")
   deptId       String
@@ -5070,6 +5148,7 @@ model TripExpenseLine {
 model VehicleService {
   id              String               @id @default(cuid())
   docNo           String               @unique
+  custom          Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate         DateTime             @db.Date
   status          String               @default("draft")
   deptId          String
@@ -5134,6 +5213,7 @@ model MealRate {
 model KitchenProduction {
   id           String                  @id @default(cuid())
   docNo        String                  @unique
+  custom       Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate      DateTime                @db.Date
   status       String                  @default("draft")
   deptId       String
@@ -5173,6 +5253,7 @@ model KitchenProductionLine {
 model KitchenIssue {
   id           String             @id @default(cuid())
   docNo        String             @unique
+  custom       Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate      DateTime           @db.Date
   status       String             @default("draft")
   deptId       String
@@ -5213,6 +5294,7 @@ model KitchenIssueLine {
 model GroupMeal {
   id           String          @id @default(cuid())
   docNo        String          @unique
+  custom       Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate      DateTime        @db.Date
   status       String          @default("draft")
   deptId       String
@@ -5285,6 +5367,7 @@ model RoomType {
 model NightAudit {
   id             String           @id @default(cuid())
   docNo          String           @unique
+  custom         Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate        DateTime         @db.Date // 营业日期
   status         String           @default("draft")
   deptId         String
@@ -5352,6 +5435,7 @@ model DormRoom {
 model DormCheckin {
   id           String    @id @default(cuid())
   docNo        String    @unique
+  custom       Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate      DateTime  @db.Date
   status       String    @default("draft")
   deptId       String
@@ -5388,6 +5472,7 @@ model DormCheckin {
 model DormCheckout {
   id            String   @id @default(cuid())
   docNo         String   @unique
+  custom        Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate       DateTime @db.Date
   status        String   @default("draft")
   deptId        String
@@ -5525,70 +5610,69 @@ model CapitalAllowanceRun {
 
 /// 年度税务计算表(公司 + 财年):手工调整行 + 计算结果快照;定稿锁定
 model TaxComputation {
-  id                  String    @id @default(cuid())
-  companyId           String
-  fiscalYear          Int
+  id                 String    @id @default(cuid())
+  companyId          String
+  fiscalYear         Int
   /// draft / final
-  status              String    @default("draft")
+  status             String    @default("draft")
   /// [{desc, amount, type:'add'|'deduct'}]
-  adjustments         Json
-  result              Json
-  caBroughtForward    Decimal?  @db.Decimal(18, 2)
-  lossBroughtForward  Decimal?  @db.Decimal(18, 2)
-  createdBy           String?
-  finalizedBy         String?
-  finalizedAt         DateTime?
-  createdAt           DateTime  @default(now())
-  updatedAt           DateTime  @default(now()) @updatedAt
+  adjustments        Json
+  result             Json
+  caBroughtForward   Decimal?  @db.Decimal(18, 2)
+  lossBroughtForward Decimal?  @db.Decimal(18, 2)
+  createdBy          String?
+  finalizedBy        String?
+  finalizedAt        DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @default(now()) @updatedAt
 
   @@unique([companyId, fiscalYear])
 }
-
 
 // ============ 合同商法(ARCHITECTURE §20) ============
 
 /// 合同类型:可维护清单。module 为空 = 通用类型(永远显示);否则公司开通该业务模块才显示
 model ContractType {
-  id           String   @id @default(cuid())
-  code         String   @unique
-  nameZh       String
-  nameEn       String
+  id              String   @id @default(cuid())
+  code            String   @unique
+  nameZh          String
+  nameEn          String
   /// 大类 income 收入类 / expense 支出类 / none 无金额类
-  category     String
+  category        String
   /// 所属业务模块 key(core/biz-modules.ts);空 = 通用
-  module       String?
+  module          String?
   /// 新建时「是否涉及金额」的默认值
-  hasAmount    Boolean  @default(true)
+  hasAmount       Boolean  @default(true)
   /// 专属栏目组:construction 施工 / sales 销售 / purchase 采购 / lease 租赁 / service 服务 / labor 劳务用工 / general 仅通用栏目
-  profile      String   @default("general")
+  profile         String   @default("general")
   /// 审批通过后下推的业务执行单(第 4 阶段用),如 main_contract / sub_contract / sales_contract / purchase_order
   businessDocType String?
-  sort         Int      @default(0)
-  isActive     Boolean  @default(true)
-  remark       String?
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  sort            Int      @default(0)
+  isActive        Boolean  @default(true)
+  remark          String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 }
 
 /// 合同范本:按合同类型归档;文件存附件表(docType = contract_template, docId = 本表 id)
 model ContractTemplate {
-  id               String   @id @default(cuid())
+  id               String    @id @default(cuid())
   /// 适用的合同类型编码(ContractType.code)
   contractTypeCode String
   nameZh           String
   nameEn           String?
   /// zh 中文 / en 英文 / bilingual 中英双语 / other
-  language         String   @default("zh")
-  version          String   @default("v1.0")
+  language         String    @default("zh")
+  version          String    @default("v1.0")
   /// pending 待律师审核 / active 现行 / obsolete 已废止;合同发起只能选 active
-  status           String   @default("pending")
+  status           String    @default("pending")
   effectiveDate    DateTime? @db.Date
   /// 适用说明 / 使用注意
   note             String?
   createdById      String
   updatedById      String?
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
 
   @@index([contractTypeCode, status])
 }
@@ -5597,6 +5681,7 @@ model ContractTemplate {
 model ContractSupplement {
   id            String    @id @default(cuid())
   docNo         String    @unique
+  custom        Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
   docDate       DateTime  @db.Date
   status        String    @default("draft")
   deptId        String
@@ -5632,32 +5717,60 @@ model ContractSupplement {
 
 /// 停止合同申请(合同商法 §20):审批通过后原合同变为「已停止」(永久留存),收回未执行的收付款计划,差额待补付 / 待退
 model ContractTermination {
-  id            String    @id @default(cuid())
-  docNo         String    @unique
-  docDate       DateTime  @db.Date
-  status        String    @default("draft")
+  id            String   @id @default(cuid())
+  docNo         String   @unique
+  custom        Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
+  docDate       DateTime @db.Date
+  status        String   @default("draft")
   deptId        String
   ownerId       String
   createdById   String
   wfInstanceId  String?
   originalId    String
   origName      String?
-  origHasAmount Boolean   @default(true)
-  origAmount    Decimal?  @db.Decimal(18, 2)
-  origSettled   Decimal?  @db.Decimal(18, 2)
+  origHasAmount Boolean  @default(true)
+  origAmount    Decimal? @db.Decimal(18, 2)
+  origSettled   Decimal? @db.Decimal(18, 2)
   reason        String
-  stopDate      DateTime  @db.Date
+  stopDate      DateTime @db.Date
   /// 差额 = 终止结算金额(totalAmount)− 已收付;差额处理说明(系统按收支方向生成)
-  diffAmount    Decimal?  @db.Decimal(18, 2)
+  diffAmount    Decimal? @db.Decimal(18, 2)
   diffNote      String?
   currency      String
-  rate          Decimal   @db.Decimal(18, 10)
-  totalAmount   Decimal   @default(0) @db.Decimal(18, 2)
-  baseAmount    Decimal   @default(0) @db.Decimal(18, 2)
+  rate          Decimal  @db.Decimal(18, 10)
+  totalAmount   Decimal  @default(0) @db.Decimal(18, 2)
+  baseAmount    Decimal  @default(0) @db.Decimal(18, 2)
   remark        String?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
   @@index([originalId])
   @@index([deptId, docDate])
+}
+
+/// 自定义字段定义:管理员给单据加的表头字段;值存在各单据表的 custom 列
+model CustomField {
+  id         String   @id @default(cuid())
+  docType    String
+  /// cf_1、cf_2…,同一单据内唯一,建好不改
+  key        String
+  labelZh    String
+  labelEn    String
+  /// text | textarea | number | money | date | select | boolean,建好不改
+  type       String
+  options    String[]
+  required   Boolean  @default(false)
+  showInList Boolean  @default(false)
+  sort       Int      @default(0)
+  active     Boolean  @default(true)
+  /// 放在哪个区块:单据自带区块的 key(如 basic、biz),或 custom(单独的「自定义字段」区块)
+  section    String   @default("custom")
+  /// 排在哪个字段之后(同区块内的字段 key);空 = 区块最后
+  afterKey   String?
+  /// 表单栅格宽度:6 = 四分之一行,12 = 半行,24 = 整行
+  span       Int      @default(6)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([docType, key])
 }

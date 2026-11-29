@@ -7,6 +7,7 @@ import { buildTemplate, parseLines } from './line-import';
 import { PrismaService } from '../../common/prisma';
 import { Registry } from '../../core/registry';
 import { DraftController } from './drafts';
+import { CustomFieldController } from './custom-fields.controller';
 import { ReminderService } from '../collab/reminders';
 import type { Response } from 'express';
 import { z } from 'zod';
@@ -126,7 +127,7 @@ class DocEngineController {
 }
 
 @Global()
-@Module({ imports: [WorkflowModule], controllers: [DraftController, DocEngineController], providers: [DocEngineService], exports: [DocEngineService] })
+@Module({ imports: [WorkflowModule], controllers: [DraftController, DocEngineController, CustomFieldController], providers: [DocEngineService], exports: [DocEngineService] })
 export class DocEngineModule implements OnModuleInit {
   constructor(
     private readonly registry: Registry,

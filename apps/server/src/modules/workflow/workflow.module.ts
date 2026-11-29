@@ -7,6 +7,7 @@ import { BizException, ZodPipe } from '../../common/http';
 import { PrismaService } from '../../common/prisma';
 import { AuditService } from '../../core/core.module';
 import { Registry } from '../../core/registry';
+import { CF_CONDITION_TYPES, CustomFieldService } from '../../core/custom-fields';
 import { FLOW_MODES, FlowMode, flowQuery, FlowQuery } from './flow-query';
 import { ASSIGNEE_TYPES, DEFAULT_REMINDER, STEP_KINDS, ReminderSettings, WorkflowService } from './workflow.service';
 
@@ -111,6 +112,7 @@ class WorkflowController {
     private readonly registry: Registry,
     private readonly audit: AuditService,
     private readonly access: DocAccessService,
+    private readonly cf: CustomFieldService,
   ) {}
 
   /** 流程配置:列出所有单据类型及其流程定义(没有定义的也列出,便于新建) */
@@ -122,7 +124,8 @@ class WorkflowController {
     // 只列走审批流的单据(暂存稿、个人签名、员工证件、聊天文件等附件挂载类型不列)
     return this.registry.listDocTypes().filter((d) => d.onWorkflowFinished).map((d) => ({
       docType: d.code, typeNameZh: d.nameZh, typeNameEn: d.nameEn,
-      conditionFields: d.conditionFields ?? fallbackFields,
+      // 数字 / 金额 / 下拉 / 是否 类的自定义字段也可作条件(值在审批事实里按 cf_ 键展开)
+      conditionFields: [...(d.conditionFields ?? fallbackFields), ...this.cf.active(d.code).filter((f) => CF_CONDITION_TYPES.includes(f.type)).map((f) => ({ key: f.key, nameZh: f.labelZh, nameEn: f.labelEn }))],
       stages: d.stages ?? [],
       definition: defs.find((x) => x.docType === d.code) ?? null,
     }));
@@ -187,7 +190,8 @@ class WorkflowController {
       return {
         taskId: t.id, docNo: t.instance.docNo, docType: t.instance.docType, docTypeNameZh: dt?.nameZh, docTypeNameEn: dt?.nameEn,
         title: t.instance.title, stepNameZh: t.stepNameZh, stepNameEn: t.stepNameEn, status: t.status, kind: t.kind,
-        waitedHours: Math.floor((now - t.activatedAt.getTime()) / 3600e3),
+        // 激活时间由数据库时钟写入,与本进程时钟可能差几毫秒,刚激活的待办不能出现 -1
+        waitedHours: Math.max(0, Math.floor((now - t.activatedAt.getTime()) / 3600e3)),
       };
     });
   }

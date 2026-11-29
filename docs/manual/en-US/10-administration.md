@@ -62,7 +62,7 @@ Built-in system roles cannot be deleted. Defining and assigning roles is the sec
 The appearance of the system can be adjusted for everyone:
 
 - 6 preset themes to choose from;
-- brand name, colors, and corner radius;
+- brand name, top-left Logo text (up to 4 characters; uploading a logo image is not supported yet), colors, and corner radius;
 - compact mode;
 - watermark toggle.
 
@@ -158,3 +158,21 @@ Rules:
 - Each company has its own default ledger; vouchers go to the ledger of the document's company.
 - Subsidiary staff see only their own company; people in group-level departments see the group and all its subsidiaries' data and ledgers, with all industries' features.
 - When a workflow step picks handlers by role, only people in the document's company or its parent group are chosen (e.g. a trading-company document never goes to another subsidiary's finance staff).
+
+## Custom fields
+
+Open "Settings → System → Custom Fields" (requires the "Custom fields" permission; System Administrators have it by default). Add header fields to a document without code, e.g. "Vessel name" on purchase orders or "Emergency contact" on leave requests.
+
+1. Pick a document type and click "Add Field";
+2. Enter the Chinese and English labels and choose a type: text, long text, number, money, date, select (enter the options) or yes / no;
+3. Choose the position: **section** (one of the document's own sections such as "Basic Info", or a separate "Custom Fields" section), **place after** which field (blank = end of the section) and **width** (quarter, half or full row);
+4. Tick "Required" / "Show in List" as needed and save.
+
+The field then appears on the document's form, print-out, Excel export, global search, the AI assistant's view of the document and the change log; "Show in List" adds a list column. Number, money, select and yes / no fields can be used as conditions in Approval Workflows (e.g. "pages > 50 also needs the General Manager").
+
+Notes:
+
+- The type cannot be changed after saving; deactivate fields you no longer need — existing data is kept and shows again if reactivated;
+- A field placed in a section that is hidden by a condition (e.g. the amount section of a contract "without amount") is not required while hidden;
+- Up to 30 active custom fields per document type;
+- Field-level permissions (hide / read-only for some users) and filtering the document list by custom fields are not supported yet (global search does find them).

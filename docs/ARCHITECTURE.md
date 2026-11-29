@@ -106,7 +106,7 @@
 |---|---|---|
 | 录入 | 智能填单(文字→明细)✅;发票识别(图片走多模态、PDF 抽文字层)✅ | P0 / P4 |
 | 审批 | 系统核对(`DocDef.reviewFacts`,代码按数据算红 / 黄 / 绿,审批面板直接显示,不依赖模型)✅;审批助手:系统核对 + 附件 + 前序意见 + 制度 → 摘要 + 风险 + 建议,核对结论以系统为准 ✅ | P0 / 2026-11 |
-| 问答 | 全局助手自动检索知识库作答并给出处;帮助中心问答 | **P1** |
+| 问答 | 全局助手自动检索知识库作答并给出处;帮助中心问答。检索 = bge-m3 向量 + 关键词(Intl.Segmenter 分词 + IDF)混合,每篇最多 2 段、取 6 段,门槛由口语题库 `scripts/fixtures/ai-questions.json` 标定(`kb-retrieval-test.py`);嵌入不可用退回纯关键词;无资料时提示词禁止模型自补制度。站内链接候选 = 提问里的菜单名 / 同义词(nav.tsx `DOC_KEYWORDS`)+ 语义检索段落里写到的菜单(`/ai/related` → `navCandidatesFor`,`pnpm ai:check`) ✅ | **P1** / 2026-11 |
 | 分析 | 分析看板「AI 解读」:趋势、异常、建议 | **P1** |
 | 维护 | 主数据中英互译;重复报销拦截(按发票号)✅ | P1 / P4 |
 | 查数 | 自然语言 → 查询描述 JSON(模型不写 SQL)→ 白名单编译的参数化 SQL,只读事务 + 5 秒超时,套用数据范围与字段权限 ✅ | P2 |
@@ -542,3 +542,27 @@ ponytail:单据编号全集团连续、基础资料与财务设置全集团共�
 **业务分区调整**(2026-11,用户定):取消「通用」分区,市场运营、供应链各成独立分区,与合同商法平级——分区依次为 综合 / 财务 / 合同商法 / 市场运营(板块「市场与客户」)/ 供应链(板块「采购与库存」)/ 行业;录入、设置两个空间随之同结构。切换左侧图标进入另一个空间时,二级菜单的板块默认全部收起(`layout/navOpen.ts` 清掉该空间记住的展开状态;只有一个板块的空间仍默认展开)。
 
 **「数据」空间**(2026-11):左侧图标栏「业务」与「设置」之间新增「数据」,放数据中心、数据分析、查数、自然语言查数,每页单独授权(`data:center` / `analytics:view` / `ask:use`),一项都没有的人图标不出现。内置「部门经理」「公司领导」默认带这三个权限(迁移 20261128500000_data_space),岗位权限推荐据此推荐给负责人层级 / 公司领导,管理员确认后生效、可改。看数范围取角色数据范围(资源 `data_center`,未单独设置时用角色默认):数据中心 `DataCenterService.viewerDepts` 统一算范围,六个页签与概览积压都按范围统计(流程实例经里程碑部门过滤),非管理员不能指定别的公司;报表订阅推送用 `loadAuthUser`(从登录守卫抽出的共用函数)按订阅人当时的权限与范围统计,无权限不推送。测试 `scripts/data-space-test.py`。
+
+## 22. 核心框架体检(2026-11-29,用户定方向:核心只做核心,行业 / 国家落地以后做)
+
+**判断标准**:行业模块只能通过公开扩展点接入核心;删掉任一行业模块目录,核心仍能编译运行。用 import 统计 + 单据编码 grep 检查(不通读代码),复查命令见下。
+
+| 发现 | 位置 | 结论 / 处理 |
+|---|---|---|
+| **记账规则集中在财务核心** | `finance/posting.ts` 的 `POSTING_RULES`(16 种行业单据:生产 / 门店 / 运输 / 餐饮 / 工程) | 系统级问题:加行业要改财务核心。改为注册制——核心只按编码找规则、执行、校验借贷平衡,规则搬回各模块自行注册(逻辑不改,只搬家)。✅ 2026-11-29 完成:`registerPostingRule`(重复注册报错),21 条规则搬到 `mfg|store|logistics|catering|eng.posting.ts`,由各模块 `*.module.ts` 顶部 side-effect import 注册;逐条比对函数体一致,财务 / 生产 / 门店 / 运输 / 餐饮 / 工程 / 资金计划 / 零售测试与改前一致。**新行业要记账:在本模块写 `xx.posting.ts` 注册,别再往 finance/posting.ts 加** |
+| 核心反向引用行业 3 处 | `masterdata/entities.ts` → logistics 枚举;`trade/trade-loop.defs.ts` → `retail/applyRequisitionTransfer`;`trade/trade.defs.ts` → `engineering/contract-code` | 共用的挪进核心,或改走事件。✅ 2026-11-29 完成:项目-合同编码挪到 `docengine/contract-code.ts`(公共编码体系);基础资料新增 `registerEntity`,车辆 / 证照 / 运价由 `logistics/logistics.entities.ts` 注册;调拨单开放 `registerTransferHook`,零售挂「按调拨回写要货单」。**新行业的基础资料 / 调拨联动照此注册,核心不 import 行业** |
+| 行业互相引用 5 处 | catering → retail / manufacturing;store → retail / manufacturing;manufacturing → engineering | 餐饮复用生产配方等属合理依赖,在 `biz-modules.ts` 的 requires 里声明一致即可;manufacturing → engineering 已随 ② 消除(合同编码移到 docengine) |
+| 其他写死行业编码的核心文件(各 1–2 处) | finance/voucher.service、analytics、oa.defs、fund-plan、contracts、iam/perm-recommend | 随 ① ② 顺带核对 |
+| 缺核心能力:自定义字段 | — | ✅ 2026-11-29 完成,见下「自定义字段」 |
+| 测试脚本过期 3 个 | `reconcile-test.py`、`eng-resources-test.py`、`trade-loop-test.py` | 11-28 权限分层后仓库需「供应链设置」、班组 / 设备需「工程设置」,脚本仍用旧账号 → 403 中途退出。✅ 已改为准备数据用 admin(权限断言未动) |
+
+**自定义字段**(迁移 `20261129100000_custom_fields`、`20261129110000_custom_field_layout`):
+- 定义表 `CustomField`(docType + key `cf_N`,类型 / key 建好不改,只停用不删;布局 section / afterKey / span);值存各单据表 `custom` JSONB 列(87 张带单号的单据表),停用字段旧值保留。
+- 服务 `core/custom-fields.ts`(核心全局模块,进程内缓存,改定义即 reload);启动时按 Prisma 元数据判断哪些单据表有 `custom` 列,没有的不开放。
+- 单据引擎只在「按字段展示」处并入(`withCustom`):meta(表单 / 列表 / 打印)、导出、全局检索、AI 描述、修改留痕;取值在 `serialize` / `facts` 展开成 `cf_` 键,审批条件可用数字 / 金额 / 下拉 / 是否。**不要用 withCustom 拼数据库查询**(问数、列表关键词仍用原 def)。保存在 `build` 末尾按定义校验写入 `custom`;所在区块按 showWhen 隐藏时不校验必填(`whenHolds` 与前端 `fieldShown` 同规则)。
+- 接口 `/custom-fields`(权限 `system:customfield`,默认 sysadmin):doc-types / layout / 列表 / 新增 / 修改;前端「设置 → 系统管理 → 自定义字段」。测试 `scripts/custom-field-test.py`。
+- ponytail:多实例部署时其他实例的定义缓存要重启或 reload;暂不支持自定义字段的字段权限与列表页关键词筛选。
+
+复查(在 `apps/server/src`):
+- 核心 → 行业:`grep -rhoE "from '\.\./(catering|hotel|logistics|retail|store|manufacturing|engineering)/" core common modules/<非行业模块>`
+- 写死的行业单据编码:`grep -rlE "'(night_audit|daily_settlement|production_order|owner_measurement|…)'" core common modules | grep -v -E "^modules/(行业目录)/"`
