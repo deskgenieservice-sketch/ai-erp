@@ -1,5 +1,6 @@
 // 餐饮模块:注册中央厨房加工单 / 厨房领用单 / 团餐结算单、权限点、工作台应用;
 // 菜品成本卡与菜单分析(/catering/dish-cost)、食材成本率与理论 / 实际用料差异(/catering/food-cost)
+import './catering.posting';
 import { Controller, Get, Module, OnModuleInit, Query } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';

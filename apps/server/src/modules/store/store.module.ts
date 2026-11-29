@@ -1,4 +1,5 @@
 // 门店运营模块:注册销售日结单 / 会员储值单、权限点、工作台应用;提供门店日报、会员流水
+import './store.posting';
 import { Controller, Get, Module, OnModuleInit, Param, Query } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';

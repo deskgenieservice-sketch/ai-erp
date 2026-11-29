@@ -24,7 +24,7 @@ import { issueCost, lockStock, stockBalance, unitCostOf } from '../trade/stock-c
 import { allocate, returnToBatches } from '../trade/stock-batches';
 import { ATT, BID_RESULT_STAGE, contractAttachments, INSPECT_STAGE, ISSUE_STAGE, LEAVE_BACK_STAGE, OWNER_CONFIRM_STAGE, OWNER_REPLY_STAGE, PAY_ATTACHMENTS, PAY_STAGE, POA_ISSUE_STAGE, POD_STAGE, RECEIVE_FUND_STAGE, SIGN_STAGE, SUB_CONFIRM_STAGE, TRIP_BACK_STAGE, TRIP_READY_STAGE } from '../docengine/stage-kits';
 import { withContractNature } from '../docengine/contract-kit';
-import { assertProjectActive, assignContractCode, CONTRACT_CODE_FIELD } from './contract-code';
+import { assertProjectActive, assignContractCode, CONTRACT_CODE_FIELD } from '../docengine/contract-code';
 import { SITE_DEFS } from './site.defs';
 import { RESOURCE_DEFS } from './resources.defs';
 import { businessPlan } from './bizplan.defs';

@@ -8,7 +8,7 @@
 import { z } from 'zod';
 import { BizException } from '../../common/http';
 import { DocDef, FieldMeta, SectionMeta, StageDef } from '../docengine/doc-def';
-import { assertProjectActive } from './contract-code';
+import { assertProjectActive } from '../docengine/contract-code';
 
 const optStr = (max: number) => z.string().trim().max(max).nullish().transform((v) => v || null);
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);

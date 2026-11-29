@@ -1,9 +1,10 @@
 // 项目-合同编码体系:PJ(项目)统御 CT(合同)
 // 所有合同(主合同 / 分包合同 / 销售合同 / 采购订单)必须选择已立项的项目,审批通过时生成 CT 编码
+// 项目-合同编码是公共编码体系(贸易 / 生产 / 工程共用),放在单据引擎层
 import { Prisma } from '@prisma/client';
 import { BizException } from '../../common/http';
 import { generateCode } from '../../core/code-rules';
-import type { DocRecord, FieldMeta } from '../docengine/doc-def';
+import type { DocRecord, FieldMeta } from './doc-def';
 
 type ContractModel = 'salesContract' | 'purchaseOrder' | 'mainContract' | 'subContract';
 

@@ -11,7 +11,7 @@ import { z } from 'zod';
 import { BizException } from '../../common/http';
 import { lockRow } from '../../core/row-lock';
 import { DocDef, DocRecord, FieldMeta, SectionMeta } from '../docengine/doc-def';
-import { assertProjectActive } from './contract-code';
+import { assertProjectActive } from '../docengine/contract-code';
 
 type Db = Prisma.TransactionClient;
 const D = (v: unknown) => new Prisma.Decimal(String(v ?? 0));

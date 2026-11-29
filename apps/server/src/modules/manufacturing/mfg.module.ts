@@ -1,4 +1,5 @@
 // 制造业模块:注册 BOM / 生产工单 / 生产领料 / 完工入库单据、权限点、工作台应用;提供缺料分析(MRP)
+import './mfg.posting';
 import { Controller, Get, Module, OnModuleInit, Query } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';

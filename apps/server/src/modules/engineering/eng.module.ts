@@ -1,4 +1,5 @@
 // 工程项目模块:注册单据定义、权限点、工作台应用;提供项目看板(收入 / 产值 / 成本 / 毛利 / 进度)与项目成员维护
+import './eng.posting';
 import { Body, Controller, Get, Module, OnModuleInit, Param, Post, Put, Query, Res, StreamableFile, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';

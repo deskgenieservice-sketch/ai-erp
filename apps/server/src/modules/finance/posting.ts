@@ -205,8 +205,8 @@ export interface DraftVoucher {
   bookId?: string;
 }
 
-const D = (v: unknown) => new Prisma.Decimal(String(v ?? 0));
-const ZERO = new Prisma.Decimal(0);
+export const D = (v: unknown) => new Prisma.Decimal(String(v ?? 0));
+export const ZERO = new Prisma.Decimal(0);
 
 /** 规则上下文:科目解析 + 金额折算 */
 export class PostingContext {
@@ -276,7 +276,7 @@ export class PostingContext {
 export type PostingRule = (ctx: PostingContext, docId: string) => Promise<DraftVoucher | null>;
 
 /** 合同编码:由单据 id 查 CT 码 */
-async function ctOf(db: Db, model: 'salesContract' | 'purchaseOrder' | 'mainContract' | 'subContract', id: unknown) {
+export async function ctOf(db: Db, model: 'salesContract' | 'purchaseOrder' | 'mainContract' | 'subContract', id: unknown) {
   if (!id) return null;
   const row = await (db[model] as unknown as { findUnique(a: object): Promise<{ contractCode: string | null; projectId: string | null } | null> })
     .findUnique({ where: { id: String(id) }, select: { contractCode: true, projectId: true } });
@@ -410,233 +410,6 @@ export const POSTING_RULES: Record<string, PostingRule> = {
     return { date: n.docDate, summary: `销售发货 ${n.blNo ?? n.docNo}`, sourceNo: n.docNo, attachments: 0, groups: [{ projectId: aux.projectId, lines }] };
   },
 
-  /** 生产领料:借 生产成本-直接材料(项目;委外工单记 委托加工物资,挂加工商)  贷 库存商品(出库成本按移动加权平均,本位币) */
-  production_issue: async (ctx, id) => {
-    const m = await ctx.db.productionIssue.findUnique({ where: { id } });
-    if (!m || m.totalAmount.lte(0)) return null;
-    const mo = await ctx.db.productionOrder.findUnique({ where: { id: m.orderId }, select: { docNo: true, mode: true, supplierId: true } });
-    const cur = { currency: m.currency, rate: m.rate };
-    const aux = { projectId: m.projectId };
-    const sub = mo?.mode === 'subcontract';
-    const s = `${sub ? '委外发料' : '生产领料'} ${mo?.docNo ?? ''}`.trim();
-    const wip = sub ? ctx.dr(s, ctx.account('subcontractMaterial'), m.totalAmount, cur, { ...aux, partnerId: mo?.supplierId ?? null }) : ctx.dr(s, ctx.account('mfgMaterial'), m.totalAmount, cur, aux);
-    const lines = [wip, ctx.cr(s, ctx.account('inventory'), m.totalAmount, cur, aux)];
-    return { date: m.docDate, summary: s, sourceNo: m.docNo, attachments: 0, groups: [{ projectId: m.projectId, lines }] };
-  },
-
-  /** 生产退料:借 库存商品  贷 生产成本-直接材料(按原出库单价,冲减在制品) */
-  production_return: async (ctx, id) => {
-    const m = await ctx.db.productionReturn.findUnique({ where: { id } });
-    if (!m || m.totalAmount.lte(0)) return null;
-    const mo = await ctx.db.productionOrder.findUnique({ where: { id: m.orderId }, select: { docNo: true, mode: true, supplierId: true } });
-    const cur = { currency: m.currency, rate: m.rate };
-    const aux = { projectId: m.projectId };
-    const sub = mo?.mode === 'subcontract';
-    const s = `${sub ? '委外退料' : '生产退料'} ${mo?.docNo ?? ''}`.trim();
-    const wip = sub ? ctx.cr(s, ctx.account('subcontractMaterial'), m.totalAmount, cur, { ...aux, partnerId: mo?.supplierId ?? null }) : ctx.cr(s, ctx.account('mfgMaterial'), m.totalAmount, cur, aux);
-    const lines = [ctx.dr(s, ctx.account('inventory'), m.totalAmount, cur, aux), wip];
-    return { date: m.docDate, summary: s, sourceNo: m.docNo, attachments: 0, groups: [{ projectId: m.projectId, lines }] };
-  },
-
-  /**
-   * 完工入库:借 库存商品(完工成本)
-   *   自制:贷 生产成本-直接材料 / 直接人工 / 制造费用(各按工单剩余在制品比例结转)
-   *   委外:贷 委托加工物资(材料,挂加工商)+ 应付账款(加工费,挂加工商,合同码 = 工单号)
-   * 金额为 0 的行不出
-   */
-  production_receipt: async (ctx, id) => {
-    const r = await ctx.db.productionReceipt.findUnique({ where: { id } });
-    if (!r || r.totalAmount.lte(0)) return null;
-    const mo = await ctx.db.productionOrder.findUnique({ where: { id: r.orderId }, select: { docNo: true, mode: true, supplierId: true } });
-    const cur = { currency: r.currency, rate: r.rate };
-    const aux = { projectId: r.projectId };
-    const sub = mo?.mode === 'subcontract';
-    const s = `${sub ? '委外完工入库' : '完工入库'} ${mo?.docNo ?? ''}`.trim();
-    const lines: DraftLine[] = [ctx.dr(s, ctx.account('inventory'), r.totalAmount, cur, aux)];
-    const partner = { ...aux, partnerId: mo?.supplierId ?? null };
-    if (r.materialCost.gt(0)) lines.push(sub ? ctx.cr(`${s} - 委托加工物资`, ctx.account('subcontractMaterial'), r.materialCost, cur, partner) : ctx.cr(`${s} - 直接材料`, ctx.account('mfgMaterial'), r.materialCost, cur, aux));
-    if (r.labourCost.gt(0)) lines.push(ctx.cr(`${s} - 直接人工`, ctx.account('mfgLabour'), r.labourCost, cur, aux));
-    if (r.overheadCost.gt(0)) lines.push(ctx.cr(`${s} - 制造费用`, ctx.account('mfgOverheadApplied'), r.overheadCost, cur, aux));
-    if (r.processFee.gt(0)) lines.push(ctx.cr(`${s} - 应付加工费`, ctx.account('ap'), r.processFee, cur, { ...partner, contractCode: mo?.docNo ?? null }));
-    return { date: r.docDate, summary: s, sourceNo: r.docNo, attachments: 0, groups: [{ projectId: r.projectId, lines }] };
-  },
-
-  /**
-   * 销售日结:借 各收款渠道 —— 现金 / 刷卡 / 转账 / 移动支付记渠道清算科目(扣手续费)+ 财务费用-手续费;挂账记应收(客户,合同码 = 日结单号);
-   *          会员储值记合同负债-会员储值;
-   *          贷 主营业务收入-门店经营(不含税,取差额消尾差)+ 销项税(按税码);
-   *          同时结转成本 借 主营业务成本 贷 库存商品(本位币,取扣库存成本)。项目 = 门店经营项目,部门 = 门店部门
-   */
-  daily_settlement: async (ctx, id) => {
-    const d = await ctx.db.dailySettlement.findUnique({ where: { id }, include: { lines: true } });
-    if (!d) return null;
-    const store = await ctx.db.store.findUnique({ where: { id: d.storeId }, select: { deptId: true, nameZh: true } });
-    const cur = { currency: d.currency, rate: d.rate };
-    const aux = { projectId: d.projectId, deptId: store?.deptId ?? null };
-    const s = `销售日结 ${store?.nameZh ?? ''} ${d.docDate.toISOString().slice(0, 10)}${d.shift ? ` ${d.shift}` : ''}`.trim();
-    const payments = (Array.isArray(d.payments) ? d.payments : []) as { channelId: string; amount: number; partnerId?: string | null }[];
-    const channels = new Map((await ctx.db.paymentChannel.findMany({ where: { id: { in: payments.map((p) => p.channelId) } } })).map((c) => [c.id, c]));
-    const debits: DraftLine[] = [];
-    for (const p of payments) {
-      const c = channels.get(p.channelId);
-      if (!c) continue;
-      const amt = D(p.amount);
-      if (c.kind === 'credit') debits.push(ctx.dr(`${s} - ${c.nameZh}`, ctx.account('ar'), amt, cur, { ...aux, partnerId: p.partnerId ?? null, contractCode: d.docNo }));
-      else if (c.kind === 'prepaid') debits.push(ctx.dr(`${s} - ${c.nameZh}`, ctx.account('memberLiability'), amt, cur, aux));
-      else {
-        const fee = amt.mul(c.feeRate).div(100).toDecimalPlaces(2);
-        debits.push(ctx.dr(`${s} - ${c.nameZh}`, c.accountCode ?? ctx.account('bank'), amt.sub(fee), cur, aux));
-        if (fee.gt(0)) debits.push(ctx.dr(`${s} - ${c.nameZh}手续费`, ctx.account('channelFee'), fee, cur, aux));
-      }
-    }
-    const tax = await taxLines(ctx, d.lines, cur, aux, 'cr', `${s} - 销项税`);
-    const lines = [...debits, ...tax];
-    lines.push(balancing(ctx.cr(`${s} - 收入`, ctx.account('revenueStore'), d.netAmount, cur, aux), lines));
-    if (d.costAmount.gt(0)) {
-      const baseCur = { currency: ctx.baseCurrency, rate: 1 };
-      lines.push(ctx.dr(`${s} - 结转成本`, ctx.account('costOfSales'), d.costAmount, baseCur, aux), ctx.cr(`${s} - 结转成本`, ctx.account('inventory'), d.costAmount, baseCur, aux));
-    }
-    return { date: d.docDate, summary: s, sourceNo: d.docNo, attachments: 0, groups: [{ projectId: d.projectId, lines }] };
-  },
-
-  /** 会员储值:借 渠道清算科目(扣手续费)+ 手续费 + 销售费用-会员赠送  贷 合同负债-会员储值(实收 + 赠送) */
-  member_topup: async (ctx, id) => {
-    const t = await ctx.db.memberTopup.findUnique({ where: { id } });
-    if (!t || t.totalAmount.lte(0)) return null;
-    const [c, store, m] = await Promise.all([
-      ctx.db.paymentChannel.findUnique({ where: { id: t.channelId } }),
-      ctx.db.store.findUnique({ where: { id: t.storeId }, select: { deptId: true } }),
-      ctx.db.member.findUnique({ where: { id: t.memberId }, select: { code: true, nameZh: true } }),
-    ]);
-    const cur = { currency: t.currency, rate: t.rate };
-    const aux = { projectId: t.projectId, deptId: store?.deptId ?? null };
-    const s = `会员储值 ${m?.code ?? ''} ${m?.nameZh ?? ''}`.trim();
-    const fee = t.totalAmount.mul(c?.feeRate ?? 0).div(100).toDecimalPlaces(2);
-    const lines = [ctx.dr(s, c?.accountCode ?? ctx.account('bank'), t.totalAmount.sub(fee), cur, aux)];
-    if (fee.gt(0)) lines.push(ctx.dr(`${s} - 手续费`, ctx.account('channelFee'), fee, cur, aux));
-    if (t.bonus.gt(0)) lines.push(ctx.dr(`${s} - 赠送`, ctx.account('memberBonus'), t.bonus, cur, aux));
-    lines.push(ctx.cr(s, ctx.account('memberLiability'), t.totalAmount.add(t.bonus), cur, aux));
-    return { date: t.docDate, summary: s, sourceNo: t.docNo, attachments: 0, groups: [{ projectId: t.projectId, lines }] };
-  },
-
-  /**
-   * 回单签收:借 应收账款(客户,运单号作合同号)  贷 主营业务收入-运输(不含税)+ 销项税
-   *          外协车:借 运输成本  贷 应付账款(车主)
-   */
-  trip_pod: async (ctx, id) => {
-    const p = await ctx.db.tripPod.findUnique({ where: { id }, include: { lines: true } });
-    if (!p) return null;
-    const [v, wb] = await Promise.all([
-      ctx.db.vehicle.findUnique({ where: { id: p.vehicleId }, select: { plateNo: true, deptId: true } }),
-      p.waybillId ? ctx.db.waybill.findUnique({ where: { id: p.waybillId }, select: { docNo: true, origin: true, destination: true } }) : null,
-    ]);
-    const cur = { currency: p.currency, rate: p.rate };
-    const aux = { projectId: p.projectId, deptId: v?.deptId ?? null };
-    const s = `运输 ${v?.plateNo ?? ''}${wb ? ` ${wb.origin}→${wb.destination}` : ''} 回单 ${p.docNo}`.trim();
-    const lines: DraftLine[] = [];
-    if (p.totalAmount.gt(0)) {
-      const rev = [ctx.dr(`${s} - 应收运费`, ctx.account('ar'), p.totalAmount, cur, { ...aux, partnerId: p.customerId, contractCode: wb?.docNo ?? null }), ...(await taxLines(ctx, p.lines, cur, aux, 'cr', `${s} - 销项税`))];
-      rev.push(balancing(ctx.cr(`${s} - 运费收入`, ctx.account('revenueLogistics'), p.netAmount, cur, aux), rev));
-      lines.push(...rev);
-    }
-    if (p.hireFee.gt(0)) {
-      lines.push(ctx.dr(`${s} - 外协运费`, ctx.account('transportCost'), p.hireFee, cur, aux), ctx.cr(`${s} - 外协运费`, ctx.account('ap'), p.hireFee, cur, { ...aux, partnerId: p.hirePartnerId }));
-    }
-    if (!lines.length) return null;
-    return { date: p.returnDate, summary: s, sourceNo: p.docNo, attachments: 0, groups: [{ projectId: p.projectId, lines }] };
-  },
-
-  /** 出车费用:借 运输成本(按费用类型分行)  贷 员工借款(冲司机借支)/ 应付报销款(司机垫付)/ 银行(公司已付) */
-  trip_expense: async (ctx, id) => {
-    const e = await ctx.db.tripExpense.findUnique({ where: { id }, include: { lines: true } });
-    if (!e || e.totalAmount.lte(0)) return null;
-    const [v, t] = await Promise.all([
-      ctx.db.vehicle.findUnique({ where: { id: e.vehicleId }, select: { plateNo: true, deptId: true } }),
-      e.tripId ? ctx.db.trip.findUnique({ where: { id: e.tripId }, select: { docNo: true } }) : null,
-    ]);
-    const cur = { currency: e.currency, rate: e.rate };
-    const aux = { projectId: e.projectId, deptId: v?.deptId ?? null };
-    const s = `出车费用 ${v?.plateNo ?? ''}${t ? ` ${t.docNo}` : ''}`.trim();
-    const KIND: Record<string, string> = { fuel: '油费', toll: '路桥费', levy: '路检及杂费', loading: '装卸费', allowance: '司机补贴', parking: '停车费', repair: '途中维修', other: '其他' };
-    const byKind = new Map<string, Prisma.Decimal>();
-    for (const l of e.lines) byKind.set(l.kind, (byKind.get(l.kind) ?? ZERO).add(l.amount));
-    const lines = [...byKind].map(([k, amt]) => ctx.dr(`${s} - ${KIND[k] ?? k}`, ctx.account('transportCost'), amt, cur, aux));
-    const credit = e.payMode === 'advance' ? ctx.cr(`${s} - 冲司机借支`, ctx.account('employeeLoan'), e.totalAmount, cur, { ...aux, employeeId: e.driverId })
-      : e.payMode === 'reimburse' ? ctx.cr(`${s} - 应付司机垫付款`, ctx.account('employeePayable'), e.totalAmount, cur, { ...aux, employeeId: e.driverId })
-        : ctx.cr(`${s} - 付款`, await ctx.bank(e.currency), e.totalAmount, cur, { projectId: e.projectId });
-    lines.push(balancing(credit, lines));
-    return { date: e.docDate, summary: s, sourceNo: e.docNo, attachments: 0, groups: [{ projectId: e.projectId, lines }] };
-  },
-
-  /** 车辆维修保养:借 运输成本  贷 应付账款(修理厂)/ 银行(公司已付) */
-  vehicle_service: async (ctx, id) => {
-    const x = await ctx.db.vehicleService.findUnique({ where: { id } });
-    if (!x || x.totalAmount.lte(0)) return null;
-    const v = await ctx.db.vehicle.findUnique({ where: { id: x.vehicleId }, select: { plateNo: true, deptId: true } });
-    const cur = { currency: x.currency, rate: x.rate };
-    const aux = { projectId: x.projectId, deptId: v?.deptId ?? null };
-    const s = `车辆维修保养 ${v?.plateNo ?? ''} ${x.docNo}`;
-    const lines = [ctx.dr(s, ctx.account('transportCost'), x.totalAmount, cur, aux)];
-    lines.push(x.payMode === 'payable' ? ctx.cr(`${s} - 应付修理费`, ctx.account('ap'), x.totalAmount, cur, { ...aux, partnerId: x.vendorId }) : ctx.cr(`${s} - 付款`, await ctx.bank(x.currency), x.totalAmount, cur, { projectId: x.projectId }));
-    return { date: x.docDate, summary: s, sourceNo: x.docNo, attachments: 0, groups: [{ projectId: x.projectId, lines }] };
-  },
-
-  /** 厨房领用:借 主营业务成本  贷 库存商品(本位币,取出库成本);项目 = 门店经营项目,部门 = 门店部门 */
-  kitchen_issue: async (ctx, id) => {
-    const k = await ctx.db.kitchenIssue.findUnique({ where: { id } });
-    if (!k || k.costAmount.lte(0)) return null;
-    const store = await ctx.db.store.findUnique({ where: { id: k.storeId }, select: { deptId: true, nameZh: true } });
-    const cur = { currency: ctx.baseCurrency, rate: 1 };
-    const aux = { projectId: k.projectId, deptId: store?.deptId ?? null };
-    const PURPOSE: Record<string, string> = { group_meal: '团餐耗用', kitchen: '厨房耗用', waste: '报损' };
-    const s = `厨房领用 ${store?.nameZh ?? ''} ${PURPOSE[k.purpose] ?? ''} ${k.docNo}`.replace(/\s+/g, ' ').trim();
-    return {
-      date: k.docDate, summary: s, sourceNo: k.docNo, attachments: 0,
-      groups: [{ projectId: k.projectId, lines: [ctx.dr(s, ctx.account('costOfSales'), k.costAmount, cur, aux), ctx.cr(s, ctx.account('inventory'), k.costAmount, cur, aux)] }],
-    };
-  },
-
-  /** 团餐结算:借 应收账款(客户)  贷 主营业务收入-门店经营(不含税)+ 销项税 */
-  group_meal: async (ctx, id) => {
-    const g = await ctx.db.groupMeal.findUnique({ where: { id }, include: { lines: true } });
-    if (!g || g.totalAmount.lte(0)) return null;
-    const store = await ctx.db.store.findUnique({ where: { id: g.storeId }, select: { deptId: true, nameZh: true } });
-    const cur = { currency: g.currency, rate: g.rate };
-    const aux = { projectId: g.projectId, deptId: store?.deptId ?? null };
-    const s = `团餐结算 ${store?.nameZh ?? ''} ${g.periodFrom.toISOString().slice(0, 10)}~${g.periodTo.toISOString().slice(0, 10)}`;
-    const lines = [ctx.dr(`${s} - 应收`, ctx.account('ar'), g.totalAmount, cur, { ...aux, partnerId: g.customerId, contractCode: g.docNo }), ...(await taxLines(ctx, g.lines, cur, aux, 'cr', `${s} - 销项税`))];
-    lines.push(balancing(ctx.cr(`${s} - 收入`, ctx.account('revenueStore'), g.netAmount, cur, aux), lines));
-    return { date: g.docDate, summary: s, sourceNo: g.docNo, attachments: 0, groups: [{ projectId: g.projectId, lines }] };
-  },
-
-  /** 成本分摊:制造费用 借 生产成本-制造费用(各工单项目) 贷 制造费用(车间);按项目分组,人工只记到工单不出凭证 */
-  cost_allocation: async (ctx, id) => {
-    const a = await ctx.db.costAllocation.findUnique({ where: { id }, include: { lines: true } });
-    if (!a || a.overheadTotal.lte(0)) return null;
-    const cur = { currency: a.currency, rate: a.rate };
-    const s = `成本分摊 ${a.period} 制造费用`;
-    const byProject = new Map<string, Prisma.Decimal>();
-    for (const l of a.lines) if (l.overheadAmount.gt(0)) byProject.set(l.projectId, (byProject.get(l.projectId) ?? ZERO).add(l.overheadAmount));
-    const groups = [...byProject].map(([projectId, amt]) => ({
-      projectId,
-      lines: [ctx.dr(s, ctx.account('mfgOverheadApplied'), amt, cur, { projectId }), ctx.cr(s, ctx.account('mfgOverhead'), amt, cur, { projectId, deptId: a.workshopId })],
-    }));
-    return { date: a.docDate, summary: s, sourceNo: a.docNo, attachments: 0, groups };
-  },
-
-  /** 工程领料:借 合同履约成本-材料费(项目)  贷 库存商品(出库成本按移动加权平均,本位币) */
-  material_issue: async (ctx, id) => {
-    const m = await ctx.db.materialIssue.findUnique({ where: { id } });
-    if (!m || m.totalAmount.lte(0)) return null;
-    const cur = { currency: m.currency, rate: m.rate };
-    const aux = { projectId: m.projectId };
-    const lines = [
-      ctx.dr(`工程领料 ${m.usage}`, ctx.account('contractCostMaterial'), m.totalAmount, cur, aux),
-      ctx.cr(`工程领料 ${m.usage}`, ctx.account('inventory'), m.totalAmount, cur, aux),
-    ];
-    return { date: m.docDate, summary: `工程领料 ${m.usage}`, sourceNo: m.docNo, attachments: 0, groups: [{ projectId: m.projectId, lines }] };
-  },
-
   /**
    * 业务支付申请:费用 → 借 费用科目映射的会计科目(工程项目记合同履约成本-其他直接费);预付 → 借 预付账款;税费 → 借 应交税费
    *              贷 银行存款
@@ -671,19 +444,6 @@ export const POSTING_RULES: Record<string, PostingRule> = {
       ctx.cr(`支付保证金 ${p.purpose}${p.bankRef ? ` ${p.bankRef}` : ''}`.slice(0, 200), await ctx.bank(p.currency, p.bankAccountId), p.totalAmount, cur, { projectId: p.projectId }),
     ];
     return { date: p.paidDate ?? p.docDate, summary: `保证金 ${p.purpose}`.slice(0, 200), sourceNo: p.docNo, attachments: 0, groups: [{ projectId: p.projectId, lines }] };
-  },
-
-  /** 退料:借 库存商品  贷 合同履约成本-材料费(按原出库单价冲减) */
-  material_return: async (ctx, id) => {
-    const m = await ctx.db.materialReturn.findUnique({ where: { id } });
-    if (!m || m.totalAmount.lte(0)) return null;
-    const cur = { currency: m.currency, rate: m.rate };
-    const aux = { projectId: m.projectId };
-    const lines = [
-      ctx.dr(`退料 ${m.reason}`, ctx.account('inventory'), m.totalAmount, cur, aux),
-      ctx.cr(`退料 ${m.reason}`, ctx.account('contractCostMaterial'), m.totalAmount, cur, aux),
-    ];
-    return { date: m.docDate, summary: `退料 ${m.reason}`, sourceNo: m.docNo, attachments: 0, groups: [{ projectId: m.projectId, lines }] };
   },
 
   /**
@@ -832,144 +592,19 @@ export const POSTING_RULES: Record<string, PostingRule> = {
   receipt: async (ctx, id) => fundRule(ctx, id, 'receipt'),
   /** 付款:借 应付账款  贷 银行存款 */
   payment: async (ctx, id) => fundRule(ctx, id, 'payment'),
-
-  /** 业主计量(确认工程收入):借 应收账款(净额)+ 合同资产-质保金  贷 主营业务收入-工程 */
-  owner_measurement: async (ctx, id) => {
-    const m = await ctx.db.ownerMeasurement.findUnique({ where: { id } });
-    if (!m) return null;
-    const mc = await ctx.db.mainContract.findUnique({ where: { id: m.contractId } });
-    const cur = { currency: m.currency, rate: m.rate };
-    const aux = { projectId: m.projectId, contractCode: mc?.contractCode ?? null, partnerId: mc?.clientId ?? null };
-    // 业主签认后按签认金额确认(质保金按原比例折算);未签认按报审金额
-    // ponytail: 明细工程量仍是报审量,签认差额只体现在金额上;需要按签认量回写清单时再加签认明细
-    const total = m.confirmedAmount ?? m.totalAmount;
-    const retention = m.confirmedAmount && m.totalAmount.gt(0) ? m.retentionAmount.mul(m.confirmedAmount).div(m.totalAmount).toDecimalPlaces(2) : m.retentionAmount;
-    const net = total.sub(retention);
-    const lines = [ctx.dr(`业主计量 ${m.period} - 应收工程款`, ctx.account('ar'), net, cur, aux)];
-    if (retention.gt(0)) lines.push(ctx.dr(`业主计量 ${m.period} - 质保金`, ctx.account('retentionReceivable'), retention, cur, aux));
-    lines.push(ctx.cr(`业主计量 ${m.period} - 工程收入`, ctx.account('revenueEng'), total, cur, { projectId: m.projectId, contractCode: aux.contractCode }));
-    return { date: m.confirmedDate ?? m.docDate, summary: `业主计量 ${m.period}`, sourceNo: m.docNo, attachments: 0, groups: [{ projectId: m.projectId, lines }] };
-  },
-
-  /** 对下结算(确认分包成本):借 合同履约成本-分包  贷 应付账款(净额)+ 应付质保金 */
-  sub_settlement: async (ctx, id) => {
-    const s = await ctx.db.subSettlement.findUnique({ where: { id } });
-    if (!s) return null;
-    const sb = await ctOf(ctx.db, 'subContract', s.contractId);
-    const cur = { currency: s.currency, rate: s.rate };
-    const aux = { projectId: s.projectId, contractCode: sb?.contractCode ?? null };
-    const lines = [
-      ctx.dr(`对下结算 ${s.period}`, ctx.account('contractCost'), s.totalAmount, cur, aux),
-      ctx.cr(`对下结算 ${s.period} - 应付分包款`, ctx.account('ap'), s.netAmount, cur, { ...aux, partnerId: s.subcontractorId }),
-    ];
-    if (s.retentionAmount.gt(0)) lines.push(ctx.cr(`对下结算 ${s.period} - 质保金`, ctx.account('retentionPayable'), s.retentionAmount, cur, { ...aux, partnerId: s.subcontractorId }));
-    return { date: s.docDate, summary: `对下结算 ${s.period}`, sourceNo: s.docNo, attachments: 0, groups: [{ projectId: s.projectId, lines }] };
-  },
-
-  /**
-   * 竣工结算(对上):按「审定结算金额 − 已计量」的差额调整收入与质保金。
-   * 用带符号的借方金额一次算出各行(借方为正、贷方为负):应收 = 调整 − 质保金调整,合同资产-质保金 = 质保金调整,收入 = −调整;
-   * 差额为负则整体反向,某一行为负时自动挪到对方方向,保证每行金额为正、借贷平衡;差额为 0 不出凭证
-   */
-  final_settlement: async (ctx, id) => {
-    const f = await ctx.db.finalSettlement.findUnique({ where: { id } });
-    if (!f) return null;
-    const mc = await ctOf(ctx.db, 'mainContract', f.contractId);
-    const cur = { currency: f.currency, rate: f.rate };
-    const aux = { projectId: f.projectId, contractCode: mc?.contractCode ?? null, partnerId: f.partnerId };
-    const s = `竣工结算 ${f.docNo}`;
-    const rows: [string, string, Prisma.Decimal, Partial<DraftLine>][] = [
-      [`${s} - 应收工程款`, ctx.account('ar'), f.adjustAmount.sub(f.retentionAdjust), aux],
-      [`${s} - 质保金调整`, ctx.account('retentionReceivable'), f.retentionAdjust, aux],
-      [`${s} - 工程收入调整`, ctx.account('revenueEng'), f.adjustAmount.neg(), { projectId: f.projectId, contractCode: aux.contractCode }],
-    ];
-    return signedVoucher(ctx, f, s, cur, rows);
-  },
-
-  /** 竣工结算(对下):借 合同履约成本-分包(调整)  贷 应付账款(调整 − 质保金调整)+ 应付账款-质保金;负则反向,同上带符号算法 */
-  sub_final_settlement: async (ctx, id) => {
-    const f = await ctx.db.finalSettlement.findUnique({ where: { id } });
-    if (!f) return null;
-    const sb = await ctOf(ctx.db, 'subContract', f.contractId);
-    const cur = { currency: f.currency, rate: f.rate };
-    const aux = { projectId: f.projectId, contractCode: sb?.contractCode ?? null };
-    const s = `分包竣工结算 ${f.docNo}`;
-    const rows: [string, string, Prisma.Decimal, Partial<DraftLine>][] = [
-      [`${s} - 分包成本调整`, ctx.account('contractCost'), f.adjustAmount, aux],
-      [`${s} - 应付分包款`, ctx.account('ap'), f.adjustAmount.sub(f.retentionAdjust).neg(), { ...aux, partnerId: f.partnerId }],
-      [`${s} - 质保金调整`, ctx.account('retentionPayable'), f.retentionAdjust.neg(), { ...aux, partnerId: f.partnerId }],
-    ];
-    return signedVoucher(ctx, f, s, cur, rows);
-  },
-
-  /** 收回业主质保金(转为应收):借 应收账款  贷 合同资产-质保金;实际收款由收款单(来源 = 本单)冲应收 */
-  retention_release: async (ctx, id) => {
-    const r = await ctx.db.retentionRelease.findUnique({ where: { id } });
-    if (!r) return null;
-    const mc = await ctOf(ctx.db, 'mainContract', r.contractId);
-    const cur = { currency: r.currency, rate: r.rate };
-    const aux = { projectId: r.projectId, contractCode: mc?.contractCode ?? null, partnerId: r.partnerId };
-    const lines = [ctx.dr('质保金到期 - 转应收', ctx.account('ar'), r.totalAmount, cur, aux), ctx.cr('质保金到期 - 转应收', ctx.account('retentionReceivable'), r.totalAmount, cur, aux)];
-    return { date: r.docDate, summary: `收回业主质保金 ${r.docNo}`, sourceNo: r.docNo, attachments: 0, groups: [{ projectId: r.projectId, lines }] };
-  },
-
-  /** 退还分包质保金(转为应付):借 应付账款-质保金  贷 应付账款;实际付款由付款单(来源 = 本单)冲应付 */
-  sub_retention_release: async (ctx, id) => {
-    const r = await ctx.db.retentionRelease.findUnique({ where: { id } });
-    if (!r) return null;
-    const sb = await ctOf(ctx.db, 'subContract', r.contractId);
-    const cur = { currency: r.currency, rate: r.rate };
-    const aux = { projectId: r.projectId, contractCode: sb?.contractCode ?? null, partnerId: r.partnerId };
-    const lines = [ctx.dr('质保金到期 - 转应付', ctx.account('retentionPayable'), r.totalAmount, cur, aux), ctx.cr('质保金到期 - 转应付', ctx.account('ap'), r.totalAmount, cur, aux)];
-    return { date: r.docDate, summary: `退还分包质保金 ${r.docNo}`, sourceNo: r.docNo, attachments: 0, groups: [{ projectId: r.projectId, lines }] };
-  },
-
-  /** 劳务用工结算:借 合同履约成本-人工费(项目)  贷 应付账款(劳务分包单位;合同核算码取结算单号,因 2202.01 要求合同核算);班组没有分包单位时贷 其他应付款-其他单位,摘要注明班组 */
-  labor_timesheet: async (ctx, id) => {
-    const t = await ctx.db.laborTimesheet.findUnique({ where: { id } });
-    if (!t || t.totalAmount.lte(0)) return null;
-    const team = await ctx.db.laborTeam.findUnique({ where: { id: t.teamId }, select: { nameZh: true } });
-    const cur = { currency: t.currency, rate: t.rate };
-    const aux = { projectId: t.projectId };
-    const s = `劳务用工 ${t.period}${team ? ` ${team.nameZh}` : ''}`;
-    const lines = [
-      ctx.dr(s, ctx.account('contractCostLabour'), t.totalAmount, cur, aux),
-      t.partnerId
-        ? ctx.cr(`${s} - 应付劳务款`, ctx.account('ap'), t.totalAmount, cur, { ...aux, partnerId: t.partnerId, contractCode: t.docNo })
-        // 没有劳务分包单位 = 公司直接雇用的当地劳务(计日工):记应付职工薪酬(按部门核算),不挂往来单位,凭证审核不会卡辅助核算
-        : ctx.cr(`${s} - 应付劳务工资(班组 ${team?.nameZh ?? ''})`, ctx.account('payrollPayable'), t.totalAmount, cur, { ...aux, deptId: t.deptId }),
-    ];
-    return { date: t.docDate, summary: s, sourceNo: t.docNo, attachments: 0, groups: [{ projectId: t.projectId, lines }] };
-  },
-
-  /** 设备使用(只有租赁设备行出凭证):借 合同履约成本-折旧及机械使用费(项目)  贷 应付账款(出租方,按出租方分行);自有设备只记使用量 */
-  equipment_usage: async (ctx, id) => {
-    const u = await ctx.db.equipmentUsage.findUnique({ where: { id }, include: { lines: true } });
-    if (!u) return null;
-    const byLessor = new Map<string, Prisma.Decimal>();
-    for (const l of u.lines) if (l.ownership === 'rented') byLessor.set(l.lessorId ?? '', (byLessor.get(l.lessorId ?? '') ?? ZERO).add(l.amount));
-    if (!byLessor.size) return null;
-    const cur = { currency: u.currency, rate: u.rate };
-    const aux = { projectId: u.projectId };
-    const s = `设备租赁 ${u.period}`;
-    const lines: DraftLine[] = [];
-    for (const [lessorId, amount] of byLessor) {
-      if (!amount.gt(0)) continue;
-      lines.push(ctx.dr(s, ctx.account('contractCostDep'), amount, cur, aux));
-      lines.push(lessorId
-        ? ctx.cr(`${s} - 应付租赁费`, ctx.account('ap'), amount, cur, { ...aux, partnerId: lessorId, contractCode: u.docNo })
-        : ctx.cr(`${s} - 应付租赁费(未填出租方)`, ctx.account('otherPayable'), amount, cur, aux));
-    }
-    if (!lines.length) return null;
-    return { date: u.docDate, summary: s, sourceNo: u.docNo, attachments: 0, groups: [{ projectId: u.projectId, lines }] };
-  },
 };
+
+/** 行业模块注册自己的记账规则(模块加载时调用);同一单据重复注册直接报错,防止两处定义互相覆盖 */
+export function registerPostingRule(docType: string, rule: PostingRule) {
+  if (POSTING_RULES[docType]) throw new Error(`posting rule already registered: ${docType}`);
+  POSTING_RULES[docType] = rule;
+}
 
 /**
  * 竣工结算凭证:rows 为 [摘要, 科目, 带符号借方金额, 辅助核算],金额为正记借方、为负记贷方(取绝对值),为 0 的行不出;全为 0 不出凭证
  * 带符号金额之和必为 0,因此无论正负差额、哪一行变号,借贷都平衡且每行金额为正
  */
-function signedVoucher(
+export function signedVoucher(
   ctx: PostingContext, f: { docDate: Date; docNo: string; projectId: string }, summary: string,
   cur: { currency: string; rate: unknown }, rows: [string, string, Prisma.Decimal, Partial<DraftLine>][],
 ): DraftVoucher | null {
@@ -979,7 +614,7 @@ function signedVoucher(
 }
 
 /** 明细税额按税码汇总成税费分录(科目取税码的总账科目,计税依据 = 该税码明细不含税金额折本位币) */
-async function taxLines(
+export async function taxLines(
   ctx: PostingContext, docLines: { taxCode: string | null; taxAmount: Prisma.Decimal; netAmount: Prisma.Decimal }[],
   cur: { currency: string; rate: unknown }, aux: Partial<DraftLine>, side: 'dr' | 'cr', summary: string,
 ): Promise<DraftLine[]> {
@@ -1000,7 +635,7 @@ async function taxLines(
 }
 
 /** 往来分录的本位币金额取对方分录本位币之和(原币仍为价税合计),消除逐行折算尾差 */
-function balancing(line: DraftLine, others: DraftLine[]): DraftLine {
+export function balancing(line: DraftLine, others: DraftLine[]): DraftLine {
   const sum = others.reduce((s, x) => s.add(x.debit).sub(x.credit), ZERO).abs();
   return line.debit.gt(0) ? { ...line, debit: sum } : { ...line, credit: sum };
 }

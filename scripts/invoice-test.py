@@ -21,6 +21,7 @@ API = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:3100/api"
 passed, failed = 0, 0
 
 
+# 11-28 权限分层后建 / 停用仓库需「供应链设置」(scm:settings),准备数据用 admin
 def call(method, path, token=None, body=None, raw=False):
     req = urllib.request.Request(
         API + path, data=json.dumps(body).encode() if body is not None else None, method=method,
@@ -119,7 +120,7 @@ def ledger(book_id, code):
 
 
 
-T = {u: login(u) for u in ["sunjiu", "zhaoliu", "wangwu", "zhoushi", "qianqi", "zhangsan"]}
+T = {u: login(u) for u in ["sunjiu", "zhaoliu", "wangwu", "zhoushi", "qianqi", "zhangsan", "admin"]}
 md = lambda p: ok(call("GET", f"/masterdata/{p}", T["sunjiu"]))
 partner = {p["code"]: p["id"] for p in md("partners")}
 TRADE_PJ = {p["code"]: p["id"] for p in md("projects")}["PJ20260003"]
@@ -129,7 +130,7 @@ vouchers, drafts = [], []
 PERIOD = datetime.date.today().strftime("%Y-%m")
 
 ITEM_T = ok(call("POST", "/masterdata/admin/item", T["wangwu"], {"code": "", "nameZh": f"发票测试{n}", "nameEn": f"Invoice Test {n}", "uom": "PCS", "salesTaxCode": "NG-VAT-OUT", "purchaseTaxCode": "NG-VAT-IN"}))["id"]
-WH = ok(call("POST", "/masterdata/admin/warehouse", T["wangwu"], {"code": "", "nameZh": f"发票测试仓{n}", "nameEn": f"Invoice Test WH {n}"}))["id"]
+WH = ok(call("POST", "/masterdata/admin/warehouse", T["admin"], {"code": "", "nameZh": f"发票测试仓{n}", "nameEn": f"Invoice Test WH {n}"}))["id"]
 
 
 def submit(doc_type, doc_id, user="sunjiu"):
@@ -289,6 +290,6 @@ finally:
     for vid in vouchers:
         call("POST", f"/finance/vouchers/{vid}/void", T["wangwu"])
     call("PUT", f"/masterdata/admin/item/{ITEM_T}/active", T["wangwu"], {"active": False})
-    call("PUT", f"/masterdata/admin/warehouse/{WH}/active", T["wangwu"], {"active": False})
+    call("PUT", f"/masterdata/admin/warehouse/{WH}/active", T["admin"], {"active": False})
 print(f"\n结果:{passed} 通过,{failed} 失败")
 sys.exit(1 if failed else 0)

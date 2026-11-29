@@ -35,6 +35,7 @@ created_docs = []      # 本次生成凭证的单据号,结束时作废凭证
 created_master = []    # (entity, id) 结束时停用
 
 
+# 11-28 权限分层后建 / 停用仓库需「供应链设置」(scm:settings),准备数据用 admin
 def call(method, path, token=None, body=None):
     req = urllib.request.Request(
         API + path, data=json.dumps(body).encode() if body is not None else None, method=method,
@@ -82,7 +83,7 @@ PROJECT = next(p["id"] for p in md("projects") if p["code"] == "PJ20260003")  # 
 
 
 def master(entity, body):
-    row = ok(call("POST", f"/masterdata/admin/{entity}", T["wangwu"], body))
+    row = ok(call("POST", f"/masterdata/admin/{entity}", T["admin"], body))
     created_master.append((entity, row["id"]))
     return row["id"]
 
@@ -462,7 +463,7 @@ finally:
         for vid in sql(f"select id from \"Voucher\" where \"sourceNo\" = '{no}' and status <> 'void'").splitlines():
             call("POST", f"/finance/vouchers/{vid}/void", T["wangwu"])
     for entity, mid in created_master:
-        call("PUT", f"/masterdata/admin/{entity}/{mid}/active", T["wangwu"], {"active": False})
+        call("PUT", f"/masterdata/admin/{entity}/{mid}/active", T["admin"], {"active": False})
 
 print(f"\n通过 {passed},失败 {failed}")
 sys.exit(1 if failed else 0)

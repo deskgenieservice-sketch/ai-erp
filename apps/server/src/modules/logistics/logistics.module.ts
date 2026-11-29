@@ -1,5 +1,7 @@
 // 运输模块:注册运单 / 派车单 / 回单签收单 / 出车费用单 / 车辆维修保养单、权限点、工作台应用;
 // 提供运价查询、单车单趟利润、车队看板(在途趟次 + 证照与保养到期),并注册「车辆证照与保养到期」提醒
+import './logistics.posting';
+import './logistics.entities';
 import { Controller, Get, Module, OnModuleInit, Query } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';

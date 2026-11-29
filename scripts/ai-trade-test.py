@@ -86,7 +86,8 @@ else:
         check("本位币差额 = 敞口 ×(最新汇率 − 单据汇率)", abs(row["baseDiff"] - expect) < 0.02, (row["baseDiff"], expect))
         check("应收的未实现损益与差额同号同值", abs(row["unrealized"] - row["baseDiff"]) < 0.02)
 check("非超级管理员(库管员)看板 403", call("GET", "/analytics/fx-exposure", T["zhengshiyi"])[0] == 403)
-check("公司领导看板 403(仅超级管理员)", call("GET", "/analytics/fx-exposure", T["zhoushi"])[0] == 403)
+# 11-28「数据」空间:公司领导角色默认带看数权限,无数据权限的普通员工才 403
+check("普通员工看汇率敞口看板 403", call("GET", "/analytics/fx-exposure", T["zhangsan"])[0] == 403)
 
 print("② 报关单草稿")
 wh = {w["code"]: w["id"] for w in md("warehouses")}

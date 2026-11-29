@@ -7,7 +7,6 @@
 //   调拨单:调出仓按移动加权成本出库,调入仓同金额入库
 //   到岸费用分摊单:费用分摊到入库货物成本(库存有结存抬高单价,货已卖完直接进销售成本)
 // ============================================================
-import { applyRequisitionTransfer } from '../retail/retail.defs';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { BizException } from '../../common/http';
@@ -17,6 +16,11 @@ import { DocDef, DocRecord, FieldMeta } from '../docengine/doc-def';
 import { D, itemName, optId, optStr, SECTIONS, stockOf, TAX_HEADER_FIELDS, taxHeaderSchema, taxLineColumns } from './trade.defs';
 import { allocate, allocateFromReceiptLine, returnToBatches } from './stock-batches';
 import { issueCost, lockStock, stockBalance, unitCostOf } from './stock-cost';
+
+/** 调拨单审批通过 / 撤销时的扩展钩子(如零售:按调拨回写门店要货单);签名与原 applyRequisitionTransfer 一致 */
+type TransferHook = (db: Prisma.TransactionClient, d: DocRecord, write: boolean) => Promise<void>;
+const transferHooks: TransferHook[] = [];
+export function registerTransferHook(fn: TransferHook) { transferHooks.push(fn); }
 
 const TRADE_GROUP = { code: 'trade', nameZh: '国际贸易部', nameEn: 'International Trade', color: '#1677ff' };
 const DEC0 = new Prisma.Decimal(0);
@@ -345,7 +349,7 @@ export const stockTransfer: DocDef = {
     // 不同公司(法人)的仓库之间不能直接调拨:库存是各公司的资产,跨公司要走内部购销(销售合同 / 采购订单)
     if (differentCompanies(await warehouseCompany(db, String(d.fromWarehouseId)), await warehouseCompany(db, String(d.toWarehouseId)))) throw new BizException('trade.transferCrossCompany');
     // 由门店要货单下推的:来源行与累计配送量校验
-    await applyRequisitionTransfer(db, d, false);
+    for (const h of transferHooks) await h(db, d, false);
     const from = String(d.fromWarehouseId);
     await lockStock(db, (d.lines ?? []).flatMap((l) => [{ itemId: String(l.itemId), warehouseId: from }, { itemId: String(l.itemId), warehouseId: String(d.toWarehouseId) }]));
     const need = new Map<string, Prisma.Decimal>();
@@ -362,7 +366,7 @@ export const stockTransfer: DocDef = {
    *           调入仓不新建批次(批次只来自入库单行),调出仓按先进先出扣批次
    */
   onApproved: async (db, d) => {
-    await applyRequisitionTransfer(db, d, true);
+    for (const h of transferHooks) await h(db, d, true);
     const from = String(d.fromWarehouseId);
     const to = String(d.toWarehouseId);
     await lockStock(db, (d.lines ?? []).flatMap((l) => [{ itemId: String(l.itemId), warehouseId: from }, { itemId: String(l.itemId), warehouseId: to }]));

@@ -20,6 +20,7 @@ API = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:3100/api"
 passed, failed = 0, 0
 
 
+# 11-28 权限分层后建 / 停用仓库需「供应链设置」(scm:settings),准备数据用 admin
 def call(method, path, token=None, body=None, raw=False):
     req = urllib.request.Request(
         API + path, data=json.dumps(body).encode() if body is not None else None, method=method,
@@ -117,7 +118,7 @@ def ledger(book_id, code):
     return (f(r["tax"]), f(r["base"])) if r else (0.0, 0.0)
 
 
-T = {u: login(u) for u in ["sunjiu", "zhaoliu", "wangwu", "zhoushi", "qianqi"]}
+T = {u: login(u) for u in ["sunjiu", "zhaoliu", "wangwu", "zhoushi", "qianqi", "admin"]}
 md = lambda p: ok(call("GET", f"/masterdata/{p}", T["sunjiu"]))
 partner = {p["code"]: p["id"] for p in md("partners")}
 TRADE_PJ = {p["code"]: p["id"] for p in md("projects")}["PJ20260003"]
@@ -128,7 +129,7 @@ vouchers = []
 mk_item = lambda tag, extra: ok(call("POST", "/masterdata/admin/item", T["wangwu"], {"code": "", "nameZh": f"带税测试{tag}{n}", "nameEn": f"Tax Test {tag} {n}", "uom": "PCS", **extra}))["id"]
 ITEM_A = mk_item("A", {})
 ITEM_T = mk_item("T", {"salesTaxCode": "NG-VAT-OUT", "purchaseTaxCode": "NG-VAT-IN"})
-WH = ok(call("POST", "/masterdata/admin/warehouse", T["wangwu"], {"code": "", "nameZh": f"带税测试仓{n}", "nameEn": f"Tax Test WH {n}"}))["id"]
+WH = ok(call("POST", "/masterdata/admin/warehouse", T["admin"], {"code": "", "nameZh": f"带税测试仓{n}", "nameEn": f"Tax Test WH {n}"}))["id"]
 
 # 财务设置:记下原值,测试里改默认税码,finally 恢复
 settings = ok(call("GET", "/finance/settings", T["wangwu"]))["settings"]
@@ -238,6 +239,6 @@ finally:
         call("POST", f"/finance/vouchers/{vid}/void", T["wangwu"])
     for it in (ITEM_A, ITEM_T):
         call("PUT", f"/masterdata/admin/item/{it}/active", T["wangwu"], {"active": False})
-    call("PUT", f"/masterdata/admin/warehouse/{WH}/active", T["wangwu"], {"active": False})
+    call("PUT", f"/masterdata/admin/warehouse/{WH}/active", T["admin"], {"active": False})
 print(f"\n结果:{passed} 通过,{failed} 失败")
 sys.exit(1 if failed else 0)

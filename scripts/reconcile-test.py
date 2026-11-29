@@ -71,7 +71,7 @@ def sql(statement):
     return r.stdout.strip()
 
 
-T = {u: ok(call("POST", "/auth/login", body={"username": u, "password": "Demo@123"}))["token"] for u in ["zhangsan", "lisi", "wangwu", "qianqi", "zhoushi", "sunjiu", "sysadmin"]}
+T = {u: ok(call("POST", "/auth/login", body={"username": u, "password": "Demo@123"}))["token"] for u in ["zhangsan", "lisi", "wangwu", "qianqi", "zhoushi", "sunjiu", "sysadmin", "admin"]}
 APPROVERS = ["lisi", "wangwu", "qianqi", "zhoushi"]
 
 
@@ -227,7 +227,8 @@ try:
 
         def set_company(wid, company_id):
             w = whs[wid]
-            ok(call("PUT", f"/masterdata/admin/warehouse/{wid}", T["wangwu"], {"code": w["code"], "nameZh": w["nameZh"], "nameEn": w["nameEn"], "location": w["location"], "companyId": company_id}))
+            # 11-28 权限分层:改仓库基础资料需要「供应链设置」(scm:settings),这里只是准备动作,用 admin
+            ok(call("PUT", f"/masterdata/admin/warehouse/{wid}", T["admin"], {"code": w["code"], "nameZh": w["nameZh"], "nameEn": w["nameEn"], "location": w["location"], "companyId": company_id}))
 
         def try_transfer():
             """建调拨单并提交,返回 (阶段, 状态码, 响应, 单据id);任何一步 400 即返回"""
@@ -251,7 +252,7 @@ try:
         some_dept = next((o for o in orgs.values() if o["type"] == "dept"), None)
         if some_dept:
             w = whs[W1]
-            st_, _ = call("PUT", f"/masterdata/admin/warehouse/{W1}", T["wangwu"], {"code": w["code"], "nameZh": w["nameZh"], "nameEn": w["nameEn"], "location": w["location"], "companyId": some_dept["id"]})
+            st_, _ = call("PUT", f"/masterdata/admin/warehouse/{W1}", T["admin"], {"code": w["code"], "nameZh": w["nameZh"], "nameEn": w["nameEn"], "location": w["location"], "companyId": some_dept["id"]})
             check("仓库所属公司只能选公司节点(选部门被拒)", st_ == 400, st_)
         set_company(W1, dept_hq["id"])
         set_company(W2, dept_mfg["id"])

@@ -14,6 +14,7 @@ import { differentCompanies, warehouseCompany } from '../../core/books';
 import { lockRow } from '../../core/row-lock';
 import { DocDef, DocRecord, ReviewFact, SectionMeta } from '../docengine/doc-def';
 import { stockBalance } from '../trade/stock-cost';
+import { registerTransferHook } from '../trade/trade-loop.defs';
 
 const D = (v: unknown) => new Prisma.Decimal(String(v ?? 0));
 const ZERO = new Prisma.Decimal(0);
@@ -283,6 +284,9 @@ export async function applyRequisitionTransfer(db: Prisma.TransactionClient, d: 
     if (write) await db.storeRequisitionLine.update({ where: { id: src.id }, data: { transferredQty: { increment: D(l.qty) } } });
   }
 }
+
+// 调拨单审批时回写门店要货单(trade 不再直接依赖 retail,由零售自己挂钩子)
+registerTransferHook(applyRequisitionTransfer);
 
 export const RETAIL_DEFS: DocDef[] = [priceChange, promotion, storeRequisition];
 

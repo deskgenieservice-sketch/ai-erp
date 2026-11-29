@@ -6,7 +6,7 @@ import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { BizException } from '../../common/http';
 import { DocDef, SectionMeta } from '../docengine/doc-def';
-import { assertProjectActive } from './contract-code';
+import { assertProjectActive } from '../docengine/contract-code';
 
 const D = (v: unknown) => new Prisma.Decimal(String(v ?? 0));
 const optStr = (max: number) => z.string().trim().max(max).nullish().transform((v) => v || null);

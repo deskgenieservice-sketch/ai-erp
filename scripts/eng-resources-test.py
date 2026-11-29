@@ -167,7 +167,8 @@ def has(fs, level, text):
     return any(x["level"] == level and text in x["zh"] for x in fs)
 
 
-def master(entity, body, user="wangwu"):
+def master(entity, body, user="admin"):
+    # 11-28 权限分层:建劳务班组 / 机械设备需要「工程设置」(eng:settings),此处只是准备动作,默认用 admin
     row = ok(call("POST", f"/masterdata/admin/{entity}", T[user], body))
     created_masters.append((entity, row["id"]))
     return row
@@ -203,17 +204,17 @@ try:
     check("班组自动编码 LT 开头,默认启用", team_a["code"].startswith("LT") and team_a["isActive"] is True and float(team_a["dailyRate"]) == 100, team_a)
     team_b = master("labor-team", {"nameZh": f"木工班组{TAG}", "nameEn": f"Carpentry Gang {TAG}", "payMode": "piece", "dailyRate": 80, "currency": "CNY", "headcount": 5})
     check("班组没有分包单位 / 项目可空", team_b["partnerId"] is None and team_b["projectId"] is None)
-    upd = ok(call("PUT", f"/masterdata/admin/labor-team/{team_a['id']}", T["wangwu"], {"headcount": 12}))
+    upd = ok(call("PUT", f"/masterdata/admin/labor-team/{team_a['id']}", T["admin"], {"headcount": 12}))
     check("局部修改在册人数不重置日单价 / 计酬方式", upd["headcount"] == 12 and float(upd["dailyRate"]) == 100 and upd["payMode"] == "daily" and upd["partnerId"] == SUBC, upd)
-    ok(call("PUT", f"/masterdata/admin/labor-team/{team_a['id']}", T["wangwu"], {"dailyRate": 110}))
-    ok(call("PUT", f"/masterdata/admin/labor-team/{team_a['id']}", T["wangwu"], {"dailyRate": 100}))
-    s, r = call("POST", "/masterdata/admin/labor-team", T["wangwu"], {"nameZh": "坏引用", "nameEn": "bad", "projectId": "no-such-project", "payMode": "daily", "currency": "CNY"})
+    ok(call("PUT", f"/masterdata/admin/labor-team/{team_a['id']}", T["admin"], {"dailyRate": 110}))
+    ok(call("PUT", f"/masterdata/admin/labor-team/{team_a['id']}", T["admin"], {"dailyRate": 100}))
+    s, r = call("POST", "/masterdata/admin/labor-team", T["admin"], {"nameZh": "坏引用", "nameEn": "bad", "projectId": "no-such-project", "payMode": "daily", "currency": "CNY"})
     check("引用不存在的项目被拒", s == 400 and "引用的数据不存在" in str(r.get("message")), (s, r))
     s, r = call("POST", "/masterdata/admin/labor-team", T["zhangsan"], {"nameZh": "无权", "nameEn": "x", "payMode": "daily", "currency": "CNY"})
     check("无维护权限的人新建班组 403", s == 403, s)
-    ok(call("PUT", f"/masterdata/admin/labor-team/{team_b['id']}/active", T["wangwu"], {"active": False}))
+    ok(call("PUT", f"/masterdata/admin/labor-team/{team_b['id']}/active", T["admin"], {"active": False}))
     check("停用后不在下拉里", team_b["id"] not in [x["id"] for x in ok(call("GET", "/masterdata/labor-teams", T["zhangsan"]))])
-    ok(call("PUT", f"/masterdata/admin/labor-team/{team_b['id']}/active", T["wangwu"], {"active": True}))
+    ok(call("PUT", f"/masterdata/admin/labor-team/{team_b['id']}/active", T["admin"], {"active": True}))
     check("启用后回到下拉", team_b["id"] in [x["id"] for x in ok(call("GET", "/masterdata/labor-teams", T["zhangsan"]))])
 
     eq = lambda name, **kw: master("equipment", {"nameZh": f"{name}{TAG}", "nameEn": f"{name} {TAG}", "currency": "CNY", **kw})
@@ -223,10 +224,10 @@ try:
     E4 = eq("租赁泵车", ownership="rented", ownerPartnerId=L1, rateUnit="hour", rate=300, status="idle")
     E5 = eq("缺出租方设备", ownership="rented", rateUnit="day", rate=100, status="idle")
     check("设备自动编码 EQ 开头、状态闲置", E1["code"].startswith("EQ") and E1["status"] == "idle" and E2["ownerPartnerId"] == L1, E1)
-    upd = ok(call("PUT", f"/masterdata/admin/equipment/{E1['id']}", T["wangwu"], {"status": "repair"}))
+    upd = ok(call("PUT", f"/masterdata/admin/equipment/{E1['id']}", T["admin"], {"status": "repair"}))
     check("局部修改状态不重置单价 / 计价单位", upd["status"] == "repair" and float(upd["rate"]) == 500 and upd["rateUnit"] == "shift" and upd["ownership"] == "own", upd)
-    ok(call("PUT", f"/masterdata/admin/equipment/{E1['id']}", T["wangwu"], {"status": "idle"}))
-    s, r = call("POST", "/masterdata/admin/equipment", T["wangwu"], {"nameZh": "坏资产", "nameEn": "bad", "ownership": "own", "rateUnit": "day", "currency": "CNY", "status": "idle", "fixedAssetId": "no-such-asset"})
+    ok(call("PUT", f"/masterdata/admin/equipment/{E1['id']}", T["admin"], {"status": "idle"}))
+    s, r = call("POST", "/masterdata/admin/equipment", T["admin"], {"nameZh": "坏资产", "nameEn": "bad", "ownership": "own", "rateUnit": "day", "currency": "CNY", "status": "idle", "fixedAssetId": "no-such-asset"})
     check("关联不存在的固定资产被拒", s == 400 and "引用的数据不存在" in str(r.get("message")), (s, r))
     lk = {x["id"]: x for x in ok(call("GET", "/masterdata/equipments", T["zhangsan"]))}
     check("设备下拉带出自有 / 租赁、出租方、单价与单位", lk[E2["id"]]["ownership"] == "rented" and lk[E2["id"]]["ownerPartnerId"] == L1 and float(lk[E2["id"]]["rate"]) == 1000 and lk[E2["id"]]["rateUnit"] == "day")

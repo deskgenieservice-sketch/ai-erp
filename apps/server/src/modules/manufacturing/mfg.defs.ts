@@ -19,7 +19,7 @@ import { companyCurrency, deptCurrency } from '../../core/books';
 import { currentCompanyId } from '../../core/request-context';
 import { lockRow } from '../../core/row-lock';
 import { DocDef, DocRecord, ReviewFact, SectionMeta } from '../docengine/doc-def';
-import { assertProjectActive } from '../engineering/contract-code';
+import { assertProjectActive } from '../docengine/contract-code';
 import { issueCost, lockStock, stockBalance, unitCostOf } from '../trade/stock-cost';
 import { allocate, returnToBatches } from '../trade/stock-batches';
 

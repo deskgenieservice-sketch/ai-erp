@@ -28,6 +28,7 @@ PWD = "Demo@123"
 passed, failed, skipped = 0, 0, 0
 
 
+# 11-28 权限分层后建 / 停用仓库需「供应链设置」(scm:settings),准备数据用 admin
 def call(method, path, token=None, body=None, timeout=60):
     req = urllib.request.Request(
         API + path, data=json.dumps(body).encode() if body is not None else None, method=method,
@@ -108,7 +109,7 @@ try:
         check("库管员(无采购订单查看权)取不到核对结果", s in (403, 404), s)
 
     print("② 发货单:库存不足 + 客户关注名单")
-    wh = ok(call("POST", "/masterdata/admin/warehouse", T["wangwu"], {"code": "", "nameZh": f"核对测试空仓{random.randint(1000, 9999)}", "nameEn": "Review test WH"}))["id"]
+    wh = ok(call("POST", "/masterdata/admin/warehouse", T["admin"], {"code": "", "nameZh": f"核对测试空仓{random.randint(1000, 9999)}", "nameEn": "Review test WH"}))["id"]
     any_item = sql("SELECT id FROM \"Item\" WHERE \"isActive\" ORDER BY code LIMIT 1")
     customer = partners["C-NG-001"]
     old_risk = sql(f"SELECT \"riskLevel\" FROM \"Partner\" WHERE id = '{customer}'")
