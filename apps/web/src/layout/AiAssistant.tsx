@@ -13,7 +13,8 @@ import { api, ApiError, apiStream } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { Markdown } from '../components/Markdown';
 import { extractDocNos, findNavById, navId, parseHref, redactInternals, resolveRelative, safeUrl, transformMarkers } from './aiLinks';
-import { matchNavInText, searchNav, useNavIndex } from './navIndex';
+import { useNavIndex } from './navIndex';
+import { navCandidatesFor } from './navMatch';
 import { matchRoute } from '../modules';
 import type { NavEntry } from './navIndex';
 import { usePageCtx } from './pageContext';
@@ -208,17 +209,21 @@ export function AiAssistant() {
     };
     try {
       // 站内链接候选:本地功能索引(已按权限 / 行业过滤)+ 服务端单据检索(已按数据权限 / 公司过滤);模型只能从中挑
-      // 功能:找这句话里提到的功能名 / 同义词;短提问(本身就像功能名,如「凭证」)再补上按名称搜索的结果
-      const navHits = [...matchNavInText(navIndex, text, 8), ...(text.trim().length <= 12 ? searchNav(navIndex, text, 4) : [])];
-      const navCandidates = [...new Map(navHits.map((e) => [e.path, e])).values()].slice(0, 8)
-        .map((e) => ({ key: navId(e.key), label: en ? e.labelEn : e.labelZh, crumb: en ? e.crumbEn : e.crumbZh }));
+      // 功能候选的规则见 navCandidatesFor(与 pnpm ai:check 自检共用);related = 语义检索到的手册段落,取不到不影响提问
+      const relatedP = api<{ texts: string[] }>('/ai/related', { method: 'POST', body: { question: text } })
+        .then((r) => r.texts).catch(() => [] as string[]);
       // 单据:按提问里的单号检索;没有单号时只有短提问才整句检索(长句基本搜不到,省一次请求)
       type DocHit = { docType: string; docId: string; docNo: string | null; title: string };
       const docQueries = extractDocNos(text);
       if (!docQueries.length && text.trim().length <= 20) docQueries.push(text.trim());
-      const docCandidates = (await Promise.all(docQueries.map((q) => api<{ docs: DocHit[] }>('/search', { query: { q, scope: 'docs', limit: 5 } })
-        .then((r) => r.docs).catch(() => [] as DocHit[]))))
-        .flat().slice(0, 8).map(({ docType, docId, docNo, title }) => ({ docType, docId, docNo, title }));
+      const [related, docHits] = await Promise.all([
+        relatedP,
+        Promise.all(docQueries.map((q) => api<{ docs: DocHit[] }>('/search', { query: { q, scope: 'docs', limit: 5 } })
+          .then((r) => r.docs).catch(() => [] as DocHit[]))),
+      ]);
+      const navCandidates = navCandidatesFor(navIndex, text, related)
+        .map((e) => ({ key: navId(e.key), label: en ? e.labelEn : e.labelZh, crumb: en ? e.crumbEn : e.crumbZh }));
+      const docCandidates = docHits.flat().slice(0, 8).map(({ docType, docId, docNo, title }) => ({ docType, docId, docNo, title }));
       if (run !== runRef.current) return;
       // 只带最近 20 条有内容的消息,控制上下文长度
       const history = next.filter((m) => m.content.trim()).slice(-20).map(({ role, content }) => ({ role, content }));

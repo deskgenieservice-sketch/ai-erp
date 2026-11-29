@@ -17,7 +17,7 @@ import { Registry } from '../../core/registry';
 import { DocEngineService } from '../docengine/doc-engine.service';
 import { uploadDir } from '../collab/collab.module';
 import { KbModule } from '../kb/kb.module';
-import { KbService } from '../kb/kb.service';
+import { CHAT_SOURCES, KbService } from '../kb/kb.service';
 import { SettingsService, SystemModule } from '../system/system.module';
 import { formatReviewComment, resultInputSchema, reviewContract } from './contract-review';
 import { suggestHs } from './hs-suggest';
@@ -48,6 +48,7 @@ const chatSchema = z.object({
   })).max(10).optional(),
 });
 const parseSchema = z.object({ text: z.string().trim().min(1).max(4000) });
+const relatedSchema = z.object({ question: z.string().trim().min(1).max(8000) });
 const reviewSchema = z.object({ docType: z.string().max(64), docId: z.string().max(64) });
 const hsSchema = z.object({
   nameZh: z.string().trim().min(1).max(200),
@@ -135,6 +136,19 @@ class AiController {
     return { reply: reply.slice(0, 100), ms: Date.now() - started };
   }
 
+  /**
+   * 与提问相关的知识库段落(标题 + 正文片段):前端在其中找本人可见菜单的全名补链接候选
+   * (「安排车辆去拉货」检索到运输业务段落,正文写着「派车单」→ 候选「派车单」)。
+   * 与对话用同一套检索和门槛,返回的就是对话会喂给模型的资料;无知识库权限返回空
+   */
+  @Post('related')
+  async related(@CurrentUser() u: AuthUser, @Headers('accept-language') al: string, @Body(new ZodPipe(relatedSchema)) dto: z.infer<typeof relatedSchema>) {
+    if (!hasPerm(u, 'kb:view')) return { texts: [] };
+    const sources = await this.kb.relevant(u, dto.question, CHAT_SOURCES, { manualLang: langFromHeader(al) });
+    // 标题含章名(「通用报销单 > 识别发票」的章名就是菜单名);章名误配顶层空间(「工作台」)由前端 navMentionedIn 排除
+    return { texts: sources.map((s) => `${s.heading}\n${s.snippet}`) };
+  }
+
   /** 通用助手:带用户/页面/语言上下文,并自动检索知识库(有权限才检索) */
   @Post('chat')
   async chat(@CurrentUser() u: AuthUser, @Headers('accept-language') al: string, @Body(new ZodPipe(chatSchema)) dto: z.infer<typeof chatSchema>) {
@@ -162,9 +176,8 @@ class AiController {
   private async chatPrompt(u: AuthUser, al: string, dto: z.infer<typeof chatSchema>) {
     const lang = langFromHeader(al);
     const question = dto.messages[dto.messages.length - 1].content;
-    const sources = hasPerm(u, 'kb:view') ? await this.kb.retrieve(u, question, 4) : [];
-    // 关键词兜底时分数偏低的结果不给模型,避免答非所问
-    const useful = sources.filter((s) => s.score >= 0.15);
+    // 只给模型「有关」的资料(门槛在 KbService.relevant 统一定);手册只取界面语言那份
+    const useful = hasPerm(u, 'kb:view') ? await this.kb.relevant(u, question, CHAT_SOURCES, { manualLang: lang }) : [];
     const system = [
       // 不写死行业:系统可用于多领域集团或单一行业企业,具体业务以当前页面和知识库为准
       '你是企业内部 ERP 系统的 AI 助手,熟悉组织与权限、审批流程、报销、合同、采购、库存、项目、财务与税务等业务。',
@@ -190,7 +203,9 @@ class AiController {
       ...(dto.context ? ['用户当前打开的页面内容如下,回答要结合这张单据(如还缺哪些字段、怎么填、下一步做什么):', dto.context] : []),
       ...(useful.length
         ? ['以下是从知识库检索到的资料,优先依据资料回答,并在引用处标注 [编号]:', ...useful.map((s) => `[${s.n}] ${s.heading}\n${s.snippet}`)]
-        : []),
+        // 没资料时明说:本地模型在无资料时容易拿通用经验补(如编出「城市等级住宿标准」),这里把边界写死
+        : ['本轮没有检索到相关的知识库资料。只能依据上面的当前页面和下面的站内链接候选指引入口;'
+          + '不要自行补充审批规则、金额标准、报销标准、发票要求等制度性内容,用户问到时回答「系统资料里暂无这项说明」并建议问管理员或财务。']),
       ...this.linkPrompt(dto),
     ].join('\n');
     return { system, useful };
@@ -364,7 +379,7 @@ class AiController {
 
     // 公司制度:按单据类型检索知识库(有知识库查看权限才检索)
     const policy = hasPerm(u, 'kb:view')
-      ? (await this.kb.retrieve(u, `${dt.nameZh} 审批 标准 制度 规定`, 3)).filter((s) => s.score >= 0.2)
+      ? await this.kb.relevant(u, `${dt.nameZh} 审批 标准 制度 规定`, 3)
       : [];
 
     // 系统按数据算出的核对结果(累计占合同、超计划、比历史价等):以此为准,模型只归纳

@@ -276,7 +276,7 @@ Open "Business → Treasury → Cashier" (permission `finance:cashier`, granted 
 
 Open "Business → Accounting → AR/AP Settlement & Aging". Receivable / payable accounts are leaf accounts with a partner or employee dimension (receivables, prepayments, payables, advances, retention, employee advances, reimbursements payable…). Viewing needs the voucher-view permission; settling needs voucher-manage (the Cashier role can only view).
 
-**Aging**: pick an account and an as-of date to see each partner's (or employee's) balance split into age buckets (30/60/90/180/365 days by default; editable). Age counts from the posting date. Settled amounts are deducted first; remaining receipts / payments are applied first-in-first-out to the oldest open items, so **aging is accurate even without settling**. Any excess (over-payments, advances) appears under "Unapplied credits". Export to Excel; click a name to settle.
+**Aging** (how long customers have owed you, which debts are over 90 days, how much you owe suppliers): pick an account and an as-of date to see each partner's (or employee's) balance split into age buckets (30/60/90/180/365 days by default; editable). Age counts from the posting date. Settled amounts are deducted first; remaining receipts / payments are applied first-in-first-out to the oldest open items, so **aging is accurate even without settling**. Any excess (over-payments, advances) appears under "Unapplied credits". Export to Excel; click a name to settle.
 
 **Settlement**: pick an account and a party. Increases (invoices, bills) are on the left, decreases (receipts, payments, reversals) on the right.
 - Auto settle matches within the same contract first, then first-in-first-out across the party; run it for one party or the whole account.

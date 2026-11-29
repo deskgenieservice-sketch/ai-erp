@@ -5,7 +5,7 @@ order: 4
 
 # General Expense Claim
 
-The General Expense Claim is used by employees to claim reimbursement for travel, entertainment, office, and other expenses.
+The General Expense Claim is used by employees to claim everyday expenses such as entertainment, office supplies, local transport, phone, meetings and training. **Hotel, transport and allowances for a business trip go on the "Travel Expense Claim"** (Business → Claims → Travel Expense Claim, or push down from an approved Business Trip Request), not on the General Expense Claim.
 
 ## Where to Create One
 
@@ -55,7 +55,7 @@ There are three entry points for creating an expense claim:
 
 Fill in each expense on its own detail line:
 
-- Expense account (a GL account such as "6602.01 Travel"; describe the spend in the description), project, cost-bearing department, and date incurred.
+- Expense account (a GL account such as "6602.04 Entertainment"; describe the spend in the description), project, cost-bearing department, and date incurred.
 - Original currency: after you select a currency, the exchange rate for the claim date is filled in automatically.
 - Original amount: entered manually.
 - Base currency amount: calculated automatically as original amount multiplied by the exchange rate.

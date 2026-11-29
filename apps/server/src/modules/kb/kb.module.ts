@@ -14,7 +14,7 @@ import { BizException, pageQuery, ZodPipe } from '../../common/http';
 import { PrismaService } from '../../common/prisma';
 import { AuditService } from '../../core/core.module';
 import { Registry } from '../../core/registry';
-import { KbService } from './kb.service';
+import { CHAT_SOURCES, KbService } from './kb.service';
 
 const CATEGORIES = ['manual', 'policy', 'spec', 'faq'] as const;
 
@@ -140,6 +140,19 @@ class KbController {
     // 只从当前界面语言的文档里找答案,避免中英两份手册重复命中
     const lang = langFromHeader(al);
     return this.kb.ask(u, dto.question, lang, { lang });
+  }
+
+  /**
+   * 检索诊断(知识库管理员):看一句提问切出了哪些关键词、AI 助手会拿到哪几段(relevant)、排在前面的候选及得分(top)。
+   * 不调大模型;scripts/kb-retrieval-test.py 用它回归口语题库、标定门槛
+   */
+  @Post('search')
+  @RequirePerm('kb:manage')
+  async search(@CurrentUser() u: AuthUser, @Headers('accept-language') al: string, @Body(new ZodPipe(askSchema)) dto: z.infer<typeof askSchema>) {
+    const opts = { manualLang: langFromHeader(al) };
+    const [relevant, top] = await Promise.all([this.kb.relevant(u, dto.question, CHAT_SOURCES, opts), this.kb.retrieve(u, dto.question, 8, opts)]);
+    const brief = (s: { heading: string; score: number; snippet: string }) => ({ heading: s.heading, score: s.score, snippet: s.snippet });
+    return { terms: this.kb.terms(dto.question), relevant: relevant.map(brief), top: top.map(brief) };
   }
 
   @Post('import-manual')

@@ -13,7 +13,8 @@
     "dev": "pnpm -r --parallel dev",
     "build": "pnpm -r build",
     "db:seed:prod": "pnpm --filter server seed:prod",
-    "nav:check": "node apps/web/scripts/run-nav-check.mjs"
+    "nav:check": "node apps/web/scripts/run-nav-check.mjs",
+    "ai:check": "node apps/web/scripts/run-nav-check.mjs ai-match-check"
   },
   "packageManager": "pnpm@11.9.0"
 }
