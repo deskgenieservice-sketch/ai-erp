@@ -40,7 +40,6 @@ export const DOC_KEYWORDS: Record<string, string[]> = {
   stock_transfer: ['挪库', '移库', '转仓', '另一个仓库'],
   stock_count: ['盘点', '盘库'],
   delivery_note: ['发货', '报关'],
-  export_refund: ['退税'],
 };
 /** 通用单据菜单项;keywords = 口语同义词(行业包在 pack.tsx 里直接传,核心单据查 DOC_KEYWORDS) */
 export const doc = (code: string, perm: string, labelKey = `doctype.${code}`, keywords: string[] = []): MenuDef => {

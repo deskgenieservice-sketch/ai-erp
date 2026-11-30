@@ -30,8 +30,7 @@ export const BIZ_MODULES: BizModuleDef[] = [
   { key: 'payroll', group: 'general', nameZh: '工资', nameEn: 'Payroll', requires: [], descZh: '工资表、薪资档案、工资条', descEn: 'Payroll runs, salary profiles, payslips', linkZh: '人员与部门取自组织人事;工资表审批后出凭证,挂项目的工资计入项目成本', linkEn: 'Uses HR staff and departments; approved payroll posts vouchers, project payroll goes to project cost' },
   { key: 'dorm', group: 'general', nameZh: '员工宿舍', nameEn: 'Staff Dormitory', requires: [], descZh: '宿舍房间、入住与退宿、床位看板', descEn: 'Dorm rooms, check-in / check-out, bed board', linkZh: '入住人员取自组织人事;住宿费清单供财务核算', linkEn: 'Residents come from HR; lodging charge lists feed finance' },
 
-  { key: 'sales', group: 'sales', nameZh: '销售', nameEn: 'Sales', requires: ['scm'], descZh: '报价、销售合同、发货、销售退货', descEn: 'Quotations, sales contracts, deliveries, returns', linkZh: '发货扣供应链库存并结转成本;收款走财务;报价可从市场商机来', linkEn: 'Deliveries reduce supply-chain stock and post cost of sales; receipts flow through finance' },
-  { key: 'trade_intl', group: 'sales', nameZh: '外贸', nameEn: 'Export Trade', requires: ['sales'], descZh: '佣金结算、出口退税', descEn: 'Commissions, export tax refunds', linkZh: '佣金、出口退税挂在销售合同上,结算走财务', linkEn: 'Commissions and export refunds hang on sales contracts and settle through finance' },
+  { key: 'sales', group: 'general', nameZh: '销售', nameEn: 'Sales', requires: ['scm'], descZh: '报价、销售合同、发货、销售退货', descEn: 'Quotations, sales contracts, deliveries, returns', linkZh: '发货扣供应链库存并结转成本;收款走财务;报价可从市场商机来', linkEn: 'Deliveries reduce supply-chain stock and post cost of sales; receipts flow through finance' },
 
   { key: 'bom', group: 'general', nameZh: '物料清单 / 配方', nameEn: 'BOM / Recipes', requires: ['scm'], descZh: '产品物料清单,餐饮作菜品配方', descEn: 'Bills of materials, also used as recipes', linkZh: '物料取自供应链物料档案;生产工单与餐饮配方都用它展开用料', linkEn: 'Uses supply-chain items; production orders and recipes explode materials from it' },
 ];
@@ -62,7 +61,6 @@ export interface IndustryDef {
 
 /** 行业 → 推荐模块。新建公司时按所选行业的并集预勾选,用户可再加减 */
 export const INDUSTRIES: IndustryDef[] = [
-  { key: 'trade', nameZh: '贸易', nameEn: 'Trading', modules: ['sales', 'trade_intl', 'market', 'payroll'], sort: 20 },
   { key: 'general', nameZh: '通用 / 服务', nameEn: 'General / Services', modules: ['payroll'], sort: 999 },
 ];
 

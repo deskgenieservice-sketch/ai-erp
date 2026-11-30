@@ -29,7 +29,7 @@ const loaded: Loaded = import.meta.env
 
 export const FRONT_PACKS: FrontPack[] = Object.values(loaded).map((m) => m.default).sort((a, b) => a.sort - b.sort || a.key.localeCompare(b.key));
 
-/** 行业板块(按 sort 排);extra = 留在核心、没有行业包的板块(如贸易,sort 20),与各包一起按 sort 排 */
+/** 行业板块(按 sort 排);extra = 留在核心、没有行业包的板块(目前无调用者,贸易已迁入 trade_intl 包),与各包一起按 sort 排 */
 export const packBoards = (extra: { sort: number; boards: MenuDef[] }[] = []): MenuDef[] =>
   [...FRONT_PACKS, ...extra].sort((a, b) => a.sort - b.sort).flatMap((p) => p.boards ?? []);
 /** 各行业包的路由模块 */

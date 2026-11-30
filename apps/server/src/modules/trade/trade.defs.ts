@@ -14,7 +14,6 @@ import { DocDef, DocRecord, FieldMeta, SectionMeta } from '../docengine/doc-def'
 import { withContractNature } from '../docengine/contract-kit';
 import { allocate } from './stock-batches';
 import { assertCredit } from './credit';
-import { refundLinesOfDelivery } from './export-refund';
 
 /** 采购订单追溯材料需用计划:订单 ← 采购申请(或 ← 询价 ← 采购申请),采购申请的来源需用计划 */
 async function planOfOrder(db: Prisma.TransactionClient, orderId: string): Promise<string | null> {
@@ -600,14 +599,6 @@ export const deliveryNote: DocDef = {
       map: (d) => ({
         header: { customerId: d.customerId, warehouseId: d.warehouseId, deliveryId: d.id, taxInclusive: d.taxInclusive },
         lines: remainingLines(d.lines, 'returnedQty'),
-      }),
-    },
-    {
-      target: 'export_refund', labelZh: '出口退税申报', labelEn: 'Export VAT Refund Declaration',
-      // 带出本发货单可申报的物料行;发货单没有报关单号或已全部申报时拒绝
-      map: async (d, db) => ({
-        header: { period: d.docDate instanceof Date ? d.docDate.toISOString().slice(0, 7) : String(d.docDate).slice(0, 7) },
-        lines: await refundLinesOfDelivery(db, d.id),
       }),
     },
   ],

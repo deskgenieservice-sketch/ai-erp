@@ -6,7 +6,7 @@ export interface BizModule {
   key: string;
   nameZh: string;
   nameEn: string;
-  group: 'general' | 'engineering' | 'sales' | 'manufacturing' | 'store' | 'logistics';
+  group: 'general' | 'engineering' | 'trade' | 'manufacturing' | 'store' | 'logistics';
   requires: string[];
   descZh: string;
   descEn: string;
@@ -20,7 +20,7 @@ export interface CoreFeature { key: string; nameZh: string; nameEn: string; desc
 export interface BizCatalog { modules: BizModule[]; industries: BizIndustry[]; core: CoreFeature[] }
 
 /** 行业板块的分组(通用板块 group = general 单独显示) */
-export const INDUSTRY_GROUPS: BizModule['group'][] = ['engineering', 'sales', 'manufacturing', 'store', 'logistics'];
+export const INDUSTRY_GROUPS: BizModule['group'][] = ['engineering', 'trade', 'manufacturing', 'store', 'logistics'];
 
 export function useBizCatalog() {
   return useApi(() => api<BizCatalog>('/iam/orgs/biz-modules'), []);

@@ -5,7 +5,7 @@ order: 12
 
 # Trading
 
-The trading module covers the full chain "Quotation → Sales Contract → Purchasing → Goods Receipt → Delivery & Customs → Receipts & Payments". Open it from the "Business" space in the left icon bar: Sales Quotation is under "Business → Customers"; Sales Contract and Delivery Note under "Business → Trading"; Purchase Requisition, RFQ, Purchase Order, Goods Receipt and Inventory under "Business → Purchasing"; Receipt and Payment under "Business → Treasury". All trading documents work the same way.
+The trading module covers the full chain "Quotation → Sales Contract → Purchasing → Goods Receipt → Delivery & Customs → Receipts & Payments". Open it from the "Business" space in the left icon bar: Sales Quotation is under "Business → Customers"; Sales Contract, Delivery Note and Sales Return under "Business → Marketing → Sales"; Commission Settlement and Export VAT Refund under "Business → Industry → Export Trade"; Purchase Requisition, RFQ, Purchase Order, Goods Receipt and Inventory under "Business → Purchasing"; Receipt and Payment under "Business → Treasury". All trading documents work the same way.
 
 ## Document chain and "Generate"
 
@@ -106,7 +106,7 @@ Default payment approval: Department Head → Finance, plus General Manager abov
 
 ## Returns, stock counts, transfers and landed costs
 
-These documents close the loop between inventory, receivables and payables. They are approved like goods receipts and delivery notes and post on approval. Sales Return sits under "International Trade"; the others are under "Supply Chain".
+These documents close the loop between inventory, receivables and payables. They are approved like goods receipts and delivery notes and post on approval. Sales Return sits under "Business → Marketing → Sales"; the others are under "Supply Chain".
 
 **Sales Return** (prefix SR, trading only)
 - Create it only from an approved delivery note ("Create Sales Return"); customer, items, prices and tax codes come from the source and cannot be changed; a reason is required;
@@ -152,7 +152,7 @@ These documents close the loop between inventory, receivables and payables. They
 ## Sales Commission
 
 - Create a business partner of type **Agent**. On the **sales contract**, choose the agent, enter the commission rate (0–100%) and the basis: **by collections** (amount received on the contract) or **by contract value**. A commission rate requires an agent. "Commission settled" is written back when settlements are approved;
-- **Commission Settlement** (prefix YJ, International Trade): choose the agent and period; **save with empty lines** and the system pulls all approved contracts of that agent in the same currency with unsettled commission. Each line shows basis, rate, commission due and settled before; "This settlement" defaults to the amount left and **can be reduced but not exceeded**. Duplicate, non-agent or unapproved contracts are rejected. Everything is re-checked on submit and approval so two settlements cannot settle the same commission twice;
+- **Commission Settlement** (prefix YJ, under "Business → Industry → Export Trade"): choose the agent and period; **save with empty lines** and the system pulls all approved contracts of that agent in the same currency with unsettled commission. Each line shows basis, rate, commission due and settled before; "This settlement" defaults to the amount left and **can be reduced but not exceeded**. Duplicate, non-agent or unapproved contracts are rejected. Everything is re-checked on submit and approval so two settlements cannot settle the same commission twice;
 - Approval: department head → finance review. On approval each contract's "Commission settled" increases; voucher: Dr Selling expenses - commissions & agency fees (6601.07), Cr Accounts payable (agent), one line per contract with the sales contract's CT code;
 - Payment: "Create payment" from an approved settlement (payee = agent). Payment cannot exceed the settlement amount and is written back on approval; the payment voucher splits the AP debit by contract;
 - Review hints: agent risk (blacklist / high risk / expired qualification); commission rate above 10% is yellow; settling a collection-based contract with nothing collected is red.
@@ -160,7 +160,7 @@ These documents close the loop between inventory, receivables and payables. They
 ## Export VAT Refund
 
 - Enter the **export refund rate (%)** on the **item** master data (0 = no refund). The item's input VAT rate is taken from the latest approved goods receipt line, falling back to the item's default input tax code;
-- **Export Refund Declaration** (prefix TS, International Trade, base currency): enter the declaration period (YYYY-MM). Create it either ① from an approved delivery note with "Export VAT refund declaration" (pushes that delivery's item lines) or ② by saving with empty lines, which pulls **all** approved, customs-declared, not-yet-declared delivery lines delivered in the period (including 0%-rate items — delete the lines you do not declare before submitting);
+- **Export Refund Declaration** (prefix TS, under "Business → Industry → Export Trade", base currency): enter the declaration period (YYYY-MM). Create it either ① from an approved delivery note with "Export VAT refund declaration" (pushes that delivery's item lines) or ② by saving with empty lines, which pulls **all** approved, customs-declared, not-yet-declared delivery lines delivered in the period (including 0%-rate items — delete the lines you do not declare before submitting);
 - Per line (delivery note + item): export cost from the delivery's stock movements (returned goods deducted proportionally), **refund = cost × refund rate**, **input tax transferred out = cost × (input VAT rate − refund rate), not below 0**. The document amount is the total refund;
 - Blocked on submit: delivery not approved, no customs declaration number, item refund rate is 0 (maintain it on the item), or the same delivery + item already in another active (pending / approved) declaration;
 - Approval: department head → finance review. Voucher: Dr Other receivables - export VAT refund (1221.04) / Cr VAT - export refund (2221.05); Dr Cost of sales (6401) / Cr VAT - input tax transferred out (2221.03);

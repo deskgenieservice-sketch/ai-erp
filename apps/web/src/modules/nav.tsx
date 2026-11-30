@@ -2,7 +2,7 @@
 // 导航结构(唯一来源):左侧图标栏 = 空间,右侧二级菜单 = 板块 / 流程阶段 / 页面
 //   消息 · 工作台 · 业务 · 录入 · 数据 · 设置(业务分区:综合 / 财务 / 合同商法 / 市场运营 / 供应链 / 行业)
 // 规则:
-//   - 空间尽量概括,只放 7 个;行业板块(工程、贸易,以后的制造、零售)挂在「业务」下面
+//   - 空间尽量概括,只放 7 个;行业板块(工程、外贸、制造等,各行业包的 pack.tsx)挂在「业务」下面
 //   - 空间下第一层是板块(可折叠),板块内按业务流程先后排,可用 group 加阶段小标题
 //   - 部门不作为菜单层级,由权限决定每个人能看到什么;一个空间里没有可见页面就整块隐藏
 //   - 业务模块板块 / 模块专属页面标 module,按当前公司开通的业务模块显示(key 与后端 core/biz-modules.ts 一致)
@@ -13,10 +13,10 @@
 // ============================================================
 import {
   AccountBookOutlined, ApartmentOutlined, FormOutlined, AuditOutlined, AppstoreOutlined, ClusterOutlined, TeamOutlined, BarChartOutlined, CalculatorOutlined,
-  ControlOutlined, DatabaseOutlined, FileDoneOutlined, GlobalOutlined, HddOutlined,
+  ControlOutlined, DatabaseOutlined, FileDoneOutlined, HddOutlined,
   HomeOutlined, InboxOutlined, LineChartOutlined, MessageOutlined, PayCircleOutlined, ProfileOutlined,
   RiseOutlined, SafetyCertificateOutlined, SendOutlined,
-  SettingOutlined, ShoppingCartOutlined, UserOutlined, WalletOutlined,
+  SettingOutlined, ShopOutlined, ShoppingCartOutlined, UserOutlined, WalletOutlined,
 } from '@ant-design/icons';
 import { ReactNode } from 'react';
 
@@ -217,6 +217,12 @@ const BIZ_MENUS: MenuDef[] = [
     mdSet('partner', 'menu.mdPartner', 'masterdata:manage'),
     mdSet('project', 'menu.mdProject', 'masterdata:manage'),
   ]),
+  // 销售(各行业通用,核心):合同、发货、退货;报价在上面的市场与客户板块
+  board('sales', 'nav.sales', <ShopOutlined />, [
+    doc('sales_contract', 'trade:sc'),
+    doc('delivery_note', 'trade:dn'),
+    doc('sales_return', 'trade:sr'),
+  ], 'sales'),
   heading('sec-supply', 'nav.secSupply', <ShoppingCartOutlined />, '#1677ff'),
   // 各行业共用:采购与库存
   board('supply', 'nav.supplyBoard', <InboxOutlined />, [
@@ -234,19 +240,8 @@ const BIZ_MENUS: MenuDef[] = [
     page('/trade/stock', 'menu.stock', 'trade:stock:view', { keywords: ['库存', '还剩多少', '存货', 'stock'] }),
   ], 'scm', [mdSet('item', 'menu.mdItem', 'masterdata:manage'), mdSet('warehouse', 'menu.mdWarehouse', 'scm:settings')]),
   heading('sec-industry', 'nav.secIndustry', <ClusterOutlined />, '#389e0d'),
-  // 行业板块按 sort 排:各行业包的板块(modules/*/pack.tsx;新增行业不用改这里)与核心的贸易板块(sort 20)合并
-  ...packBoards([{
-    sort: 20,
-    boards: [
-      board('trade', 'nav.trade', <GlobalOutlined />, [
-        doc('sales_contract', 'trade:sc'),
-        doc('delivery_note', 'trade:dn'),
-        doc('sales_return', 'trade:sr'),
-        only('trade_intl', doc('commission_settlement', 'trade:yj')),
-        only('trade_intl', doc('export_refund', 'trade:ts')),
-      ], 'sales'),
-    ],
-  }]),
+  // 行业板块按 sort 排:各行业包的板块(modules/*/pack.tsx;新增行业不用改这里)
+  ...packBoards(),
 ];
 
 /** 生成的空间:录入(原始数据维护,板块 key 前缀 ent-)/ 设置(参数配置,前缀 set-) */

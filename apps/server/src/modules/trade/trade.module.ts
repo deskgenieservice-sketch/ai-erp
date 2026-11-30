@@ -15,20 +15,19 @@ import { DocEngineService } from '../docengine/doc-engine.service';
 import { STOCK_FIELD_RESOURCE, unitCostOf } from './stock-cost';
 import { TRADE_REVIEW } from './trade.review';
 
-/** 单据所属业务模块(见 core/biz-modules.ts):销售侧 = sales,佣金与出口退税 = trade_intl,收款单 / 付款单属财务(常开,不标),其余采购与库存 = scm */
+/** 单据所属业务模块(见 core/biz-modules.ts):销售侧 = sales,收款单 / 付款单属财务(常开,不标),其余采购与库存 = scm(佣金与出口退税属外贸行业包) */
 const SALES_DOCS = ['quotation', 'sales_contract', 'delivery_note', 'sales_return'];
-const INTL_DOCS = ['commission_settlement', 'export_refund'];
 const FUND_DOCS = ['receipt', 'payment'];
 const tradeModuleOf = (code: string) =>
-  (SALES_DOCS.includes(code) ? 'sales' : INTL_DOCS.includes(code) ? 'trade_intl' : FUND_DOCS.includes(code) ? undefined : 'scm');
+  (SALES_DOCS.includes(code) ? 'sales' : FUND_DOCS.includes(code) ? undefined : 'scm');
 import { TRADE_DEFS } from './trade.defs';
 import { TRADE_LOOP_DEFS } from './trade-loop.defs';
-import { TRADE_P2_DEFS } from './trade-p2.defs';
+import { extraPushOf } from './trade-hooks';
 import { ShipmentController, shipmentOverdueRule } from './shipments';
 import { ReminderService } from '../collab/reminders';
 
-/** 贸易单据 + 闭环单据(退货 / 盘点 / 调拨 / 到岸费用)+ P2 单据(佣金结算 / 出口退税申报) */
-const ALL_DEFS = [...TRADE_DEFS, ...TRADE_LOOP_DEFS, ...TRADE_P2_DEFS];
+/** 贸易单据 + 闭环单据(退货 / 盘点 / 调拨 / 到岸费用);佣金结算 / 出口退税申报属外贸行业包 */
+const ALL_DEFS = [...TRADE_DEFS, ...TRADE_LOOP_DEFS];
 
 const stockQuery = z.object({
   itemId: z.string().max(40).optional(),
@@ -180,7 +179,11 @@ export class TradeModule implements OnModuleInit {
   onModuleInit() {
     // 物流到港逾期提醒:预计到港日已过仍没有到港节点,每天提醒经办人一次
     this.reminders.register(shipmentOverdueRule(this.prisma));
-    ALL_DEFS.forEach((d) => this.engine.register({ ...d, module: d.module ?? tradeModuleOf(d.code), reviewFacts: d.reviewFacts ?? TRADE_REVIEW[d.code] }));
+    // 行业包追加的下推目标(如外贸:发货单 → 出口退税申报)在这里并入
+    ALL_DEFS.forEach((d) => {
+      const extra = extraPushOf(d.code);
+      this.engine.register({ ...d, module: d.module ?? tradeModuleOf(d.code), reviewFacts: d.reviewFacts ?? TRADE_REVIEW[d.code], ...(extra.length ? { pushTo: [...(d.pushTo ?? []), ...extra] } : {}) });
+    });
     this.registry.registerModule({
       code: 'trade',
       nameZh: '贸易业务',

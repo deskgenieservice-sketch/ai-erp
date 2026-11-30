@@ -15,6 +15,7 @@ import { bizTodayDate } from '../../core/biz-date';
 import { AuditService } from '../../core/core.module';
 import { DocAccessService } from '../../core/doc-access';
 import type { ReminderRule } from '../collab/reminders';
+import { deliveryCustomsLocked } from './trade-hooks';
 
 const NODES = ['booked', 'loaded', 'departed', 'arrived', 'cleared', 'delivered'] as const;
 type Node = (typeof NODES)[number];
@@ -197,7 +198,7 @@ export class ShipmentController {
     if (docType === 'delivery_note') {
       // 报关单号已被有效出口退税申报单引用时不能改
       if (customsDeclNo !== undefined) {
-        const used = await this.prisma.exportRefundLine.count({ where: { deliveryId: docId, doc: { status: { in: ['approved', 'approving'] } } } });
+        const used = await deliveryCustomsLocked(this.prisma as unknown as Prisma.TransactionClient, docId);
         const old = (doc as ShipDoc & { customsDeclNo?: string | null }).customsDeclNo ?? null;
         if (used && customsDeclNo !== old) throw new BizException('trade.shipCustomsLocked');
         data.customsDeclNo = customsDeclNo;

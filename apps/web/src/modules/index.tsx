@@ -158,7 +158,7 @@ const expense: FrontModule = {
 };
 
 /** 规划中的业务域:先占位,让菜单呈现完整蓝图 */
-/** 贸易业务(通用单据引擎驱动):单据页面统一走 /biz/:docType */
+/** 贸易业务(通用单据引擎驱动;佣金结算 / 出口退税属外贸行业包):单据页面统一走 /biz/:docType */
 const TRADE_DOCS = [
   { code: 'quotation', perm: 'trade:qt' },
   { code: 'sales_contract', perm: 'trade:sc' },
@@ -172,8 +172,6 @@ const TRADE_DOCS = [
   { code: 'stock_count', perm: 'trade:pd' },
   { code: 'stock_transfer', perm: 'trade:tr' },
   { code: 'landed_cost', perm: 'trade:lc' },
-  { code: 'commission_settlement', perm: 'trade:yj' },
-  { code: 'export_refund', perm: 'trade:ts' },
   { code: 'receipt', perm: 'trade:receipt' },
   { code: 'payment', perm: 'trade:payment' },
 ];

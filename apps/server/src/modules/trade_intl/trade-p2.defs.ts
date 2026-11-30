@@ -15,7 +15,7 @@ import { lockRow } from '../../core/row-lock';
 import { DocDef, FieldMeta } from '../docengine/doc-def';
 import { COMMISSION_SELECT, commissionFigures, settleableContracts } from './commission';
 import { computeRefundRow, occupiedRefundKeys, pullRefundLines } from './export-refund';
-import { D, itemName, optStr, SECTIONS } from './trade.defs';
+import { D, itemName, optStr, SECTIONS } from '../trade/trade.defs';
 
 const TRADE_GROUP = { code: 'trade', nameZh: '国际贸易部', nameEn: 'International Trade', color: '#1677ff' };
 const period = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'YYYY-MM');
