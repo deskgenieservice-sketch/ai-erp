@@ -2,6 +2,7 @@
 // 只放清单数据;单据、记账规则(logistics.posting.ts)、基础资料(logistics.entities.ts)、权限点仍由运输模块自己注册。
 import { join } from 'node:path';
 import { registerPack } from '../../core/packs';
+import { leader, fin } from '../../core/wf-steps';
 
 const DOCS = ['yd', 'pc', 'hd', 'fy', 'by']; // 运单、派车、回单、出车费用、维修保养
 const VIEW = [...DOCS.map((d) => `logistics:${d}:view`), 'logistics:report:view'];
@@ -51,5 +52,13 @@ registerPack({
   ],
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   // 按运行时路径取,打包工具(前端自检脚本)不会把整个 Nest 模块拖进来
+  // 审批流模板(seed 读取清单生成 WfDefinition)
+  workflows: [
+    { docType: 'waybill', nameZh: '运单审批', nameEn: 'Waybill Approval', steps: [leader] },
+    { docType: 'trip', nameZh: '派车审批', nameEn: 'Dispatch Approval', steps: [leader] },
+    { docType: 'trip_pod', nameZh: '回单签收审批', nameEn: 'Proof of Delivery Approval', steps: [leader, fin] },
+    { docType: 'trip_expense', nameZh: '出车费用审批', nameEn: 'Trip Expense Approval', steps: [leader, fin] },
+    { docType: 'vehicle_service', nameZh: '车辆维修保养审批', nameEn: 'Vehicle Service Approval', steps: [leader, fin] },
+  ],
   nest: () => require(join(__dirname, 'logistics.module')).LogisticsModule,
 });

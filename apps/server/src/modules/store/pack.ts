@@ -4,6 +4,7 @@
 // 日结取价与价格核对走 price-hooks 的注册接口,由零售注册。三个行业的权限点由各自包的 grants 追加到本包的 store_staff / store_settings。
 import { join } from 'node:path';
 import { registerPack } from '../../core/packs';
+import { leader, fin } from '../../core/wf-steps';
 
 const DOCS = ['rj', 'cz']; // 销售日结单、会员储值单
 const VIEW = [...DOCS.map((d) => `store:${d}:view`), 'store:report:view'];
@@ -45,5 +46,10 @@ registerPack({
   ],
   // 按运行时路径取,打包工具(前端自检脚本)不会把整个 Nest 模块拖进来
   // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // 审批流模板(seed 读取清单生成 WfDefinition)
+  workflows: [
+    { docType: 'daily_settlement', nameZh: '销售日结审批', nameEn: 'Daily Settlement Approval', steps: [leader, fin] },
+    { docType: 'member_topup', nameZh: '会员储值审批', nameEn: 'Member Top-up Approval', steps: [leader] },
+  ],
   nest: () => require(join(__dirname, 'store.module')).StoreModule,
 });

@@ -3,6 +3,7 @@
 // 餐饮建在门店运营底座(store 包)与核心物料清单(bom,配方)之上。
 import { join } from 'node:path';
 import { registerPack } from '../../core/packs';
+import { leader, fin } from '../../core/wf-steps';
 
 const DOCS = ['jg', 'ly', 'tc']; // 中央厨房加工单、厨房领用单、团餐结算单
 const VIEW = [...DOCS.map((d) => `catering:${d}:view`), 'catering:report:view'];
@@ -22,5 +23,11 @@ registerPack({
   grants: { dept_manager: VIEW, finance: VIEW, executive: VIEW, store_staff: ALL, store_settings: ['catering:master:manage'] },
   // 按运行时路径取,打包工具(前端自检脚本)不会把整个 Nest 模块拖进来
   // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // 审批流模板(seed 读取清单生成 WfDefinition)
+  workflows: [
+    { docType: 'kitchen_production', nameZh: '中央厨房加工审批', nameEn: 'Kitchen Production Approval', steps: [leader] },
+    { docType: 'kitchen_issue', nameZh: '厨房领用审批', nameEn: 'Kitchen Issue Approval', steps: [leader] },
+    { docType: 'group_meal', nameZh: '团餐结算审批', nameEn: 'Group Meal Billing Approval', steps: [leader, fin] },
+  ],
   nest: () => require(join(__dirname, 'catering.module')).CateringModule,
 });

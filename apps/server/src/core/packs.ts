@@ -23,6 +23,9 @@ export interface PackRole {
   functions?: string[];
 }
 
+/** 单据审批流模板(种子数据) */
+export interface PackWorkflow { docType: string; nameZh: string; nameEn: string; steps: object[] }
+
 export interface IndustryPack {
   /** 包名(= 目录名) */
   key: string;
@@ -38,6 +41,14 @@ export interface IndustryPack {
   roleFunctions?: Record<string, string[]>;
   /** 给核心内置角色追加的权限(如部门经理、财务、公司领导看本行业单据),同步时只补不删 */
   grants?: Record<string, string[]>;
+  /** 给核心角色追加的按单据类型的数据范围(如库管员对领料单 / 生产领料单看全部),同步时只补不覆盖:角色 code → { 单据类型: 范围 } */
+  grantScopes?: Record<string, Record<string, string>>;
+  /** 给核心角色追加的字段权限(如库管员看不到领料单价格金额),同步时只补不覆盖:角色 code → { 'doc.field': 'hidden' | 'readonly' } */
+  grantFieldPerms?: Record<string, Record<string, string>>;
+  /** 本行业单据的审批流模板(seed 读取清单生成 WfDefinition,已有的不覆盖;节点构造器见 core/wf-steps) */
+  workflows?: PackWorkflow[];
+  /** 组织初始化(开通引导)的行业部门模板:核心合成进选项,内容与顺序按包 sort */
+  setupTemplates?: unknown[];
   /** 对应的 Nest 模块(延迟取,seed 只读清单时不加载 Nest) */
   nest?: () => unknown;
 }
@@ -66,6 +77,23 @@ export function packGrants(): Record<string, string[]> {
   const out: Record<string, string[]> = {};
   for (const p of PACKS) for (const [code, perms] of Object.entries(p.grants ?? {})) out[code] = [...new Set([...(out[code] ?? []), ...perms])];
   return out;
+}
+
+function mergeNested(pick: (p: IndustryPack) => Record<string, Record<string, string>> | undefined): Record<string, Record<string, string>> {
+  const out: Record<string, Record<string, string>> = {};
+  for (const p of PACKS) for (const [code, m] of Object.entries(pick(p) ?? {})) out[code] = { ...(out[code] ?? {}), ...m };
+  return out;
+}
+
+/** 各行业包给核心角色追加的数据范围汇总:角色 code → { 单据类型: 范围 } */
+export const packGrantScopes = () => mergeNested((p) => p.grantScopes);
+
+/** 各行业包给核心角色追加的字段权限汇总:角色 code → { 'doc.field': 权限 } */
+export const packGrantFieldPerms = () => mergeNested((p) => p.grantFieldPerms);
+
+/** 各行业包的审批流模板(按包 sort) */
+export function packWorkflows(): PackWorkflow[] {
+  return PACKS.flatMap((p) => p.workflows ?? []);
 }
 
 /** 行业包对应的 Nest 模块(app.module 用) */

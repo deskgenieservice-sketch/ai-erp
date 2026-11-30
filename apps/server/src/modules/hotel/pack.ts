@@ -3,6 +3,7 @@
 // 酒店建在门店运营底座(store 包)之上;员工宿舍(dorm)各行业通用,已回核心 modules/dorm,不在本包里。
 import { join } from 'node:path';
 import { registerPack } from '../../core/packs';
+import { leader } from '../../core/wf-steps';
 
 const VIEW = ['hotel:ys:view', 'hotel:report:view'];
 const ALL = [...VIEW, 'hotel:ys:create'];
@@ -21,5 +22,9 @@ registerPack({
   grants: { dept_manager: VIEW, finance: VIEW, executive: VIEW, store_staff: ALL, store_settings: ['hotel:master:manage'] },
   // 按运行时路径取,打包工具(前端自检脚本)不会把整个 Nest 模块拖进来
   // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // 审批流模板(seed 读取清单生成 WfDefinition)
+  workflows: [
+    { docType: 'night_audit', nameZh: '夜审日报审批', nameEn: 'Night Audit Approval', steps: [leader] },
+  ],
   nest: () => require(join(__dirname, 'hotel.module')).HotelModule,
 });

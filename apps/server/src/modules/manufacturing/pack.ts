@@ -3,6 +3,7 @@
 // 物料清单 BOM 属核心(modules/bom,与餐饮配方、门店日结共用),不在本包里。
 import { join } from 'node:path';
 import { registerPack } from '../../core/packs';
+import { leader, fin } from '../../core/wf-steps';
 
 const DOCS = ['mo', 'll', 'tl', 'wg', 'bg', 'ft']; // 生产工单、领料、退料、完工入库、报工、成本分摊(BOM 的 mfg:bom:* 由核心 bom 模块注册)
 const DOC_TYPES = ['production_order', 'production_issue', 'production_return', 'production_receipt', 'work_report', 'cost_allocation'];
@@ -43,5 +44,19 @@ registerPack({
   ],
   // 按运行时路径取,打包工具(前端自检脚本)不会把整个 Nest 模块拖进来
   // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // 库管员:生产领料 / 退料 / 完工入库看全部,且看不到价格金额与成本(核心角色 warehouse_keeper 的数据范围与字段权限)
+  grantScopes: { warehouse_keeper: { production_issue: 'all', production_return: 'all', production_receipt: 'all' } },
+  grantFieldPerms: {
+    warehouse_keeper: Object.fromEntries(['production_issue', 'production_return', 'production_receipt'].flatMap((d) => ['price', 'amount', 'totalAmount', 'baseAmount', 'materialCost', 'labourCost', 'overheadCost'].map((f) => [`${d}.${f}`, 'hidden']))),
+  },
+  // 审批流模板(seed 读取清单生成 WfDefinition)
+  workflows: [
+    { docType: 'production_order', nameZh: '生产工单审批', nameEn: 'Production Order Approval', steps: [leader] },
+    { docType: 'production_issue', nameZh: '生产领料审批', nameEn: 'Production Issue Approval', steps: [leader] },
+    { docType: 'production_return', nameZh: '生产退料审批', nameEn: 'Production Return Approval', steps: [leader] },
+    { docType: 'work_report', nameZh: '报工审批', nameEn: 'Work Report Approval', steps: [leader] },
+    { docType: 'cost_allocation', nameZh: '成本分摊审批', nameEn: 'Cost Allocation Approval', steps: [leader] },
+    { docType: 'production_receipt', nameZh: '完工入库审批', nameEn: 'Production Receipt Approval', steps: [leader, fin] },
+  ],
   nest: () => require(join(__dirname, 'mfg.module')).MfgModule,
 });

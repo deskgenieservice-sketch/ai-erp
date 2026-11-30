@@ -2,6 +2,7 @@
 // 只放清单数据;单据(*.defs.ts)、记账规则(eng.posting.ts)、基础资料(eng.entities.ts)、权限点仍由工程模块自己注册。
 import { join } from 'node:path';
 import { registerPack } from '../../core/packs';
+import { leader, fin, ceo, handle, keeper } from '../../core/wf-steps';
 
 const DOCS = ['ps', 'bid', 'mc', 'vo', 'om', 'sub', 'svo', 'ss', 'mp', 'mi', 'mr', 'sp', 'pr', 'cl', 'qi', 'si', 'bp', 'fs', 'sfs', 'rr', 'srr', 'cb', 'lg', 'tb'];
 const DOC_TYPES = ['project_setup', 'bid', 'main_contract', 'variation_order', 'owner_measurement', 'sub_contract', 'sub_variation', 'sub_settlement', 'material_plan', 'material_issue', 'material_return', 'schedule_plan', 'progress_report', 'construction_log', 'quality_inspection', 'safety_inspection', 'business_plan', 'final_settlement', 'sub_final_settlement', 'retention_release', 'sub_retention_release', 'cost_budget', 'labor_timesheet', 'equipment_usage'];
@@ -11,6 +12,15 @@ const ALL = [...DOCS.map((d) => `eng:${d}:view`), ...DOCS.map((d) => `eng:${d}:c
 // 市场运营(商机、市场活动、客服工单):工程业务人员可发起
 const MARKET_DOCS = ['opp', 'act', 'svc'];
 const MARKET_ALL = [...MARKET_DOCS.map((d) => `market:${d}:view`), ...MARKET_DOCS.map((d) => `market:${d}:create`)];
+
+// 质量 / 安全检查:负责人确认 →(重大问题经总经理)→ 有问题时现场整改 → 负责人复查备案(不合格退回重办)
+const hasIssue = { field: 'issueCount', op: '>', value: 0 };
+const inspectFlow = (safety: boolean) => [
+  { ...leader, nameZh: '项目负责人确认', nameEn: 'Project Lead Review' },
+  ...(safety ? [{ ...ceo(0), condition: { field: 'maxLevel', op: '==', value: 'critical' } }] : []),
+  handle('rectify', '现场整改', 'Rectify', '提交整改', 'Submit Rectification', { condition: hasIssue }),
+  { key: 'recheck', nameZh: '复查', nameEn: 'Re-inspect', kind: 'file', stage: 'recheck', actionZh: '复查合格', actionEn: 'Passed', assignee: { type: 'deptLeader' }, condition: hasIssue },
+];
 
 registerPack({
   key: 'engineering',
@@ -56,5 +66,37 @@ registerPack({
   ],
   // 按运行时路径取,打包工具(前端自检脚本)不会把整个 Nest 模块拖进来
   // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // 库管员:领料 / 退料单看全部,且看不到价格金额(核心角色 warehouse_keeper 的数据范围与字段权限)
+  grantScopes: { warehouse_keeper: { material_issue: 'all', material_return: 'all' } },
+  grantFieldPerms: {
+    warehouse_keeper: Object.fromEntries(['material_issue', 'material_return'].flatMap((d) => ['price', 'amount', 'totalAmount', 'baseAmount'].map((f) => [`${d}.${f}`, 'hidden']))),
+  },
+  // 审批流模板(seed 读取清单生成 WfDefinition)
+  workflows: [
+    { docType: 'project_setup', nameZh: '项目立项审批', nameEn: 'Project Initiation Approval', steps: [leader, ceo(0)] },
+    { docType: 'bid', nameZh: '投标报价审批', nameEn: 'Bid Approval', steps: [leader, ceo(0)] },
+    { docType: 'main_contract', nameZh: '主合同审批', nameEn: 'Main Contract Approval', steps: [leader, fin, ceo(0)] },
+    { docType: 'variation_order', nameZh: '变更签证审批', nameEn: 'Variation Order Approval', steps: [leader, fin, ceo(200_000)] },
+    { docType: 'owner_measurement', nameZh: '业主计量审批', nameEn: 'Owner Measurement Approval', steps: [leader, fin] },
+    { docType: 'sub_contract', nameZh: '分包合同审批', nameEn: 'Subcontract Approval', steps: [leader, fin, ceo(1_000_000)] },
+    { docType: 'material_issue', nameZh: '工程领料审批', nameEn: 'Material Issue Approval', steps: [leader, keeper('库管员发料确认', 'Warehouse Issue')] },
+    { docType: 'material_plan', nameZh: '材料需用计划审批', nameEn: 'Material Plan Approval', steps: [leader, fin] },
+    { docType: 'material_return', nameZh: '退料审批', nameEn: 'Material Return Approval', steps: [leader, keeper('库管员收料确认', 'Warehouse Receipt')] },
+    { docType: 'schedule_plan', nameZh: '进度计划审批', nameEn: 'Schedule Plan Approval', steps: [leader] },
+    { docType: 'progress_report', nameZh: '进度填报审批', nameEn: 'Progress Report Approval', steps: [leader] },
+    { docType: 'business_plan', nameZh: '项目经营计划审批', nameEn: 'Business Plan Approval', steps: [leader, fin] },
+    { docType: 'final_settlement', nameZh: '竣工结算审批', nameEn: 'Final Settlement Approval', steps: [leader, fin, ceo(0)] },
+    { docType: 'sub_final_settlement', nameZh: '分包竣工结算审批', nameEn: 'Subcontract Final Settlement Approval', steps: [leader, fin, ceo(0)] },
+    { docType: 'retention_release', nameZh: '收回业主质保金审批', nameEn: 'Retention Recovery Approval', steps: [leader, fin] },
+    { docType: 'sub_retention_release', nameZh: '退还分包质保金审批', nameEn: 'Subcontract Retention Release Approval', steps: [leader, fin] },
+    { docType: 'cost_budget', nameZh: '成本预算审批', nameEn: 'Cost Budget Approval', steps: [leader, fin, ceo(0)] },
+    { docType: 'labor_timesheet', nameZh: '劳务用工结算审批', nameEn: 'Labour Timesheet Approval', steps: [leader, fin] },
+    { docType: 'equipment_usage', nameZh: '设备使用记录审批', nameEn: 'Equipment Usage Approval', steps: [leader, fin] },
+    { docType: 'construction_log', nameZh: '施工日志审阅', nameEn: 'Construction Log Review', steps: [{ ...leader, nameZh: '项目负责人审阅', nameEn: 'Project Lead Review' }] },
+    { docType: 'quality_inspection', nameZh: '质量检查', nameEn: 'Quality Inspection', steps: inspectFlow(false) },
+    { docType: 'safety_inspection', nameZh: '安全检查', nameEn: 'Safety Inspection', steps: inspectFlow(true) },
+    { docType: 'sub_variation', nameZh: '分包变更签证审批', nameEn: 'Subcontract Variation Approval', steps: [leader, fin, ceo(200_000)] },
+    { docType: 'sub_settlement', nameZh: '对下结算审批', nameEn: 'Settlement Approval', steps: [leader, fin] },
+  ],
   nest: () => require(join(__dirname, 'eng.module')).EngineeringModule,
 });

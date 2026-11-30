@@ -16,7 +16,8 @@ import { randomBytes } from 'node:crypto';
 
 // 行业包清单必须最先加载(模块目录、行业、内置角色都要包含行业包的部分)
 import '../src/core/load-packs';
-import { packGrants, packRoles } from '../src/core/packs';
+import { packGrantFieldPerms, packGrants, packGrantScopes, packRoles, packWorkflows } from '../src/core/packs';
+import { ceo, fin, handle, leader } from '../src/core/wf-steps';
 import { seedOrg } from './seed-org';
 import { MODULE_KEYS, modulesForIndustries } from '../src/core/biz-modules';
 
@@ -55,9 +56,7 @@ const MARKET_ALL = [...MARKET_VIEW, ...MARKET_DOCS.map((d) => `market:${d}:creat
 const KEEPER_FIELDS = Object.fromEntries([
   ...['goods_receipt', 'delivery_note'].flatMap((d) => ['price', 'amount', 'totalAmount', 'baseAmount'].map((f) => [`${d}.${f}`, 'hidden'])),
   ['stock.avgCost', 'hidden'], ['stock.amount', 'hidden'],
-  ...['material_issue', 'material_return'].flatMap((d) => ['price', 'amount', 'totalAmount', 'baseAmount'].map((f) => [`${d}.${f}`, 'hidden'])),
-  // 退货 / 盘点 / 调拨 / 到岸费用:同样看不到价格金额与成本类列
-  ...['production_issue', 'production_return', 'production_receipt'].flatMap((d) => ['price', 'amount', 'totalAmount', 'baseAmount', 'materialCost', 'labourCost', 'overheadCost'].map((f) => [`${d}.${f}`, 'hidden'])),
+  // 退货 / 盘点 / 调拨 / 到岸费用:同样看不到价格金额与成本类列(工程领料 / 退料、生产领料 / 退料 / 完工入库由工程 / 制造包的 grantFieldPerms 追加)
   ...['sales_return', 'purchase_return', 'stock_count', 'stock_transfer', 'landed_cost'].flatMap((d) => ['price', 'amount', 'totalAmount', 'baseAmount', 'netAmount', 'taxAmount', 'goodsValue', 'allocAmount', 'unitCost', 'diffAmount', 'gainAmount', 'lossAmount'].map((f) => [`${d}.${f}`, 'hidden'])),
 ]);
 // 采购员:采购申请、询价、采购订单、采购退货、到岸费用;只看入库与库存(下单与验收分离)
@@ -76,7 +75,7 @@ const ROLES = [
   { code: 'executive', nameZh: '公司领导', nameEn: 'Executive', description: '查看全公司数据与分析', permissions: [...EMP, ...FUND_VIEW, ...TRADE_VIEW, 'mfg:bom:view', ...DORM_VIEW, ...MARKET_VIEW, ...DATA_VIEW, 'finance:voucher:view', 'finance:invoice:view'], dataScope: 'all', sort: 13 },
   { code: 'trade_staff', nameZh: '贸易业务员', nameEn: 'Trade Staff', description: '报价、销售合同、采购、出入库、收付款全流程', permissions: [...TRADE_ALL, ...MARKET_ALL, ...INVOICE_ALL, 'masterdata:view'], dataScope: 'self', sort: 14 },
   { code: 'purchaser', nameZh: '采购员', nameEn: 'Buyer', description: '采购申请、询价、采购订单、采购退货、到岸费用;查看入库与库存(下单与验收分离)', permissions: [...EMP, ...PURCHASER], dataScope: 'self', sort: 22 },
-  { code: 'warehouse_keeper', nameZh: '库管员', nameEn: 'Warehouse Keeper', description: '出入库、工程领料发料确认与库存查询;看不到价格金额(字段权限)', permissions: ['trade:gr:view', 'trade:gr:create', 'trade:dn:view', 'trade:dn:create', 'trade:sr:view', 'trade:pt:view', 'trade:pd:view', 'trade:pd:create', 'trade:tr:view', 'trade:tr:create', 'trade:stock:view'], dataScope: 'dept', dataScopes: { material_issue: 'all', material_return: 'all', production_issue: 'all', production_return: 'all', production_receipt: 'all' }, fieldPerms: KEEPER_FIELDS, sort: 15 },
+  { code: 'warehouse_keeper', nameZh: '库管员', nameEn: 'Warehouse Keeper', description: '出入库、工程领料发料确认与库存查询;看不到价格金额(字段权限)', permissions: ['trade:gr:view', 'trade:gr:create', 'trade:dn:view', 'trade:dn:create', 'trade:sr:view', 'trade:pt:view', 'trade:pd:view', 'trade:pd:create', 'trade:tr:view', 'trade:tr:create', 'trade:stock:view'], dataScope: 'dept', fieldPerms: KEEPER_FIELDS, sort: 15 },
   // —— 设置包(权限分层 ARCHITECTURE §21 第 3 步):各模块的设置权限单独成包,不放进日常业务角色;
   //    岗位权限推荐只推荐给该模块部门的负责人 / 主管层级,管理员确认后生效。数据范围 self(看数范围取本人其他角色)
   { code: 'finance_settings', nameZh: '财务设置', nameEn: 'Finance Settings', description: '设置包:会计科目、资金账户、币种汇率、税码、国家参数、帐套与对接;往来单位 / 物料 / 项目档案维护(推荐给财务部门负责人 / 主管)', permissions: ['finance:settings', 'masterdata:view', 'masterdata:manage'], dataScope: 'self', sort: 30 },
@@ -89,8 +88,18 @@ for (const [code, perms] of Object.entries(packGrants())) {
   const r = (ROLES as { code: string; permissions: string[] }[]).find((x) => x.code === code);
   if (r) r.permissions = [...new Set([...r.permissions, ...perms])];
 }
+// 行业包给核心角色追加的数据范围 / 字段权限(只补不覆盖,同 core/pack-roles 的启动同步)
+for (const [field, adds] of [['dataScopes', packGrantScopes()], ['fieldPerms', packGrantFieldPerms()]] as const) {
+  for (const [code, m] of Object.entries(adds)) {
+    const r = (ROLES as unknown as Record<string, unknown>[]).find((x) => x.code === code);
+    if (r) r[field] = { ...m, ...((r[field] as object | undefined) ?? {}) };
+  }
+}
 
 // ---------------- 人员 ----------------
+// ponytail: 演示数据(公司 / 部门 / 人员 / 门店 / 项目 / 班组设备等行业演示档案)仍集中写在 seed.ts 与 seed-org.ts,没有按包拆;
+// 天花板 = 删掉某行业包后 seed 里它的演示数据会残留或报错。升级路径:IndustryPack 增加 seed(prisma) 钩子,各包自带演示数据,seed 只调钩子。
+// (审批流模板与角色数据范围 / 字段权限已按包声明:pack.workflows / grantScopes / grantFieldPerms)
 const USERS = [
   { username: 'admin', nameZh: '超级管理员', nameEn: 'Super Admin', dept: 'OFF', position: '管理员', roles: ['super_admin'] },
   { username: 'sysadmin', nameZh: '系统管理员', nameEn: 'Sys Admin', dept: 'OFF', position: '信息化专员', roles: ['sysadmin'] },
@@ -455,20 +464,6 @@ async function seedRest(org: Record<string, string>, uid: Record<string, string>
   }
 
   // —— 贸易审批流(条件节点示例:金额超过阈值才经总经理)——
-  const leader = { key: 'leader', nameZh: '部门负责人审批', nameEn: 'Department Head', assignee: { type: 'deptLeader' } };
-  const fin = { key: 'finance', nameZh: '财务审核', nameEn: 'Finance Review', assignee: { type: 'role', value: 'finance', mode: 'any' } };
-  const ceo = (amount: number) => ({ key: 'ceo', nameZh: '总经理审批', nameEn: 'General Manager', assignee: { type: 'role', value: 'executive', mode: 'any' }, condition: { field: 'baseAmount', op: '>', value: amount } });
-  // 经办节点:默认由发起人办理(可在流程配置里改为岗位 / 指定人)
-  const handle = (stage: string, nameZh: string, nameEn: string, actionZh: string, actionEn: string, extra: object = {}) =>
-    ({ key: stage, nameZh, nameEn, kind: 'handle', stage, actionZh, actionEn, assignee: { type: 'initiator' }, ...extra });
-  // 质量 / 安全检查:负责人确认 →(重大问题经总经理)→ 有问题时现场整改 → 负责人复查备案(不合格退回重办)
-  const hasIssue = { field: 'issueCount', op: '>', value: 0 };
-  const inspectFlow = (safety: boolean) => [
-    { ...leader, nameZh: '项目负责人确认', nameEn: 'Project Lead Review' },
-    ...(safety ? [{ ...ceo(0), condition: { field: 'maxLevel', op: '==', value: 'critical' } }] : []),
-    handle('rectify', '现场整改', 'Rectify', '提交整改', 'Submit Rectification', { condition: hasIssue }),
-    { key: 'recheck', nameZh: '复查', nameEn: 'Re-inspect', kind: 'file', stage: 'recheck', actionZh: '复查合格', actionEn: 'Passed', assignee: { type: 'deptLeader' }, condition: hasIssue },
-  ];
   const tradeFlows: [string, string, string, object[]][] = [
     ['quotation', '报价单审批', 'Quotation Approval', [leader]],
     ['purchase_requisition', '采购申请审批', 'Purchase Requisition Approval', [leader]],
@@ -495,62 +490,16 @@ async function seedRest(org: Record<string, string>, uid: Record<string, string>
     ['stock_count', '盘点审批', 'Stock Count Approval', [leader, fin]],
     ['stock_transfer', '调拨审批', 'Stock Transfer Approval', [leader, { key: 'keeper', nameZh: '库管员确认', nameEn: 'Warehouse Confirmation', assignee: { type: 'role', value: 'warehouse_keeper', mode: 'any' } }]],
     ['landed_cost', '到岸费用分摊审批', 'Landed Cost Approval', [leader, fin]],
-    ['commission_settlement', '佣金结算审批', 'Commission Settlement Approval', [leader, fin]],
-    ['export_refund', '出口退税申报审批', 'Export Refund Declaration Approval', [leader, fin]],
     ['bom', '物料清单审批', 'BOM Approval', [leader]],
-    ['production_order', '生产工单审批', 'Production Order Approval', [leader]],
-    ['production_issue', '生产领料审批', 'Production Issue Approval', [leader]],
-    ['production_return', '生产退料审批', 'Production Return Approval', [leader]],
-    ['daily_settlement', '销售日结审批', 'Daily Settlement Approval', [leader, fin]],
-    ['member_topup', '会员储值审批', 'Member Top-up Approval', [leader]],
-    ['price_change', '调价审批', 'Price Change Approval', [leader, fin]],
-    ['promotion', '促销审批', 'Promotion Approval', [leader]],
-    ['store_requisition', '门店要货审批', 'Store Requisition Approval', [leader]],
-    ['kitchen_production', '中央厨房加工审批', 'Kitchen Production Approval', [leader]],
-    ['kitchen_issue', '厨房领用审批', 'Kitchen Issue Approval', [leader]],
-    ['group_meal', '团餐结算审批', 'Group Meal Billing Approval', [leader, fin]],
-    ['night_audit', '夜审日报审批', 'Night Audit Approval', [leader]],
     ['dorm_checkin', '宿舍入住审批', 'Dorm Check-in Approval', [leader]],
     ['dorm_checkout', '宿舍退宿审批', 'Dorm Check-out Approval', [leader]],
-    ['waybill', '运单审批', 'Waybill Approval', [leader]],
-    ['trip', '派车审批', 'Dispatch Approval', [leader]],
-    ['trip_pod', '回单签收审批', 'Proof of Delivery Approval', [leader, fin]],
-    ['trip_expense', '出车费用审批', 'Trip Expense Approval', [leader, fin]],
-    ['vehicle_service', '车辆维修保养审批', 'Vehicle Service Approval', [leader, fin]],
-    ['work_report', '报工审批', 'Work Report Approval', [leader]],
-    ['cost_allocation', '成本分摊审批', 'Cost Allocation Approval', [leader]],
-    ['production_receipt', '完工入库审批', 'Production Receipt Approval', [leader, fin]],
     ['receipt', '收款确认', 'Receipt Confirmation', [fin]],
     ['payment', '付款审批', 'Payment Approval', [leader, fin, ceo(200_000)]],
-    ['project_setup', '项目立项审批', 'Project Initiation Approval', [leader, ceo(0)]],
-    ['bid', '投标报价审批', 'Bid Approval', [leader, ceo(0)]],
-    ['main_contract', '主合同审批', 'Main Contract Approval', [leader, fin, ceo(0)]],
-    ['variation_order', '变更签证审批', 'Variation Order Approval', [leader, fin, ceo(200_000)]],
-    ['owner_measurement', '业主计量审批', 'Owner Measurement Approval', [leader, fin]],
-    ['sub_contract', '分包合同审批', 'Subcontract Approval', [leader, fin, ceo(1_000_000)]],
-    ['material_issue', '工程领料审批', 'Material Issue Approval', [leader, { key: 'keeper', nameZh: '库管员发料确认', nameEn: 'Warehouse Issue', assignee: { type: 'role', value: 'warehouse_keeper', mode: 'any' } }]],
-    ['material_plan', '材料需用计划审批', 'Material Plan Approval', [leader, fin]],
-    ['material_return', '退料审批', 'Material Return Approval', [leader, { key: 'keeper', nameZh: '库管员收料确认', nameEn: 'Warehouse Receipt', assignee: { type: 'role', value: 'warehouse_keeper', mode: 'any' } }]],
-    ['schedule_plan', '进度计划审批', 'Schedule Plan Approval', [leader]],
-    ['progress_report', '进度填报审批', 'Progress Report Approval', [leader]],
-    ['business_plan', '项目经营计划审批', 'Business Plan Approval', [leader, fin]],
-    ['final_settlement', '竣工结算审批', 'Final Settlement Approval', [leader, fin, ceo(0)]],
-    ['sub_final_settlement', '分包竣工结算审批', 'Subcontract Final Settlement Approval', [leader, fin, ceo(0)]],
-    ['retention_release', '收回业主质保金审批', 'Retention Recovery Approval', [leader, fin]],
-    ['sub_retention_release', '退还分包质保金审批', 'Subcontract Retention Release Approval', [leader, fin]],
-    ['cost_budget', '成本预算审批', 'Cost Budget Approval', [leader, fin, ceo(0)]],
     // 部门费用预算:部门负责人 → 财务 → 总经理(新版本审批通过即替换旧版 = 预算调整)
     ['dept_budget', '部门费用预算审批', 'Department Budget Approval', [leader, fin, ceo(0)]],
-    ['labor_timesheet', '劳务用工结算审批', 'Labour Timesheet Approval', [leader, fin]],
-    ['equipment_usage', '设备使用记录审批', 'Equipment Usage Approval', [leader, fin]],
-    ['construction_log', '施工日志审阅', 'Construction Log Review', [{ ...leader, nameZh: '项目负责人审阅', nameEn: 'Project Lead Review' }]],
-    ['quality_inspection', '质量检查', 'Quality Inspection', inspectFlow(false)],
-    ['safety_inspection', '安全检查', 'Safety Inspection', inspectFlow(true)],
     ['opportunity', '商机审批', 'Opportunity Approval', [leader, handle('close', '商机结单', 'Close Opportunity', '确认结单', 'Close')]],
     ['marketing_activity', '市场活动审批', 'Marketing Activity Approval', [leader, ceo(50_000), handle('summary', '活动总结', 'Activity Review', '提交总结', 'Submit Review')]],
     ['service_ticket', '客服工单', 'Service Ticket', [{ ...leader, nameZh: '负责人确认派单', nameEn: 'Confirm & Dispatch' }, handle('resolve', '处理完成', 'Resolve', '确认已处理', 'Resolved')]],
-    ['sub_variation', '分包变更签证审批', 'Subcontract Variation Approval', [leader, fin, ceo(200_000)]],
-    ['sub_settlement', '对下结算审批', 'Settlement Approval', [leader, fin]],
     ['loan_bill', '借款审批', 'Loan Approval', [leader, fin]],
     ['fixed_asset', '固定资产入账审批', 'Fixed Asset Approval', [fin]],
     ['asset_change', '资产变更审批', 'Asset Change Approval', [fin]],
@@ -560,6 +509,11 @@ async function seedRest(org: Record<string, string>, uid: Record<string, string>
     ['payroll', '工资表审批', 'Payroll Approval', [fin, { ...ceo(0), condition: null }]],
   ];
   for (const [docType, nameZh, nameEn, steps] of tradeFlows) {
+    await prisma.wfDefinition.upsert({ where: { docType }, update: {}, create: { docType, nameZh, nameEn, steps: steps as Prisma.InputJsonValue } });
+  }
+
+  // 行业包声明的审批流模板(同样「已有不覆盖」)
+  for (const { docType, nameZh, nameEn, steps } of packWorkflows()) {
     await prisma.wfDefinition.upsert({ where: { docType }, update: {}, create: { docType, nameZh, nameEn, steps: steps as Prisma.InputJsonValue } });
   }
 

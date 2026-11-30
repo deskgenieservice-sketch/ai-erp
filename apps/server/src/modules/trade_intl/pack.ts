@@ -3,6 +3,7 @@
 // 外贸建在核心销售之上(销售合同挂代理商与佣金率、发货单申报退税);销售 / 供应链 / 收付款都在核心,本包只有佣金结算与出口退税两张单据。
 import { join } from 'node:path';
 import { registerPack } from '../../core/packs';
+import { leader, fin } from '../../core/wf-steps';
 
 const VIEW = ['trade:yj:view', 'trade:ts:view'];
 const ALL = [...VIEW, 'trade:yj:create', 'trade:ts:create'];
@@ -21,5 +22,10 @@ registerPack({
   grants: { dept_manager: VIEW, finance: ALL, executive: VIEW, trade_staff: ALL },
   // 按运行时路径取,打包工具(前端自检脚本)不会把整个 Nest 模块拖进来
   // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // 审批流模板(seed 读取清单生成 WfDefinition)
+  workflows: [
+    { docType: 'commission_settlement', nameZh: '佣金结算审批', nameEn: 'Commission Settlement Approval', steps: [leader, fin] },
+    { docType: 'export_refund', nameZh: '出口退税申报审批', nameEn: 'Export Refund Declaration Approval', steps: [leader, fin] },
+  ],
   nest: () => require(join(__dirname, 'trade-intl.module')).TradeIntlModule,
 });
