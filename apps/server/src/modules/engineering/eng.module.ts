@@ -2,6 +2,7 @@
 import './eng.entities';
 import './eng.analytics';
 import './eng.posting';
+import './eng.fund-sources';
 import { Body, Controller, Get, Module, OnModuleInit, Param, Post, Put, Query, Res, StreamableFile, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';

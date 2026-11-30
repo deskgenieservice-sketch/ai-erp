@@ -5,6 +5,7 @@
 import { Prisma } from '@prisma/client';
 import type { DocRecord, ReviewFact, ReviewFactsFn } from '../docengine/doc-def';
 import { D, money, ok, partnerFacts, pct, ratioFact, risk, warn } from '../docengine/review-kit';
+import { fundSource } from '../finance/fund-sources';
 import { customerArBase } from './credit';
 import { stockBalance } from './stock-cost';
 
@@ -140,12 +141,9 @@ const payment: ReviewFactsFn = async (db: Db, d: DocRecord) => {
         facts.push(warn('货未发运已付过半:采购订单还没有「开船」物流节点,请确认供应商已发货', 'Paid over half but goods not shipped: the purchase order has no "departed" logistics node yet', true));
       }
     }
-  } else if (d.sourceType === 'sub_settlement' && d.sourceId) {
-    const ss = await db.subSettlement.findUnique({ where: { id: String(d.sourceId) }, select: { netAmount: true, paidAmount: true, currency: true } });
-    if (ss) {
-      const r = ratioFact(ss.paidAmount.add(amt), ss.netAmount, ss.currency, { zh: '付款后累计已付', en: 'Paid after this' }, { zh: '结算净额', en: 'settlement net amount' }, 100);
-      if (r) facts.push(r);
-    }
+  } else if (d.sourceId && fundSource(d.sourceType ? String(d.sourceType) : null)?.reviewFacts) {
+    // 行业来源(工程分包结算等)的额度核对由行业包随收付款来源注册
+    facts.push(...(await fundSource(String(d.sourceType))!.reviewFacts!(db, d, amt)));
   } else if (!d.sourceId) {
     facts.push(warn('付款未关联来源单据(合同 / 订单 / 结算),无法核对额度', 'Payment is not linked to a contract / order / settlement — limits cannot be checked'));
   }

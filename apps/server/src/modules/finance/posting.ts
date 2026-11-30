@@ -12,6 +12,7 @@ import { assetChangeRule, assetDisposalRule, depreciationRule, fixedAssetRule } 
 import { fxRevaluationRule } from './fx-revaluation';
 import { plClosingRule } from './pl-closing';
 import { PAYROLL_ACCOUNT_KEYS, payrollPaymentRule, payrollRule } from '../payroll/payroll.defs';
+import { fundSource } from './fund-sources';
 import { vatTransferRule } from './vat-transfer';
 
 export type Db = Prisma.TransactionClient;
@@ -588,58 +589,20 @@ export function balancing(line: DraftLine, others: DraftLine[]): DraftLine {
   return line.debit.gt(0) ? { ...line, debit: sum } : { ...line, credit: sum };
 }
 
-/** 收付款:按来源单据找到项目与合同 CT */
+/** 收付款:按来源单据找到项目与合同 CT(各来源单据的归属解析 / 特殊凭证由 fund-sources.ts 注册表提供) */
 async function fundRule(ctx: PostingContext, id: string, kind: 'receipt' | 'payment'): Promise<DraftVoucher | null> {
   const f = await ctx.db.fundBill.findUnique({ where: { id } });
   if (!f) return null;
-  let projectId: string | null = null;
-  let contractCode: string | null = null;
-  let payable = ctx.account('ap');
-  if (f.sourceType === 'sales_contract' || f.sourceType === 'purchase_order') {
-    const c = await ctOf(ctx.db, f.sourceType === 'sales_contract' ? 'salesContract' : 'purchaseOrder', f.sourceId);
-    projectId = c?.projectId ?? null;
-    contractCode = c?.contractCode ?? null;
-  } else if (f.sourceType === 'owner_measurement') {
-    const m = f.sourceId ? await ctx.db.ownerMeasurement.findUnique({ where: { id: f.sourceId } }) : null;
-    projectId = m?.projectId ?? null;
-    contractCode = (await ctOf(ctx.db, 'mainContract', m?.contractId))?.contractCode ?? null;
-  } else if (f.sourceType === 'deposit_payment') {
-    // 保证金退回:贷 其他应收款-保证金
-    const dp = f.sourceId ? await ctx.db.depositPayment.findUnique({ where: { id: f.sourceId } }) : null;
-    const cur = { currency: f.currency, rate: f.rate };
-    const aux = { projectId: dp?.projectId ?? null, partnerId: f.partnerId };
-    const lines = [ctx.dr('保证金退回', await ctx.bank(f.currency, f.bankAccountId), f.totalAmount, cur, { projectId: aux.projectId }), ctx.cr('保证金退回', ctx.account('deposit'), f.totalAmount, cur, aux)];
-    return { date: f.paidDate ?? f.docDate, summary: `保证金退回 ${f.docNo}`, sourceNo: f.docNo, attachments: 0, groups: [{ projectId: aux.projectId, lines }] };
-  } else if (f.sourceType === 'export_refund') {
-    // 出口退税款到账:借 银行存款  贷 其他应收款-应收出口退税(往来 = 税务机关)
-    const cur = { currency: f.currency, rate: f.rate };
-    const lines = [ctx.dr('出口退税款到账', await ctx.bank(f.currency, f.bankAccountId), f.totalAmount, cur, {}), ctx.cr('出口退税款到账 - 冲应收退税', ctx.account('exportRefundReceivable'), f.totalAmount, cur, { partnerId: f.partnerId })];
-    return { date: f.paidDate ?? f.docDate, summary: `出口退税收款 ${f.docNo}`, sourceNo: f.docNo, attachments: 0, groups: [{ projectId: null, lines }] };
-  } else if (f.sourceType === 'commission_settlement') {
-    return commissionPaymentRule(ctx, f);
-  } else if (f.sourceType === 'sub_settlement') {
-    const s = f.sourceId ? await ctx.db.subSettlement.findUnique({ where: { id: f.sourceId } }) : null;
-    projectId = s?.projectId ?? null;
-    contractCode = (await ctOf(ctx.db, 'subContract', s?.contractId))?.contractCode ?? null;
-  } else if (f.sourceType === 'retention_release' || f.sourceType === 'sub_retention_release') {
-    // 质保金退还:按退还单的项目与合同归属
-    const r = f.sourceId ? await ctx.db.retentionRelease.findUnique({ where: { id: f.sourceId } }) : null;
-    projectId = r?.projectId ?? null;
-    contractCode = (await ctOf(ctx.db, f.sourceType === 'retention_release' ? 'mainContract' : 'subContract', r?.contractId))?.contractCode ?? null;
-  } else if (f.sourceType === 'labor_timesheet') {
-    // 劳务用工:按结算单的项目归属;班组没有劳务分包单位时结算单挂的是其他应付款,付款也冲其他应付款
-    const t = f.sourceId ? await ctx.db.laborTimesheet.findUnique({ where: { id: f.sourceId } }) : null;
-    projectId = t?.projectId ?? null;
-    if (t && !t.partnerId) payable = ctx.account('payrollPayable'); // 直接雇用的劳务:结算单挂应付职工薪酬,付款也冲它
-    else contractCode = t?.docNo ?? null; // 应付账款要求合同核算:劳务 / 设备结算没有合同,以结算单号作合同核算码,付款按它冲销
-  } else if (f.sourceType === 'equipment_usage') {
-    const u = f.sourceId ? await ctx.db.equipmentUsage.findUnique({ where: { id: f.sourceId } }) : null;
-    projectId = u?.projectId ?? null;
-    contractCode = u?.docNo ?? null;
-  }
+  const src = fundSource(f.sourceType);
+  // 保证金退回、出口退税到账、佣金付款这类不走标准收付分录的来源,整张凭证自定义
+  if (src?.voucher) return src.voucher(ctx, f, kind);
+  const r = src?.resolve ? await src.resolve(ctx, f) : null;
+  const projectId = r?.projectId ?? null;
+  const contractCode = r?.contractCode ?? null;
+  const payable = r?.payable ?? ctx.account('ap');
   const cur = { currency: f.currency, rate: f.rate };
-  // 应付职工薪酬按部门核算(直接雇用劳务的工资付款)
-  const aux = { projectId, contractCode, partnerId: f.partnerId, ...(payable === ctx.account('payrollPayable') ? { deptId: f.deptId } : {}) };
+  // 来源可附加往来维度(如应付职工薪酬按部门核算:直接雇用劳务的工资付款)
+  const aux = { projectId, contractCode, partnerId: f.partnerId, ...(r?.extraAux ?? {}) };
   const bank = await ctx.bank(f.currency, f.bankAccountId);
   // 预提税(WHT):往来按全额冲销,银行按扣税后净额收付,差额记 WHT 科目(带税码与计税依据)
   const tc = f.whtCode && f.whtAmount.gt(0) ? await ctx.db.taxCode.findUnique({ where: { code: f.whtCode } }) : null;
@@ -657,36 +620,4 @@ async function fundRule(ctx: PostingContext, id: string, kind: 'receipt' | 'paym
       ...(tc ? [ctx.cr(`代扣预提税 ${tc.nameZh}`, tc.glAccountCode, f.whtAmount, cur, whtAux)] : []),
     ];
   return { date: f.paidDate ?? f.docDate, summary: `${kind === 'receipt' ? '收款' : '付款'} ${f.docNo}`, sourceNo: f.docNo, attachments: 0, groups: [{ projectId, lines }] };
-}
-
-/**
- * 佣金付款:借 应付账款(代理商,按结算单各合同分行,合同核算码取销售合同 CT 码)  贷 银行存款;预提税(WHT)同口径按比例拆
- * 付款金额按结算单各行金额占比分摊(尾差落最后一行),按合同所属项目分组,各组借贷平衡
- */
-async function commissionPaymentRule(ctx: PostingContext, f: { id: string; docNo: string; docDate: Date; paidDate: Date | null; currency: string; rate: Prisma.Decimal; totalAmount: Prisma.Decimal; whtCode: string | null; whtAmount: Prisma.Decimal; partnerId: string; sourceId: string | null; bankAccountId: string | null }): Promise<DraftVoucher | null> {
-  const cs = f.sourceId ? await ctx.db.commissionSettlement.findUnique({ where: { id: f.sourceId }, include: { lines: { orderBy: { seq: 'asc' } } } }) : null;
-  const rows = cs?.lines.filter((l) => l.amount.gt(0)) ?? [];
-  if (!cs || !rows.length) return null;
-  const cur = { currency: f.currency, rate: f.rate };
-  const bank = await ctx.bank(f.currency, f.bankAccountId);
-  const tc = f.whtCode && f.whtAmount.gt(0) ? await ctx.db.taxCode.findUnique({ where: { code: f.whtCode } }) : null;
-  const total = rows.reduce((s, l) => s.add(l.amount), ZERO);
-  let left = f.totalAmount;
-  let leftWht = tc ? f.whtAmount : ZERO;
-  const groups = new Map<string | null, DraftLine[]>();
-  for (const [i, l] of rows.entries()) {
-    const last = i === rows.length - 1;
-    const share = last ? left : f.totalAmount.mul(l.amount).div(total).toDecimalPlaces(2);
-    const wht = last ? leftWht : (tc ? f.whtAmount.mul(l.amount).div(total).toDecimalPlaces(2) : ZERO);
-    left = left.sub(share);
-    leftWht = leftWht.sub(wht);
-    const sc = await ctOf(ctx.db, 'salesContract', l.salesContractId);
-    const projectId = sc?.projectId ?? null;
-    const lines = groups.get(projectId) ?? [];
-    lines.push(ctx.dr(`付款 - 冲应付佣金 ${l.contractNo}`.slice(0, 200), ctx.account('ap'), share, cur, { projectId, partnerId: f.partnerId, contractCode: sc?.contractCode ?? null }));
-    lines.push(ctx.cr('付款', bank, share.sub(wht), cur, { projectId }));
-    if (tc && wht.gt(0)) lines.push(ctx.cr(`代扣预提税 ${tc.nameZh}`, tc.glAccountCode, wht, cur, { projectId, partnerId: f.partnerId, taxCode: tc.code, taxBase: ctx.base(share, f.rate) }));
-    groups.set(projectId, lines);
-  }
-  return { date: f.paidDate ?? f.docDate, summary: `付款 ${f.docNo}`, sourceNo: f.docNo, attachments: 0, groups: [...groups.entries()].map(([projectId, lines]) => ({ projectId, lines })) };
 }

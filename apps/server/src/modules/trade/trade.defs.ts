@@ -26,6 +26,8 @@ async function planOfOrder(db: Prisma.TransactionClient, orderId: string): Promi
   return req?.sourceId ?? null;
 }
 import { invoicePush } from '../finance/invoice.defs';
+import { fundSource, fundSourceTypes, registerFundSource } from '../finance/fund-sources';
+import { ctOf } from '../finance/posting';
 import { assertTaxCodeUsable, dayOf } from '../finance/tax-code';
 import { assertProjectActive, assignContractCode, CONTRACT_CODE_FIELD } from '../docengine/contract-code';
 import { ATT, BID_RESULT_STAGE, contractAttachments, INSPECT_STAGE, ISSUE_STAGE, LEAVE_BACK_STAGE, OWNER_CONFIRM_STAGE, OWNER_REPLY_STAGE, PAY_ATTACHMENTS, PAY_STAGE, POA_ISSUE_STAGE, POD_STAGE, RECEIVE_FUND_STAGE, SIGN_STAGE, SUB_CONFIRM_STAGE, TRIP_BACK_STAGE, TRIP_READY_STAGE } from '../docengine/stage-kits';
@@ -610,29 +612,38 @@ export const deliveryNote: DocDef = {
 // ---------------- 收款单 / 付款单 ----------------
 
 /**
- * 收付款单可关联的来源单据:金额上限字段 / 已执行字段
- * 销售合同按合同额收款;业主计量单、对下结算单按扣质保金后的净额收付
+ * 收付款单可关联的来源单据(注册制,见 finance/fund-sources.ts):金额上限字段 / 已执行字段
+ * 销售合同按合同额收款;工程的业主计量单、对下结算单按扣质保金后的净额收付(由工程包注册)
  */
-const FUND_SOURCES: Record<string, { model: 'contractApproval' | 'salesContract' | 'purchaseOrder' | 'ownerMeasurement' | 'subSettlement' | 'depositPayment' | 'retentionRelease' | 'laborTimesheet' | 'equipmentUsage' | 'commissionSettlement' | 'exportRefund'; cap: string; done: string; kind?: 'receipt' | 'payment'; needApproved?: boolean; fixed?: Record<string, string> }> = {
-  sales_contract: { model: 'salesContract', cap: 'totalAmount', done: 'receivedAmount' },
-  owner_measurement: { model: 'ownerMeasurement', cap: 'netAmount', done: 'receivedAmount' },
-  purchase_order: { model: 'purchaseOrder', cap: 'totalAmount', done: 'paidAmount' },
-  sub_settlement: { model: 'subSettlement', cap: 'netAmount', done: 'paidAmount' },
-  // 保证金退回:只能做收款
-  deposit_payment: { model: 'depositPayment', cap: 'totalAmount', done: 'refundedAmount', kind: 'receipt' },
-  // 质保金退还单(工程收尾):对上收回业主质保金只能做收款,对下退还分包质保金只能做付款;退还单须已审批
-  retention_release: { model: 'retentionRelease', cap: 'totalAmount', done: 'settledAmount', kind: 'receipt', needApproved: true, fixed: { contractKind: 'main' } },
-  sub_retention_release: { model: 'retentionRelease', cap: 'totalAmount', done: 'settledAmount', kind: 'payment', needApproved: true, fixed: { contractKind: 'sub' } },
-  // 劳务用工结算单 / 设备使用记录(工程资源):只能做付款,须已审批;设备使用记录只有租赁设备行产生应付,付款上限取租赁应付金额
-  labor_timesheet: { model: 'laborTimesheet', cap: 'totalAmount', done: 'settledAmount', kind: 'payment', needApproved: true },
-  equipment_usage: { model: 'equipmentUsage', cap: 'rentAmount', done: 'settledAmount', kind: 'payment', needApproved: true },
-  // 佣金结算单(贸易):只能做付款,须已审批;出口退税申报单:只能做收款(税务机关退税款),须已审批
-  commission_settlement: { model: 'commissionSettlement', cap: 'totalAmount', done: 'settledAmount', kind: 'payment', needApproved: true },
-  export_refund: { model: 'exportRefund', cap: 'totalAmount', done: 'receivedAmount', kind: 'receipt', needApproved: true },
-  // 合同审批单(合同商法,直进财务的合同):收入合同只能收款、支出合同只能付款;上限为现行合同额(含补充合同),超额规则见 contractOver
-  // 生效中与已停止(办理终止结算差额)都可以,状态在 contractOver 里判断
-  contract_approval: { model: 'contractApproval', cap: 'currentAmount', done: 'settledAmount' },
-};
+registerFundSource('sales_contract', {
+  model: 'salesContract', cap: 'totalAmount', done: 'receivedAmount',
+  resolve: async (ctx, f) => {
+    const c = await ctOf(ctx.db, 'salesContract', f.sourceId);
+    return { projectId: c?.projectId ?? null, contractCode: c?.contractCode ?? null };
+  },
+});
+registerFundSource('purchase_order', {
+  model: 'purchaseOrder', cap: 'totalAmount', done: 'paidAmount',
+  resolve: async (ctx, f) => {
+    const c = await ctOf(ctx.db, 'purchaseOrder', f.sourceId);
+    return { projectId: c?.projectId ?? null, contractCode: c?.contractCode ?? null };
+  },
+});
+// 保证金退回:只能做收款;凭证 借 银行存款  贷 其他应收款-保证金
+registerFundSource('deposit_payment', {
+  model: 'depositPayment', cap: 'totalAmount', done: 'refundedAmount', kind: 'receipt',
+  voucher: async (ctx, f) => {
+    const dp = f.sourceId ? await ctx.db.depositPayment.findUnique({ where: { id: f.sourceId } }) : null;
+    const cur = { currency: f.currency, rate: f.rate };
+    const aux = { projectId: dp?.projectId ?? null, partnerId: f.partnerId };
+    const lines = [ctx.dr('保证金退回', await ctx.bank(f.currency, f.bankAccountId), f.totalAmount, cur, { projectId: aux.projectId }), ctx.cr('保证金退回', ctx.account('deposit'), f.totalAmount, cur, aux)];
+    return { date: f.paidDate ?? f.docDate, summary: `保证金退回 ${f.docNo}`, sourceNo: f.docNo, attachments: 0, groups: [{ projectId: aux.projectId, lines }] };
+  },
+});
+// 合同审批单(合同商法,直进财务的合同):收入合同只能收款、支出合同只能付款;上限为现行合同额(含补充合同),超额规则见 contractOver
+// 生效中与已停止(办理终止结算差额)都可以,状态在 contractOver 里判断
+registerFundSource('contract_approval', { model: 'contractApproval', cap: 'currentAmount', done: 'settledAmount' });
+// 行业来源(工程:业主计量 / 分包结算 / 质保金退还 / 劳务 / 设备;外贸:佣金 / 出口退税)由行业包注册,见 finance/fund-sources.ts
 
 /**
  * 合同收付超额(ARCHITECTURE §20):少收少付不管;收款超额照收(超出部分由财务预警「合同超收」跟进);
@@ -682,7 +693,8 @@ function fundBill(kind: 'receipt' | 'payment'): DocDef {
     ],
     headerSchema: z.object({
       partnerId: z.string().min(1).max(40),
-      sourceType: z.enum(Object.keys(FUND_SOURCES) as [string, ...string[]]).nullish().transform((v) => v || null),
+      // 来源类型由核心与行业包注册(行业包加载晚于本文件),校验推迟到运行时
+      sourceType: z.lazy(() => z.enum(fundSourceTypes() as [string, ...string[]]).nullish()).transform((v) => v || null),
       sourceId: optId, method: optStr(20), bankAccountId: optId, whtCode: optStr(40),
       ...(isReceipt ? {} : { overReason: optStr(500) }),
     }),
@@ -703,11 +715,11 @@ function fundBill(kind: 'receipt' | 'payment'): DocDef {
         if (!bank || !bank.isActive) throw new BizException('common.notFound', 404);
         if (bank.currency !== d.currency) throw new BizException('finance.bankCurrency', 400, { bank: bank.currency, doc: String(d.currency) });
       }
-      const cfg = d.sourceType ? FUND_SOURCES[String(d.sourceType)] : undefined;
+      const cfg = fundSource(d.sourceType ? String(d.sourceType) : null);
       if (!cfg || !d.sourceId) return;
       if (cfg.kind && cfg.kind !== kind) throw new BizException('trade.fundSourceKind');
       await lockRow(db, cfg.model, String(d.sourceId));
-      const src = await (db[cfg.model] as unknown as Finder).findUnique({ where: { id: String(d.sourceId) } });
+      const src = await (db as unknown as Record<string, Finder>)[cfg.model].findUnique({ where: { id: String(d.sourceId) } });
       if (!src) return;
       if (cfg.needApproved && src.status !== 'approved') throw new BizException('trade.fundSourceNotApproved');
       if (Object.entries(cfg.fixed ?? {}).some(([k, v]) => src[k] !== v)) throw new BizException('trade.fundSourceKind');
@@ -717,7 +729,7 @@ function fundBill(kind: 'receipt' | 'payment'): DocDef {
       if (D(d.totalAmount).gt(left)) throw new BizException('trade.overAmount', 400, { left: left.toString() });
     },
     onApproved: async (db, d) => {
-      const cfg = d.sourceType ? FUND_SOURCES[String(d.sourceType)] : undefined;
+      const cfg = fundSource(d.sourceType ? String(d.sourceType) : null);
       if (!cfg || !d.sourceId) return;
       // 合同反方向的收付(已停止合同的退款)冲减已收付
       let refund = false;
@@ -725,7 +737,7 @@ function fundBill(kind: 'receipt' | 'payment'): DocDef {
         const c = await db.contractApproval.findUnique({ where: { id: String(d.sourceId) }, select: { incomeExpense: true } });
         refund = (c?.incomeExpense === 'income' ? 'receipt' : 'payment') !== kind;
       }
-      await (db[cfg.model] as unknown as Finder).update({ where: { id: String(d.sourceId) }, data: { [cfg.done]: refund ? { decrement: D(d.totalAmount) } : { increment: D(d.totalAmount) } } });
+      await (db as unknown as Record<string, Finder>)[cfg.model].update({ where: { id: String(d.sourceId) }, data: { [cfg.done]: refund ? { decrement: D(d.totalAmount) } : { increment: D(d.totalAmount) } } });
     },
     stages: [isReceipt ? RECEIVE_FUND_STAGE : PAY_STAGE], attachmentTypes: PAY_ATTACHMENTS, postOn: 'paid',
     app: { category: 'trade', icon: 'TransactionOutlined', color: isReceipt ? '#52c41a' : '#f5222d', sort: isReceipt ? 6 : 7 },

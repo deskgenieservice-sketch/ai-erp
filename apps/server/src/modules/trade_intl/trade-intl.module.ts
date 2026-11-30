@@ -1,6 +1,7 @@
 // 外贸模块:注册佣金结算单、出口退税申报单(审核事实、记账规则随单据),权限点与工作台应用;
 // 发货单「生成出口退税申报」下推与报关单号锁定经 trade/trade-hooks 注册进核心
 import './trade-intl.posting';
+import './trade-intl.fund-sources';
 import { Module, OnModuleInit } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { Registry } from '../../core/registry';
