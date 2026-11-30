@@ -29,8 +29,9 @@ const loaded: Loaded = import.meta.env
 
 export const FRONT_PACKS: FrontPack[] = Object.values(loaded).map((m) => m.default).sort((a, b) => a.sort - b.sort || a.key.localeCompare(b.key));
 
-/** 各行业包的板块(按 sort) */
-export const packBoards = (): MenuDef[] => FRONT_PACKS.flatMap((p) => p.boards ?? []);
+/** 行业板块(按 sort 排);extra = 留在核心、没有行业包的板块(如贸易,sort 20),与各包一起按 sort 排 */
+export const packBoards = (extra: { sort: number; boards: MenuDef[] }[] = []): MenuDef[] =>
+  [...FRONT_PACKS, ...extra].sort((a, b) => a.sort - b.sort).flatMap((p) => p.boards ?? []);
 /** 各行业包的路由模块 */
 export const packFrontModules = (): FrontModule[] => FRONT_PACKS.flatMap((p) => (p.frontModule ? [p.frontModule] : []));
 /** 某单据类型下各行业包挂的附加面板 */

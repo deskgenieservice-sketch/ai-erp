@@ -39,8 +39,7 @@ const BizFormPage = lazy(() => import('./biz/BizFormPage'));
 const StockPage = lazy(() => import('./trade/StockPage'));
 const ShipmentsPage = lazy(() => import('./trade/ShipmentsPage'));
 const WorkflowConfigPage = lazy(() => import('./admin/WorkflowConfigPage'));
-const HotelKpiPage = lazy(() => import('./hotel/HotelKpiPage'));
-const DormPage = lazy(() => import('./hotel/DormPage'));
+const DormPage = lazy(() => import('./dorm/DormPage'));
 const VoucherPage = lazy(() => import('./finance/VoucherPage'));
 const TrialBalancePage = lazy(() => import('./finance/TrialBalancePage'));
 const FxRevaluationPage = lazy(() => import('./finance/FxRevaluationPage'));
@@ -199,14 +198,10 @@ const market: FrontModule = {
   docRoutes: Object.fromEntries(['opportunity', 'marketing_activity', 'service_ticket'].map((c) => [c, (id: string) => `/biz/${c}/${id}`])),
 };
 
-// 酒店(暂留核心,建在门店运营底座行业包之上):酒店经营指标、员工公寓看板
-// 门店底座本身(销售日结、会员储值、门店日报)在 store/pack.tsx;零售、餐饮在各自的 pack.tsx
-const cateringHotel: FrontModule = {
-  code: 'catering-hotel',
-  routes: [
-    { path: '/hotel/kpi', element: <HotelKpiPage />, titleKey: 'nav.hotelKpi', perm: 'hotel:report:view' },
-    { path: '/dorm/board', element: <DormPage />, titleKey: 'nav.dormBoard', perm: 'dorm:report:view' },
-  ],
+// 员工宿舍(各行业通用):床位看板
+const dorm: FrontModule = {
+  code: 'dorm',
+  routes: [{ path: '/dorm/board', element: <DormPage />, titleKey: 'nav.dormBoard', perm: 'dorm:report:view' }],
 };
 
 /** 行政 / 人事 / 法务申请(通用单据引擎驱动) */
@@ -282,7 +277,7 @@ const admin: FrontModule = {
 };
 
 // 行业包的路由由 modules/*/pack.tsx 提供(packs.ts 自动收集),新增行业不用改这里
-export const MODULES: FrontModule[] = [workbench, flow, common, expense, office, market, trade, cateringHotel, masterdata, roadmap, knowledge, admin, ...packFrontModules()];
+export const MODULES: FrontModule[] = [workbench, flow, common, expense, office, market, trade, dorm, masterdata, roadmap, knowledge, admin, ...packFrontModules()];
 
 export const ALL_ROUTES = MODULES.flatMap((m) => m.routes ?? []);
 export const DOC_ROUTES: Record<string, (id: string) => string> = Object.assign({}, ...MODULES.map((m) => m.docRoutes ?? {}));

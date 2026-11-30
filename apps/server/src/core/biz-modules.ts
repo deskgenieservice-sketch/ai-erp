@@ -34,9 +34,6 @@ export const BIZ_MODULES: BizModuleDef[] = [
   { key: 'trade_intl', group: 'sales', nameZh: '外贸', nameEn: 'Export Trade', requires: ['sales'], descZh: '佣金结算、出口退税', descEn: 'Commissions, export tax refunds', linkZh: '佣金、出口退税挂在销售合同上,结算走财务', linkEn: 'Commissions and export refunds hang on sales contracts and settle through finance' },
 
   { key: 'bom', group: 'general', nameZh: '物料清单 / 配方', nameEn: 'BOM / Recipes', requires: ['scm'], descZh: '产品物料清单,餐饮作菜品配方', descEn: 'Bills of materials, also used as recipes', linkZh: '物料取自供应链物料档案;生产工单与餐饮配方都用它展开用料', linkEn: 'Uses supply-chain items; production orders and recipes explode materials from it' },
-
-  { key: 'hotel', group: 'store', nameZh: '酒店', nameEn: 'Hotel', requires: ['store'], descZh: '房型、夜审日报、经营指标', descEn: 'Room types, night audit, hotel KPIs', linkZh: '房费收入走门店日结;夜审核对日结房费', linkEn: 'Room revenue flows through store settlements; night audit reconciles them' },
-
 ];
 
 export const MODULE_KEYS = BIZ_MODULES.map((m) => m.key);
@@ -66,7 +63,6 @@ export interface IndustryDef {
 /** 行业 → 推荐模块。新建公司时按所选行业的并集预勾选,用户可再加减 */
 export const INDUSTRIES: IndustryDef[] = [
   { key: 'trade', nameZh: '贸易', nameEn: 'Trading', modules: ['sales', 'trade_intl', 'market', 'payroll'], sort: 20 },
-  { key: 'hospitality', nameZh: '酒店', nameEn: 'Hospitality', modules: ['hotel', 'catering', 'payroll', 'dorm'], sort: 60 },
   { key: 'general', nameZh: '通用 / 服务', nameEn: 'General / Services', modules: ['payroll'], sort: 999 },
 ];
 

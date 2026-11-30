@@ -1,15 +1,13 @@
 // 门店运营底座行业包清单(行业包推广,设计见 docs/INDUSTRY-PACKS-DESIGN.md):core/load-packs 启动时最先加载。
 // 只放清单数据;单据(store.defs.ts)、记账规则(store.posting.ts)、基础资料(store.entities.ts)、权限点仍由门店模块自己注册。
-// 门店是零售 / 餐饮 / 酒店的底座:这三个行业(及其模块、角色)暂留核心,依赖本包(行业 → 行业,允许);本包不依赖零售,
-// 日结取价与价格核对走 price-hooks 的注册接口,由零售注册。
+// 门店是零售 / 餐饮 / 酒店三个行业包的底座,它们依赖本包(行业 → 行业,requires 声明);本包不依赖零售,
+// 日结取价与价格核对走 price-hooks 的注册接口,由零售注册。三个行业的权限点由各自包的 grants 追加到本包的 store_staff / store_settings。
 import { join } from 'node:path';
 import { registerPack } from '../../core/packs';
 
 const DOCS = ['rj', 'cz']; // 销售日结单、会员储值单
 const VIEW = [...DOCS.map((d) => `store:${d}:view`), 'store:report:view'];
 const ALL = [...VIEW, ...DOCS.map((d) => `store:${d}:create`), 'store:member:manage'];
-// 店员也办酒店的业务(酒店还没迁成包,权限点只是字符串;零售 / 餐饮的由各自行业包 grants 追加)
-const HOTEL_ALL = ['hotel:ys:view', 'hotel:ys:create', 'hotel:report:view'];
 
 registerPack({
   key: 'store',
@@ -17,7 +15,7 @@ registerPack({
   modules: [
     { key: 'store', group: 'store', nameZh: '门店运营', nameEn: 'Store Operations', requires: ['scm'], descZh: '门店、收款渠道、会员、销售日结、会员储值、门店日报', descEn: 'Stores, payment channels, members, daily settlement, top-ups', linkZh: '日结单扣供应链库存、出收入凭证;会员储值记合同负债', linkEn: 'Daily settlements reduce stock and post revenue; member top-ups post contract liabilities' },
   ],
-  // 门店不是独立行业:零售 / 餐饮 / 酒店三个行业仍在核心 INDUSTRIES,按需带出 store 模块
+  // 门店不是独立行业:零售 / 餐饮 / 酒店三个行业包按需带出 store 模块(requires)
   deptFunctions: [
     { key: 'store', nameZh: '门店 / 餐饮 / 酒店', nameEn: 'Stores / F&B / Hotel', defaultDuty: 'store_clerk', keywords: ['门店', '店', '超市', '餐厅', '食堂', '厨房', '酒店', '前台', '客房', 'store', 'shop', 'outlet', 'restaurant', 'canteen', 'kitchen', 'hotel', 'front desk'] },
   ],
@@ -29,12 +27,12 @@ registerPack({
     // 门店店员:做日结、收储值、维护会员、看门店日报与库存;日结 / 储值单在本部门共享
     {
       code: 'store_staff', nameZh: '门店店员', nameEn: 'Store Staff', description: '销售日结、会员储值与会员档案、门店日报、库存查询;调价、促销、门店要货与调拨、商品毛利;菜品配方、中央厨房加工、厨房领用、团餐结算、餐饮成本分析',
-      permissions: [...ALL, ...HOTEL_ALL, 'mfg:bom:view', 'mfg:bom:create', 'trade:stock:view', 'trade:tr:view', 'trade:tr:create', 'trade:pd:view', 'trade:pd:create', 'masterdata:view'],
+      permissions: [...ALL, 'mfg:bom:view', 'mfg:bom:create', 'trade:stock:view', 'trade:tr:view', 'trade:tr:create', 'trade:pd:view', 'trade:pd:create', 'masterdata:view'],
       dataScope: 'dept', sort: 18, module: 'store', functions: ['store'],
     },
     {
       code: 'store_settings', nameZh: '门店设置', nameEn: 'Store Settings', description: '设置包:门店、收款渠道、门店商品上下限、团餐餐标、客房房型(推荐给门店 / 餐饮 / 酒店负责人 / 主管)',
-      permissions: ['store:settings', 'hotel:master:manage', 'masterdata:view'], dataScope: 'self', sort: 34, module: 'store', functions: ['store'],
+      permissions: ['store:settings', 'masterdata:view'], dataScope: 'self', sort: 34, module: 'store', functions: ['store'],
     },
   ],
   // 库管员在门店 / 配送中心也常见

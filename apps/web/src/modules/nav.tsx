@@ -13,7 +13,7 @@
 // ============================================================
 import {
   AccountBookOutlined, ApartmentOutlined, FormOutlined, AuditOutlined, AppstoreOutlined, ClusterOutlined, TeamOutlined, BarChartOutlined, CalculatorOutlined,
-  BankOutlined, ControlOutlined, DatabaseOutlined, FileDoneOutlined, GlobalOutlined, HddOutlined,
+  ControlOutlined, DatabaseOutlined, FileDoneOutlined, GlobalOutlined, HddOutlined,
   HomeOutlined, InboxOutlined, LineChartOutlined, MessageOutlined, PayCircleOutlined, ProfileOutlined,
   RiseOutlined, SafetyCertificateOutlined, SendOutlined,
   SettingOutlined, ShoppingCartOutlined, UserOutlined, WalletOutlined,
@@ -234,22 +234,19 @@ const BIZ_MENUS: MenuDef[] = [
     page('/trade/stock', 'menu.stock', 'trade:stock:view', { keywords: ['库存', '还剩多少', '存货', 'stock'] }),
   ], 'scm', [mdSet('item', 'menu.mdItem', 'masterdata:manage'), mdSet('warehouse', 'menu.mdWarehouse', 'scm:settings')]),
   heading('sec-industry', 'nav.secIndustry', <ClusterOutlined />, '#389e0d'),
-  board('trade', 'nav.trade', <GlobalOutlined />, [
-    doc('sales_contract', 'trade:sc'),
-    doc('delivery_note', 'trade:dn'),
-    doc('sales_return', 'trade:sr'),
-    only('trade_intl', doc('commission_settlement', 'trade:yj')),
-    only('trade_intl', doc('export_refund', 'trade:ts')),
-  ], 'sales'),
-  // 酒店:夜审日报(收入与收款走门店运营的销售日结单)、经营指标、客房房型
-  board('hotel', 'nav.hotel', <BankOutlined />, [
-    doc('night_audit', 'hotel:ys'),
-    { ...doc('daily_settlement', 'store:rj'), key: 'hotel-settlement' },
-    page('/hotel/kpi', 'nav.hotelKpi', 'hotel:report:view'),
-  ], 'hotel', [mdSet('room-type', 'nav.mdRoomType', 'hotel:master:manage')]),
-  // 行业包的板块(modules/*/pack.tsx,按 sort 拼在最后;新增行业不用改这里)
-  ...packBoards(),
-  // ponytail: 零售 / 餐饮 / 酒店 / 运输的行业板块在门店运营底座之上逐个加
+  // 行业板块按 sort 排:各行业包的板块(modules/*/pack.tsx;新增行业不用改这里)与核心的贸易板块(sort 20)合并
+  ...packBoards([{
+    sort: 20,
+    boards: [
+      board('trade', 'nav.trade', <GlobalOutlined />, [
+        doc('sales_contract', 'trade:sc'),
+        doc('delivery_note', 'trade:dn'),
+        doc('sales_return', 'trade:sr'),
+        only('trade_intl', doc('commission_settlement', 'trade:yj')),
+        only('trade_intl', doc('export_refund', 'trade:ts')),
+      ], 'sales'),
+    ],
+  }]),
 ];
 
 /** 生成的空间:录入(原始数据维护,板块 key 前缀 ent-)/ 设置(参数配置,前缀 set-) */

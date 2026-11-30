@@ -1,6 +1,6 @@
 # 行业包设计稿(待定稿)
 
-> 2026-11-29 · 进度:① 框架 ✅、② 运输试点 ✅(删目录演练通过),③ 推广:工程 ✅、制造 ✅(BOM 已回核心 modules/bom)、门店底座 ✅(零售 / 餐饮 / 酒店仍在核心,其余进行中)。状态:**已定稿(用户按 §6 建议全部采用:A 开关式、B 允许关闭在途审完、C 接受核心 schema 反向关系声明、D 启动同步内置角色、E 销售拆回核心、F 加法务职能、G 职能暂不改多选)**,实施中。
+> 2026-11-29 · 进度:① 框架 ✅、② 运输试点 ✅(删目录演练通过),③ 推广:工程 ✅、制造 ✅(BOM 已回核心 modules/bom)、门店底座 ✅、零售 ✅、餐饮 ✅、酒店 ✅(员工宿舍各行业通用,回核心 modules/dorm);**全部行业已迁成包,核心不再 import 任何行业目录,pack-check 过渡名单已删**。状态:**已定稿(用户按 §6 建议全部采用:A 开关式、B 允许关闭在途审完、C 接受核心 schema 反向关系声明、D 启动同步内置角色、E 销售拆回核心、F 加法务职能、G 职能暂不改多选)**,实施中。
 > 背景:用户定的程序结构——**基本框架与行业特点分开**;行业在后台勾选添加 / 去掉,对应功能随之开通 / 解除;加进来的行业必须与现有体系**无缝对接**。
 
 ## 0. 目标与不做的事
@@ -93,21 +93,37 @@
 
 ### 门店残留耦合
 
-门店运营底座已迁成行业包 `store`(清单、内置角色 store_staff / store_settings、门店 / 收款渠道 / 会员三个基础资料改由 `store.entities.ts` 注册、门店 7 张表拆到 `prisma/store.prisma`、前端门店板块 / 门店日报路由 / 同义词),`pack:check --drill store` 通过。门店是零售 / 餐饮 / 酒店的底座,这三个行业**本次留在核心**(`INDUSTRIES`、`BIZ_MODULES`、`app.module` 仍直接引用它们),它们 import 门店目录属于「行业 → 行业」,pack-check 用过渡名单 `PENDING_INDUSTRIES`(retail / catering / hotel)放行,并在删包演练时连带删除它们(再把 app.module 里对应的静态引用摘掉);这三个行业迁成包后清空名单。
+门店运营底座已迁成行业包 `store`(清单、内置角色 store_staff / store_settings、门店 / 收款渠道 / 会员三个基础资料改由 `store.entities.ts` 注册、门店 7 张表拆到 `prisma/store.prisma`、前端门店板块 / 门店日报路由 / 同义词),`pack:check --drill store` 通过。门店是零售 / 餐饮 / 酒店的底座,这三个行业随后也迁成了包(见下面「零售 / 餐饮 / 酒店残留耦合」),它们 import 门店目录属于「行业 → 行业」,requires 声明依赖,删包演练删门店时连带删除它们。
 
 门店不反向依赖零售:日结取价与价格核对走 `store/price-hooks.ts` 的注册接口(`registerStorePriceResolver` / `registerSettlementFacts`),由零售在 `retail.defs.ts` 末尾注册;餐饮菜品成本卡取价改用 `storePriceOf`(无注册时「价格表里没价」)。门店表只存 id、不与核心表建 Prisma 关系,核心 schema 没有门店的反向关系字段。下面这些**不 import 门店目录、却直接认门店单据编码 / 表**的地方本次按约定不动:
 
 | 文件 | 用途 |
 |---|---|
 | `masterdata/masterdata.module.ts` | 门店 / 收款渠道 / 会员下拉接口直接查 `store` / `paymentChannel` / `member`;引用校验、引用名称解析含 `store` |
-| `masterdata/entities.ts` | `EntityDef.model` 联合类型含 `store` / `paymentChannel` / `member`;`RefKind` 含 `store`;零售 / 餐饮 / 酒店的基础资料(门店商品上下限、团餐餐标、房型)按 `ref: 'store'` 引用门店 |
+| `masterdata/entities.ts` | `EntityDef.model` 联合类型含 `store` / `paymentChannel` / `member`;`RefKind` 含 `store`;零售 / 餐饮 / 酒店的基础资料(门店商品上下限、团餐餐标、房型,现由各自行业包注册)按 `ref: 'store'` 引用门店 |
 | `docengine/doc-def.ts`、`docengine/doc-engine.service.ts` | 单据字段引用类型含 `store` / `paymentChannel` / `member`,明细关联名称直接查门店表 |
 | `docengine/doc-hints.ts`、`core/code-rules.ts` | AI 填单提示、编码规则表按单据编码写死 `daily_settlement` / `member_topup` |
 | `finance/posting.ts`、`finance/voucher.service.ts` | 记账规则启用清单 / 补凭证重放含 `daily_settlement`、`member_topup`,直接查日结 / 储值表 |
 | `setup/setup-templates.ts` | 组织初始化模板的「门店运营部 / 酒店运营部」写死职能 `store` |
-| `core/biz-modules.ts` | 核心里的零售 / 餐饮 / 酒店模块 `requires` 写着 `store`(启动时才并入门店模块,校验在 finalize 里) |
-| `prisma/seed.ts` | 演示门店 / 收款渠道 / 会员 / 日结单等演示数据与示例人员(`store_staff` 角色)仍在 seed 里;角色 `store_staff` / `store_settings` 里夹带的零售 / 餐饮 / 酒店权限点(这三个行业迁包时再拆) |
-| `web: nav.tsx` | 核心里的零售 / 餐饮 / 酒店板块里「酒店 → 销售日结」入口引用 `store:rj`;模块目录里门店模块排在其他三个行业之后(按包追加) |
+| `prisma/seed.ts` | 演示门店 / 收款渠道 / 会员 / 日结单等演示数据与示例人员(`store_staff` 角色)仍在 seed 里;角色 `store_staff` / `store_settings` 的零售 / 餐饮 / 酒店权限点已拆成各行业包的 grants) |
+
+### 零售 / 餐饮 / 酒店残留耦合
+
+零售、餐饮、酒店已各自迁成行业包(`retail` 40 / `catering` 50 / `hotel` 60,sort 与前端一致;清单、行业、模块、基础资料 `store-stock-level` / `meal-rate` / `room-type` 改由各包注册、6 + 6 + 3 张表拆到 `prisma/retail.prisma` / `catering.prisma` / `hotel.prisma`、前端板块 / 路由 / 同义词、`pack:check --drill` 通过;酒店行业 key 仍是 `hospitality`)。核心 `INDUSTRIES` 只剩 `trade` 与 `general`。三个行业在核心角色(部门经理 / 财务 / 公司领导 / 系统管理员)和门店包角色(`store_staff` / `store_settings`)上的权限点改由各自包的 `grants` 追加(`core/pack-roles.ts` 先建全部包角色、再统一应用 grants,所以 grants 可以指向别的包的角色);迁移前后 seed 出来的 Role 表(权限集合、数据范围)逐字一致。**员工宿舍(dorm)各行业通用,不属于酒店,和 BOM 一样回核心**(`modules/dorm`:宿舍单据、床位看板、`dorm-room` 基础资料与 3 张表;前端 `dorm/DormPage.tsx`),酒店包推荐模块里仍带 `dorm`。前端「行业」分区由 `packBoards()` 按 sort 合并排序:工程 10 → 贸易 20(核心板块,带 sort 传入)→ 制造 30 → 门店 35 → 零售 40 → 餐饮 50 → 酒店 60 → 运输 70;服务端模块目录 / 行业列表同样按包 sort 排。下面这些**不 import 这三个行业目录、却直接认其单据编码 / 表**的地方本次按约定不动:
+
+| 文件 | 用途 |
+|---|---|
+| `masterdata/masterdata.module.ts` | 客房房型下拉接口直接查 `roomType`;保存时校验 `storeStockLevel` 的下限不大于上限 |
+| `masterdata/entities.ts` | `EntityDef.model` 联合类型含 `storeStockLevel` / `mealRate` / `roomType` |
+| `docengine/doc-def.ts`、`docengine/doc-engine.service.ts` | 单据字段引用类型含 `roomType`,明细关联名称直接查 `roomType` 表 |
+| `docengine/doc-hints.ts` | AI 填单提示按单据编码写死 `price_change`、`promotion`、`store_requisition`、`kitchen_production`、`kitchen_issue`、`group_meal`、`night_audit` |
+| `trade/trade-loop.defs.ts` | 调拨单字段引用 `doc:store_requisition`(零售给调拨单挂的回写钩子在零售里注册) |
+| `finance/posting.ts`、`finance/voucher.service.ts` | 记账规则启用清单 / 补凭证重放含 `kitchen_issue`、`group_meal` 等,直接查餐饮表 |
+| `common/i18n.ts` | 文案 `hotel.roomTypeStore` |
+| `setup/setup-templates.ts` | 组织初始化模板的「门店运营部」写死模块 `retail` / `catering`,「酒店运营部」写死模块 `hotel` |
+| `prisma/seed.ts` | 演示公司「示例商业」(行业 retail / catering)、示例门店 / 餐厅 / 酒店、房型、价格表等演示数据与示例人员仍在 seed 里 |
+| `web: utils/masterdata.ts`、`biz/BizField.tsx` | 前端基础资料缓存与单据字段按 `roomType` 取客房房型 |
+| `web: i18n/packs/retail.ts` / `catering.ts` / `hotel.ts` | 语言包按文件名自动合并,没有跟着搬进行业目录(与前端其余行业一致) |
 
 ## 4. 设计
 

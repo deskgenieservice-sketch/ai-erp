@@ -31,8 +31,8 @@ import { SearchModule } from './modules/search/search.module';
 import { SystemModule } from './modules/system/system.module';
 import { TradeModule } from './modules/trade/trade.module';
 import { BomModule } from './modules/bom/bom.module';
+import { DormModule } from './modules/dorm/dorm.module';
 import { packNestModules } from './core/packs';
-import { HotelModule } from './modules/hotel/hotel.module';
 import { WorkbenchModule } from './modules/workbench/workbench.module';
 import { WorkflowModule } from './modules/workflow/workflow.module';
 
@@ -64,9 +64,9 @@ import { WorkflowModule } from './modules/workflow/workflow.module';
     ExpenseModule,
     TradeModule,
     BomModule,
+    DormModule,
     // 行业包的 Nest 模块(各行业 pack.ts 声明,core/load-packs 已在 main.ts 最前加载)
     ...(packNestModules() as Type[]),
-    HotelModule,
     OaModule,
     MarketModule,
     ContractsModule,

@@ -1,0 +1,69 @@
+// 酒店行业包的数据表(行业包设计 docs/INDUSTRY-PACKS-DESIGN.md §4.3:prisma/ 目录即多文件 schema,迁移仍在 prisma/migrations)
+// 这些表只存 id,不与核心表建 Prisma 关系,核心 schema 无需反向关系字段
+
+/// 客房房型:属于某个酒店(门店),房间数用于算出租率;房费收入项目 = 日结单里记这类房费的服务项目(夜审与日结核对房费用)
+model RoomType {
+  id        String   @id @default(cuid())
+  storeId   String
+  code      String
+  nameZh    String
+  nameEn    String
+  roomCount Int // 房间数
+  itemId    String? // 房费收入项目(服务项目)
+  rackRate  Decimal? @db.Decimal(18, 4) // 门市价
+  sort      Int      @default(0)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([storeId, code])
+}
+
+/// 夜审日报:每个营业日从前台系统导入的客房统计(按房型:可售、维修停用、售出、免费、自用、房费);
+/// 收入与收款仍走销售日结单,夜审只做经营统计并与日结单的房费核对
+model NightAudit {
+  id             String           @id @default(cuid())
+  docNo          String           @unique
+  custom         Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
+  docDate        DateTime         @db.Date // 营业日期
+  status         String           @default("draft")
+  deptId         String
+  ownerId        String
+  createdById    String
+  wfInstanceId   String?
+  storeId        String
+  guests         Int              @default(0) // 在住客人数
+  roomsAvailable Int              @default(0)
+  roomsSold      Int              @default(0)
+  occupancy      Decimal          @default(0) @db.Decimal(6, 2) // 出租率 %
+  adr            Decimal          @default(0) @db.Decimal(18, 2) // 平均房价
+  revpar         Decimal          @default(0) @db.Decimal(18, 2) // 每间可售房收入
+  roomRevenue    Decimal          @default(0) @db.Decimal(18, 2) // 房费合计(含税,前台系统口径)
+  currency       String
+  rate           Decimal          @db.Decimal(18, 10)
+  totalAmount    Decimal          @default(0) @db.Decimal(18, 2)
+  baseAmount     Decimal          @default(0) @db.Decimal(18, 2)
+  remark         String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  lines          NightAuditLine[]
+
+  @@index([storeId, docDate])
+}
+
+model NightAuditLine {
+  id            String     @id @default(cuid())
+  docId         String
+  doc           NightAudit @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq           Int
+  roomTypeId    String
+  available     Int // 可售房(空 = 房型房间数 − 维修停用)
+  outOfOrder    Int        @default(0) // 维修停用
+  sold          Int        @default(0) // 售出(付费)
+  complimentary Int        @default(0) // 免费房
+  houseUse      Int        @default(0) // 自用房
+  roomRevenue   Decimal    @default(0) @db.Decimal(18, 2) // 房费(含税)
+  remark        String?
+
+  @@index([docId])
+}
