@@ -17,6 +17,7 @@ import type { Db } from '../../common/prisma';
 import { bookFiscalStart, companyCurrency, companyOfOrg, deptCurrency, fiscalYearStart } from '../../core/books';
 import type { Registry } from '../../core/registry';
 import { DocDef } from '../docengine/doc-def';
+import { budgetDocModel } from './finance-hooks';
 import { BudgetAction, FinanceSettings, POSTING_RULES, PostingContext } from './posting';
 
 const D = (v: unknown) => new Prisma.Decimal(String(v ?? 0));
@@ -110,12 +111,6 @@ export async function usageOf(db: Db, registry: Registry, settings: FinanceSetti
   return out;
 }
 
-/** 在途单据来源:审批中 + 已审批未生成凭证(prisma 模型名) */
-const COMMIT_MODELS: Record<string, string> = {
-  expense_claim: 'expenseClaim', travel_claim: 'travelClaim', payment_request: 'paymentRequest', sub_settlement: 'subSettlement',
-  material_issue: 'materialIssue', labor_timesheet: 'laborTimesheet', equipment_usage: 'equipmentUsage',
-};
-
 /** 预算控制对象:部门预算行 或 项目成本预算行 */
 interface Target {
   kind: 'dept' | 'project';
@@ -186,7 +181,8 @@ export class BudgetEngine {
     if (this.commitCache) return this.commitCache;
     const out: BudgetUse[] = [];
     for (const docType of this.settings.budget.docTypes) {
-      const model = COMMIT_MODELS[docType];
+      // 在途单据来源:审批中 + 已审批未生成凭证(prisma 模型名由 registerBudgetDoc 注册)
+      const model = budgetDocModel(docType);
       if (!model) continue;
       const delegate = (this.db as unknown as Record<string, { findMany: (a: unknown) => Promise<{ id: string; status: string }[]> }>)[model];
       const rows = await delegate.findMany({ where: { status: { in: ['approving', 'approved'] } }, select: { id: true, status: true } });

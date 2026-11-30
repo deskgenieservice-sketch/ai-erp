@@ -1,5 +1,7 @@
 // 本模块单据的记账规则,模块加载时注册到财务核心(finance/posting.ts registerPostingRule)
 import { Prisma } from '@prisma/client';
+import { BizException } from '../../common/http';
+import { registerBudgetDoc, registerFundPlanSource } from '../finance/finance-hooks';
 import { registerAccountKeys, registerPostingRule, ZERO, ctOf, signedVoucher, DraftLine } from '../finance/posting';
 
 // 工程专属科目键(质保金、合同履约成本明细、工程收入);after 让它们在财务设置页仍紧跟原来的分类
@@ -11,6 +13,36 @@ registerAccountKeys({
   revenueEng: { code: '6001.02', nameZh: '主营业务收入-工程', nameEn: 'Revenue - construction' },
   contractCostLabour: { code: '5401.05', nameZh: '合同履约成本-人工费', nameEn: 'Contract cost - labour' },
 }, { retentionReceivable: 'ar', retentionPayable: 'ap', contractCost: 'employeePayable', contractCostMaterial: 'contractCostOther', revenueEng: 'revenueTrade', contractCostLabour: 'contractCostDep' });
+
+// 预算占用:对下结算、领料、劳务用工、设备使用的在途单据计入预算控制(默认纳入)
+registerBudgetDoc('sub_settlement', { model: 'subSettlement', defaultIncluded: true });
+registerBudgetDoc('material_issue', { model: 'materialIssue', defaultIncluded: true });
+registerBudgetDoc('labor_timesheet', { model: 'laborTimesheet', defaultIncluded: true });
+registerBudgetDoc('equipment_usage', { model: 'equipmentUsage', defaultIncluded: true });
+
+// 资金计划合同类型:主合同 = 收款(业主计量 + 质保金退还已收),分包合同 = 付款(对下结算 + 质保金退还已付);竣工结算后的合同不再计入预测
+const r2 = (v: number) => Math.round(v * 100) / 100;
+const sumOf = async (p: PromiseLike<{ _sum?: unknown }>, k: string) => Number(((await p)._sum as Record<string, Prisma.Decimal | null> | undefined)?.[k] ?? 0);
+registerFundPlanSource('main_contract', {
+  load: async (db, id) => {
+    const c = await db.mainContract.findUnique({ where: { id } });
+    if (!c) throw new BizException('common.notFound', 404);
+    const actual = (await sumOf(db.ownerMeasurement.aggregate({ where: { contractId: id, status: 'approved' }, _sum: { receivedAmount: true } }), 'receivedAmount'))
+      + (await sumOf(db.retentionRelease.aggregate({ where: { contractId: id, contractKind: 'main', status: 'approved' }, _sum: { settledAmount: true } }), 'settledAmount'));
+    return { doc: c, direction: 'in', partnerId: c.clientId, actual: r2(actual) };
+  },
+  approvedIds: (db) => db.mainContract.findMany({ where: { status: 'approved', finalSettledAt: null }, select: { id: true } }),
+});
+registerFundPlanSource('sub_contract', {
+  load: async (db, id) => {
+    const c = await db.subContract.findUnique({ where: { id } });
+    if (!c) throw new BizException('common.notFound', 404);
+    const actual = (await sumOf(db.subSettlement.aggregate({ where: { contractId: id, status: 'approved' }, _sum: { paidAmount: true } }), 'paidAmount'))
+      + (await sumOf(db.retentionRelease.aggregate({ where: { contractId: id, contractKind: 'sub', status: 'approved' }, _sum: { settledAmount: true } }), 'settledAmount'));
+    return { doc: c, direction: 'out', partnerId: c.subcontractorId, actual: r2(actual) };
+  },
+  approvedIds: (db) => db.subContract.findMany({ where: { status: 'approved', finalSettledAt: null }, select: { id: true } }),
+});
 
 /** 工程领料:借 合同履约成本-材料费(项目)  贷 库存商品(出库成本按移动加权平均,本位币) */
 registerPostingRule('material_issue', async (ctx, id) => {

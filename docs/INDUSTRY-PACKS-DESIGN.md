@@ -1,6 +1,6 @@
 # 行业包设计稿
 
-> 2026-11-30 · 进度:**全部完成**——① 框架 ✅、② 运输试点 ✅、③ 推广 ✅(工程、制造〔BOM 回核心 modules/bom〕、门店底座、零售、餐饮、酒店〔员工宿舍回核心 modules/dorm〕、外贸〔trade_intl,决策 E 已实施:销售拆回核心〕共 8 个包)、④ 收尾 ✅(README / ARCHITECTURE §23 / 新增行业开发指南)。核心不再 import 任何行业目录,pack-check 过渡名单已删;核心行业只剩 general。设计状态:**已定稿(用户按 §6 建议全部采用:A 开关式、B 允许关闭在途审完、C 接受核心 schema 反向关系声明、D 启动同步内置角色、E 销售拆回核心、F 加法务职能、G 职能暂不改多选)**。下一步:按文末「残留耦合汇总」逐项改成注册制(解耦)。
+> 2026-11-30 · 进度:**全部完成**——① 框架 ✅、② 运输试点 ✅、③ 推广 ✅(工程、制造〔BOM 回核心 modules/bom〕、门店底座、零售、餐饮、酒店〔员工宿舍回核心 modules/dorm〕、外贸〔trade_intl,决策 E 已实施:销售拆回核心〕共 8 个包)、④ 收尾 ✅(README / ARCHITECTURE §23 / 新增行业开发指南)。核心不再 import 任何行业目录,pack-check 过渡名单已删;核心行业只剩 general。设计状态:**已定稿(用户按 §6 建议全部采用:A 开关式、B 允许关闭在途审完、C 接受核心 schema 反向关系声明、D 启动同步内置角色、E 销售拆回核心、F 加法务职能、G 职能暂不改多选)**。下一步:按文末「残留耦合汇总」逐项改成注册制(解耦);**财务部分(posting / voucher / fund-plan / budget / assets / payroll / FUND_SOURCES / trade.review)已完成**,表中标 ✅。
 > 背景:用户定的程序结构——**基本框架与行业特点分开**;行业在后台勾选添加 / 去掉,对应功能随之开通 / 解除;加进来的行业必须与现有体系**无缝对接**。
 
 ## 0. 目标与不做的事
@@ -60,16 +60,16 @@
 
 | 文件 | 用途 |
 |---|---|
-| `finance/fund-plan.ts` | 资金计划的合同类型含 `main_contract` / `sub_contract`,直接查 `mainContract`、`ownerMeasurement`、`retentionRelease` 汇总已收付 |
-| `finance/posting.ts` | 记账规则启用清单 / 来源单据列表写死 `owner_measurement`、`sub_settlement`、`material_issue`、`labor_timesheet`、`equipment_usage`、`final_settlement` 等编码,凭证来源分支按 `owner_measurement` / `sub_settlement` 取数 |
-| `finance/voucher.service.ts` | 补凭证 / 历史单据重放的单据类型表(`LEGACY_DOC_TYPES`、按类型查已审批单据)直接用 `ownerMeasurement` / `subSettlement` / `finalSettlement` |
-| `finance/budget.ts` | 预算占用的单据类型 → 模型映射含 `sub_settlement`、`material_issue`、`labor_timesheet`、`equipment_usage` |
+| ✅ `finance/fund-plan.ts` | 工程 | 资金计划合同类型含主合同 / 分包合同,直接查业主计量、质保金 | **已解决**:`registerFundPlanSource(type, { load, approvedIds })`(`finance/finance-hooks.ts`),工程在 `eng.posting.ts` 注册 main_contract / sub_contract;核心留 sales_contract / purchase_order / contract_approval,合同类型校验改运行时 |
+| ✅ `finance/posting.ts` | 工程 / 制造 / 门店 / 餐饮 / 运输 / 外贸 | 记账规则启用清单、凭证来源分支(`fundRule` 里按来源单据取项目 / 合同)、默认科目 key | **已解决**:`registerPostingRule(docType, rule, { replay?, defaultEnabled? })`(默认启用清单运行时由 `defaultFinanceSettings()` 合成);`registerAccountKeys(keys, after?)`(行业科目键,顺序与原来一致);`registerFundSource`(`fundRule` 按注册表分派)。核心不再出现行业单据编码 / 表 / 科目键 |
+| ✅ `finance/voucher.service.ts` | 工程 / 制造 / 门店 / 餐饮 / 外贸 | 补凭证 / 历史单据重放的单据类型表直接查行业表 | **已解决**:`registerPostingRule` 第 3 参数 `replay`(查询条件随单据,如竣工结算按 `contractKind` 过滤),重放表只留核心单据 + 遍历注册表。仅 `LEGACY_DOC_TYPES`(保存设置早于 `knownDocTypes` 时的历史口径,含 owner_measurement / sub_settlement)按历史数据原样保留 |
+| ✅ `finance/budget.ts` | 工程 | 预算占用单据类型 → 模型映射 | **已解决**:`registerBudgetDoc(docType, { model, defaultIncluded? })`(`finance/finance-hooks.ts`),核心自带报销 / 差旅 / 业务支付,工程注册对下结算 / 领料 / 劳务 / 设备;默认纳入清单由 `defaultBudgetSettings()` 运行时合成 |
 | `docengine/doc-engine.service.ts` | 单据明细里的关联名称解析直接查 `laborTeam`、`equipment` |
 | `docengine/doc-hints.ts` | AI 填单提示按单据编码写死工程单据(`main_contract`、`sub_contract`、`project_setup`、`owner_measurement`、`sub_settlement` 等) |
 | `masterdata/masterdata.module.ts` | 劳务班组 / 机械设备下拉接口直接查 `laborTeam`、`equipment`;项目类型选项里含「工程项目」 |
 | `masterdata/entities.ts` | `EntityDef.model` 联合类型含 `laborTeam` / `equipment`;项目 `kind` 选项含 `engineering`;合同类型的「生成业务单」选项含 `main_contract` / `sub_contract` |
-| `trade/trade.defs.ts` | 下推 / 回写额度表(`owner_measurement` → `ownerMeasurement.receivedAmount`、`sub_settlement` → `subSettlement.paidAmount`)写死工程模型 |
-| `trade/trade.review.ts` | 收付款审核事实按来源单据 `sub_settlement` 分支取数 |
+| ✅ `trade/trade.defs.ts` | 工程 / 外贸 | 收付款来源额度 / 回写表(`FUND_SOURCES`)含工程计量、分包结算、佣金、退税 | **已解决**:`registerFundSource(sourceType, def)`(`finance/fund-sources.ts`,字段 model / cap / done / kind / needApproved / fixed / resolve / voucher / reviewFacts);核心注册销售合同 / 采购订单 / 保证金 / 合同审批,工程在 `eng.fund-sources.ts`、外贸在 `trade-intl.fund-sources.ts` 注册;`sourceType` 校验改运行时 |
+| ✅ `trade/trade.review.ts` | 工程 | 收付款审核事实按 `sub_settlement` 分支 | **已解决**:`FundSourceDef.reviewFacts`,分包结算的付款占比核对随工程包注册 |
 | `contracts/contracts.module.ts` | 合同台账登记表含 `main_contract`、`sub_contract` |
 | `oa/oa.defs.ts` | 合同审批单的下推目标含 `main_contract`、`sub_contract` |
 | `setup/setup-templates.ts` | 组织初始化模板的「工程部」写死职能 `engineering` 与模块 `eng_project` |
@@ -88,7 +88,7 @@
 | `prisma/seed.ts` | 核心角色 `warehouse_keeper` 的 `dataScopes` 写着 `production_issue` / `production_return` / `production_receipt`,字段权限(`KEEPER_FIELDS`)含生产单据的价格金额字段;核心角色 dept_manager / finance / executive / store_staff 仍直接带 `mfg:bom:view`(BOM 属核心);演示公司「示例制造」与示例人员(`mfg_staff` 角色)仍在 seed 里 |
 | `setup/setup-templates.ts` | 组织初始化模板的「生产部」写死职能 `production` 与模块 `mfg` |
 | `masterdata/entities.ts`、`engineering/eng.defs.ts` | 项目 `kind` 选项含 `manufacturing` |
-| `finance/assets.ts`、`payroll/payroll.defs.ts` | 项目类型为 `manufacturing` 时折旧 / 人工记制造费用(`mfgOverhead`)/ 直接人工(`mfgLabour`)科目 |
+| ✅ `finance/assets.ts`、`payroll/payroll.defs.ts` | 制造 | 项目类型为制造时折旧 / 人工记制造费用 / 直接人工科目 | **已解决**:`registerProjectKind(kind, { depreciationAccount?, laborAccount? })`(科目键,`finance/finance-hooks.ts`),制造在 `mfg.posting.ts` 注册;核心经 `ctx.projectKindAccount(projectId, 'depreciation' \| 'labor')` 取科目 |
 | `web: utils/bizModules.ts`、`i18n/packs/bizmod.ts` | 模块分组 `manufacturing` 的名称与排序 |
 
 ### 门店残留耦合
@@ -131,9 +131,9 @@
 
 | 文件 | 用途 |
 |---|---|
-| `finance/posting.ts` | 收付款凭证来源分支含 `export_refund`(退税款到账)、`commission_settlement`(`commissionPaymentRule`);记账规则启用清单含两张外贸单据;默认科目 key 含 `commission`、`exportRefundReceivable`、`vatExportRefund` |
-| `finance/voucher.service.ts` | 补凭证重放表含 `commission_settlement`、`export_refund` |
-| `trade/trade.defs.ts` | 收付款单可关联来源(`FUND_SOURCES`)含 `commissionSettlement` / `exportRefund` 的额度与回写字段;销售合同保留代理商 / 佣金率 / 计佣基数 / 已结算佣金字段(销售合同是核心,佣金字段留着) |
+| ✅ `finance/posting.ts` | 工程 / 制造 / 门店 / 餐饮 / 运输 / 外贸 | 记账规则启用清单、凭证来源分支(`fundRule` 里按来源单据取项目 / 合同)、默认科目 key | **已解决**:`registerPostingRule(docType, rule, { replay?, defaultEnabled? })`(默认启用清单运行时由 `defaultFinanceSettings()` 合成);`registerAccountKeys(keys, after?)`(行业科目键,顺序与原来一致);`registerFundSource`(`fundRule` 按注册表分派)。核心不再出现行业单据编码 / 表 / 科目键 |
+| ✅ `finance/voucher.service.ts` | 工程 / 制造 / 门店 / 餐饮 / 外贸 | 补凭证 / 历史单据重放的单据类型表直接查行业表 | **已解决**:`registerPostingRule` 第 3 参数 `replay`(查询条件随单据,如竣工结算按 `contractKind` 过滤),重放表只留核心单据 + 遍历注册表。仅 `LEGACY_DOC_TYPES`(保存设置早于 `knownDocTypes` 时的历史口径,含 owner_measurement / sub_settlement)按历史数据原样保留 |
+| ✅ `trade/trade.defs.ts` | 工程 / 外贸 | 收付款来源额度 / 回写表(`FUND_SOURCES`)含工程计量、分包结算、佣金、退税 | **已解决**:`registerFundSource(sourceType, def)`(`finance/fund-sources.ts`,字段 model / cap / done / kind / needApproved / fixed / resolve / voucher / reviewFacts);核心注册销售合同 / 采购订单 / 保证金 / 合同审批,工程在 `eng.fund-sources.ts`、外贸在 `trade-intl.fund-sources.ts` 注册;`sourceType` 校验改运行时 |
 | `trade/shipments.ts`、`web: trade/ShipmentPanel.tsx` | 发货单报关单号 `customsDeclNo` 是发货单自带字段(出口退税申报要用,被引用后锁定走 `registerDeliveryCustomsLock`) |
 | `docengine/doc-hints.ts` | AI 填单提示按单据编码写死 `commission_settlement`、`export_refund` |
 | `common/i18n.ts` | 文案 `trade.scAgentNeeded`、`trade.yc*`(佣金结算提示) |
@@ -146,18 +146,18 @@
 
 | 文件 | 涉及行业 | 用途 | 建议的注册接口 |
 |---|---|---|---|
-| `finance/posting.ts` | 工程 / 制造 / 门店 / 餐饮 / 运输 / 外贸 | 记账规则启用清单、凭证来源分支(`fundRule` 里按来源单据取项目 / 合同)、默认科目 key | 包清单声明 `postingDocTypes`;`registerFundSourceRule(sourceType, rule)`;`registerAccountKeys` |
-| `finance/voucher.service.ts` | 工程 / 制造 / 门店 / 餐饮 / 外贸 | 补凭证 / 历史单据重放的单据类型表直接查行业表 | `registerReplaySource(docType, query)` |
-| `finance/fund-plan.ts` | 工程 | 资金计划合同类型含主合同 / 分包合同,直接查业主计量、质保金 | `registerFundPlanSource` |
-| `finance/budget.ts` | 工程 | 预算占用单据类型 → 模型映射 | `registerBudgetDoc(docType, model)` |
-| `finance/assets.ts`、`payroll/payroll.defs.ts` | 制造 | 项目类型为制造时折旧 / 人工记制造费用 / 直接人工科目 | `registerProjectKind({ accounts })` |
+| ✅ `finance/posting.ts` | 工程 / 制造 / 门店 / 餐饮 / 运输 / 外贸 | 记账规则启用清单、凭证来源分支(`fundRule` 里按来源单据取项目 / 合同)、默认科目 key | **已解决**:`registerPostingRule(docType, rule, { replay?, defaultEnabled? })`(默认启用清单运行时由 `defaultFinanceSettings()` 合成);`registerAccountKeys(keys, after?)`(行业科目键,顺序与原来一致);`registerFundSource`(`fundRule` 按注册表分派)。核心不再出现行业单据编码 / 表 / 科目键 |
+| ✅ `finance/voucher.service.ts` | 工程 / 制造 / 门店 / 餐饮 / 外贸 | 补凭证 / 历史单据重放的单据类型表直接查行业表 | **已解决**:`registerPostingRule` 第 3 参数 `replay`(查询条件随单据,如竣工结算按 `contractKind` 过滤),重放表只留核心单据 + 遍历注册表。仅 `LEGACY_DOC_TYPES`(保存设置早于 `knownDocTypes` 时的历史口径,含 owner_measurement / sub_settlement)按历史数据原样保留 |
+| ✅ `finance/fund-plan.ts` | 工程 | 资金计划合同类型含主合同 / 分包合同,直接查业主计量、质保金 | **已解决**:`registerFundPlanSource(type, { load, approvedIds })`(`finance/finance-hooks.ts`),工程在 `eng.posting.ts` 注册 main_contract / sub_contract;核心留 sales_contract / purchase_order / contract_approval,合同类型校验改运行时 |
+| ✅ `finance/budget.ts` | 工程 | 预算占用单据类型 → 模型映射 | **已解决**:`registerBudgetDoc(docType, { model, defaultIncluded? })`(`finance/finance-hooks.ts`),核心自带报销 / 差旅 / 业务支付,工程注册对下结算 / 领料 / 劳务 / 设备;默认纳入清单由 `defaultBudgetSettings()` 运行时合成 |
+| ✅ `finance/assets.ts`、`payroll/payroll.defs.ts` | 制造 | 项目类型为制造时折旧 / 人工记制造费用 / 直接人工科目 | **已解决**:`registerProjectKind(kind, { depreciationAccount?, laborAccount? })`(科目键,`finance/finance-hooks.ts`),制造在 `mfg.posting.ts` 注册;核心经 `ctx.projectKindAccount(projectId, 'depreciation' \| 'labor')` 取科目 |
 | `docengine/doc-engine.service.ts`、`docengine/doc-def.ts` | 工程 / 门店 / 酒店 | 明细关联名称解析直接查劳务班组、设备、门店、房型;引用类型联合含行业实体 | 引用类型改字符串,由 `registerEntity` 带 `nameOf` |
 | `docengine/doc-hints.ts` | 全部行业 | AI 填单提示按单据编码写死 | `DocDef.aiHints` 随单据注册 |
 | `core/code-rules.ts` | 门店 | 编码规则表含 `daily_settlement` / `member_topup` | 编码规则取自 `DocDef.prefix` |
 | `masterdata/masterdata.module.ts` | 工程 / 门店 / 零售 / 酒店 | 班组 / 设备 / 门店 / 渠道 / 会员 / 房型下拉接口、引用校验直接查行业表 | `registerEntity` 带 `lookup` / `validate`,通用下拉接口 |
-| `masterdata/entities.ts` | 工程 / 制造 / 门店 / 零售 / 餐饮 / 酒店 | `EntityDef.model` 联合含行业表;项目 `kind`、合同类型选项含行业值 | `model` 放宽为字符串;`registerProjectKind` / `registerContractKind` |
-| `trade/trade.defs.ts` | 工程 / 外贸 | 收付款来源额度 / 回写表(`FUND_SOURCES`)含工程计量、分包结算、佣金、退税 | `registerFundSource(sourceType, cfg)`(与 `registerExtraPush` 同层) |
-| `trade/trade.review.ts` | 工程 | 收付款审核事实按 `sub_settlement` 分支 | `registerFundReviewFacts(sourceType, fn)` |
+| `masterdata/entities.ts` | 工程 / 制造 / 门店 / 零售 / 餐饮 / 酒店 | `EntityDef.model` 联合含行业表;项目 `kind`、合同类型选项含行业值 | `model` 放宽为字符串;`registerContractKind`;项目类型选项另起接口(`registerProjectKind` 已被财务用于折旧 / 人工科目) |
+| ✅ `trade/trade.defs.ts` | 工程 / 外贸 | 收付款来源额度 / 回写表(`FUND_SOURCES`)含工程计量、分包结算、佣金、退税 | **已解决**:`registerFundSource(sourceType, def)`(`finance/fund-sources.ts`,字段 model / cap / done / kind / needApproved / fixed / resolve / voucher / reviewFacts);核心注册销售合同 / 采购订单 / 保证金 / 合同审批,工程在 `eng.fund-sources.ts`、外贸在 `trade-intl.fund-sources.ts` 注册;`sourceType` 校验改运行时 |
+| ✅ `trade/trade.review.ts` | 工程 | 收付款审核事实按 `sub_settlement` 分支 | **已解决**:`FundSourceDef.reviewFacts`,分包结算的付款占比核对随工程包注册 |
 | `trade/trade-loop.defs.ts` | 零售 | 调拨单字段引用 `doc:store_requisition` | 引用类型字符串由包声明;调拨单追加字段走 `registerExtraFields` |
 | `trade/shipments.ts`、`web: trade/ShipmentPanel.tsx` | 外贸 | 发货单报关单号字段(发货报关属销售通用,仅被退税引用) | 可保留(核心字段);锁定已走 `registerDeliveryCustomsLock` |
 | `contracts/contracts.module.ts`、`oa/oa.defs.ts` | 工程 | 合同台账登记表、合同审批下推目标含主合同 / 分包合同 | `registerContractKind`;下推走 `registerExtraPush` 同类接口 |

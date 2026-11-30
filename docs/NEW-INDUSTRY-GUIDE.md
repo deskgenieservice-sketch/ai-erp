@@ -36,7 +36,12 @@ scripts/<包名>-test.py    端到端测试
 | Nest 模块随清单挂载 | `nest: () => require(join(__dirname, 'xxx.module')).XxxModule` | 同上 |
 | 单据(表单、审批、下推、打印、导出、检索、AI、自定义字段) | 在 module 里 `engine.register(def)`,DocDef 标 `module` | logistics.module.ts |
 | 权限点、工作台应用 | `registry.registerModule({...})`,应用标 `module` | 同上 |
-| 审批后记账 | `registerPostingRule('单据编码', async (ctx, id) => …)` | logistics.posting.ts |
+| 审批后记账 | `registerPostingRule('单据编码', async (ctx, id) => …, { replay, defaultEnabled })`:`replay` 返回该单据「审批通过」的 id(补凭证 / 对账用,查询条件随单据),`defaultEnabled` 让它进默认启用清单 | logistics.posting.ts |
+| 行业专属科目键(财务设置页的科目设置) | `registerAccountKeys({ key: { code, nameZh, nameEn } }, after?)`;`after: { 键: 锚点键 }` 让该键紧跟在核心某键之后显示 | logistics.posting.ts、engineering/eng.posting.ts |
+| 单据可作为收款单 / 付款单的来源 | `registerFundSource('单据编码', { model, cap, done, kind?, needApproved?, fixed?, resolve?, voucher?, reviewFacts? })`:`cap` / `done` = 金额上限 / 已收付回写字段,`resolve` 返回凭证归属(项目、合同核算码、应付科目覆盖),`voucher` 整张凭证自定义,`reviewFacts` 付款审核事实 | engineering/eng.fund-sources.ts、trade_intl/trade-intl.fund-sources.ts |
+| 单据的费用 / 成本计入预算控制 | `registerBudgetDoc('单据编码', { model, defaultIncluded })`(模型 = 在途单据所在 prisma delegate) | engineering/eng.posting.ts |
+| 资金计划里的合同类型 | `registerFundPlanSource('合同单据编码', { load, approvedIds })`:`load` 返回合同头、方向、往来方、实际已收付,`approvedIds` 给资金预测已审批合同 | engineering/eng.posting.ts |
+| 项目类型的折旧 / 人工记哪个科目 | `registerProjectKind('项目类型', { depreciationAccount, laborAccount })`(科目键) | manufacturing/mfg.posting.ts |
 | 行业专属基础资料 | `registerEntity({...})` | logistics.entities.ts |
 | 定时提醒 | `reminders.register({ module, collect })`,事项带 `deptId`(未开通模块的公司收不到) | logistics.module.ts vehicle_due |
 | 调拨单审批时联动 | `registerTransferHook(fn)` | retail.defs.ts |

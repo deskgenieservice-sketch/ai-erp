@@ -21,6 +21,7 @@ import { rateOn } from '../../core/fx';
 import { Registry } from '../../core/registry';
 import { companyBookWhere } from '../../core/request-context';
 import { checkDoc, deptExecution } from './budget';
+import { fundPlanSource, fundPlanSourceTypes } from './finance-hooks';
 import { VoucherService } from './voucher.service';
 
 const r2 = (v: number) => Math.round(v * 100) / 100;
@@ -28,9 +29,9 @@ const day = (d: Date) => d.toISOString().slice(0, 10);
 const toDate = (s: string) => new Date(`${s}T00:00:00.000Z`);
 const today = () => day(new Date());
 
-// contract_approval:合同商法里直进财务的合同(租赁 / 服务 / 用工等,ARCHITECTURE §20);经业务单进财务的不在此列,以免与主合同等重复计算
-export const CONTRACT_TYPES = ['sales_contract', 'purchase_order', 'main_contract', 'sub_contract', 'contract_approval'] as const;
-export type ContractType = (typeof CONTRACT_TYPES)[number];
+// 核心合同类型:销售合同、采购订单、contract_approval(合同商法里直进财务的合同:租赁 / 服务 / 用工等,ARCHITECTURE §20;经业务单进财务的不在此列,以免与主合同等重复计算);
+// 行业合同(工程:主合同 / 分包合同)由行业包 registerFundPlanSource 注册(finance-hooks.ts)
+export type ContractType = string;
 
 interface ContractInfo {
   type: ContractType; id: string; docNo: string; status: string; docDate: string; currency: string; totalAmount: number;
@@ -45,7 +46,9 @@ const planLine = z.object({
   remark: z.string().trim().max(200).nullish().transform((v) => v || null),
 });
 export const planSchema = z.object({ lines: z.array(planLine).max(100) });
-const contractType = z.enum(CONTRACT_TYPES);
+// 合同类型含行业包注册的,校验推迟到运行时;顺序 = 核心(销售合同 / 采购订单)→ 行业 → 合同审批单
+const allContractTypes = () => ['sales_contract', 'purchase_order', ...fundPlanSourceTypes(), 'contract_approval'] as [string, ...string[]];
+const contractType = z.lazy(() => z.enum(allContractTypes()));
 
 @Injectable()
 export class FundPlanService {
@@ -65,7 +68,6 @@ export class FundPlanService {
       if (!c) throw new BizException('common.notFound', 404);
       return { id, type, docNo: c.docNo, status: c.status, docDate: day(c.docDate), currency: c.currency, totalAmount: Number(c.totalAmount), deptId: c.deptId, ownerId: c.ownerId, createdById: c.createdById };
     };
-    const sumOf = async (p: PromiseLike<{ _sum?: unknown }>, k: string) => Number(((await p)._sum as Record<string, Prisma.Decimal | null> | undefined)?.[k] ?? 0);
     switch (type) {
       case 'sales_contract': {
         const c = await this.prisma.salesContract.findUnique({ where: { id } });
@@ -75,13 +77,6 @@ export class FundPlanService {
         const c = await this.prisma.purchaseOrder.findUnique({ where: { id } });
         return { ...pick(c), direction: 'out', partnerId: c!.supplierId, actual: Number(c!.paidAmount) };
       }
-      case 'main_contract': {
-        const c = await this.prisma.mainContract.findUnique({ where: { id } });
-        const base = pick(c);
-        const actual = (await sumOf(this.prisma.ownerMeasurement.aggregate({ where: { contractId: id, status: 'approved' }, _sum: { receivedAmount: true } }), 'receivedAmount'))
-          + (await sumOf(this.prisma.retentionRelease.aggregate({ where: { contractId: id, contractKind: 'main', status: 'approved' }, _sum: { settledAmount: true } }), 'settledAmount'));
-        return { ...base, direction: 'in', partnerId: c!.clientId, actual: r2(actual) };
-      }
       case 'contract_approval': {
         const c = await this.prisma.contractApproval.findUnique({ where: { id } });
         if (c && c.financeMode !== 'direct') throw new BizException('contract.notDirect');
@@ -89,14 +84,21 @@ export class FundPlanService {
         const base = pick(c ? { ...c, totalAmount: c.currentAmount } : null);
         return { ...base, direction: c!.incomeExpense === 'income' ? 'in' : 'out', partnerId: c!.counterpartyId, actual: Number(c!.settledAmount) };
       }
-      case 'sub_contract': {
-        const c = await this.prisma.subContract.findUnique({ where: { id } });
-        const base = pick(c);
-        const actual = (await sumOf(this.prisma.subSettlement.aggregate({ where: { contractId: id, status: 'approved' }, _sum: { paidAmount: true } }), 'paidAmount'))
-          + (await sumOf(this.prisma.retentionRelease.aggregate({ where: { contractId: id, contractKind: 'sub', status: 'approved' }, _sum: { settledAmount: true } }), 'settledAmount'));
-        return { ...base, direction: 'out', partnerId: c!.subcontractorId, actual: r2(actual) };
+      default: {
+        // 行业合同(工程主合同 / 分包合同等):由行业包注册的 load 提供合同头与实际已收付
+        const src = fundPlanSource(type);
+        if (!src) throw new BizException('common.notFound', 404);
+        const r = await src.load(this.prisma, id);
+        return { ...pick(r.doc), direction: r.direction, partnerId: r.partnerId, actual: r.actual };
       }
     }
+  }
+
+  /** 行业包注册的合同类型里已审批的合同(资金预测用) */
+  private async registeredApprovedContracts() {
+    const out: { type: ContractType; id: string }[] = [];
+    for (const type of fundPlanSourceTypes()) for (const c of await fundPlanSource(type)!.approvedIds(this.prisma)) out.push({ type, id: c.id });
+    return out;
   }
 
   /** 计划行按到期先后冲抵实际收付:已结清 / 部分 / 逾期 / 未到期 */
@@ -259,8 +261,7 @@ export class FundPlanService {
     const approvedContracts: { type: ContractType; id: string }[] = [
       ...(await this.prisma.salesContract.findMany({ where: { status: 'approved' }, select: { id: true } })).map((c) => ({ type: 'sales_contract' as const, id: c.id })),
       ...(await this.prisma.purchaseOrder.findMany({ where: { status: 'approved' }, select: { id: true } })).map((c) => ({ type: 'purchase_order' as const, id: c.id })),
-      ...(await this.prisma.mainContract.findMany({ where: { status: 'approved', finalSettledAt: null }, select: { id: true } })).map((c) => ({ type: 'main_contract' as const, id: c.id })),
-      ...(await this.prisma.subContract.findMany({ where: { status: 'approved', finalSettledAt: null }, select: { id: true } })).map((c) => ({ type: 'sub_contract' as const, id: c.id })),
+      ...(await this.registeredApprovedContracts()),
       ...(await this.prisma.contractApproval.findMany({ where: { status: 'approved', financeMode: 'direct' }, select: { id: true } })).map((c) => ({ type: 'contract_approval' as const, id: c.id })),
     ];
     for (const ref of approvedContracts) {

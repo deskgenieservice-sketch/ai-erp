@@ -171,9 +171,8 @@ export async function payrollRule(ctx: PostingContext, id: string): Promise<Draf
     const [projectId, deptId] = k.split('|').map((x) => x || null);
     const sum = (key: string) => ls.reduce((a, l) => a + num((l as unknown as Record<string, unknown>)[key]), 0);
     const aux = { projectId, deptId };
-    // 工程项目记合同履约成本-人工费;制造项目(生产工人)记生产成本-直接人工,完工入库时结转;其余记管理费用
-    const kind = projectId ? await ctx.projectKind(projectId) : null;
-    const expense = (await ctx.isEngProject(projectId)) ? ctx.account('contractCostLabor') : kind === 'manufacturing' ? ctx.account('mfgLabour') : ctx.account('salaryExpense');
+    // 工程项目记合同履约成本-人工费;项目类型注册了人工科目的(制造:生产工人记生产成本-直接人工,完工入库时结转)记该科目;其余记管理费用
+    const expense = (await ctx.isEngProject(projectId)) ? ctx.account('contractCostLabor') : (await ctx.projectKindAccount(projectId, 'labor')) ?? ctx.account('salaryExpense');
     const credits: DraftLine[] = [];
     const add = (label: string, key: string, amount: number) => { if (r2(amount)) credits.push(ctx.cr(`${s} ${label}`, ctx.account(key), r2(amount), cur, aux)); };
     add('代扣个税', 'incomeTaxWithheld', sum('paye'));

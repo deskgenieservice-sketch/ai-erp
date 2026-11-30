@@ -210,9 +210,9 @@ export async function depreciationRule(ctx: PostingContext, period: string): Pro
     const h = holderAt(a, period);
     // 资产卡片没有帐套:本位币取当期保管部门所属公司的本位币
     const cur = { currency: await deptCurrency(ctx.db, h.deptId), rate: 1 };
-    // 工程项目记合同履约成本;制造项目的设备厂房折旧进制造费用(完工入库时分配);其余按卡片费用科目
+    // 工程项目记合同履约成本;项目类型注册了折旧科目的(制造:设备厂房折旧进制造费用,完工入库时分配)记该科目;其余按卡片费用科目
     const expense = (await ctx.isEngProject(h.projectId)) ? ctx.account('contractCostDep')
-      : (await ctx.projectKind(h.projectId)) === 'manufacturing' ? ctx.account('mfgOverhead') : a.expenseAccount || ctx.account('depExpense');
+      : (await ctx.projectKindAccount(h.projectId, 'depreciation')) ?? (a.expenseAccount || ctx.account('depExpense'));
     const aux = { deptId: h.deptId, projectId: h.projectId };
     const lines = groups.get(h.projectId ?? '') ?? [];
     lines.push(ctx.dr(`计提折旧 ${a.docNo} ${a.assetName}`, expense, amt, cur, aux), ctx.cr(`计提折旧 ${a.docNo} ${a.assetName}`, ctx.account('accumDep'), amt, cur, aux));

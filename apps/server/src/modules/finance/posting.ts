@@ -12,6 +12,7 @@ import { assetChangeRule, assetDisposalRule, depreciationRule, fixedAssetRule } 
 import { fxRevaluationRule } from './fx-revaluation';
 import { plClosingRule } from './pl-closing';
 import { PAYROLL_ACCOUNT_KEYS, payrollPaymentRule, payrollRule } from '../payroll/payroll.defs';
+import { defaultBudgetDocTypes, projectKindCfg } from './finance-hooks';
 import { fundSource } from './fund-sources';
 import { vatTransferRule } from './vat-transfer';
 
@@ -150,10 +151,10 @@ export type BudgetAction = 'stop' | 'warn' | 'none';
 export interface BudgetSettings { deptAction: BudgetAction; projectAction: BudgetAction; docTypes: string[] }
 export interface PaymentTermTemplate { code: string; name: string; terms: { term: string; percent: number; days: number }[] }
 
-export const DEFAULT_BUDGET_SETTINGS: BudgetSettings = {
-  deptAction: 'stop', projectAction: 'stop',
-  docTypes: ['expense_claim', 'travel_claim', 'payment_request', 'sub_settlement', 'material_issue', 'labor_timesheet', 'equipment_usage'],
-};
+/** 预算控制默认值;默认纳入控制的单据由 finance-hooks 的 registerBudgetDoc 声明(核心三类 + 行业包注册的),运行时合成 */
+export function defaultBudgetSettings(): BudgetSettings {
+  return { deptAction: 'stop', projectAction: 'stop', docTypes: defaultBudgetDocTypes() };
+}
 
 /** 核心单据的默认启用清单;行业单据由各包 registerPostingRule 的 defaultEnabled 声明,运行时合成(见 defaultFinanceSettings) */
 const CORE_ENABLED_DOC_TYPES = ['expense_claim', 'travel_claim', 'loan_bill', 'goods_receipt', 'delivery_note', 'receipt', 'payment', 'sales_return', 'purchase_return', 'stock_count', 'landed_cost', 'payment_request', 'deposit_payment', 'fixed_asset', 'asset_change', 'payroll'];
@@ -179,7 +180,7 @@ export function defaultFinanceSettings(): FinanceSettings {
     fxAutoFetch: true,
     fxAlertPct: 5,
     alerts: DEFAULT_ALERT_SETTINGS,
-    budget: DEFAULT_BUDGET_SETTINGS,
+    budget: defaultBudgetSettings(),
     contractOverpay: { percent: 1, maxAmount: null },
     paymentTermTemplates: [
       { code: 'P30-60-10', name: '预付30% / 交付60% / 质保10%', terms: [{ term: '预付款', percent: 30, days: 0 }, { term: '交付款', percent: 60, days: 60 }, { term: '质保金', percent: 10, days: 425 }] },
@@ -262,10 +263,16 @@ export class PostingContext {
     return { summary, accountCode, debit: ZERO, credit: this.base(orig, cur.rate), currency: cur.currency, rate: D(cur.rate), origAmount: D(orig), ...aux };
   }
 
-  /** 项目类型(engineering / trade / manufacturing);没有项目返回 null */
+  /** 项目类型(Project.kind);没有项目返回 null */
   async projectKind(projectId: string | null | undefined) {
     if (!projectId) return null;
     return (await this.db.project.findUnique({ where: { id: projectId }, select: { kind: true } }))?.kind ?? null;
+  }
+
+  /** 项目类型注册的专属科目(行业包 registerProjectKind:如制造项目折旧进制造费用、人工进直接人工);该类型没注册 / 没有项目返回 null */
+  async projectKindAccount(projectId: string | null | undefined, slot: 'depreciation' | 'labor'): Promise<string | null> {
+    const key = projectKindCfg(await this.projectKind(projectId))?.[slot === 'depreciation' ? 'depreciationAccount' : 'laborAccount'];
+    return key ? this.account(key) : null;
   }
 
   /** 工程项目上的费用是否进合同履约成本 */
@@ -291,10 +298,10 @@ export class PostingContext {
 
 export type PostingRule = (ctx: PostingContext, docId: string) => Promise<DraftVoucher | null>;
 
-/** 合同编码:由单据 id 查 CT 码 */
-export async function ctOf(db: Db, model: 'salesContract' | 'purchaseOrder' | 'mainContract' | 'subContract', id: unknown) {
+/** 合同编码:由单据 id 查 CT 码;model = 合同类 prisma delegate 名(核心:salesContract / purchaseOrder;行业包传自己的合同表) */
+export async function ctOf(db: Db, model: string, id: unknown) {
   if (!id) return null;
-  const row = await (db[model] as unknown as { findUnique(a: object): Promise<{ contractCode: string | null; projectId: string | null } | null> })
+  const row = await ((db as unknown as Record<string, unknown>)[model] as { findUnique(a: object): Promise<{ contractCode: string | null; projectId: string | null } | null> })
     .findUnique({ where: { id: String(id) }, select: { contractCode: true, projectId: true } });
   return row;
 }
