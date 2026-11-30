@@ -21,7 +21,7 @@ import { AuditService } from '../../core/core.module';
 import { Registry } from '../../core/registry';
 import { companyBookWhere } from '../../core/request-context';
 import { createConnector, VoucherPayload } from './connectors';
-import { DEFAULT_FINANCE_SETTINGS, DraftLine, FinanceSettings, MANUAL_RULES, POSTING_RULES, PostingContext } from './posting';
+import { defaultFinanceSettings, DraftLine, FinanceSettings, MANUAL_RULES, POSTING_RULES, PostingContext, postingReplays } from './posting';
 
 const ZERO = new Prisma.Decimal(0);
 /** knownDocTypes 出现之前已有的凭证规则 */
@@ -41,17 +41,19 @@ export class VoucherService {
   async settings(): Promise<FinanceSettings> {
     const row = await this.prisma.setting.findUnique({ where: { key: 'finance' } });
     const saved = (row?.value ?? {}) as Partial<FinanceSettings>;
+    // 默认值运行时合成:行业包注册的单据 / 科目键在核心模块加载之后才进来
+    const defaults = defaultFinanceSettings();
     const merged = {
-      ...DEFAULT_FINANCE_SETTINGS, ...saved,
-      accounts: { ...DEFAULT_FINANCE_SETTINGS.accounts, ...(saved.accounts ?? {}) },
-      budget: { ...DEFAULT_FINANCE_SETTINGS.budget, ...(saved.budget ?? {}) },
-      alerts: { ...DEFAULT_FINANCE_SETTINGS.alerts, ...(saved.alerts ?? {}) },
-      contractOverpay: { ...DEFAULT_FINANCE_SETTINGS.contractOverpay, ...(saved.contractOverpay ?? {}) },
+      ...defaults, ...saved,
+      accounts: { ...defaults.accounts, ...(saved.accounts ?? {}) },
+      budget: { ...defaults.budget, ...(saved.budget ?? {}) },
+      alerts: { ...defaults.alerts, ...(saved.alerts ?? {}) },
+      contractOverpay: { ...defaults.contractOverpay, ...(saved.contractOverpay ?? {}) },
     };
     // 保存设置之后新增的凭证规则默认启用(早期保存的设置没有 knownDocTypes,视为当时只有最初 9 类)
     if (saved.enabledDocTypes) {
       const known = new Set(saved.knownDocTypes ?? LEGACY_DOC_TYPES);
-      merged.enabledDocTypes = [...saved.enabledDocTypes, ...DEFAULT_FINANCE_SETTINGS.enabledDocTypes.filter((t) => !known.has(t) && !saved.enabledDocTypes!.includes(t))];
+      merged.enabledDocTypes = [...saved.enabledDocTypes, ...defaults.enabledDocTypes.filter((t) => !known.has(t) && !saved.enabledDocTypes!.includes(t))];
     }
     return merged;
   }
@@ -391,7 +393,7 @@ export class VoucherService {
     return { id: created.id, voucherNo: created.voucherNo };
   }
 
-  /** 各类记账单据「审批通过」的单据 id(补生成、单据—凭证对账共用) */
+  /** 各类记账单据「审批通过」的单据 id(补生成、单据—凭证对账共用);核心单据在这里,行业单据由各包 registerPostingRule 的 replay 提供 */
   approvedSources(): Record<string, () => Promise<{ id: string }[]>> {
     return {
       expense_claim: () => this.prisma.expenseClaim.findMany({ where: { status: 'approved' }, select: { id: true } }),
@@ -401,38 +403,16 @@ export class VoucherService {
       delivery_note: () => this.prisma.deliveryNote.findMany({ where: { status: 'approved' }, select: { id: true } }),
       receipt: () => this.prisma.fundBill.findMany({ where: { status: 'approved', docType: 'receipt' }, select: { id: true } }),
       payment: () => this.prisma.fundBill.findMany({ where: { status: 'approved', docType: 'payment' }, select: { id: true } }),
-      owner_measurement: () => this.prisma.ownerMeasurement.findMany({ where: { status: 'approved' }, select: { id: true } }),
-      sub_settlement: () => this.prisma.subSettlement.findMany({ where: { status: 'approved' }, select: { id: true } }),
-      final_settlement: () => this.prisma.finalSettlement.findMany({ where: { status: 'approved', contractKind: 'main' }, select: { id: true } }),
-      sub_final_settlement: () => this.prisma.finalSettlement.findMany({ where: { status: 'approved', contractKind: 'sub' }, select: { id: true } }),
-      retention_release: () => this.prisma.retentionRelease.findMany({ where: { status: 'approved', contractKind: 'main' }, select: { id: true } }),
-      sub_retention_release: () => this.prisma.retentionRelease.findMany({ where: { status: 'approved', contractKind: 'sub' }, select: { id: true } }),
-      labor_timesheet: () => this.prisma.laborTimesheet.findMany({ where: { status: 'approved' }, select: { id: true } }),
-      equipment_usage: () => this.prisma.equipmentUsage.findMany({ where: { status: 'approved' }, select: { id: true } }),
-      material_issue: () => this.prisma.materialIssue.findMany({ where: { status: 'approved' }, select: { id: true } }),
-      material_return: () => this.prisma.materialReturn.findMany({ where: { status: 'approved' }, select: { id: true } }),
       sales_return: () => this.prisma.salesReturn.findMany({ where: { status: 'approved' }, select: { id: true } }),
       purchase_return: () => this.prisma.purchaseReturn.findMany({ where: { status: 'approved' }, select: { id: true } }),
       stock_count: () => this.prisma.stockCount.findMany({ where: { status: 'approved' }, select: { id: true } }),
       landed_cost: () => this.prisma.landedCost.findMany({ where: { status: 'approved' }, select: { id: true } }),
-      commission_settlement: () => this.prisma.commissionSettlement.findMany({ where: { status: 'approved' }, select: { id: true } }),
-      export_refund: () => this.prisma.exportRefund.findMany({ where: { status: 'approved' }, select: { id: true } }),
-      production_issue: () => this.prisma.productionIssue.findMany({ where: { status: 'approved' }, select: { id: true } }),
-      production_return: () => this.prisma.productionReturn.findMany({ where: { status: 'approved' }, select: { id: true } }),
-      daily_settlement: () => this.prisma.dailySettlement.findMany({ where: { status: 'approved' }, select: { id: true } }),
-      member_topup: () => this.prisma.memberTopup.findMany({ where: { status: 'approved' }, select: { id: true } }),
-      trip_pod: () => this.prisma.tripPod.findMany({ where: { status: 'approved' }, select: { id: true } }),
-      trip_expense: () => this.prisma.tripExpense.findMany({ where: { status: 'approved' }, select: { id: true } }),
-      vehicle_service: () => this.prisma.vehicleService.findMany({ where: { status: 'approved' }, select: { id: true } }),
-      kitchen_issue: () => this.prisma.kitchenIssue.findMany({ where: { status: 'approved' }, select: { id: true } }),
-      group_meal: () => this.prisma.groupMeal.findMany({ where: { status: 'approved' }, select: { id: true } }),
-      cost_allocation: () => this.prisma.costAllocation.findMany({ where: { status: 'approved' }, select: { id: true } }),
-      production_receipt: () => this.prisma.productionReceipt.findMany({ where: { status: 'approved' }, select: { id: true } }),
       payment_request: () => this.prisma.paymentRequest.findMany({ where: { status: 'approved' }, select: { id: true } }),
       deposit_payment: () => this.prisma.depositPayment.findMany({ where: { status: 'approved' }, select: { id: true } }),
       payroll: () => this.prisma.payroll.findMany({ where: { status: 'approved' }, select: { id: true } }),
       fixed_asset: () => this.prisma.fixedAsset.findMany({ where: { status: 'approved' }, select: { id: true } }),
       asset_change: () => this.prisma.assetChange.findMany({ where: { status: 'approved' }, select: { id: true } }),
+      ...Object.fromEntries(Object.entries(postingReplays()).map(([docType, replay]) => [docType, () => replay(this.prisma)])),
     };
   }
 

@@ -1,6 +1,12 @@
 // 本模块单据的记账规则,模块加载时注册到财务核心(finance/posting.ts registerPostingRule)
 import { Prisma } from '@prisma/client';
-import { registerPostingRule, ZERO, taxLines, balancing, DraftLine } from '../finance/posting';
+import { registerAccountKeys, registerPostingRule, ZERO, taxLines, balancing, DraftLine } from '../finance/posting';
+
+// 运输专属科目键:运费收入;外协运费、出车费用、维修保养记运输成本(默认主营业务成本,财务可改到明细科目)
+registerAccountKeys({
+  revenueLogistics: { code: '6001.04', nameZh: '主营业务收入-运输', nameEn: 'Revenue - transport' },
+  transportCost: { code: '6401', nameZh: '主营业务成本(运输成本)', nameEn: 'Cost of sales (transport)' },
+});
 
 /**
  * 回单签收:借 应收账款(客户,运单号作合同号)  贷 主营业务收入-运输(不含税)+ 销项税
@@ -27,7 +33,7 @@ registerPostingRule('trip_pod', async (ctx, id) => {
   }
   if (!lines.length) return null;
   return { date: p.returnDate, summary: s, sourceNo: p.docNo, attachments: 0, groups: [{ projectId: p.projectId, lines }] };
-});
+}, { replay: (db) => db.tripPod.findMany({ where: { status: 'approved' }, select: { id: true } }), defaultEnabled: true });
 
 /** 出车费用:借 运输成本(按费用类型分行)  贷 员工借款(冲司机借支)/ 应付报销款(司机垫付)/ 银行(公司已付) */
 registerPostingRule('trip_expense', async (ctx, id) => {
@@ -49,7 +55,7 @@ registerPostingRule('trip_expense', async (ctx, id) => {
       : ctx.cr(`${s} - 付款`, await ctx.bank(e.currency), e.totalAmount, cur, { projectId: e.projectId });
   lines.push(balancing(credit, lines));
   return { date: e.docDate, summary: s, sourceNo: e.docNo, attachments: 0, groups: [{ projectId: e.projectId, lines }] };
-});
+}, { replay: (db) => db.tripExpense.findMany({ where: { status: 'approved' }, select: { id: true } }), defaultEnabled: true });
 
 /** 车辆维修保养:借 运输成本  贷 应付账款(修理厂)/ 银行(公司已付) */
 registerPostingRule('vehicle_service', async (ctx, id) => {
@@ -62,4 +68,4 @@ registerPostingRule('vehicle_service', async (ctx, id) => {
   const lines = [ctx.dr(s, ctx.account('transportCost'), x.totalAmount, cur, aux)];
   lines.push(x.payMode === 'payable' ? ctx.cr(`${s} - 应付修理费`, ctx.account('ap'), x.totalAmount, cur, { ...aux, partnerId: x.vendorId }) : ctx.cr(`${s} - 付款`, await ctx.bank(x.currency), x.totalAmount, cur, { projectId: x.projectId }));
   return { date: x.docDate, summary: s, sourceNo: x.docNo, attachments: 0, groups: [{ projectId: x.projectId, lines }] };
-});
+}, { replay: (db) => db.vehicleService.findMany({ where: { status: 'approved' }, select: { id: true } }), defaultEnabled: true });

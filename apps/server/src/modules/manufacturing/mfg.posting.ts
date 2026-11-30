@@ -1,6 +1,15 @@
 // 本模块单据的记账规则,模块加载时注册到财务核心(finance/posting.ts registerPostingRule)
 import { Prisma } from '@prisma/client';
-import { registerPostingRule, ZERO, DraftLine } from '../finance/posting';
+import { registerPostingRule, registerAccountKeys, ZERO, DraftLine } from '../finance/posting';
+
+// 制造专属科目键:领料记直接材料;工资表挂制造项目记直接人工;车间费用归集到制造费用,完工入库时分配转入生产成本
+registerAccountKeys({
+  mfgMaterial: { code: '5001.01', nameZh: '生产成本-直接材料', nameEn: 'Production cost - direct materials' },
+  mfgLabour: { code: '5001.02', nameZh: '生产成本-直接人工', nameEn: 'Production cost - direct labour' },
+  mfgOverheadApplied: { code: '5001.03', nameZh: '生产成本-制造费用', nameEn: 'Production cost - overhead applied' },
+  mfgOverhead: { code: '5101', nameZh: '制造费用', nameEn: 'Manufacturing overhead' },
+  subcontractMaterial: { code: '1408', nameZh: '委托加工物资', nameEn: 'Materials at subcontractors' },
+});
 
 /** 生产领料:借 生产成本-直接材料(项目;委外工单记 委托加工物资,挂加工商)  贷 库存商品(出库成本按移动加权平均,本位币) */
 registerPostingRule('production_issue', async (ctx, id) => {
@@ -14,7 +23,7 @@ registerPostingRule('production_issue', async (ctx, id) => {
   const wip = sub ? ctx.dr(s, ctx.account('subcontractMaterial'), m.totalAmount, cur, { ...aux, partnerId: mo?.supplierId ?? null }) : ctx.dr(s, ctx.account('mfgMaterial'), m.totalAmount, cur, aux);
   const lines = [wip, ctx.cr(s, ctx.account('inventory'), m.totalAmount, cur, aux)];
   return { date: m.docDate, summary: s, sourceNo: m.docNo, attachments: 0, groups: [{ projectId: m.projectId, lines }] };
-});
+}, { replay: (db) => db.productionIssue.findMany({ where: { status: 'approved' }, select: { id: true } }), defaultEnabled: true });
 
 /** 生产退料:借 库存商品  贷 生产成本-直接材料(按原出库单价,冲减在制品) */
 registerPostingRule('production_return', async (ctx, id) => {
@@ -28,7 +37,7 @@ registerPostingRule('production_return', async (ctx, id) => {
   const wip = sub ? ctx.cr(s, ctx.account('subcontractMaterial'), m.totalAmount, cur, { ...aux, partnerId: mo?.supplierId ?? null }) : ctx.cr(s, ctx.account('mfgMaterial'), m.totalAmount, cur, aux);
   const lines = [ctx.dr(s, ctx.account('inventory'), m.totalAmount, cur, aux), wip];
   return { date: m.docDate, summary: s, sourceNo: m.docNo, attachments: 0, groups: [{ projectId: m.projectId, lines }] };
-});
+}, { replay: (db) => db.productionReturn.findMany({ where: { status: 'approved' }, select: { id: true } }), defaultEnabled: true });
 
 /**
  * 完工入库:借 库存商品(完工成本)
@@ -51,7 +60,7 @@ registerPostingRule('production_receipt', async (ctx, id) => {
   if (r.overheadCost.gt(0)) lines.push(ctx.cr(`${s} - 制造费用`, ctx.account('mfgOverheadApplied'), r.overheadCost, cur, aux));
   if (r.processFee.gt(0)) lines.push(ctx.cr(`${s} - 应付加工费`, ctx.account('ap'), r.processFee, cur, { ...partner, contractCode: mo?.docNo ?? null }));
   return { date: r.docDate, summary: s, sourceNo: r.docNo, attachments: 0, groups: [{ projectId: r.projectId, lines }] };
-});
+}, { replay: (db) => db.productionReceipt.findMany({ where: { status: 'approved' }, select: { id: true } }), defaultEnabled: true });
 
 /** 成本分摊:制造费用 借 生产成本-制造费用(各工单项目) 贷 制造费用(车间);按项目分组,人工只记到工单不出凭证 */
 registerPostingRule('cost_allocation', async (ctx, id) => {
@@ -66,4 +75,4 @@ registerPostingRule('cost_allocation', async (ctx, id) => {
     lines: [ctx.dr(s, ctx.account('mfgOverheadApplied'), amt, cur, { projectId }), ctx.cr(s, ctx.account('mfgOverhead'), amt, cur, { projectId, deptId: a.workshopId })],
   }));
   return { date: a.docDate, summary: s, sourceNo: a.docNo, attachments: 0, groups };
-});
+}, { replay: (db) => db.costAllocation.findMany({ where: { status: 'approved' }, select: { id: true } }), defaultEnabled: true });

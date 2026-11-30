@@ -1,6 +1,16 @@
 // 本模块单据的记账规则,模块加载时注册到财务核心(finance/posting.ts registerPostingRule)
 import { Prisma } from '@prisma/client';
-import { registerPostingRule, ZERO, ctOf, signedVoucher, DraftLine } from '../finance/posting';
+import { registerAccountKeys, registerPostingRule, ZERO, ctOf, signedVoucher, DraftLine } from '../finance/posting';
+
+// 工程专属科目键(质保金、合同履约成本明细、工程收入);after 让它们在财务设置页仍紧跟原来的分类
+registerAccountKeys({
+  retentionReceivable: { code: '1125', nameZh: '合同资产-质保金', nameEn: 'Contract asset - retention' },
+  retentionPayable: { code: '2202.02', nameZh: '应付账款-质保金', nameEn: 'AP - retention' },
+  contractCost: { code: '5401.01', nameZh: '合同履约成本-分包成本', nameEn: 'Contract cost - subcontract' },
+  contractCostMaterial: { code: '5401.03', nameZh: '合同履约成本-材料费', nameEn: 'Contract cost - materials' },
+  revenueEng: { code: '6001.02', nameZh: '主营业务收入-工程', nameEn: 'Revenue - construction' },
+  contractCostLabour: { code: '5401.05', nameZh: '合同履约成本-人工费', nameEn: 'Contract cost - labour' },
+}, { retentionReceivable: 'ar', retentionPayable: 'ap', contractCost: 'employeePayable', contractCostMaterial: 'contractCostOther', revenueEng: 'revenueTrade', contractCostLabour: 'contractCostDep' });
 
 /** 工程领料:借 合同履约成本-材料费(项目)  贷 库存商品(出库成本按移动加权平均,本位币) */
 registerPostingRule('material_issue', async (ctx, id) => {
@@ -13,7 +23,7 @@ registerPostingRule('material_issue', async (ctx, id) => {
     ctx.cr(`工程领料 ${m.usage}`, ctx.account('inventory'), m.totalAmount, cur, aux),
   ];
   return { date: m.docDate, summary: `工程领料 ${m.usage}`, sourceNo: m.docNo, attachments: 0, groups: [{ projectId: m.projectId, lines }] };
-});
+}, { replay: (db) => db.materialIssue.findMany({ where: { status: 'approved' }, select: { id: true } }), defaultEnabled: true });
 
 /** 退料:借 库存商品  贷 合同履约成本-材料费(按原出库单价冲减) */
 registerPostingRule('material_return', async (ctx, id) => {
@@ -26,7 +36,7 @@ registerPostingRule('material_return', async (ctx, id) => {
     ctx.cr(`退料 ${m.reason}`, ctx.account('contractCostMaterial'), m.totalAmount, cur, aux),
   ];
   return { date: m.docDate, summary: `退料 ${m.reason}`, sourceNo: m.docNo, attachments: 0, groups: [{ projectId: m.projectId, lines }] };
-});
+}, { replay: (db) => db.materialReturn.findMany({ where: { status: 'approved' }, select: { id: true } }), defaultEnabled: true });
 
 /** 业主计量(确认工程收入):借 应收账款(净额)+ 合同资产-质保金  贷 主营业务收入-工程 */
 registerPostingRule('owner_measurement', async (ctx, id) => {
@@ -44,7 +54,7 @@ registerPostingRule('owner_measurement', async (ctx, id) => {
   if (retention.gt(0)) lines.push(ctx.dr(`业主计量 ${m.period} - 质保金`, ctx.account('retentionReceivable'), retention, cur, aux));
   lines.push(ctx.cr(`业主计量 ${m.period} - 工程收入`, ctx.account('revenueEng'), total, cur, { projectId: m.projectId, contractCode: aux.contractCode }));
   return { date: m.confirmedDate ?? m.docDate, summary: `业主计量 ${m.period}`, sourceNo: m.docNo, attachments: 0, groups: [{ projectId: m.projectId, lines }] };
-});
+}, { replay: (db) => db.ownerMeasurement.findMany({ where: { status: 'approved' }, select: { id: true } }), defaultEnabled: true });
 
 /** 对下结算(确认分包成本):借 合同履约成本-分包  贷 应付账款(净额)+ 应付质保金 */
 registerPostingRule('sub_settlement', async (ctx, id) => {
@@ -59,7 +69,7 @@ registerPostingRule('sub_settlement', async (ctx, id) => {
   ];
   if (s.retentionAmount.gt(0)) lines.push(ctx.cr(`对下结算 ${s.period} - 质保金`, ctx.account('retentionPayable'), s.retentionAmount, cur, { ...aux, partnerId: s.subcontractorId }));
   return { date: s.docDate, summary: `对下结算 ${s.period}`, sourceNo: s.docNo, attachments: 0, groups: [{ projectId: s.projectId, lines }] };
-});
+}, { replay: (db) => db.subSettlement.findMany({ where: { status: 'approved' }, select: { id: true } }), defaultEnabled: true });
 
 /**
  * 竣工结算(对上):按「审定结算金额 − 已计量」的差额调整收入与质保金。
@@ -79,7 +89,7 @@ registerPostingRule('final_settlement', async (ctx, id) => {
     [`${s} - 工程收入调整`, ctx.account('revenueEng'), f.adjustAmount.neg(), { projectId: f.projectId, contractCode: aux.contractCode }],
   ];
   return signedVoucher(ctx, f, s, cur, rows);
-});
+}, { replay: (db) => db.finalSettlement.findMany({ where: { status: 'approved', contractKind: 'main' }, select: { id: true } }), defaultEnabled: true });
 
 /** 竣工结算(对下):借 合同履约成本-分包(调整)  贷 应付账款(调整 − 质保金调整)+ 应付账款-质保金;负则反向,同上带符号算法 */
 registerPostingRule('sub_final_settlement', async (ctx, id) => {
@@ -95,7 +105,7 @@ registerPostingRule('sub_final_settlement', async (ctx, id) => {
     [`${s} - 质保金调整`, ctx.account('retentionPayable'), f.retentionAdjust.neg(), { ...aux, partnerId: f.partnerId }],
   ];
   return signedVoucher(ctx, f, s, cur, rows);
-});
+}, { replay: (db) => db.finalSettlement.findMany({ where: { status: 'approved', contractKind: 'sub' }, select: { id: true } }), defaultEnabled: true });
 
 /** 收回业主质保金(转为应收):借 应收账款  贷 合同资产-质保金;实际收款由收款单(来源 = 本单)冲应收 */
 registerPostingRule('retention_release', async (ctx, id) => {
@@ -106,7 +116,7 @@ registerPostingRule('retention_release', async (ctx, id) => {
   const aux = { projectId: r.projectId, contractCode: mc?.contractCode ?? null, partnerId: r.partnerId };
   const lines = [ctx.dr('质保金到期 - 转应收', ctx.account('ar'), r.totalAmount, cur, aux), ctx.cr('质保金到期 - 转应收', ctx.account('retentionReceivable'), r.totalAmount, cur, aux)];
   return { date: r.docDate, summary: `收回业主质保金 ${r.docNo}`, sourceNo: r.docNo, attachments: 0, groups: [{ projectId: r.projectId, lines }] };
-});
+}, { replay: (db) => db.retentionRelease.findMany({ where: { status: 'approved', contractKind: 'main' }, select: { id: true } }), defaultEnabled: true });
 
 /** 退还分包质保金(转为应付):借 应付账款-质保金  贷 应付账款;实际付款由付款单(来源 = 本单)冲应付 */
 registerPostingRule('sub_retention_release', async (ctx, id) => {
@@ -117,7 +127,7 @@ registerPostingRule('sub_retention_release', async (ctx, id) => {
   const aux = { projectId: r.projectId, contractCode: sb?.contractCode ?? null, partnerId: r.partnerId };
   const lines = [ctx.dr('质保金到期 - 转应付', ctx.account('retentionPayable'), r.totalAmount, cur, aux), ctx.cr('质保金到期 - 转应付', ctx.account('ap'), r.totalAmount, cur, aux)];
   return { date: r.docDate, summary: `退还分包质保金 ${r.docNo}`, sourceNo: r.docNo, attachments: 0, groups: [{ projectId: r.projectId, lines }] };
-});
+}, { replay: (db) => db.retentionRelease.findMany({ where: { status: 'approved', contractKind: 'sub' }, select: { id: true } }), defaultEnabled: true });
 
 /** 劳务用工结算:借 合同履约成本-人工费(项目)  贷 应付账款(劳务分包单位;合同核算码取结算单号,因 2202.01 要求合同核算);班组没有分包单位时贷 其他应付款-其他单位,摘要注明班组 */
 registerPostingRule('labor_timesheet', async (ctx, id) => {
@@ -135,7 +145,7 @@ registerPostingRule('labor_timesheet', async (ctx, id) => {
       : ctx.cr(`${s} - 应付劳务工资(班组 ${team?.nameZh ?? ''})`, ctx.account('payrollPayable'), t.totalAmount, cur, { ...aux, deptId: t.deptId }),
   ];
   return { date: t.docDate, summary: s, sourceNo: t.docNo, attachments: 0, groups: [{ projectId: t.projectId, lines }] };
-});
+}, { replay: (db) => db.laborTimesheet.findMany({ where: { status: 'approved' }, select: { id: true } }), defaultEnabled: true });
 
 /** 设备使用(只有租赁设备行出凭证):借 合同履约成本-折旧及机械使用费(项目)  贷 应付账款(出租方,按出租方分行);自有设备只记使用量 */
 registerPostingRule('equipment_usage', async (ctx, id) => {
@@ -157,4 +167,4 @@ registerPostingRule('equipment_usage', async (ctx, id) => {
   }
   if (!lines.length) return null;
   return { date: u.docDate, summary: s, sourceNo: u.docNo, attachments: 0, groups: [{ projectId: u.projectId, lines }] };
-});
+}, { replay: (db) => db.equipmentUsage.findMany({ where: { status: 'approved' }, select: { id: true } }), defaultEnabled: true });

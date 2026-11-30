@@ -1,5 +1,13 @@
 // 本模块单据的记账规则,模块加载时注册到财务核心(finance/posting.ts registerPostingRule)
-import { registerPostingRule, D, taxLines, balancing, DraftLine } from '../finance/posting';
+import { registerAccountKeys, registerPostingRule, D, taxLines, balancing, DraftLine } from '../finance/posting';
+
+// 门店运营专属科目键:门店收入、会员储值(合同负债)、收单手续费、储值赠送
+registerAccountKeys({
+  revenueStore: { code: '6001.03', nameZh: '主营业务收入-门店经营', nameEn: 'Revenue - store operations' },
+  memberLiability: { code: '2205', nameZh: '合同负债-会员储值', nameEn: 'Contract liabilities - member balances' },
+  channelFee: { code: '6603.02', nameZh: '财务费用-手续费', nameEn: 'Bank charges' },
+  memberBonus: { code: '6601.09', nameZh: '销售费用-会员赠送', nameEn: 'Selling - member bonuses' },
+});
 
 /**
  * 销售日结:借 各收款渠道 —— 现金 / 刷卡 / 转账 / 移动支付记渠道清算科目(扣手续费)+ 财务费用-手续费;挂账记应收(客户,合同码 = 日结单号);
@@ -37,7 +45,7 @@ registerPostingRule('daily_settlement', async (ctx, id) => {
     lines.push(ctx.dr(`${s} - 结转成本`, ctx.account('costOfSales'), d.costAmount, baseCur, aux), ctx.cr(`${s} - 结转成本`, ctx.account('inventory'), d.costAmount, baseCur, aux));
   }
   return { date: d.docDate, summary: s, sourceNo: d.docNo, attachments: 0, groups: [{ projectId: d.projectId, lines }] };
-});
+}, { replay: (db) => db.dailySettlement.findMany({ where: { status: 'approved' }, select: { id: true } }), defaultEnabled: true });
 
 /** 会员储值:借 渠道清算科目(扣手续费)+ 手续费 + 销售费用-会员赠送  贷 合同负债-会员储值(实收 + 赠送) */
 registerPostingRule('member_topup', async (ctx, id) => {
@@ -57,4 +65,4 @@ registerPostingRule('member_topup', async (ctx, id) => {
   if (t.bonus.gt(0)) lines.push(ctx.dr(`${s} - 赠送`, ctx.account('memberBonus'), t.bonus, cur, aux));
   lines.push(ctx.cr(s, ctx.account('memberLiability'), t.totalAmount.add(t.bonus), cur, aux));
   return { date: t.docDate, summary: s, sourceNo: t.docNo, attachments: 0, groups: [{ projectId: t.projectId, lines }] };
-});
+}, { replay: (db) => db.memberTopup.findMany({ where: { status: 'approved' }, select: { id: true } }), defaultEnabled: true });

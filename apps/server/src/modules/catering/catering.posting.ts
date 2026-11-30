@@ -14,7 +14,7 @@ registerPostingRule('kitchen_issue', async (ctx, id) => {
     date: k.docDate, summary: s, sourceNo: k.docNo, attachments: 0,
     groups: [{ projectId: k.projectId, lines: [ctx.dr(s, ctx.account('costOfSales'), k.costAmount, cur, aux), ctx.cr(s, ctx.account('inventory'), k.costAmount, cur, aux)] }],
   };
-});
+}, { replay: (db) => db.kitchenIssue.findMany({ where: { status: 'approved' }, select: { id: true } }), defaultEnabled: true });
 
 /** 团餐结算:借 应收账款(客户)  贷 主营业务收入-门店经营(不含税)+ 销项税 */
 registerPostingRule('group_meal', async (ctx, id) => {
@@ -27,4 +27,4 @@ registerPostingRule('group_meal', async (ctx, id) => {
   const lines = [ctx.dr(`${s} - 应收`, ctx.account('ar'), g.totalAmount, cur, { ...aux, partnerId: g.customerId, contractCode: g.docNo }), ...(await taxLines(ctx, g.lines, cur, aux, 'cr', `${s} - 销项税`))];
   lines.push(balancing(ctx.cr(`${s} - 收入`, ctx.account('revenueStore'), g.netAmount, cur, aux), lines));
   return { date: g.docDate, summary: s, sourceNo: g.docNo, attachments: 0, groups: [{ projectId: g.projectId, lines }] };
-});
+}, { replay: (db) => db.groupMeal.findMany({ where: { status: 'approved' }, select: { id: true } }), defaultEnabled: true });

@@ -17,11 +17,12 @@ import { vatTransferRule } from './vat-transfer';
 
 export type Db = Prisma.TransactionClient;
 
-/** 科目设置的键 → 默认会计科目编码(与种子里的科目表对应) */
-export const DEFAULT_ACCOUNT_KEYS: Record<string, { code: string; nameZh: string; nameEn: string }> = {
+type AccountKeyDef = { code: string; nameZh: string; nameEn: string };
+
+/** 核心科目设置的键 → 默认会计科目编码(与种子里的科目表对应);行业专属的键由行业包 registerAccountKeys 注册 */
+const CORE_ACCOUNT_KEYS: Record<string, AccountKeyDef> = {
   bank: { code: '1002', nameZh: '银行存款', nameEn: 'Bank' },
   ar: { code: '1122', nameZh: '应收账款', nameEn: 'Accounts receivable' },
-  retentionReceivable: { code: '1125', nameZh: '合同资产-质保金', nameEn: 'Contract asset - retention' },
   employeeLoan: { code: '1221.01', nameZh: '其他应收款-员工借款', nameEn: 'Employee advances' },
   deposit: { code: '1221.02', nameZh: '其他应收款-保证金', nameEn: 'Deposits paid' },
   prepayment: { code: '1123', nameZh: '预付账款', nameEn: 'Prepayments' },
@@ -33,13 +34,9 @@ export const DEFAULT_ACCOUNT_KEYS: Record<string, { code: string; nameZh: string
   retainedEarnings: { code: '4104.01', nameZh: '利润分配-未分配利润', nameEn: 'Retained earnings' },
   inventory: { code: '1405', nameZh: '库存商品', nameEn: 'Inventory' },
   ap: { code: '2202.01', nameZh: '应付账款-货款及分包款', nameEn: 'AP - trade & subcontract' },
-  retentionPayable: { code: '2202.02', nameZh: '应付账款-质保金', nameEn: 'AP - retention' },
   employeePayable: { code: '2241.01', nameZh: '其他应付款-员工报销', nameEn: 'Employee reimbursements payable' },
-  contractCost: { code: '5401.01', nameZh: '合同履约成本-分包成本', nameEn: 'Contract cost - subcontract' },
   contractCostOther: { code: '5401.02', nameZh: '合同履约成本-其他直接费', nameEn: 'Contract cost - other direct' },
-  contractCostMaterial: { code: '5401.03', nameZh: '合同履约成本-材料费', nameEn: 'Contract cost - materials' },
   revenueTrade: { code: '6001.01', nameZh: '主营业务收入-贸易', nameEn: 'Revenue - trading' },
-  revenueEng: { code: '6001.02', nameZh: '主营业务收入-工程', nameEn: 'Revenue - construction' },
   costOfSales: { code: '6401', nameZh: '主营业务成本', nameEn: 'Cost of sales' },
   travel: { code: '6602.01', nameZh: '管理费用-差旅费', nameEn: 'Admin expense - travel' },
   fixedAsset: { code: '1601', nameZh: '固定资产', nameEn: 'Fixed assets' },
@@ -47,32 +44,42 @@ export const DEFAULT_ACCOUNT_KEYS: Record<string, { code: string; nameZh: string
   assetDisposal: { code: '1606', nameZh: '固定资产清理', nameEn: 'Fixed assets in disposal' },
   depExpense: { code: '6602.10', nameZh: '管理费用-折旧费', nameEn: 'Admin expense - depreciation' },
   contractCostDep: { code: '5401.04', nameZh: '合同履约成本-折旧及机械使用费', nameEn: 'Contract cost - depreciation & plant' },
-  contractCostLabour: { code: '5401.05', nameZh: '合同履约成本-人工费', nameEn: 'Contract cost - labour' },
   otherPayable: { code: '2241.02', nameZh: '其他应付款-其他单位', nameEn: 'Other payables - third parties' },
   assetImpairment: { code: '1603', nameZh: '固定资产减值准备', nameEn: 'Impairment provision - PPE' },
   impairmentLoss: { code: '6701', nameZh: '资产减值损失', nameEn: 'Impairment losses' },
   stockCountPending: { code: '1901', nameZh: '待处理财产损溢', nameEn: 'Pending asset gains and losses' },
   interUnit: { code: '1199', nameZh: '内部往来', nameEn: 'Inter-unit current account' },
-  commission: { code: '6601.07', nameZh: '销售费用-佣金及代理费', nameEn: 'Selling - commissions & agency fees' },
-  exportRefundReceivable: { code: '1221.04', nameZh: '其他应收款-应收出口退税', nameEn: 'Export VAT refund receivable' },
-  vatExportRefund: { code: '2221.05', nameZh: '应交税费-应交增值税(出口退税)', nameEn: 'VAT - export refund' },
-  vatTransferOut: { code: '2221.03', nameZh: '应交税费-应交增值税(进项税额转出)', nameEn: 'VAT - input tax transferred out' },
-  // 制造:领料记直接材料;工资表挂制造项目记直接人工;车间费用归集到制造费用,完工入库时分配转入生产成本
-  mfgMaterial: { code: '5001.01', nameZh: '生产成本-直接材料', nameEn: 'Production cost - direct materials' },
-  mfgLabour: { code: '5001.02', nameZh: '生产成本-直接人工', nameEn: 'Production cost - direct labour' },
-  mfgOverheadApplied: { code: '5001.03', nameZh: '生产成本-制造费用', nameEn: 'Production cost - overhead applied' },
-  mfgOverhead: { code: '5101', nameZh: '制造费用', nameEn: 'Manufacturing overhead' },
-  subcontractMaterial: { code: '1408', nameZh: '委托加工物资', nameEn: 'Materials at subcontractors' },
-  // 门店运营:门店收入、会员储值(合同负债)、收单手续费、储值赠送
-  revenueStore: { code: '6001.03', nameZh: '主营业务收入-门店经营', nameEn: 'Revenue - store operations' },
-  memberLiability: { code: '2205', nameZh: '合同负债-会员储值', nameEn: 'Contract liabilities - member balances' },
-  channelFee: { code: '6603.02', nameZh: '财务费用-手续费', nameEn: 'Bank charges' },
-  memberBonus: { code: '6601.09', nameZh: '销售费用-会员赠送', nameEn: 'Selling - member bonuses' },
-  // 运输:运费收入;外协运费、出车费用、维修保养记运输成本(默认主营业务成本,财务可改到明细科目)
-  revenueLogistics: { code: '6001.04', nameZh: '主营业务收入-运输', nameEn: 'Revenue - transport' },
-  transportCost: { code: '6401', nameZh: '主营业务成本(运输成本)', nameEn: 'Cost of sales (transport)' },
-  ...PAYROLL_ACCOUNT_KEYS,
 };
+
+/** 行业包注册的科目键:有锚点的插在锚点键之后(KEY_ANCHOR 记录),没有锚点的排在核心键之后、工资键之前 */
+const KEY_ORDER: [string, AccountKeyDef][] = Object.entries(CORE_ACCOUNT_KEYS);
+const KEY_TAIL: [string, AccountKeyDef][] = [];
+const KEY_ANCHOR = new Map<string, string>();
+
+/** 科目设置的键 → 默认会计科目编码:核心键 + 行业包注册的键 + 工资键(财务设置页按此顺序显示;行业包加载时就地更新) */
+export const DEFAULT_ACCOUNT_KEYS: Record<string, AccountKeyDef> = { ...CORE_ACCOUNT_KEYS, ...PAYROLL_ACCOUNT_KEYS };
+
+/**
+ * 行业包注册自己专属的科目键(模块加载时调用);键重复直接报错。
+ * after:{ 键: 锚点键 } 让该键紧跟在锚点键之后显示(财务设置页按分类排列),不给则排在核心键之后
+ */
+export function registerAccountKeys(keys: Record<string, AccountKeyDef>, after: Record<string, string> = {}) {
+  for (const [k, def] of Object.entries(keys)) {
+    if (DEFAULT_ACCOUNT_KEYS[k]) throw new Error(`account key already registered: ${k}`);
+    const anchor = after[k];
+    let i = anchor ? KEY_ORDER.findIndex(([x]) => x === anchor) : -1;
+    if (i < 0) {
+      KEY_TAIL.push([k, def]);
+    } else {
+      while (KEY_ORDER[i + 1] && KEY_ANCHOR.get(KEY_ORDER[i + 1][0]) === anchor) i++; // 同一锚点后的键保持注册顺序
+      KEY_ORDER.splice(i + 1, 0, [k, def]);
+      KEY_ANCHOR.set(k, anchor);
+    }
+  }
+  // 就地重排(其他模块持有的是同一个对象引用)
+  for (const k of Object.keys(DEFAULT_ACCOUNT_KEYS)) delete DEFAULT_ACCOUNT_KEYS[k];
+  Object.assign(DEFAULT_ACCOUNT_KEYS, Object.fromEntries([...KEY_ORDER, ...KEY_TAIL, ...Object.entries(PAYROLL_ACCOUNT_KEYS)]));
+}
 
 export interface FinanceSettings {
   accounts: Record<string, string>;
@@ -148,30 +155,38 @@ export const DEFAULT_BUDGET_SETTINGS: BudgetSettings = {
   docTypes: ['expense_claim', 'travel_claim', 'payment_request', 'sub_settlement', 'material_issue', 'labor_timesheet', 'equipment_usage'],
 };
 
-export const DEFAULT_FINANCE_SETTINGS: FinanceSettings = {
-  accounts: Object.fromEntries(Object.entries(DEFAULT_ACCOUNT_KEYS).map(([k, v]) => [k, v.code])),
-  projectExpenseToContractCost: true,
-  enabledDocTypes: ['expense_claim', 'travel_claim', 'loan_bill', 'goods_receipt', 'delivery_note', 'receipt', 'payment', 'owner_measurement', 'sub_settlement', 'final_settlement', 'sub_final_settlement', 'retention_release', 'sub_retention_release', 'labor_timesheet', 'equipment_usage', 'material_issue', 'material_return', 'sales_return', 'purchase_return', 'stock_count', 'landed_cost', 'commission_settlement', 'export_refund', 'production_issue', 'production_return', 'production_receipt', 'cost_allocation', 'daily_settlement', 'member_topup', 'trip_pod', 'trip_expense', 'vehicle_service', 'kitchen_issue', 'group_meal', 'payment_request', 'deposit_payment', 'fixed_asset', 'asset_change', 'payroll'],
-  autoApprove: false,
-  autoPush: false,
-  connector: 'manual',
-  webhookUrl: '',
-  connectorConfig: {},
-  reportWebhookUrl: '',
-  voucherWord: '记',
-  taxDefaults: { sales: '', purchase: '' },
-  allowImpairmentReversal: false,
-  reportCurrency: 'USD',
-  fxAutoFetch: true,
-  fxAlertPct: 5,
-  alerts: DEFAULT_ALERT_SETTINGS,
-  budget: DEFAULT_BUDGET_SETTINGS,
-  contractOverpay: { percent: 1, maxAmount: null },
-  paymentTermTemplates: [
-    { code: 'P30-60-10', name: '预付30% / 交付60% / 质保10%', terms: [{ term: '预付款', percent: 30, days: 0 }, { term: '交付款', percent: 60, days: 60 }, { term: '质保金', percent: 10, days: 425 }] },
-    { code: 'NET30', name: '月结 30 天', terms: [{ term: '全款', percent: 100, days: 30 }] },
-  ],
-};
+/** 核心单据的默认启用清单;行业单据由各包 registerPostingRule 的 defaultEnabled 声明,运行时合成(见 defaultFinanceSettings) */
+const CORE_ENABLED_DOC_TYPES = ['expense_claim', 'travel_claim', 'loan_bill', 'goods_receipt', 'delivery_note', 'receipt', 'payment', 'sales_return', 'purchase_return', 'stock_count', 'landed_cost', 'payment_request', 'deposit_payment', 'fixed_asset', 'asset_change', 'payroll'];
+
+/**
+ * 财务设置的默认值。科目键与行业单据由行业包在模块加载时注册,所以每次现算(须在包注册之后调用,即运行时),不做模块级常量
+ */
+export function defaultFinanceSettings(): FinanceSettings {
+  return {
+    accounts: Object.fromEntries(Object.entries(DEFAULT_ACCOUNT_KEYS).map(([k, v]) => [k, v.code])),
+    projectExpenseToContractCost: true,
+    enabledDocTypes: [...CORE_ENABLED_DOC_TYPES, ...DEFAULT_ENABLED_EXTRA],
+    autoApprove: false,
+    autoPush: false,
+    connector: 'manual',
+    webhookUrl: '',
+    connectorConfig: {},
+    reportWebhookUrl: '',
+    voucherWord: '记',
+    taxDefaults: { sales: '', purchase: '' },
+    allowImpairmentReversal: false,
+    reportCurrency: 'USD',
+    fxAutoFetch: true,
+    fxAlertPct: 5,
+    alerts: DEFAULT_ALERT_SETTINGS,
+    budget: DEFAULT_BUDGET_SETTINGS,
+    contractOverpay: { percent: 1, maxAmount: null },
+    paymentTermTemplates: [
+      { code: 'P30-60-10', name: '预付30% / 交付60% / 质保10%', terms: [{ term: '预付款', percent: 30, days: 0 }, { term: '交付款', percent: 60, days: 60 }, { term: '质保金', percent: 10, days: 425 }] },
+      { code: 'NET30', name: '月结 30 天', terms: [{ term: '全款', percent: 100, days: 30 }] },
+    ],
+  };
+}
 
 export interface DraftLine {
   summary: string;
@@ -543,10 +558,28 @@ export const POSTING_RULES: Record<string, PostingRule> = {
   payment: async (ctx, id) => fundRule(ctx, id, 'payment'),
 };
 
+/** registerPostingRule 的可选项 */
+export interface PostingRuleOpts {
+  /** 补凭证 / 单据—凭证对账用:返回该类单据「审批通过」的单据 id(查询条件随单据,如竣工结算按合同类型过滤) */
+  replay?: (db: Db) => Promise<{ id: string }[]>;
+  /** 默认启用该类凭证规则(进入 defaultFinanceSettings().enabledDocTypes) */
+  defaultEnabled?: boolean;
+}
+
+const POSTING_REPLAY: Record<string, NonNullable<PostingRuleOpts['replay']>> = {};
+const DEFAULT_ENABLED_EXTRA: string[] = [];
+
 /** 行业模块注册自己的记账规则(模块加载时调用);同一单据重复注册直接报错,防止两处定义互相覆盖 */
-export function registerPostingRule(docType: string, rule: PostingRule) {
+export function registerPostingRule(docType: string, rule: PostingRule, opts: PostingRuleOpts = {}) {
   if (POSTING_RULES[docType]) throw new Error(`posting rule already registered: ${docType}`);
   POSTING_RULES[docType] = rule;
+  if (opts.replay) POSTING_REPLAY[docType] = opts.replay;
+  if (opts.defaultEnabled) DEFAULT_ENABLED_EXTRA.push(docType);
+}
+
+/** 行业单据的补凭证重放来源(核心单据的重放在 voucher.service.ts) */
+export function postingReplays() {
+  return POSTING_REPLAY;
 }
 
 /**
