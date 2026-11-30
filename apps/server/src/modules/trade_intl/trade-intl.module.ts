@@ -10,6 +10,7 @@ import { registerDeliveryCustomsLock, registerExtraPush } from '../trade/trade-h
 import { refundLinesOfDelivery } from './export-refund';
 import { TRADE_INTL_REVIEW } from './trade-intl.review';
 import { TRADE_P2_DEFS } from './trade-p2.defs';
+import './trade-intl.hints';
 
 registerExtraPush('delivery_note', {
   target: 'export_refund', labelZh: '出口退税申报', labelEn: 'Export VAT Refund Declaration',

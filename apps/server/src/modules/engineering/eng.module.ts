@@ -24,6 +24,7 @@ import { CLOSE_KINDS, CloseKind, COST_ITEMS, partnerOf, retentionPositions } fro
 import { bizTodayDate } from '../../core/biz-date';
 import { ReminderService } from '../collab/reminders';
 import { POSTED } from '../finance/pl-closing';
+import './eng.hints';
 
 const membersSchema = z.object({
   members: z.array(z.object({ userId: z.string().min(1).max(40), role: z.enum(['manager', 'member']).default('member') })).max(500),

@@ -18,6 +18,7 @@ import { unitQtyOf } from '../bom/bom.defs';
 import { storePriceOf } from '../store/price-hooks';
 import { stockBalance } from '../trade/stock-cost';
 import { CATERING_DEFS, CATERING_REVIEW } from './catering.defs';
+import './catering.hints';
 
 type Db = Prisma.TransactionClient;
 const D = (v: unknown) => new Prisma.Decimal(String(v ?? 0));

@@ -7,6 +7,7 @@
 // ============================================================
 import { z } from 'zod';
 import { BizException } from '../../common/http';
+import { INDUSTRIES } from '../../core/biz-modules';
 import { DocDef, SectionMeta, StageDef } from '../docengine/doc-def';
 
 const optStr = (max: number) => z.string().trim().max(max).nullish().transform((v) => v || null);
@@ -21,7 +22,11 @@ const day = (v: unknown) => (v instanceof Date ? v.toISOString().slice(0, 10) : 
 
 const MARKET = { code: 'market', nameZh: '市场运营', nameEn: 'Marketing & Sales', color: '#eb2f96' };
 const app = (icon: string, color: string, sort: number) => ({ category: 'market', icon, color, sort });
-const INDUSTRY = opts([['engineering', '工程', 'Engineering'], ['trade', '贸易', 'Trading'], ['other', '其他', 'Other']]);
+// 业务类型 = 推荐了「市场运营」模块的行业(按行业清单顺序:工程、贸易)+ 通用的「其他」;行业清单在加载行业包时已合成完毕
+const INDUSTRY = [
+  ...INDUSTRIES.filter((i) => i.modules.includes('market')).map((i) => ({ value: i.key, labelZh: i.nameZh, labelEn: i.nameEn })),
+  ...opts([['other', '其他', 'Other']]),
+];
 const customer = { key: 'customerId', labelZh: '客户', labelEn: 'Customer', type: 'ref', ref: 'partner', refFilter: { kind: 'customer' }, required: true, section: 'basic', list: true } as const;
 
 // ---------------- 商机 ----------------

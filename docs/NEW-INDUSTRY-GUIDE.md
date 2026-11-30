@@ -41,8 +41,13 @@ scripts/<包名>-test.py    端到端测试
 | 单据可作为收款单 / 付款单的来源 | `registerFundSource('单据编码', { model, cap, done, kind?, needApproved?, fixed?, resolve?, voucher?, reviewFacts? })`:`cap` / `done` = 金额上限 / 已收付回写字段,`resolve` 返回凭证归属(项目、合同核算码、应付科目覆盖),`voucher` 整张凭证自定义,`reviewFacts` 付款审核事实 | engineering/eng.fund-sources.ts、trade_intl/trade-intl.fund-sources.ts |
 | 单据的费用 / 成本计入预算控制 | `registerBudgetDoc('单据编码', { model, defaultIncluded })`(模型 = 在途单据所在 prisma delegate) | engineering/eng.posting.ts |
 | 资金计划里的合同类型 | `registerFundPlanSource('合同单据编码', { load, approvedIds })`:`load` 返回合同头、方向、往来方、实际已收付,`approvedIds` 给资金预测已审批合同 | engineering/eng.posting.ts |
-| 项目类型的折旧 / 人工记哪个科目 | `registerProjectKind('项目类型', { depreciationAccount, laborAccount })`(科目键) | manufacturing/mfg.posting.ts |
-| 行业专属基础资料 | `registerEntity({...})` | logistics.entities.ts |
+| 行业专属基础资料 | `registerEntity({...})`;被单据 / 字段引用的加 `refType`(引用类型名),可选 `lookup(db)`(下拉数据,前端经 `GET /masterdata/lookups` 取)、`nameOf(db, ids)`(单据里的显示名,不写按 model 取 id / code / nameZh / nameEn)、`validate(data)`(保存前校验 / 补全) | logistics.entities.ts(车辆) |
+| 基础资料编码规则(自动编码) | `registerCodeRule({ key, nameZh, nameEn, prefix, datePart, seqWidth }, sort)` | logistics.entities.ts |
+| 项目类型(项目档案下拉、立项单、折旧 / 人工科目) | `registerProjectKind('类型', { nameZh, nameEn, sort, setup?, depreciationAccount?, laborAccount? })` | logistics/logistics.posting.ts、manufacturing/mfg.posting.ts |
+| 合同类单据进合同台账 / 合同类型的「审批后生成的业务单」 | `registerContractKind({ code, partner, executed?, invoiced?, end?, direction, after?, bizDoc? })`;合同审批单下推到它用 `registerExtraPush('contract_approval', target, { before? })` | engineering/eng.posting.ts |
+| 给核心单据追加表头字段 | `registerExtraFields('单据编码', fields, { 字段: zod })`(表头列须已在核心表里) | retail/retail.defs.ts(调拨单) |
+| AI 填单提示语(内容简介 / 重要字段灰色提示) | `registerDocHints({ 单据编码: h('中文', 'English') }, { 单据编码: { 字段: h(...) } })` | logistics/logistics.hints.ts |
+| 前端引用类型的显示名 / 下拉标签 | `pack.tsx` 顶层 `registerRefKinds({ 引用类型: { label?, optionLabel? } })`(不能 import 国际化 / format,取名函数由参数传入) | web logistics/pack.tsx |
 | 定时提醒 | `reminders.register({ module, collect })`,事项带 `deptId`(未开通模块的公司收不到) | logistics.module.ts vehicle_due |
 | 调拨单审批时联动 | `registerTransferHook(fn)` | retail.defs.ts |
 | 外币敞口看板来源 | `registerFxExposureSource({...})` | engineering/eng.analytics.ts |

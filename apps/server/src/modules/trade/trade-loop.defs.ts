@@ -316,7 +316,6 @@ export const stockTransfer: DocDef = {
   fields: [
     { key: 'fromWarehouseId', labelZh: '调出仓库', labelEn: 'From Warehouse', type: 'ref', ref: 'warehouse', required: true, section: 'basic', list: true },
     { key: 'toWarehouseId', labelZh: '调入仓库', labelEn: 'To Warehouse', type: 'ref', ref: 'warehouse', required: true, section: 'basic', list: true },
-    { key: 'requisitionId', labelZh: '来源门店要货单', labelEn: 'Source Store Requisition', type: 'ref', ref: 'doc:store_requisition', readonly: true, section: 'basic' },
   ],
   lineColumns: [
     { key: 'itemId', labelZh: '物料', labelEn: 'Item', type: 'ref', ref: 'item', required: true, width: 220 },
@@ -325,7 +324,7 @@ export const stockTransfer: DocDef = {
     { key: 'amount', labelZh: '金额', labelEn: 'Amount', type: 'money', readonly: true, width: 130 },
     { key: 'remark', labelZh: '说明', labelEn: 'Remark', type: 'text', width: 200 },
   ],
-  headerSchema: z.object({ fromWarehouseId: z.string().min(1).max(40), toWarehouseId: z.string().min(1).max(40), requisitionId: optId }),
+  headerSchema: z.object({ fromWarehouseId: z.string().min(1).max(40), toWarehouseId: z.string().min(1).max(40) }),
   lineSchema: z.object({
     sourceLine: optId,
     itemId: z.string().min(1).max(40),

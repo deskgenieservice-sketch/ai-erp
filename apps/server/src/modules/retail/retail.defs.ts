@@ -15,6 +15,7 @@ import { lockRow } from '../../core/row-lock';
 import { DocDef, DocRecord, ReviewFact, SectionMeta } from '../docengine/doc-def';
 import { registerSettlementFacts, registerStorePriceResolver } from '../store/price-hooks';
 import { stockBalance } from '../trade/stock-cost';
+import { registerExtraFields } from '../trade/trade-hooks';
 import { registerTransferHook } from '../trade/trade-loop.defs';
 
 const D = (v: unknown) => new Prisma.Decimal(String(v ?? 0));
@@ -288,6 +289,10 @@ export async function applyRequisitionTransfer(db: Prisma.TransactionClient, d: 
 
 // 调拨单审批时回写门店要货单(trade 不再直接依赖 retail,由零售自己挂钩子)
 registerTransferHook(applyRequisitionTransfer);
+// 调拨单上的「来源门店要货单」字段(表头列 requisitionId 在调拨单表里,由零售追加字段与校验)
+registerExtraFields('stock_transfer', [
+  { key: 'requisitionId', labelZh: '来源门店要货单', labelEn: 'Source Store Requisition', type: 'ref', ref: 'doc:store_requisition', readonly: true, section: 'basic' },
+], { requisitionId: optId });
 
 export const RETAIL_DEFS: DocDef[] = [priceChange, promotion, storeRequisition];
 
