@@ -1,7 +1,8 @@
 // 财务核心的注册接口:行业包在模块加载时注册,核心(预算 / 资金计划 / 折旧 / 工资)不反向认行业单据与项目类型。
 //   registerBudgetDoc:预算占用的在途单据来源(单据类型 → prisma 模型),defaultIncluded 声明默认纳入预算控制
 //   registerFundPlanSource:资金计划里的合同类型(工程:主合同 / 分包合同),提供合同信息与实际已收付、已审批合同清单
-//   registerProjectKind:项目类型(选项名称与顺序、立项单可选、折旧 / 人工科目;制造:折旧进制造费用、人工进直接人工)
+//   registerProjectKind:项目类型(选项名称与顺序、立项单可选、折旧 / 人工科目、费用是否转合同履约成本;制造:折旧进制造费用、人工进直接人工;工程:费用转合同履约成本)
+//   registerStockAccount:存货对账时与库存商品并列计入的科目键(制造:委托加工物资)
 // 注册账户键(registerAccountKeys)与记账规则选项(replay / defaultEnabled)在 posting.ts
 import type { Prisma } from '@prisma/client';
 
@@ -82,6 +83,8 @@ export interface ProjectKindCfg {
   depreciationAccount?: string;
   /** 工资人工费记入的科目键 */
   laborAccount?: string;
+  /** 该类型项目上的费用(报销、差旅摊销、业务支付)转合同履约成本-其他直接费(还要财务设置 projectExpenseToContractCost 开着;工程) */
+  expenseToContractCost?: boolean;
 }
 
 type KindOption = { value: string; labelZh: string; labelEn: string };
@@ -127,4 +130,18 @@ export function registerProjectKind(kind: string, cfg: ProjectKindCfg) {
 
 export function projectKindCfg(kind: string | null | undefined): ProjectKindCfg | undefined {
   return kind ? PROJECT_KINDS.get(kind) : undefined;
+}
+
+// ---------------- 存货对账科目 ----------------
+
+const STOCK_ACCOUNTS = new Map<string, string>();
+
+/** 注册存货对账时与库存商品并列计入账面的科目键(dfltCode = 科目设置里没映射时的默认编码);重复注册报错 */
+export function registerStockAccount(key: string, dfltCode: string) {
+  if (STOCK_ACCOUNTS.has(key)) throw new Error(`stock account already registered: ${key}`);
+  STOCK_ACCOUNTS.set(key, dfltCode);
+}
+
+export function stockAccounts(): [string, string][] {
+  return [...STOCK_ACCOUNTS.entries()];
 }

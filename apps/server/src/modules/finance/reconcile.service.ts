@@ -13,6 +13,7 @@ import { companyOfOrg, warehouseCompany } from '../../core/books';
 import { Registry } from '../../core/registry';
 import { companyBookWhere } from '../../core/request-context';
 import { accumTo, costAt, holderAt, impairmentTo, withChanges } from './assets';
+import { stockAccounts } from './finance-hooks';
 import { periodEnd } from './fx-revaluation';
 import { MANUAL_RULES, POSTING_RULES } from './posting';
 import { VoucherService } from './voucher.service';
@@ -148,7 +149,7 @@ export class ReconcileService {
         if (scope.isGlobalDefault) stock += amt;
       } else if (c === scope.companyId) stock += amt;
     }
-    const invAccounts = [acc('inventory', '1405'), acc('subcontractMaterial', '1408')];
+    const invAccounts = [acc('inventory', '1405'), ...stockAccounts().map(([k, c]) => acc(k, c))];
     const invGl = await this.glBalance(bookIds, period, invAccounts);
 
     // 固定资产卡片:截至期末仍在账上的资产(已入账、未处置),按当期保管部门所属公司

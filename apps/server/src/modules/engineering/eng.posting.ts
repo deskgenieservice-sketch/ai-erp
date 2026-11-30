@@ -17,7 +17,7 @@ registerAccountKeys({
 }, { retentionReceivable: 'ar', retentionPayable: 'ap', contractCost: 'employeePayable', contractCostMaterial: 'contractCostOther', revenueEng: 'revenueTrade', contractCostLabour: 'contractCostDep' });
 
 // 项目类型:工程(立项单默认类型)
-registerProjectKind('engineering', { nameZh: '工程', nameEn: 'Engineering', sort: 10, setup: { nameZh: '工程项目', nameEn: 'Engineering' } });
+registerProjectKind('engineering', { nameZh: '工程', nameEn: 'Engineering', sort: 10, setup: { nameZh: '工程项目', nameEn: 'Engineering' }, expenseToContractCost: true });
 
 // 合同台账来源:主合同、分包合同(排在销售合同 / 采购订单之后);合同类型「审批后生成的业务单」选项
 registerContractKind({ code: 'main_contract', partner: 'clientId', end: 'endDate', direction: 'income', after: 'sales_contract', bizDoc: { nameZh: '主合同', nameEn: 'Main Contract', sort: 10 } });

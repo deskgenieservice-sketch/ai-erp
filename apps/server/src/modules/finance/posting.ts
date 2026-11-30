@@ -275,10 +275,10 @@ export class PostingContext {
     return key ? this.account(key) : null;
   }
 
-  /** 工程项目上的费用是否进合同履约成本 */
+  /** 项目上的费用是否进合同履约成本(项目类型注册 expenseToContractCost,如工程) */
   async isEngProject(projectId: string | null | undefined) {
     if (!projectId || !this.settings.projectExpenseToContractCost) return false;
-    return (await this.db.project.findUnique({ where: { id: projectId }, select: { kind: true } }))?.kind === 'engineering';
+    return !!projectKindCfg(await this.projectKind(projectId))?.expenseToContractCost;
   }
 
   /**

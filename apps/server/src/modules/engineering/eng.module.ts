@@ -342,25 +342,6 @@ class EngController {
     return true;
   }
 
-  /** 入库单各批次的去向:入库量 / 已领 / 剩余,以及领用它的领料单、发货单 */
-  @Get('goods-receipts/:id/batches')
-  async receiptBatches(@CurrentUser() u: AuthUser, @Param('id') id: string) {
-    if (!(await this.access.canView(u, 'goods_receipt', id))) throw new BizException('common.forbidden', 403);
-    const doc = await this.prisma.goodsReceipt.findUnique({ where: { id }, include: { lines: { orderBy: { seq: 'asc' } } } });
-    if (!doc) throw new BizException('common.notFound', 404);
-    if (doc.status === 'approved') for (const l of doc.lines) await this.prisma.$transaction((tx) => batchesOf(tx, doc.warehouseId, l.itemId));
-    const allocs = await this.prisma.stockBatchAlloc.findMany({ where: { receiptId: id, planned: false }, orderBy: { createdAt: 'asc' } });
-    const items = await this.itemNames(doc.lines.map((l) => l.itemId));
-    return doc.lines.map((l) => {
-      const mine = allocs.filter((a) => a.receiptLineId === l.id);
-      const used = mine.reduce((s, a) => s + num(a.qty) - num(a.returnedQty), 0);
-      return {
-        lineId: l.id, itemId: l.itemId, itemName: items.get(l.itemId) ?? l.itemId, batch: `${doc.docNo}#${l.seq}`, qty: num(l.qty), used, remaining: Math.max(0, num(l.qty) - used),
-        consumers: mine.map((a) => ({ type: a.outDocType, id: a.outDocId, docNo: a.outDocNo, qty: num(a.qty), returnedQty: num(a.returnedQty) })),
-      };
-    });
-  }
-
   /** 物料编码 + 名称(含已停用的物料) */
   private async itemNames(ids: string[]) {
     const rows = await this.prisma.item.findMany({ where: { id: { in: [...new Set(ids)] } }, select: { id: true, code: true, nameZh: true } });

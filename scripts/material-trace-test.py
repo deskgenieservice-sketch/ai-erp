@@ -131,13 +131,13 @@ check("手工指定已保存(未生效)", b["manual"] and sorted((a["receiptNo"]
 check("领料审批通过", approve_all("material_issue", mi, "zhangsan") == "approved")
 b = ok(call("GET", f"/eng/material-issues/{mi}/batches", T["zhangsan"]))[0]
 check("审批后按手工指定分配", b["approved"] and sorted((a["receiptNo"], a["qty"]) for a in b["allocs"]) == sorted([(gr1no, 10), (gr2no, 40)]), b["allocs"])
-rb = ok(call("GET", f"/eng/goods-receipts/{gr2}/batches", T["admin"]))[0]
+rb = ok(call("GET", f"/trade/goods-receipts/{gr2}/batches", T["admin"]))[0]
 check("入库单 2 去向:已领 40、剩 5,领用单据为该领料单", rb["used"] == 40 and rb["remaining"] == 5 and rb["consumers"][0]["id"] == mi, rb)
 
 print("③ 退料按最近批次退回;再次领料自动先进先出")
 _, mr = push("material_issue", mi, "material_return", "zhangsan", {"reason": "余料退回", "lines": [{**l, "qty": 15} for l in ok(call("POST", f"/biz/material_issue/{mi}/push/material_return", T["zhangsan"]))["lines"]]})
 check("退料审批通过", approve_all("material_return", mr, "zhangsan") == "approved")
-rb = ok(call("GET", f"/eng/goods-receipts/{gr2}/batches", T["admin"]))[0]
+rb = ok(call("GET", f"/trade/goods-receipts/{gr2}/batches", T["admin"]))[0]
 check("退回最近入库的批次(入库单 2 剩余 5 → 20)", rb["remaining"] == 20 and rb["consumers"][0]["returnedQty"] == 15, rb)
 mi2 = create("material_issue", "zhangsan", {"projectId": project_id, "warehouseId": WH, "usage": f"追溯测试2 {TAG}", "lines": [{"itemId": ITEM, "qty": 25}]})
 check("第二次领料审批通过", approve_all("material_issue", mi2, "zhangsan") == "approved")
@@ -150,7 +150,7 @@ gr3 = create("goods_receipt", "zhangsan", {"warehouseId": WH, "supplierId": SUP,
 approve_all("goods_receipt", gr3, "zhangsan")
 mi3 = create("material_issue", "zhangsan", {"projectId": project_id, "warehouseId": WH, "usage": f"首次出库 {TAG}", "lines": [{"itemId": ITEM2, "qty": 12}]})
 check("首次出库领料审批通过", approve_all("material_issue", mi3, "zhangsan") == "approved")
-rb = ok(call("GET", f"/eng/goods-receipts/{gr3}/batches", T["admin"]))[0]
+rb = ok(call("GET", f"/trade/goods-receipts/{gr3}/batches", T["admin"]))[0]
 check("批次:已领 12、剩 8,没有「启用前出库」误扣", rb["used"] == 12 and rb["remaining"] == 8 and all(c["type"] != "history" for c in rb["consumers"]), rb)
 
 print("③c 同一张领料单两行同物料不能都指定满同一批次")

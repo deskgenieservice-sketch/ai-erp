@@ -1,6 +1,6 @@
 // 本模块单据的记账规则,模块加载时注册到财务核心(finance/posting.ts registerPostingRule)
 import { Prisma } from '@prisma/client';
-import { registerProjectKind } from '../finance/finance-hooks';
+import { registerProjectKind, registerStockAccount } from '../finance/finance-hooks';
 import { registerPostingRule, registerAccountKeys, ZERO, DraftLine } from '../finance/posting';
 
 // 制造专属科目键:领料记直接材料;工资表挂制造项目记直接人工;车间费用归集到制造费用,完工入库时分配转入生产成本
@@ -11,6 +11,9 @@ registerAccountKeys({
   mfgOverhead: { code: '5101', nameZh: '制造费用', nameEn: 'Manufacturing overhead' },
   subcontractMaterial: { code: '1408', nameZh: '委托加工物资', nameEn: 'Materials at subcontractors' },
 });
+
+// 委托加工物资与库存商品一起对存货账(存货对账)
+registerStockAccount('subcontractMaterial', '1408');
 
 // 制造项目:设备厂房折旧进制造费用(完工入库时分配),生产工人工资进生产成本-直接人工(完工入库时结转)
 registerProjectKind('manufacturing', {

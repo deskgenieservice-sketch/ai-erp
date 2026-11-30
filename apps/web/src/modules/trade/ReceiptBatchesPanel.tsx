@@ -1,5 +1,5 @@
 // 入库单:批次去向面板(挂在入库单详情明细下方):入库 / 已领 / 剩余,被哪些领料单、发货单领走。
-// 入库单是核心单据(供应链与工程共用),所以面板放核心;数据接口由工程模块提供(/eng/goods-receipts/:id/batches)。
+// 入库单是核心单据(供应链与工程共用),所以面板放核心;数据接口在核心 trade(/trade/goods-receipts/:id/batches)。
 import { Space, Table, Tag, Typography } from 'antd';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
@@ -23,7 +23,7 @@ interface ReceiptBatchLine {
 
 export function ReceiptBatchesPanel({ id, refreshKey }: { id: string; refreshKey?: number }) {
   const { t } = useTranslation();
-  const { data } = useApi(() => api<ReceiptBatchLine[]>(`/eng/goods-receipts/${id}/batches`), [id, refreshKey]);
+  const { data } = useApi(() => api<ReceiptBatchLine[]>(`/trade/goods-receipts/${id}/batches`), [id, refreshKey]);
   if (!data?.length) return null;
   return (
     <DocSection title={t('mat.batchDest')}>

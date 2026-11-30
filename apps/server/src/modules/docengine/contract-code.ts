@@ -6,7 +6,7 @@ import { BizException } from '../../common/http';
 import { generateCode } from '../../core/code-rules';
 import type { DocRecord, FieldMeta } from './doc-def';
 
-type ContractModel = 'salesContract' | 'purchaseOrder' | 'mainContract' | 'subContract';
+type ContractModel = string;
 
 /** 合同编码字段(只读,列表可见) */
 export const CONTRACT_CODE_FIELD: FieldMeta = {
@@ -23,5 +23,5 @@ export async function assertProjectActive(db: Prisma.TransactionClient, projectI
 export async function assignContractCode(db: Prisma.TransactionClient, model: ContractModel, doc: DocRecord) {
   if (doc.contractCode) return;
   const code = await generateCode(db, 'contract', doc.docDate as Date);
-  await (db[model] as unknown as { update(a: object): Promise<unknown> }).update({ where: { id: doc.id }, data: { contractCode: code } });
+  await ((db as unknown as Record<string, unknown>)[model] as unknown as { update(a: object): Promise<unknown> }).update({ where: { id: doc.id }, data: { contractCode: code } });
 }
