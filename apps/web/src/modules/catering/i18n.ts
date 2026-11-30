@@ -1,4 +1,4 @@
-// 餐饮:成本分析(菜品成本卡、食材成本率)
+// 餐饮行业包的界面词条(自动合并进 i18n,见 i18n/index.ts):导出 { 'zh-CN': {...}, 'en-US': {...} },与 i18n/packs/*.ts 同格式
 export default {
   'zh-CN': {
     catering: {
@@ -12,6 +12,12 @@ export default {
       foodTip: '金额为本位币,按门店仓库库存流水统计。理论耗用 = 日结按配方扣的原料;领用 = 厨房领用单;盘点差异 = 盘点调整(正数为盘亏,即实际比理论多用);实际 = 理论 + 领用 + 盘点差异。期间最好以盘点日为界。',
       k: { star: '明星', plowhorse: '金牛', puzzle: '谜题', dog: '瘦狗' },
     },
+    nav: {
+      catering: '餐饮业务', foodCost: '餐饮成本分析', recipe: '菜品配方', mdMealRate: '团餐餐标',
+    },
+    doctype: {
+      kitchen_production: '中央厨房加工单', kitchen_issue: '厨房领用单', group_meal: '团餐结算单',
+    },
   },
   'en-US': {
     catering: {
@@ -24,6 +30,12 @@ export default {
       dishTip: 'Base currency. Portion cost = recipe qty per portion (incl. loss) × ingredient unit cost (store warehouse moving average; company average if out of stock; semi-finished items costed from their recipe). Price is from the price book on the end date, net of the item’s default output tax. Popular = sold ≥ 70% of the average ({{avg}}); high margin = margin ≥ the weighted average ({{margin}}).',
       foodTip: 'Base currency, from stock moves of the store warehouse. Theoretical = recipe deductions from daily settlements; Issued = kitchen issues; Count variance = stock count adjustments (positive = loss); Actual = theoretical + issued + variance. Align the period with stock count dates.',
       k: { star: 'Star', plowhorse: 'Plowhorse', puzzle: 'Puzzle', dog: 'Dog' },
+    },
+    nav: {
+      catering: 'Catering', foodCost: 'Food Cost Analysis', recipe: 'Recipes', mdMealRate: 'Group Meal Rates',
+    },
+    doctype: {
+      kitchen_production: 'Kitchen Production', kitchen_issue: 'Kitchen Issue', group_meal: 'Group Meal Billing',
     },
   },
 };

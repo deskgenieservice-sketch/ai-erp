@@ -6,7 +6,7 @@ import { App, Checkbox, Tag, Typography } from 'antd';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { pickName } from '../../utils/format';
-import { BizCatalog, BizModule, dependentsOf, expandModules, INDUSTRY_GROUPS } from '../../utils/bizModules';
+import { BizCatalog, BizModule, dependentsOf, expandModules, industryGroups } from '../../utils/bizModules';
 import { NAV, visibleMenus } from '../nav';
 
 interface Props {
@@ -77,7 +77,7 @@ export default function ModulePicker({ catalog, value, onChange, recommended = [
         <div className="rounded border border-gray-200 p-3">
           <div className="mb-1 text-base font-semibold">{t('bizmod.tierIndustry')}</div>
           <Typography.Paragraph type="secondary" className="!mb-2 text-xs">{t('bizmod.tierIndustryHint')}</Typography.Paragraph>
-          {INDUSTRY_GROUPS.map((g) => (
+          {industryGroups(catalog).map((g) => (
             <div key={g} className="mb-3">
               <div className="mb-1 font-medium">{t(`bizmod.group_${g}`)}</div>
               <div className="flex flex-col gap-1">{catalog.modules.filter((m) => m.group === g).map(row)}</div>

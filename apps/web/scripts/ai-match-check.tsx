@@ -6,20 +6,26 @@
 // 题库:scripts/fixtures/ai-questions.json 的 nav 期望(与 kb-retrieval-test.py 共用);任一失败退出码为 1
 // 视角:全部权限 + 全部行业模块(管理员);标了 known 的题只提示不算失败(写明原因,别用它掩盖新问题)
 import './front-packs';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import zhCN from '../src/i18n/zh-CN';
 import enUS from '../src/i18n/en-US';
+import { mergePacks } from '../src/i18n/merge';
 import { NAV } from '../src/modules/nav';
 import { buildNavIndex, navCandidatesFor, T } from '../src/layout/navMatch';
 
 type Dict = Record<string, unknown>;
 type Pack = { 'zh-CN': Dict; 'en-US': Dict };
-// 语言包:公共词条 + packs/*.ts(esbuild 按模板路径把整个目录打进来)
+// 语言包:公共词条 + packs/*.ts + 各行业包自带的 modules/<包>/i18n.ts(esbuild 按模板路径把目录打进来)
 const packDir = join(process.cwd(), 'apps/web/src/i18n/packs');
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const packs: Pack[] = readdirSync(packDir).filter((f) => f.endsWith('.ts')).map((f) => require(`../src/i18n/packs/${f}`).default);
-const dict = (base: Dict, lang: keyof Pack): Dict => Object.assign({}, base, ...packs.map((p) => p[lang]));
+const modDir = join(process.cwd(), 'apps/web/src/modules');
+const packs: Pack[] = [
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  ...readdirSync(packDir).filter((f) => f.endsWith('.ts')).map((f) => require(`../src/i18n/packs/${f}`).default),
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  ...readdirSync(modDir).filter((d) => existsSync(join(modDir, d, 'i18n.ts'))).map((d) => require(`../src/modules/${d}/i18n.ts`).default),
+];
+const dict = (base: Dict, lang: keyof Pack): Dict => mergePacks(base, packs, lang);
 const tr = (d: Dict): T => (key) => {
   const v = key.split('.').reduce<unknown>((o, k) => (o && typeof o === 'object' ? (o as Dict)[k] : undefined), d);
   return typeof v === 'string' ? v : key;

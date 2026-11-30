@@ -9,11 +9,6 @@ export default {
       pickSum: '已指定 {{sum}} / 需领 {{qty}}(合计须相等)', batch: '批次', receiptDate: '入库日期', remaining: '剩余', take: '本次领用', back: '退回',
       inQty: '入库', usedQty: '已领', consumers: '领用单据',
     },
-    bp: {
-      current: '当前经营计划', noPlan: '该项目还没有审批通过的经营计划,只显示实际数', month: '月份',
-      output: '产值', revenue: '营业额', receipt: '收款', payment: '付款', cumPlan: '累计计划', cumActual: '累计实际',
-      tip: '每格上行为实际、下行为计划与完成率(偏差超过 10% 标红);实际:产值 = 业主计量;营业额 = 工程按业主签认金额(未签认按计量)、贸易按销项开票;收款 / 付款 = 收付款单按出纳到账 / 付款日期(按来源合同、计量、结算、采购订单归属项目);均为本位币。',
-    },
   },
   'en-US': {
     mat: {
@@ -23,11 +18,6 @@ export default {
       issueQty: 'Issue qty', batches: 'Batches', fifo: '(FIFO preview, fixed on approval)', manual: '(picked manually)', pick: 'Pick batches', resetFifo: 'Back to FIFO',
       pickSum: 'Picked {{sum}} / required {{qty}} (must match)', batch: 'Batch', receiptDate: 'Received', remaining: 'Remaining', take: 'Take', back: 'returned',
       inQty: 'In', usedQty: 'Used', consumers: 'Used by',
-    },
-    bp: {
-      current: 'Current plan', noPlan: 'No approved business plan yet — actuals only', month: 'Month',
-      output: 'Output', revenue: 'Revenue', receipt: 'Receipts', payment: 'Payments', cumPlan: 'Cumulative plan', cumActual: 'Cumulative actual',
-      tip: 'Top: actual; bottom: plan and achievement (over 10% off in red). Actual output = owner measurements, revenue = sales invoices, receipts / payments = fund bills linked to the project; base currency, approved only.',
     },
   },
 };

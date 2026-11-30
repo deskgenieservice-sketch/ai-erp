@@ -45,7 +45,8 @@ type LinePatch = Partial<Pick<LineRow, 'accountCode' | 'deptId' | 'projectId' | 
 const STATUSES: Status[] = ['pending', 'approved', 'pushed', 'failed', 'void'];
 const STATUS_COLOR: Record<Status, string | undefined> = { pending: undefined, approved: 'blue', pushed: 'green', failed: 'red', void: undefined };
 // 单据类型以后端 /finance/voucher-source-types 为准,此处仅作接口失败时的兜底
-const SOURCE_TYPES = ['expense_claim', 'travel_claim', 'loan_bill', 'goods_receipt', 'delivery_note', 'receipt', 'payment', 'owner_measurement', 'sub_settlement', 'final_settlement', 'sub_final_settlement', 'retention_release', 'sub_retention_release', 'labor_timesheet', 'equipment_usage', 'material_issue', 'material_return', 'sales_return', 'purchase_return', 'stock_count', 'landed_cost', 'commission_settlement', 'export_refund', 'production_issue', 'production_return', 'production_receipt', 'cost_allocation', 'daily_settlement', 'member_topup', 'trip_pod', 'trip_expense', 'vehicle_service', 'kitchen_issue', 'group_meal', 'payment_request', 'deposit_payment', 'fx_revaluation', 'manual', 'opening', 'pl_closing'];
+// 接口失败时的兜底列表(只含核心单据;正常时来源单据由服务端按已接入凭证规则的单据生成,行业单据随行业包注册)
+const SOURCE_TYPES = ['expense_claim', 'travel_claim', 'loan_bill', 'goods_receipt', 'delivery_note', 'receipt', 'payment', 'sales_return', 'purchase_return', 'stock_count', 'landed_cost', 'payment_request', 'deposit_payment', 'fx_revaluation', 'manual', 'opening', 'pl_closing'];
 const RED = '#ff4d4f';
 
 export default function VoucherPage() {

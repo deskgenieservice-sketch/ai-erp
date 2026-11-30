@@ -1,4 +1,4 @@
-// 运输:车队看板、单车单趟利润
+// 运输行业包的界面词条(自动合并进 i18n,见 i18n/index.ts):导出 { 'zh-CN': {...}, 'en-US': {...} },与 i18n/packs/*.ts 同格式
 export default {
   'zh-CN': {
     logistics: {
@@ -18,6 +18,17 @@ export default {
       st: { idle: '空闲', onTrip: '出车中', repair: '维修', retired: '报废' },
       lk: { registration: '行驶证', insurance: '保险', roadworthiness: '车检', permit: '营运证', driver_license: '驾驶证', other: '其他' },
     },
+    nav: {
+      logistics: '运输业务', fleet: '车队看板', tripProfit: '单车单趟利润', mdVehicle: '车辆',
+      mdLicense: '车辆与司机证照', mdFreightRate: '运价',
+    },
+    doctype: {
+      waybill: '运单', trip: '派车单', trip_pod: '回单签收单', trip_expense: '出车费用单',
+      vehicle_service: '车辆维修保养单',
+    },
+    bizmod: {
+      group_logistics: '运输',
+    },
   },
   'en-US': {
     logistics: {
@@ -36,6 +47,17 @@ export default {
       vt: { truck: 'Truck', van: 'Box Van', tanker: 'Tanker', flatbed: 'Flatbed', tipper: 'Tipper', pickup: 'Pickup', bus: 'Bus', other: 'Other' },
       st: { idle: 'Idle', onTrip: 'On Trip', repair: 'In Repair', retired: 'Retired' },
       lk: { registration: 'Registration', insurance: 'Insurance', roadworthiness: 'Roadworthiness', permit: 'Operating Permit', driver_license: "Driver's Licence", other: 'Other' },
+    },
+    nav: {
+      logistics: 'Transport', fleet: 'Fleet Board', tripProfit: 'Trip Profit', mdVehicle: 'Vehicles',
+      mdLicense: 'Vehicle & Driver Licences', mdFreightRate: 'Freight Rates',
+    },
+    doctype: {
+      waybill: 'Waybill', trip: 'Dispatch / Trip', trip_pod: 'Proof of Delivery', trip_expense: 'Trip Expenses',
+      vehicle_service: 'Vehicle Service',
+    },
+    bizmod: {
+      group_logistics: 'Transport',
     },
   },
 };

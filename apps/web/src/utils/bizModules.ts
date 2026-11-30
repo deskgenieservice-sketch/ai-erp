@@ -6,7 +6,8 @@ export interface BizModule {
   key: string;
   nameZh: string;
   nameEn: string;
-  group: 'general' | 'engineering' | 'trade' | 'manufacturing' | 'store' | 'logistics';
+  /** 分组 key:general = 通用板块;行业分组由各行业包声明,显示名词条 bizmod.group_<key> 在行业包 i18n.ts */
+  group: string;
   requires: string[];
   descZh: string;
   descEn: string;
@@ -19,8 +20,10 @@ export interface BizIndustry { key: string; nameZh: string; nameEn: string; modu
 export interface CoreFeature { key: string; nameZh: string; nameEn: string; descZh: string; descEn: string }
 export interface BizCatalog { modules: BizModule[]; industries: BizIndustry[]; core: CoreFeature[] }
 
-/** 行业板块的分组(通用板块 group = general 单独显示) */
-export const INDUSTRY_GROUPS: BizModule['group'][] = ['engineering', 'trade', 'manufacturing', 'store', 'logistics'];
+/** 行业板块的分组(通用板块 group = general 单独显示):取目录里出现的行业分组,按目录顺序(= 行业包 sort) */
+export function industryGroups(cat: BizCatalog): string[] {
+  return [...new Set(cat.modules.map((m) => m.group).filter((g) => g !== 'general'))];
+}
 
 export function useBizCatalog() {
   return useApi(() => api<BizCatalog>('/iam/orgs/biz-modules'), []);
