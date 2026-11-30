@@ -4,6 +4,7 @@
 //   pnpm pack:check                 ① 核心不引用行业目录(前后端) ③ 前后端清单 key / sort 一致
 //   pnpm pack:check --drill         再加 ② 删目录演练:逐个复制服务端源码、删掉该行业目录,核心仍须通过类型检查(每个包约 1 分钟)
 //   pnpm pack:check --drill logistics   只演练指定的包
+//   演练删包 p 时,同时删掉所有(传递地)import 了 p 目录的其他行业包(行业间依赖由 requires 声明,不算核心问题)
 // 行业目录 = 含 pack.ts(服务端)/ pack.tsx(前端)的 modules 子目录,自动识别,不用维护名单。任一项不过退出码 1。
 import { cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -73,15 +74,40 @@ if (drillOnly) {
   console.log('② 删目录演练');
   const targets = drillOnly.length ? drillOnly : serverPacks;
   const drill = join(SERVER, '.pack-drill');
+  // 依赖图:行业包 a 的文件 import 了行业包 b 的目录 → deps[a] 含 b
+  const deps = Object.fromEntries(serverPacks.map((a) => [a, new Set()]));
+  for (const file of walk(serverModules)) {
+    const rel = relative(serverModules, file);
+    const a = serverPacks.find((p) => rel.startsWith(`${p}/`));
+    if (!a) continue;
+    for (const spec of importsOf(file)) {
+      if (!spec.startsWith('.')) continue;
+      const target = relative(serverModules, join(file, '..', spec));
+      const b = serverPacks.find((p) => p !== a && (target === p || target.startsWith(`${p}/`)));
+      if (b) deps[a].add(b);
+    }
+  }
+  // 依赖闭包:删 p 时连带删除所有传递依赖 p 的包
+  const closure = (p) => {
+    const gone = new Set([p]);
+    for (let grew = true; grew;) {
+      grew = false;
+      for (const a of serverPacks) if (!gone.has(a) && [...deps[a]].some((b) => gone.has(b))) { gone.add(a); grew = true; }
+    }
+    return [...gone];
+  };
   for (const p of targets) {
+    const gone = closure(p);
+    const extra = gone.filter((g) => g !== p);
+    if (extra.length) console.log(`  连带删除:${extra.join(', ')}`);
     rmSync(drill, { recursive: true, force: true });
     cpSync(join(SERVER, 'src'), join(drill, 'src'), { recursive: true });
-    rmSync(join(drill, 'src/modules', p), { recursive: true, force: true });
+    for (const g of gone) rmSync(join(drill, 'src/modules', g), { recursive: true, force: true });
     const ts = JSON.parse(readFileSync(join(SERVER, 'tsconfig.json'), 'utf8'));
     writeFileSync(join(drill, 'tsconfig.json'), JSON.stringify({ ...ts, include: ['src/**/*'] }));
     const r = spawnSync('npx', ['tsc', '--noEmit', '-p', join(drill, 'tsconfig.json')], { cwd: SERVER, encoding: 'utf8' });
     const errs = `${r.stdout}${r.stderr}`.split('\n').filter((l) => l.includes('error TS')).slice(0, 5);
-    check(`删掉 ${p} 后核心仍能编译`, r.status === 0, errs.join('\n      '));
+    check(`删掉 ${p}${extra.length ? `(及依赖它的 ${extra.join(', ')})` : ''}后核心仍能编译`, r.status === 0, errs.join('\n      '));
   }
   rmSync(drill, { recursive: true, force: true });
 }
