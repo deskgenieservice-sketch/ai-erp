@@ -34,8 +34,6 @@ export const BIZ_MODULES: BizModuleDef[] = [
   { key: 'trade_intl', group: 'sales', nameZh: '外贸', nameEn: 'Export Trade', requires: ['sales'], descZh: '佣金结算、出口退税', descEn: 'Commissions, export tax refunds', linkZh: '佣金、出口退税挂在销售合同上,结算走财务', linkEn: 'Commissions and export refunds hang on sales contracts and settle through finance' },
 
   { key: 'bom', group: 'general', nameZh: '物料清单 / 配方', nameEn: 'BOM / Recipes', requires: ['scm'], descZh: '产品物料清单,餐饮作菜品配方', descEn: 'Bills of materials, also used as recipes', linkZh: '物料取自供应链物料档案;生产工单与餐饮配方都用它展开用料', linkEn: 'Uses supply-chain items; production orders and recipes explode materials from it' },
-  { key: 'mfg', group: 'manufacturing', nameZh: '生产', nameEn: 'Production', requires: ['bom'], descZh: '生产工单、领料退料、完工入库、缺料分析、委外加工', descEn: 'Work orders, issues / returns, completion, MRP, subcontracting', linkZh: '领料、完工入库走供应链库存,在制品与完工成本自动出凭证;缺料一键生成采购申请', linkEn: 'Issues and completions use supply-chain stock; WIP and finished-goods cost post vouchers; shortages raise purchase requisitions' },
-  { key: 'mfg_cost', group: 'manufacturing', nameZh: '生产成本', nameEn: 'Production Costing', requires: ['mfg'], descZh: '报工、成本分摊', descEn: 'Work reports, cost allocation', linkZh: '按工时把车间费用和人工分到工单,完工入库时结转', linkEn: 'Allocates workshop overhead and labour to work orders by hours' },
 
   { key: 'store', group: 'store', nameZh: '门店运营', nameEn: 'Store Operations', requires: ['scm'], descZh: '门店、收款渠道、会员、销售日结、会员储值、门店日报', descEn: 'Stores, payment channels, members, daily settlement, top-ups', linkZh: '日结单扣供应链库存、出收入凭证;会员储值记合同负债', linkEn: 'Daily settlements reduce stock and post revenue; member top-ups post contract liabilities' },
   { key: 'retail', group: 'store', nameZh: '零售', nameEn: 'Retail', requires: ['store'], descZh: '价格表、调价、促销、门店要货、商品毛利', descEn: 'Price lists, promotions, store requisitions, item margin', linkZh: '门店要货下推供应链调拨单;价格表供日结取价', linkEn: 'Store requisitions push supply-chain transfers; price lists feed settlements' },
@@ -71,7 +69,6 @@ export interface IndustryDef {
 /** 行业 → 推荐模块。新建公司时按所选行业的并集预勾选,用户可再加减 */
 export const INDUSTRIES: IndustryDef[] = [
   { key: 'trade', nameZh: '贸易', nameEn: 'Trading', modules: ['sales', 'trade_intl', 'market', 'payroll'], sort: 20 },
-  { key: 'manufacturing', nameZh: '制造', nameEn: 'Manufacturing', modules: ['sales', 'mfg', 'mfg_cost', 'payroll'], sort: 30 },
   { key: 'retail', nameZh: '零售', nameEn: 'Retail', modules: ['retail', 'payroll'], sort: 40 },
   { key: 'catering', nameZh: '餐饮', nameEn: 'Catering', modules: ['catering', 'retail', 'payroll'], sort: 50 },
   { key: 'hospitality', nameZh: '酒店', nameEn: 'Hospitality', modules: ['hotel', 'catering', 'payroll', 'dorm'], sort: 60 },

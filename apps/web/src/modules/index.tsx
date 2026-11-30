@@ -39,7 +39,6 @@ const BizFormPage = lazy(() => import('./biz/BizFormPage'));
 const StockPage = lazy(() => import('./trade/StockPage'));
 const ShipmentsPage = lazy(() => import('./trade/ShipmentsPage'));
 const WorkflowConfigPage = lazy(() => import('./admin/WorkflowConfigPage'));
-const MrpPage = lazy(() => import('./manufacturing/MrpPage'));
 const StoreDailyPage = lazy(() => import('./store/StoreDailyPage'));
 const ItemMarginPage = lazy(() => import('./retail/ItemMarginPage'));
 const FoodCostPage = lazy(() => import('./catering/FoodCostPage'));
@@ -193,20 +192,14 @@ const trade: FrontModule = {
     // 采购订单 / 发货单任一可看即可进;列表本身按单据逐个过滤
     { path: '/trade/shipments', element: <ShipmentsPage />, titleKey: 'nav.shipments' },
   ],
-  docRoutes: Object.fromEntries(TRADE_DOCS.map((d) => [d.code, (id: string) => `/biz/${d.code}/${id}`])),
+  // 物料清单 BOM 属核心(制造、餐饮配方、门店日结共用),单据跳转放在这里
+  docRoutes: Object.fromEntries([...TRADE_DOCS.map((d) => d.code), 'bom'].map((c) => [c, (id: string) => `/biz/${c}/${id}`])),
 };
 
 // 市场运营(各行业共用):商机、市场活动、客服工单
 const market: FrontModule = {
   code: 'market',
   docRoutes: Object.fromEntries(['opportunity', 'marketing_activity', 'service_ticket'].map((c) => [c, (id: string) => `/biz/${c}/${id}`])),
-};
-
-// 制造:BOM、生产工单、生产领料、完工入库(通用单据引擎)+ 缺料分析
-const manufacturing: FrontModule = {
-  code: 'manufacturing',
-  routes: [{ path: '/mfg/mrp', element: <MrpPage />, titleKey: 'nav.mrp', perm: 'mfg:mo:view' }],
-  docRoutes: Object.fromEntries(['bom', 'production_order', 'production_issue', 'production_return', 'production_receipt', 'work_report', 'cost_allocation'].map((c) => [c, (id: string) => `/biz/${c}/${id}`])),
 };
 
 // 门店运营底座:销售日结、会员储值 + 门店日报
@@ -295,7 +288,7 @@ const admin: FrontModule = {
 };
 
 // 行业包的路由由 modules/*/pack.tsx 提供(packs.ts 自动收集),新增行业不用改这里
-export const MODULES: FrontModule[] = [workbench, flow, common, expense, office, market, trade, manufacturing, store, masterdata, roadmap, knowledge, admin, ...packFrontModules()];
+export const MODULES: FrontModule[] = [workbench, flow, common, expense, office, market, trade, store, masterdata, roadmap, knowledge, admin, ...packFrontModules()];
 
 export const ALL_ROUTES = MODULES.flatMap((m) => m.routes ?? []);
 export const DOC_ROUTES: Record<string, (id: string) => string> = Object.assign({}, ...MODULES.map((m) => m.docRoutes ?? {}));

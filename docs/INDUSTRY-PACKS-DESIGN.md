@@ -1,6 +1,6 @@
 # 行业包设计稿(待定稿)
 
-> 2026-11-29 · 进度:① 框架 ✅、② 运输试点 ✅(删目录演练通过),③ 推广:工程 ✅(其余 5 个行业进行中)。状态:**已定稿(用户按 §6 建议全部采用:A 开关式、B 允许关闭在途审完、C 接受核心 schema 反向关系声明、D 启动同步内置角色、E 销售拆回核心、F 加法务职能、G 职能暂不改多选)**,实施中。
+> 2026-11-29 · 进度:① 框架 ✅、② 运输试点 ✅(删目录演练通过),③ 推广:工程 ✅、制造 ✅(BOM 已回核心 modules/bom;其余行业进行中)。状态:**已定稿(用户按 §6 建议全部采用:A 开关式、B 允许关闭在途审完、C 接受核心 schema 反向关系声明、D 启动同步内置角色、E 销售拆回核心、F 加法务职能、G 职能暂不改多选)**,实施中。
 > 背景:用户定的程序结构——**基本框架与行业特点分开**;行业在后台勾选添加 / 去掉,对应功能随之开通 / 解除;加进来的行业必须与现有体系**无缝对接**。
 
 ## 0. 目标与不做的事
@@ -76,6 +76,20 @@
 | `market/market.defs.ts` | 商机的行业选项含 `engineering` |
 | `prisma/seed.ts` | 核心角色 `warehouse_keeper` 的 `dataScopes` 写着 `material_issue` / `material_return`(grants 只能追加权限点,带不了数据范围);`perm-recommend.ts` 的「市场 / 客服」规则候选角色含 `eng_staff`(两个行业共用的一条规则);演示数据(项目、客户等)仍在 seed 里 |
 | `web: biz/BizFormPage.tsx` | 入库单「批次去向」面板(已挪到核心 `trade/ReceiptBatchesPanel.tsx`)调用的接口 `/eng/goods-receipts/:id/batches` 仍由工程模块提供 |
+
+### 制造残留耦合
+
+制造已迁成行业包(目录、清单、内置角色 mfg_staff、制造表拆到 `prisma/manufacturing.prisma`、前端板块 / 路由 / 同义词都在行业目录里,`pnpm pack:check --drill manufacturing` 通过)。物料清单 BOM 与它的两张表(`Bom` / `BomLine`)被制造、餐饮、门店日结共用,按「两个行业共用回核心」留在核心(`modules/bom`、`schema.prisma`,权限码仍是 `mfg:bom:*`)。制造的其余表只存 id、不与核心表建 Prisma 关系,所以核心 schema 没有制造的反向关系字段。下面这些**不 import 制造目录、却直接认制造单据编码 / 表**的地方本次按约定不动:
+
+| 文件 | 用途 |
+|---|---|
+| `finance/posting.ts`、`finance/voucher.service.ts` | 记账规则启用清单 / 补凭证重放的单据类型表含 `production_issue`、`production_return`、`production_receipt` 等,直接查制造表 |
+| `docengine/doc-hints.ts` | AI 填单提示按单据编码写死 `production_order` 等 |
+| `prisma/seed.ts` | 核心角色 `warehouse_keeper` 的 `dataScopes` 写着 `production_issue` / `production_return` / `production_receipt`,字段权限(`KEEPER_FIELDS`)含生产单据的价格金额字段;核心角色 dept_manager / finance / executive / store_staff 仍直接带 `mfg:bom:view`(BOM 属核心);演示公司「示例制造」与示例人员(`mfg_staff` 角色)仍在 seed 里 |
+| `setup/setup-templates.ts` | 组织初始化模板的「生产部」写死职能 `production` 与模块 `mfg` |
+| `masterdata/entities.ts`、`engineering/eng.defs.ts` | 项目 `kind` 选项含 `manufacturing` |
+| `finance/assets.ts`、`payroll/payroll.defs.ts` | 项目类型为 `manufacturing` 时折旧 / 人工记制造费用(`mfgOverhead`)/ 直接人工(`mfgLabour`)科目 |
+| `web: utils/bizModules.ts`、`i18n/packs/bizmod.ts` | 模块分组 `manufacturing` 的名称与排序 |
 
 ## 4. 设计
 

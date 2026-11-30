@@ -16,7 +16,7 @@ import {
   BankOutlined, CoffeeOutlined, ControlOutlined, DatabaseOutlined, FileDoneOutlined, GlobalOutlined, HddOutlined,
   HomeOutlined, InboxOutlined, LineChartOutlined, MessageOutlined, PayCircleOutlined, ProfileOutlined,
   RiseOutlined, SafetyCertificateOutlined, SendOutlined,
-  SettingOutlined, ShopOutlined, TagsOutlined, ShoppingCartOutlined, ToolOutlined, UserOutlined, WalletOutlined,
+  SettingOutlined, ShopOutlined, TagsOutlined, ShoppingCartOutlined, UserOutlined, WalletOutlined,
 } from '@ant-design/icons';
 import { ReactNode } from 'react';
 
@@ -241,17 +241,6 @@ const BIZ_MENUS: MenuDef[] = [
     only('trade_intl', doc('commission_settlement', 'trade:yj')),
     only('trade_intl', doc('export_refund', 'trade:ts')),
   ], 'sales'),
-  // 制造:BOM → 生产工单 → 领料 → 完工入库;缺料分析生成采购申请
-  board('mfg', 'nav.mfg', <ToolOutlined />, [
-    doc('bom', 'mfg:bom'),
-    doc('production_order', 'mfg:mo'),
-    doc('production_issue', 'mfg:ll'),
-    doc('production_return', 'mfg:tl'),
-    doc('production_receipt', 'mfg:wg'),
-    only('mfg_cost', doc('work_report', 'mfg:bg')),
-    only('mfg_cost', doc('cost_allocation', 'mfg:ft')),
-    page('/mfg/mrp', 'nav.mrp', 'mfg:mo:view', { keywords: ['MRP', '缺料', '缺哪些', '物料需求'] }),
-  ], 'mfg'),
   // 门店运营底座:零售 / 餐饮 / 酒店共用(日结、会员储值、门店日报;门店 / 收款渠道 / 会员档案)
   board('store', 'nav.store', <ShopOutlined />, [
     doc('daily_settlement', 'store:rj'),
