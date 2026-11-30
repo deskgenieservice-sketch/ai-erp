@@ -54,6 +54,7 @@ python3 scripts/logistics-test.py    # 运输:车辆 / 证照 / 运价、运单 
 python3 scripts/custom-field-test.py # 自定义字段:权限、布局(区块 / 排在其后 / 宽度)、必填与类型校验、详情 / 列表取值、留痕、检索、导出、审批条件、停用 26 项
 python3 scripts/kb-retrieval-test.py # AI 助手知识库检索:73 道各板块口语提问 → 喂给模型的手册段落是否对(改检索打分 / 换嵌入模型 / 改手册后跑)
 pnpm ai:check --api http://127.0.0.1:3100/api  # AI 助手链接候选:同一题库 → 候选里有没有正确的菜单(改 nav.tsx 同义词后跑;不加 --api 只测字面匹配)
+pnpm pack:check [--drill [包名]]   # 行业包边界自检:核心不引用行业目录、前后端清单一致;加 --drill 逐个删行业目录演练核心 tsc(可指定包名,每包约 1 分钟;改行业包 / 核心扩展点后跑)
 ```
 
 ## 备份与恢复

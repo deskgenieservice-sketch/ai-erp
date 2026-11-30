@@ -1,6 +1,6 @@
-# 行业包设计稿(待定稿)
+# 行业包设计稿
 
-> 2026-11-29 · 进度:① 框架 ✅、② 运输试点 ✅(删目录演练通过),③ 推广:工程 ✅、制造 ✅(BOM 已回核心 modules/bom)、门店底座 ✅、零售 ✅、餐饮 ✅、酒店 ✅(员工宿舍各行业通用,回核心 modules/dorm);**全部行业已迁成包,核心不再 import 任何行业目录,pack-check 过渡名单已删**。状态:**已定稿(用户按 §6 建议全部采用:A 开关式、B 允许关闭在途审完、C 接受核心 schema 反向关系声明、D 启动同步内置角色、E 销售拆回核心、F 加法务职能、G 职能暂不改多选)**,实施中。
+> 2026-11-30 · 进度:**全部完成**——① 框架 ✅、② 运输试点 ✅、③ 推广 ✅(工程、制造〔BOM 回核心 modules/bom〕、门店底座、零售、餐饮、酒店〔员工宿舍回核心 modules/dorm〕、外贸〔trade_intl,决策 E 已实施:销售拆回核心〕共 8 个包)、④ 收尾 ✅(README / ARCHITECTURE §23 / 新增行业开发指南)。核心不再 import 任何行业目录,pack-check 过渡名单已删;核心行业只剩 general。设计状态:**已定稿(用户按 §6 建议全部采用:A 开关式、B 允许关闭在途审完、C 接受核心 schema 反向关系声明、D 启动同步内置角色、E 销售拆回核心、F 加法务职能、G 职能暂不改多选)**。下一步:按文末「残留耦合汇总」逐项改成注册制(解耦)。
 > 背景:用户定的程序结构——**基本框架与行业特点分开**;行业在后台勾选添加 / 去掉,对应功能随之开通 / 解除;加进来的行业必须与现有体系**无缝对接**。
 
 ## 0. 目标与不做的事
@@ -109,7 +109,7 @@
 
 ### 零售 / 餐饮 / 酒店残留耦合
 
-零售、餐饮、酒店已各自迁成行业包(`retail` 40 / `catering` 50 / `hotel` 60,sort 与前端一致;清单、行业、模块、基础资料 `store-stock-level` / `meal-rate` / `room-type` 改由各包注册、6 + 6 + 3 张表拆到 `prisma/retail.prisma` / `catering.prisma` / `hotel.prisma`、前端板块 / 路由 / 同义词、`pack:check --drill` 通过;酒店行业 key 仍是 `hospitality`)。核心 `INDUSTRIES` 只剩 `trade` 与 `general`。三个行业在核心角色(部门经理 / 财务 / 公司领导 / 系统管理员)和门店包角色(`store_staff` / `store_settings`)上的权限点改由各自包的 `grants` 追加(`core/pack-roles.ts` 先建全部包角色、再统一应用 grants,所以 grants 可以指向别的包的角色);迁移前后 seed 出来的 Role 表(权限集合、数据范围)逐字一致。**员工宿舍(dorm)各行业通用,不属于酒店,和 BOM 一样回核心**(`modules/dorm`:宿舍单据、床位看板、`dorm-room` 基础资料与 3 张表;前端 `dorm/DormPage.tsx`),酒店包推荐模块里仍带 `dorm`。前端「行业」分区由 `packBoards()` 按 sort 合并排序:工程 10 → 贸易 20(核心板块,带 sort 传入)→ 制造 30 → 门店 35 → 零售 40 → 餐饮 50 → 酒店 60 → 运输 70;服务端模块目录 / 行业列表同样按包 sort 排。下面这些**不 import 这三个行业目录、却直接认其单据编码 / 表**的地方本次按约定不动:
+零售、餐饮、酒店已各自迁成行业包(`retail` 40 / `catering` 50 / `hotel` 60,sort 与前端一致;清单、行业、模块、基础资料 `store-stock-level` / `meal-rate` / `room-type` 改由各包注册、6 + 6 + 3 张表拆到 `prisma/retail.prisma` / `catering.prisma` / `hotel.prisma`、前端板块 / 路由 / 同义词、`pack:check --drill` 通过;酒店行业 key 仍是 `hospitality`)。核心 `INDUSTRIES` 只剩 `trade` 与 `general`。三个行业在核心角色(部门经理 / 财务 / 公司领导 / 系统管理员)和门店包角色(`store_staff` / `store_settings`)上的权限点改由各自包的 `grants` 追加(`core/pack-roles.ts` 先建全部包角色、再统一应用 grants,所以 grants 可以指向别的包的角色);迁移前后 seed 出来的 Role 表(权限集合、数据范围)逐字一致。**员工宿舍(dorm)各行业通用,不属于酒店,和 BOM 一样回核心**(`modules/dorm`:宿舍单据、床位看板、`dorm-room` 基础资料与 3 张表;前端 `dorm/DormPage.tsx`),酒店包推荐模块里仍带 `dorm`。前端「行业」分区由 `packBoards()` 按 sort 合并排序:工程 10 → 外贸 20 → 制造 30 → 门店 35 → 零售 40 → 餐饮 50 → 酒店 60 → 运输 70;服务端模块目录 / 行业列表同样按包 sort 排。下面这些**不 import 这三个行业目录、却直接认其单据编码 / 表**的地方本次按约定不动:
 
 | 文件 | 用途 |
 |---|---|
@@ -124,6 +124,53 @@
 | `prisma/seed.ts` | 演示公司「示例商业」(行业 retail / catering)、示例门店 / 餐厅 / 酒店、房型、价格表等演示数据与示例人员仍在 seed 里 |
 | `web: utils/masterdata.ts`、`biz/BizField.tsx` | 前端基础资料缓存与单据字段按 `roomType` 取客房房型 |
 | `web: i18n/packs/retail.ts` / `catering.ts` / `hotel.ts` | 语言包按文件名自动合并,没有跟着搬进行业目录(与前端其余行业一致) |
+
+### 外贸残留耦合
+
+外贸已迁成行业包 `trade_intl`(sort 20,模块 `trade_intl` requires `sales`,行业 key 仍是 `trade`):佣金结算单(YJ)、出口退税申报单(TS)及其取数 / 审核事实 / 记账规则搬到 `modules/trade_intl/`,权限码 `trade:yj` / `trade:ts`、单据编码、表名不变,4 张表拆到 `prisma/trade_intl.prisma`(只存 id,与数据库零差异)。决策 E 已实施:**销售(销售合同 / 发货单 / 销售退货单)是核心模块 `sales`**,菜单在「业务 → 市场运营 → 销售」(报价单仍在「市场与客户」),外贸板块只剩佣金与退税,位于「行业」分区。核心贸易模块新增注册接口 `trade/trade-hooks.ts`:`registerExtraPush`(外贸给发货单追加「出口退税申报」下推)、`registerDeliveryCustomsLock`(报关单号被有效退税申报单引用后不能改);记账规则走 `registerPostingRule`,审核事实走 `DocDef.reviewFacts`。核心角色(部门经理 / 财务 / 公司领导 / 贸易业务员)的 `trade:yj` / `trade:ts` 权限改由本包 `grants` 追加;迁移前后 seed 出来的 Role 表逐字一致。模块分组 `sales` 改为通用(销售是核心模块),外贸模块用新分组 `trade`。下面这些**不 import 外贸目录、却直接认外贸单据编码 / 表**的地方本次按约定不动:
+
+| 文件 | 用途 |
+|---|---|
+| `finance/posting.ts` | 收付款凭证来源分支含 `export_refund`(退税款到账)、`commission_settlement`(`commissionPaymentRule`);记账规则启用清单含两张外贸单据;默认科目 key 含 `commission`、`exportRefundReceivable`、`vatExportRefund` |
+| `finance/voucher.service.ts` | 补凭证重放表含 `commission_settlement`、`export_refund` |
+| `trade/trade.defs.ts` | 收付款单可关联来源(`FUND_SOURCES`)含 `commissionSettlement` / `exportRefund` 的额度与回写字段;销售合同保留代理商 / 佣金率 / 计佣基数 / 已结算佣金字段(销售合同是核心,佣金字段留着) |
+| `trade/shipments.ts`、`web: trade/ShipmentPanel.tsx` | 发货单报关单号 `customsDeclNo` 是发货单自带字段(出口退税申报要用,被引用后锁定走 `registerDeliveryCustomsLock`) |
+| `docengine/doc-hints.ts` | AI 填单提示按单据编码写死 `commission_settlement`、`export_refund` |
+| `common/i18n.ts` | 文案 `trade.scAgentNeeded`、`trade.yc*`(佣金结算提示) |
+| `prisma/seed.ts` | 两张外贸单据的审批流模板仍在 seed 里;演示贸易公司数据 |
+| `web: finance/VoucherPage.tsx`、`i18n/packs/trade.ts` | 凭证来源单据下拉含两张外贸单据;单据名词条在核心语言包 |
+
+### 残留耦合汇总(供下一步解耦)
+
+全部行业迁完后,核心里仍有下面这些**不 import 行业目录、却直接认行业单据编码 / 表 / 选项**的地方(逐包明细见上面各小节)。pack-check 只管 import,不管这些字符串,所以它们不影响删目录演练;改成注册制后核心才算真正与行业无关。
+
+| 文件 | 涉及行业 | 用途 | 建议的注册接口 |
+|---|---|---|---|
+| `finance/posting.ts` | 工程 / 制造 / 门店 / 餐饮 / 运输 / 外贸 | 记账规则启用清单、凭证来源分支(`fundRule` 里按来源单据取项目 / 合同)、默认科目 key | 包清单声明 `postingDocTypes`;`registerFundSourceRule(sourceType, rule)`;`registerAccountKeys` |
+| `finance/voucher.service.ts` | 工程 / 制造 / 门店 / 餐饮 / 外贸 | 补凭证 / 历史单据重放的单据类型表直接查行业表 | `registerReplaySource(docType, query)` |
+| `finance/fund-plan.ts` | 工程 | 资金计划合同类型含主合同 / 分包合同,直接查业主计量、质保金 | `registerFundPlanSource` |
+| `finance/budget.ts` | 工程 | 预算占用单据类型 → 模型映射 | `registerBudgetDoc(docType, model)` |
+| `finance/assets.ts`、`payroll/payroll.defs.ts` | 制造 | 项目类型为制造时折旧 / 人工记制造费用 / 直接人工科目 | `registerProjectKind({ accounts })` |
+| `docengine/doc-engine.service.ts`、`docengine/doc-def.ts` | 工程 / 门店 / 酒店 | 明细关联名称解析直接查劳务班组、设备、门店、房型;引用类型联合含行业实体 | 引用类型改字符串,由 `registerEntity` 带 `nameOf` |
+| `docengine/doc-hints.ts` | 全部行业 | AI 填单提示按单据编码写死 | `DocDef.aiHints` 随单据注册 |
+| `core/code-rules.ts` | 门店 | 编码规则表含 `daily_settlement` / `member_topup` | 编码规则取自 `DocDef.prefix` |
+| `masterdata/masterdata.module.ts` | 工程 / 门店 / 零售 / 酒店 | 班组 / 设备 / 门店 / 渠道 / 会员 / 房型下拉接口、引用校验直接查行业表 | `registerEntity` 带 `lookup` / `validate`,通用下拉接口 |
+| `masterdata/entities.ts` | 工程 / 制造 / 门店 / 零售 / 餐饮 / 酒店 | `EntityDef.model` 联合含行业表;项目 `kind`、合同类型选项含行业值 | `model` 放宽为字符串;`registerProjectKind` / `registerContractKind` |
+| `trade/trade.defs.ts` | 工程 / 外贸 | 收付款来源额度 / 回写表(`FUND_SOURCES`)含工程计量、分包结算、佣金、退税 | `registerFundSource(sourceType, cfg)`(与 `registerExtraPush` 同层) |
+| `trade/trade.review.ts` | 工程 | 收付款审核事实按 `sub_settlement` 分支 | `registerFundReviewFacts(sourceType, fn)` |
+| `trade/trade-loop.defs.ts` | 零售 | 调拨单字段引用 `doc:store_requisition` | 引用类型字符串由包声明;调拨单追加字段走 `registerExtraFields` |
+| `trade/shipments.ts`、`web: trade/ShipmentPanel.tsx` | 外贸 | 发货单报关单号字段(发货报关属销售通用,仅被退税引用) | 可保留(核心字段);锁定已走 `registerDeliveryCustomsLock` |
+| `contracts/contracts.module.ts`、`oa/oa.defs.ts` | 工程 | 合同台账登记表、合同审批下推目标含主合同 / 分包合同 | `registerContractKind`;下推走 `registerExtraPush` 同类接口 |
+| `market/market.defs.ts` | 工程 | 商机的行业选项含 `engineering` | 选项由 `industries` 清单生成 |
+| `setup/setup-templates.ts` | 工程 / 制造 / 门店 / 零售 / 餐饮 / 酒店 | 组织初始化模板里的行业部门写死职能与模块 | 包清单声明 `setupTemplates` |
+| `common/i18n.ts` | 酒店 / 外贸 | 行业文案(`hotel.roomTypeStore`、`trade.yc*`) | 行业目录自带文案并注册 |
+| `prisma/seed.ts` | 全部行业 | 演示数据与示例人员、行业单据审批流模板、`warehouse_keeper` 的 dataScopes / 字段权限(grants 只能追加权限点) | 包清单声明 `seed` 钩子、`workflows`;grants 扩展为带数据范围 |
+| `iam/perm-recommend.ts` | 工程 | 「市场 / 客服」规则候选角色含 `eng_staff`(两行业共用一条规则) | 规则按 `roles` 归属拆分 |
+| `web: utils/bizModules.ts`、`i18n/packs/bizmod.ts` | 工程 / 外贸 / 制造 / 门店 / 运输 | 模块分组的类型联合、名称与排序 | 前端清单声明 `moduleGroups` |
+| `web: utils/masterdata.ts`、`biz/BizField.tsx` | 酒店 | 前端基础资料缓存与单据字段按 `roomType` 取数 | 通用实体注册表 |
+| `web: biz/BizFormPage.tsx` | 工程 | 入库单批次去向接口 `/eng/goods-receipts/:id/batches` 仍由工程提供 | 接口挪到核心 `trade/stock-batches` |
+| `web: finance/VoucherPage.tsx`、`i18n/packs/trade.ts` | 全部行业 | 凭证来源单据下拉、单据名词条写死各行业单据 | `FrontPack.docTypes` 带名称与来源 |
+| `web: i18n/packs/*.ts` | 全部行业 | 行业语言包在统一目录自动合并,没有跟着搬进行业目录 | 语言包放 `modules/<包>/i18n.ts`,glob 合并 |
 
 ## 4. 设计
 
@@ -200,10 +247,10 @@ Prisma 6 支持多文件 schema:`prisma/schema/core.prisma` + `prisma/schema/log
 
 | 步 | 内容 | 验收 | 估计 |
 |---|---|---|---|
-| ① 框架 | `core/packs.ts`(接口、注册表、启动校验、内置角色同步);biz-modules / perm-recommend 改读注册表,7 个行业的数据**原地**暂留一份兼容 | 现有全量测试不变;nav:check 通过 | 半天 |
-| ② 运输试点 | 服务端 pack、前端 pack、`logistics.prisma`、角色从 seed 迁到 pack、证照提醒按模块过滤 | logistics-test、module-settings-test、perm-recommend-test、nav:check、删目录演练通过 | 1 天 |
-| ③ 推广 | 其余 6 个行业照运输模板搬(机械活,交子代理);工程产值指标迁回工程包;「销售」板块从「国际贸易」拆回核心 | 全量回归 + pack:check | 1–2 天 |
-| ④ 收尾 | pack:check 进 README;ARCHITECTURE 定稿;「新增行业开发指南」(照着做一个新行业的步骤清单) | 文档 | 半天 |
+| ① 框架 ✅ | `core/packs.ts`(接口、注册表、启动校验、内置角色同步);biz-modules / perm-recommend 改读注册表,7 个行业的数据**原地**暂留一份兼容 | 现有全量测试不变;nav:check 通过 | 半天 |
+| ② 运输试点 ✅ | 服务端 pack、前端 pack、`logistics.prisma`、角色从 seed 迁到 pack、证照提醒按模块过滤 | logistics-test、module-settings-test、perm-recommend-test、nav:check、删目录演练通过 | 1 天 |
+| ③ 推广 ✅ | 其余 7 个行业照运输模板搬(机械活,交子代理);工程产值指标迁回工程包;「销售」板块从「国际贸易」拆回核心(已完成,外贸成 `trade_intl` 包) | 全量回归 + pack:check | 1–2 天 |
+| ④ 收尾 ✅ | pack:check 进 README;ARCHITECTURE 定稿(§23);「新增行业开发指南」(照着做一个新行业的步骤清单) | 文档 | 半天 |
 
 ## 6. 需要你定的决策
 

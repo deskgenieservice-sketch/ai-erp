@@ -566,3 +566,14 @@ ponytail:单据编号全集团连续、基础资料与财务设置全集团共�
 复查(在 `apps/server/src`):
 - 核心 → 行业:`grep -rhoE "from '\.\./(catering|hotel|logistics|retail|store|manufacturing|engineering)/" core common modules/<非行业模块>`
 - 写死的行业单据编码:`grep -rlE "'(night_audit|daily_settlement|production_order|owner_measurement|…)'" core common modules | grep -v -E "^modules/(行业目录)/"`
+
+## 23. 行业包(2026-11-30,设计见 INDUSTRY-PACKS-DESIGN.md,新增行业步骤见 NEW-INDUSTRY-GUIDE.md)
+
+- **目录约定**:行业 = `apps/server/src/modules/<包名>/`(含 `pack.ts`)+ `apps/web/src/modules/<包名>/`(含 `pack.tsx`)+ `prisma/<包名>.prisma` + 语言包 / 手册 / 测试脚本;包名 = 目录名,前后端 `key`、`sort` 一致。
+- **清单**:服务端 `registerPack`(模块、行业、部门职能、岗位职责、内置角色、推荐规则、给核心角色加权限的 `grants`、`nest`),启动时最先加载;前端 `FrontPack`(路由、菜单板块、单据同义词、详情页面板、无布局页面)。
+- **注册接口**:单据 `engine.register`、记账 `registerPostingRule`、基础资料 `registerEntity`、提醒 `reminders.register`、调拨钩子 / 门店取价 / 发货追加下推 `registerTransferHook` / `registerStorePriceResolver` / `registerExtraPush`、外币敞口 `registerFxExposureSource`;行业只写自己目录,核心不写 `if (行业)`。
+- **依赖方向**:行业 → 核心(随意用)、行业 → 行业(`modules[].requires` 声明);**核心不准 import 行业目录**。
+- **现有 8 个行业包**:engineering 10、trade_intl(外贸)20、manufacturing 30、store 35(门店底座)、retail 40、catering 50、hotel 60、logistics 70;核心行业只剩 `general`。
+- **核心通用模块**:scm(供应链)、sales(销售)、market(市场运营)、payroll(工资)、dorm(员工宿舍)、bom(物料清单 / 配方)。多个行业共用的东西回核心(BOM、宿舍),只有一个行业用的留在行业包。
+- **自检**:`pnpm pack:check`(核心不引用行业目录、前后端清单一致)、`pnpm pack:check --drill [包名]`(逐个删行业目录,核心 `tsc` 仍须通过;连带删除依赖它的行业)、`pnpm nav:check`(菜单与模块标记)。
+- 仍直接认行业单据编码 / 表的核心代码(不 import、不影响演练)汇总在设计文档「残留耦合汇总」,是下一步解耦清单。
