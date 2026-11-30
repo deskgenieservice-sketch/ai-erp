@@ -16,7 +16,7 @@ import {
   BankOutlined, CoffeeOutlined, ControlOutlined, DatabaseOutlined, FileDoneOutlined, GlobalOutlined, HddOutlined,
   HomeOutlined, InboxOutlined, LineChartOutlined, MessageOutlined, PayCircleOutlined, ProfileOutlined,
   RiseOutlined, SafetyCertificateOutlined, SendOutlined,
-  SettingOutlined, ShopOutlined, TagsOutlined, ShoppingCartOutlined, UserOutlined, WalletOutlined,
+  SettingOutlined, TagsOutlined, ShoppingCartOutlined, UserOutlined, WalletOutlined,
 } from '@ant-design/icons';
 import { ReactNode } from 'react';
 
@@ -82,7 +82,7 @@ export interface SpaceDef {
 /** 系统首页 = 工作台首页 = 流程中心「我的待办」(登录后、点 Logo、404 返回都到这里) */
 export const HOME_PATH = '/flow/todo';
 
-import { board, doc, group, heading, md, mdSet, only, page } from './navKit';
+import { board, doc, group, heading, mdSet, only, page } from './navKit';
 import { packBoards } from './packs';
 
 const VOUCHER = 'finance:voucher:view';
@@ -241,14 +241,6 @@ const BIZ_MENUS: MenuDef[] = [
     only('trade_intl', doc('commission_settlement', 'trade:yj')),
     only('trade_intl', doc('export_refund', 'trade:ts')),
   ], 'sales'),
-  // 门店运营底座:零售 / 餐饮 / 酒店共用(日结、会员储值、门店日报;门店 / 收款渠道 / 会员档案)
-  board('store', 'nav.store', <ShopOutlined />, [
-    doc('daily_settlement', 'store:rj'),
-    doc('member_topup', 'store:cz'),
-    page('/store/daily', 'nav.storeDaily', 'store:report:view'),
-    // 会员档案是店员日常维护,留在业务里
-    md('member', 'nav.mdMember'),
-  ], 'store', [mdSet('store', 'nav.mdStore', 'store:settings'), mdSet('payment-channel', 'nav.mdChannel', 'store:settings')]),
   // 零售(零售 / 餐饮):价格与促销、门店要货、商品毛利
   board('retail', 'nav.retail', <TagsOutlined />, [
     doc('price_change', 'retail:tj'),

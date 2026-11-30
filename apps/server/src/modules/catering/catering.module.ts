@@ -14,7 +14,7 @@ import { currentCompanyId } from '../../core/request-context';
 import { companyCurrency } from '../../core/books';
 import { DocEngineService } from '../docengine/doc-engine.service';
 import { unitQtyOf } from '../bom/bom.defs';
-import { priceOf } from '../retail/retail.defs';
+import { storePriceOf } from '../store/price-hooks';
 import { stockBalance } from '../trade/stock-cost';
 import { CATERING_DEFS, CATERING_REVIEW } from './catering.defs';
 
@@ -114,7 +114,7 @@ class CateringController {
     const baseCode = await companyCurrency(this.db, currentCompanyId());
     const dishes = [];
     for (const id of candidates) {
-      const p = await priceOf(this.db, store.id, id, at);
+      const p = await storePriceOf(this.db, store.id, id, at);
       const s = sold.get(id);
       if (!p.price && !s) continue; // 没定价也没卖过的(如半成品)不列
       const b = boms.get(id)!;

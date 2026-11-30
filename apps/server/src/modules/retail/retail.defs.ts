@@ -13,6 +13,7 @@ import { bizToday } from '../../core/biz-date';
 import { differentCompanies, warehouseCompany } from '../../core/books';
 import { lockRow } from '../../core/row-lock';
 import { DocDef, DocRecord, ReviewFact, SectionMeta } from '../docengine/doc-def';
+import { registerSettlementFacts, registerStorePriceResolver } from '../store/price-hooks';
 import { stockBalance } from '../trade/stock-cost';
 import { registerTransferHook } from '../trade/trade-loop.defs';
 
@@ -324,3 +325,7 @@ export async function settlementPriceFacts(db: Prisma.TransactionClient, d: DocR
   const names = await Promise.all(below.slice(0, 5).map(async (l) => `${await itemName(db, String(l.itemId))} 售 ${num(l.price)} / 标 ${num(l.listPrice)}`));
   return [{ level: 'warn', money: true, zh: `低于价格表售卖(非促销):${names.join('、')},合计让利 ${give.toFixed(2)}`, en: `Sold below list price (no promotion), discount ${give.toFixed(2)}` }];
 }
+
+// 把取价与日结价格核对注册给门店底座(门店不反向依赖零售)
+registerStorePriceResolver(priceOf);
+registerSettlementFacts(settlementPriceFacts);

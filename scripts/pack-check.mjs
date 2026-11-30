@@ -5,6 +5,7 @@
 //   pnpm pack:check --drill         再加 ② 删目录演练:逐个复制服务端源码、删掉该行业目录,核心仍须通过类型检查(每个包约 1 分钟)
 //   pnpm pack:check --drill logistics   只演练指定的包
 //   演练删包 p 时,同时删掉所有(传递地)import 了 p 目录的其他行业包(行业间依赖由 requires 声明,不算核心问题)
+// 过渡期:尚未迁成包的行业目录(PENDING_INDUSTRIES)视同行业包参与依赖闭包,允许 import 行业包;全部迁完后删掉这份名单
 // 行业目录 = 含 pack.ts(服务端)/ pack.tsx(前端)的 modules 子目录,自动识别,不用维护名单。任一项不过退出码 1。
 import { cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -14,6 +15,9 @@ const ROOT = process.cwd();
 const SERVER = join(ROOT, 'apps/server');
 const WEB = join(ROOT, 'apps/web');
 const args = process.argv.slice(2);
+// ponytail: 尚未迁成包的行业目录(没有 pack.ts / pack.tsx,仍由 app.module 直接引用)。它们建在行业包之上(行业 → 行业),
+// 所以允许 import 行业包目录;删包演练时也要连带删掉。全部迁成包后清空这份名单
+const PENDING_INDUSTRIES = ['retail', 'catering', 'hotel'];
 const drillIdx = args.indexOf('--drill');
 const drillOnly = drillIdx >= 0 ? args.slice(drillIdx + 1).filter((a) => !a.startsWith('--')) : null;
 let failed = 0;
@@ -42,8 +46,8 @@ const scan = (srcDir, modulesDir, packs) => {
   const bad = [];
   for (const file of walk(srcDir)) {
     const rel = relative(modulesDir, file);
-    const own = packs.find((p) => rel === p || rel.startsWith(`${p}/`));
-    if (own) continue; // 行业目录自己的文件不查(行业间依赖由 requires 声明)
+    const own = [...packs, ...PENDING_INDUSTRIES].find((p) => rel === p || rel.startsWith(`${p}/`));
+    if (own) continue; // 行业目录自己的文件不查(行业间依赖由 requires 声明;未迁成包的行业目录同样放行)
     for (const spec of importsOf(file)) {
       if (!spec.startsWith('.')) continue;
       const target = relative(modulesDir, join(file, '..', spec));
@@ -74,27 +78,41 @@ if (drillOnly) {
   console.log('② 删目录演练');
   const targets = drillOnly.length ? drillOnly : serverPacks;
   const drill = join(SERVER, '.pack-drill');
-  // 依赖图:行业包 a 的文件 import 了行业包 b 的目录 → deps[a] 含 b
-  const deps = Object.fromEntries(serverPacks.map((a) => [a, new Set()]));
+  // 行业目录 = 行业包 + 尚未迁成包的行业目录(过渡期)
+  const industries = [...serverPacks, ...PENDING_INDUSTRIES.filter((d) => existsSync(join(serverModules, d)) && !serverPacks.includes(d))];
+  // 依赖图:行业目录 a 的文件 import 了行业目录 b → deps[a] 含 b
+  const deps = Object.fromEntries(industries.map((a) => [a, new Set()]));
   for (const file of walk(serverModules)) {
     const rel = relative(serverModules, file);
-    const a = serverPacks.find((p) => rel.startsWith(`${p}/`));
+    const a = industries.find((p) => rel.startsWith(`${p}/`));
     if (!a) continue;
     for (const spec of importsOf(file)) {
       if (!spec.startsWith('.')) continue;
       const target = relative(serverModules, join(file, '..', spec));
-      const b = serverPacks.find((p) => p !== a && (target === p || target.startsWith(`${p}/`)));
+      const b = industries.find((p) => p !== a && (target === p || target.startsWith(`${p}/`)));
       if (b) deps[a].add(b);
     }
   }
-  // 依赖闭包:删 p 时连带删除所有传递依赖 p 的包
+  // 依赖闭包:删 p 时连带删除所有传递依赖 p 的行业目录
   const closure = (p) => {
     const gone = new Set([p]);
     for (let grew = true; grew;) {
       grew = false;
-      for (const a of serverPacks) if (!gone.has(a) && [...deps[a]].some((b) => gone.has(b))) { gone.add(a); grew = true; }
+      for (const a of industries) if (!gone.has(a) && [...deps[a]].some((b) => gone.has(b))) { gone.add(a); grew = true; }
     }
     return [...gone];
+  };
+  // 过渡期:未迁成包的行业目录被删时,app.module.ts 里对它们的静态 import 与 imports 数组项一并去掉(迁成包后不再需要)
+  const stripPendingImports = (gone) => {
+    const file = join(drill, 'src/app.module.ts');
+    let text = readFileSync(file, 'utf8');
+    for (const g of gone.filter((d) => PENDING_INDUSTRIES.includes(d) && !serverPacks.includes(d))) {
+      for (const m of [...text.matchAll(new RegExp(`^import \\{([^}]+)\\} from '\\./modules/${g}/[^']+';\\n`, 'gm'))]) {
+        text = text.replace(m[0], '');
+        for (const name of m[1].split(',').map((x) => x.trim()).filter(Boolean)) text = text.replace(new RegExp(`^\\s*${name},\\n`, 'm'), '');
+      }
+    }
+    writeFileSync(file, text);
   };
   for (const p of targets) {
     const gone = closure(p);
@@ -103,6 +121,7 @@ if (drillOnly) {
     rmSync(drill, { recursive: true, force: true });
     cpSync(join(SERVER, 'src'), join(drill, 'src'), { recursive: true });
     for (const g of gone) rmSync(join(drill, 'src/modules', g), { recursive: true, force: true });
+    stripPendingImports(gone);
     const ts = JSON.parse(readFileSync(join(SERVER, 'tsconfig.json'), 'utf8'));
     writeFileSync(join(drill, 'tsconfig.json'), JSON.stringify({ ...ts, include: ['src/**/*'] }));
     const r = spawnSync('npx', ['tsc', '--noEmit', '-p', join(drill, 'tsconfig.json')], { cwd: SERVER, encoding: 'utf8' });

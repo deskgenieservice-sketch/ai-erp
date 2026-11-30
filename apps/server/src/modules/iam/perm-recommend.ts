@@ -20,7 +20,6 @@ export const DEPT_FUNCTIONS: (Labeled & { keywords: string[]; defaultDuty?: stri
   { key: 'warehouse', nameZh: '仓储', nameEn: 'Warehouse', defaultDuty: 'warehouse_keeper', keywords: ['仓库', '仓储', '库房', '物流中心', '配送', 'warehouse', 'store room', 'storeroom', 'inventory', 'distribution'] },
   { key: 'sales', nameZh: '销售 / 贸易', nameEn: 'Sales / Trading', defaultDuty: 'sales_rep', keywords: ['销售', '贸易', '营销', '业务部', '外贸', '国际贸易', '商务', 'sales', 'trading', 'trade', 'commercial', 'export'] },
   { key: 'marketing', nameZh: '市场', nameEn: 'Marketing', defaultDuty: 'marketing_officer', keywords: ['市场', '品牌', '客服', '客户服务', 'marketing', 'brand', 'customer service'] },
-  { key: 'store', nameZh: '门店 / 餐饮 / 酒店', nameEn: 'Stores / F&B / Hotel', defaultDuty: 'store_clerk', keywords: ['门店', '店', '超市', '餐厅', '食堂', '厨房', '酒店', '前台', '客房', 'store', 'shop', 'outlet', 'restaurant', 'canteen', 'kitchen', 'hotel', 'front desk'] },
   { key: 'legal', nameZh: '商法合规', nameEn: 'Legal & Compliance', keywords: ['法务', '商法', '合规', '法律', '合同管理', '风控', 'legal', 'compliance', 'contract'] },
   { key: 'it', nameZh: '信息技术', nameEn: 'IT', keywords: ['信息', '技术支持', '网络', '电脑', 'it', 'information', 'technology', 'digital'] },
   { key: 'other', nameZh: '其他', nameEn: 'Other', keywords: [] },
@@ -38,8 +37,6 @@ export const DUTIES: (Labeled & { keywords: string[]; scope?: string[] })[] = [
   { key: 'sales_rep', nameZh: '业务员 / 销售', nameEn: 'Sales Representative', keywords: ['业务员', '销售', '业务', '跟单', '外贸', 'sales', 'merchandiser', 'account manager', 'trader'] },
   { key: 'marketing_officer', nameZh: '市场 / 客服专员', nameEn: 'Marketing / Service Officer', keywords: ['市场', '客服', '品牌', '推广', 'marketing', 'customer service', 'promotion'] },
   { key: 'project_manager', nameZh: '项目经理', nameEn: 'Project Manager', keywords: ['项目经理', '项目负责人', '项目总', 'project manager', 'pm'] },
-  { key: 'store_manager', nameZh: '店长', nameEn: 'Store Manager', keywords: ['店长', '值班经理', '餐厅经理', '大堂经理', '前厅经理', 'store manager', 'shop manager', 'restaurant manager', 'duty manager'] },
-  { key: 'store_clerk', nameZh: '店员 / 收银', nameEn: 'Store Clerk / Cashier', keywords: ['店员', '收银', '营业员', '服务员', '厨师', '前台', '接待', 'clerk', 'cashier', 'waiter', 'waitress', 'cook', 'chef', 'receptionist', 'shop assistant'], scope: ['store'] },
   { key: 'it_admin', nameZh: '信息技术 / 系统管理', nameEn: 'IT / System Admin', keywords: ['网管', '系统管理', '信息技术', '信息化', '信息安全', '网络安全', 'it', 'system admin', 'developer', 'network', 'information security'] },
   { key: 'staff', nameZh: '一般职员', nameEn: 'General Staff', keywords: [] },
 ];
@@ -56,9 +53,8 @@ export const LEVEL_KEYS = LEVELS.map((l) => l.key);
 
 /** 系统角色(种子)所属业务模块:公司没开通该模块就不推荐;不在表里的角色视为常开 */
 export const ROLE_MODULE: Record<string, string> = {
-  store_staff: 'store',
   trade_staff: 'sales', purchaser: 'scm', warehouse_keeper: 'scm',
-  scm_settings: 'scm', store_settings: 'store',
+  scm_settings: 'scm',
 };
 
 /**
@@ -70,12 +66,11 @@ export const ROLE_MODULE: Record<string, string> = {
 export const ROLE_FUNCTIONS: Record<string, string[]> = {
   finance: ['finance'], cashier: ['finance'], finance_settings: ['finance'],
   hr: ['hr_admin'], hr_settings: ['hr_admin'],
-  // 采购、库管在工程项目部、工厂、门店也常见(项目材料员、车间库管、配送中心);工程 / 生产职能由对应行业包的 roleFunctions 追加
+  // 采购、库管在工程项目部、工厂、门店也常见(项目材料员、车间库管、配送中心);工程 / 生产 / 门店职能由对应行业包的 roleFunctions 追加
   purchaser: ['procurement', 'warehouse'],
-  warehouse_keeper: ['procurement', 'warehouse', 'store'],
+  warehouse_keeper: ['procurement', 'warehouse'],
   scm_settings: ['procurement', 'warehouse'],
   trade_staff: ['sales', 'marketing'],
-  store_staff: ['store'], store_settings: ['store'],
 };
 
 /**
@@ -173,12 +168,10 @@ export const RECOMMEND_RULES: PackRule[] = [
   { duty: ['warehouse_keeper'], roles: ['warehouse_keeper'], whyZh: '职责 = 库管 → 出入库、盘点调拨;看不到价格金额', whyEn: 'Duty = warehouse keeper → stock in / out, counts, transfers; prices hidden' },
   { duty: ['sales_rep'], roles: ['trade_staff'], whyZh: '职责 = 业务员 → 报价、销售合同、发货、收款', whyEn: 'Duty = sales rep → quotations, sales contracts, deliveries, receipts' },
   { duty: ['marketing_officer'], roles: ['trade_staff', 'eng_staff'], whyZh: '职责 = 市场 / 客服 → 商机、市场活动、客服工单(随公司业务取贸易或工程业务角色)', whyEn: 'Duty = marketing → opportunities, campaigns, tickets (via the trade or project role)' },
-  { duty: ['store_manager', 'store_clerk'], roles: ['store_staff'], whyZh: '职责 = 店长 / 店员 → 日结、会员、门店要货', whyEn: 'Duty = store staff → daily settlement, members, store requisitions' },
   // 设置包:只推荐给该模块部门的负责人 / 主管(普通职员只办业务,不改设置)
   { fn: ['finance'], level: ['head', 'supervisor'], roles: ['finance_settings'], whyZh: '财务部门负责人 / 主管 → 财务设置(科目、资金账户、币种汇率、税码、帐套与对接)', whyEn: 'Finance head / supervisor → finance settings' },
   { fn: ['hr_admin'], level: ['head', 'supervisor'], roles: ['hr_settings'], whyZh: '人事行政负责人 / 主管 → 薪酬、宿舍、合同类型与范本、知识库维护', whyEn: 'HR & admin head / supervisor → payroll, dorm, contract and knowledge-base settings' },
   { fn: ['procurement', 'warehouse'], level: ['head', 'supervisor'], roles: ['scm_settings'], whyZh: '采购 / 仓储负责人 / 主管 → 供应链设置(仓库、期初库存)', whyEn: 'Procurement / warehouse head / supervisor → supply chain settings' },
-  { fn: ['store'], level: ['head', 'supervisor'], roles: ['store_settings'], whyZh: '门店 / 餐饮 / 酒店负责人 / 主管 → 门店设置(门店、收款渠道、上下限、餐标、房型)', whyEn: 'Store / F&B / hotel head / supervisor → store settings' },
 ];
 
 /**
