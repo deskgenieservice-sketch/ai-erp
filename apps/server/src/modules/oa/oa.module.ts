@@ -3,6 +3,7 @@ import { Controller, Logger, Module, OnModuleDestroy, OnModuleInit, Post } from 
 import { RequirePerm } from '../../common/auth';
 import { Registry } from '../../core/registry';
 import { DocEngineService } from '../docengine/doc-engine.service';
+import { withExtras } from '../trade/trade-hooks';
 import { buildHrDefs } from './hr.defs';
 import { HrService } from './hr.service';
 import { OA_DEFS } from './oa.defs';
@@ -28,7 +29,7 @@ export class OaModule implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit() {
     const defs = [...OA_DEFS, ...buildHrDefs(this.hr)];
-    defs.forEach((d) => this.engine.register(d));
+    defs.forEach((d) => this.engine.register(withExtras(d)));
     this.registry.registerModule({
       code: 'oa',
       nameZh: '行政人事',

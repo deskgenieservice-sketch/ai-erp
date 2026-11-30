@@ -13,8 +13,8 @@ import type { AuthUser } from '../../common/auth';
 /** json:结构化数据(如费用摊销表),由前端按「单据.字段」注册的专用组件编辑,headerSchema 负责校验 */
 export type FieldType = 'text' | 'textarea' | 'number' | 'money' | 'date' | 'datetime' | 'select' | 'ref' | 'boolean' | 'json';
 
-/** 引用类型:主数据或上游单据;'doc:@字段名' 表示单据类型取自该字段(如收付款单的 sourceType) */
-export type RefType = 'partner' | 'item' | 'project' | 'warehouse' | 'dept' | 'company' | 'user' | 'position' | 'currency' | 'expenseAccount' | 'budgetAccount' | 'bankAccount' | 'taxCode' | 'userBankCard' | 'laborTeam' | 'equipment' | 'store' | 'paymentChannel' | 'member' | 'vehicle' | 'roomType' | 'dormRoom' | 'contractType' | 'contractTemplate' | `doc:${string}`;
+/** 引用类型:核心主数据、行业实体(各包 registerEntity 声明 refType)或上游单据;'doc:@字段名' 表示单据类型取自该字段(如收付款单的 sourceType) */
+export type RefType = string;
 
 export interface FieldMeta {
   key: string;

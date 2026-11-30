@@ -213,9 +213,9 @@ try:
     s, r = call("POST", "/masterdata/admin/labor-team", T["zhangsan"], {"nameZh": "无权", "nameEn": "x", "payMode": "daily", "currency": "CNY"})
     check("无维护权限的人新建班组 403", s == 403, s)
     ok(call("PUT", f"/masterdata/admin/labor-team/{team_b['id']}/active", T["admin"], {"active": False}))
-    check("停用后不在下拉里", team_b["id"] not in [x["id"] for x in ok(call("GET", "/masterdata/labor-teams", T["zhangsan"]))])
+    check("停用后不在下拉里", team_b["id"] not in [x["id"] for x in ok(call("GET", "/masterdata/entity/labor-team/options", T["zhangsan"]))])
     ok(call("PUT", f"/masterdata/admin/labor-team/{team_b['id']}/active", T["admin"], {"active": True}))
-    check("启用后回到下拉", team_b["id"] in [x["id"] for x in ok(call("GET", "/masterdata/labor-teams", T["zhangsan"]))])
+    check("启用后回到下拉", team_b["id"] in [x["id"] for x in ok(call("GET", "/masterdata/entity/labor-team/options", T["zhangsan"]))])
 
     eq = lambda name, **kw: master("equipment", {"nameZh": f"{name}{TAG}", "nameEn": f"{name} {TAG}", "currency": "CNY", **kw})
     E1 = eq("自有挖掘机", model="CAT320", ownership="own", rateUnit="shift", rate=500, status="idle")
@@ -229,7 +229,7 @@ try:
     ok(call("PUT", f"/masterdata/admin/equipment/{E1['id']}", T["admin"], {"status": "idle"}))
     s, r = call("POST", "/masterdata/admin/equipment", T["admin"], {"nameZh": "坏资产", "nameEn": "bad", "ownership": "own", "rateUnit": "day", "currency": "CNY", "status": "idle", "fixedAssetId": "no-such-asset"})
     check("关联不存在的固定资产被拒", s == 400 and "引用的数据不存在" in str(r.get("message")), (s, r))
-    lk = {x["id"]: x for x in ok(call("GET", "/masterdata/equipments", T["zhangsan"]))}
+    lk = {x["id"]: x for x in ok(call("GET", "/masterdata/entity/equipment/options", T["zhangsan"]))}
     check("设备下拉带出自有 / 租赁、出租方、单价与单位", lk[E2["id"]]["ownership"] == "rented" and lk[E2["id"]]["ownerPartnerId"] == L1 and float(lk[E2["id"]]["rate"]) == 1000 and lk[E2["id"]]["rateUnit"] == "day")
 
     # 成本预算:人工费 / 机械使用费各 10,000(用于「已发生占预算」核对)

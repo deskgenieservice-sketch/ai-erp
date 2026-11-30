@@ -9,7 +9,8 @@ import { api, ApiError, download, Paged, upload } from '../../api/client';
 import { useAuth } from '../../auth/AuthProvider';
 import { useTabTitle } from '../../layout/tabs';
 import { pickName } from '../../utils/format';
-import { refLabel, useMasterdata, vehicleLabel } from '../../utils/masterdata';
+import { refLabel, useMasterdata } from '../../utils/masterdata';
+import { refKindLabel } from '../../utils/refKinds';
 import { invalidateMasterdata } from '../../utils/masterdata';
 import { useApi } from '../../utils/useApi';
 
@@ -22,7 +23,7 @@ interface FieldDef {
   /** 下拉选项从主数据动态取(如按类别过滤的税码) */
   optionsFrom?: { source: 'tax-codes'; kind: string };
   /** type = 'ref':引用项目 / 往来单位 / 币种(存代码)/ 固定资产卡片;refFilter.kind 只列该类型的往来单位 */
-  ref?: 'project' | 'partner' | 'currency' | 'fixedAsset' | 'dept' | 'company' | 'warehouse' | 'store' | 'item' | 'user' | 'vehicle';
+  ref?: string;
   refFilter?: { kind: string };
 }
 interface EntityMeta {
@@ -227,10 +228,9 @@ export default function MasterDataPage() {
     if (f.ref === 'dept') return (md?.orgs ?? []).filter((x) => x.type === 'dept').map((x) => ({ value: x.id, label: pickName(x) }));
     if (f.ref === 'company') return (md?.orgs ?? []).filter((x) => x.type === 'company').map((x) => ({ value: x.id, label: pickName(x) }));
     if (f.ref === 'warehouse') return (md?.warehouses ?? []).map((x) => ({ value: x.id, label: label(x) }));
-    if (f.ref === 'store') return (md?.stores ?? []).map((x) => ({ value: x.id, label: label(x) }));
     if (f.ref === 'item') return (md?.items ?? []).map((x) => ({ value: x.id, label: `${label(x)}${x.spec ? ` / ${x.spec}` : ''}` }));
     if (f.ref === 'user') return (md?.users ?? []).map((x) => ({ value: x.id, label: `${pickName(x)} (${x.username})` }));
-    if (f.ref === 'vehicle') return (md?.vehicles ?? []).map((x) => ({ value: x.id, label: vehicleLabel(x) }));
+    if (f.ref && f.ref !== 'fixedAsset') return (md?.lookups[f.ref] ?? []).map((x) => ({ value: x.id, label: refKindLabel(f.ref!, x, pickName) }));
     return (assets ?? []).map((x) => ({ value: x.id, label: label(x) }));
   };
 

@@ -6,6 +6,8 @@ registerEntity({
   // 酒店:客房房型(属于类型为「酒店」的门店;房费收入项目 = 日结单记这类房费的服务项目)
   key: 'room-type', model: 'roomType', idField: 'id', nameZh: '客房房型', nameEn: 'Room Types', managePerm: 'hotel:master:manage', manageByPermOnly: true,
   activeField: { key: 'isActive', activeValue: true, inactiveValue: false },
+  refType: 'roomType',
+  lookup: (db) => db.roomType.findMany({ where: { isActive: true }, orderBy: [{ storeId: 'asc' }, { sort: 'asc' }, { code: 'asc' }], select: { id: true, storeId: true, code: true, nameZh: true, nameEn: true, roomCount: true } }),
   searchFields: ['code', 'nameZh', 'nameEn'], orderBy: { sort: 'asc' }, matchKey: ['storeId', 'code'],
   fields: [
     { key: 'storeId', type: 'ref', ref: 'store', labelZh: '酒店', labelEn: 'Hotel', required: true, immutable: true, list: true, width: 180 },

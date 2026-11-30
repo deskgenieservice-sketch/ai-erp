@@ -165,7 +165,7 @@ try:
     print("准备:配送仓、门店仓、经营项目、门店、商品、期初库存")
     orgs = {o["code"]: o for o in ok(call("GET", "/iam/orgs", T["sysadmin"]))}
     SVC, HQ, STORE_DEPT = orgs["CTSVC"]["id"], orgs["HQ"]["id"], orgs["CTSVC-STORE"]["id"]
-    ch = {c["code"]: c["id"] for c in ok(call("GET", "/masterdata/payment-channels", T[C]))}
+    ch = {c["code"]: c["id"] for c in ok(call("GET", "/masterdata/entity/payment-channel/options", T[C]))}
     DC = new_master("warehouse", {"nameZh": f"测试配送仓{TAG}", "nameEn": f"Test DC {TAG}"})
     WH = new_master("warehouse", {"nameZh": f"测试门店仓R{TAG}", "nameEn": f"Test Store WH R{TAG}"})
     PJ = new_master("project", {"nameZh": f"测试零售经营{TAG}", "nameEn": f"Test Retail Ops {TAG}", "kind": "store"})

@@ -16,15 +16,8 @@ import type { DocDef } from '../docengine/doc-def';
 import { DocEngineService } from '../docengine/doc-engine.service';
 import { bizDayEnd, bizDayStart, bizTodayDate } from '../../core/biz-date';
 import { ContractLegalController, TEMPLATE_DOC, TEMPLATE_PERM } from './contract-legal';
+import { ContractKindCfg, contractKinds } from './contract-hooks';
 
-/** 合同类单据:相对方字段、执行金额字段(已收 / 已付)、到期字段 */
-const CONTRACTS: { code: string; partner: string; executed?: string; invoiced?: string; end?: string; direction: 'income' | 'expense' | 'mixed' }[] = [
-  { code: 'sales_contract', partner: 'customerId', executed: 'receivedAmount', invoiced: 'invoicedAmount', end: 'endDate', direction: 'income' },
-  { code: 'main_contract', partner: 'clientId', end: 'endDate', direction: 'income' },
-  { code: 'purchase_order', partner: 'supplierId', executed: 'paidAmount', invoiced: 'invoicedAmount', direction: 'expense' },
-  { code: 'sub_contract', partner: 'subcontractorId', end: 'endDate', direction: 'expense' },
-  { code: 'contract_approval', partner: 'counterpartyId', executed: 'settledAmount', end: 'endDate', direction: 'mixed' },
-];
 const EVENTS = ['submitted', 'approved', 'signed', 'filed', 'completed'] as const;
 
 const ledgerQuery = z.object({
@@ -44,10 +37,10 @@ class ContractController {
 
   private defs(u: AuthUser, types?: string) {
     const want = types ? new Set(types.split(',')) : null;
-    return CONTRACTS
+    return contractKinds()
       .filter((c) => !want || want.has(c.code))
       .map((c) => ({ cfg: c, def: this.engine.listDefs().find((d) => d.code === c.code) }))
-      .filter((x): x is { cfg: (typeof CONTRACTS)[number]; def: DocDef } => !!x.def && hasPerm(u, `${x.def.perm}:view`));
+      .filter((x): x is { cfg: ContractKindCfg; def: DocDef } => !!x.def && hasPerm(u, `${x.def.perm}:view`));
   }
 
   @Get('ledger')
@@ -162,7 +155,7 @@ export class ContractsModule implements OnModuleInit {
         const today = bizTodayDate(now);
         const until = new Date(today.getTime() + st.days * 864e5);
         const items = [];
-        for (const cfg of CONTRACTS.filter((c) => c.end)) {
+        for (const cfg of contractKinds().filter((c) => c.end)) {
           const def = this.engine.listDefs().find((d) => d.code === cfg.code);
           if (!def) continue;
           const rows = await (this.prisma as unknown as Record<string, { findMany(a: object): Promise<Record<string, unknown>[]> }>)[def.model].findMany({

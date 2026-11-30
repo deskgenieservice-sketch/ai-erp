@@ -5,6 +5,12 @@ import { BankOutlined } from '@ant-design/icons';
 import { lazy } from 'react';
 import { board, doc, mdSet, page } from '../navKit';
 import type { FrontPack } from '../packs';
+import { registerRefKinds } from '../../utils/refKinds';
+
+// 客房房型下拉:所属酒店 · 编码 名称
+registerRefKinds({
+  roomType: { optionLabel: (x, lookups, name) => `${name(lookups.store?.find((s) => s.id === x.storeId))} · ${x.code ? `${x.code} ` : ''}${name(x)}` },
+});
 
 const HotelKpiPage = lazy(() => import('./HotelKpiPage'));
 

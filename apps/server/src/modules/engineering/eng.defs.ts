@@ -27,6 +27,7 @@ import { withContractNature } from '../docengine/contract-kit';
 import { assertProjectActive, assignContractCode, CONTRACT_CODE_FIELD } from '../docengine/contract-code';
 import { SITE_DEFS } from './site.defs';
 import { RESOURCE_DEFS } from './resources.defs';
+import { PROJECT_SETUP_OPTIONS, projectSetupValues } from '../finance/finance-hooks';
 import { businessPlan } from './bizplan.defs';
 import { assertNotSettled, CLOSEOUT_DEFS, CloseKind } from './closeout.defs';
 import { parsePreds, summaryCodes } from './gantt-io';
@@ -143,7 +144,7 @@ export const projectSetup: DocDef = {
     { key: 'projectCode', labelZh: '项目编码(PJ)', labelEn: 'Project Code (PJ)', type: 'text', readonly: true, section: 'basic', list: true },
     {
       key: 'projectKind', labelZh: '项目类型', labelEn: 'Project Type', type: 'select', required: true, section: 'basic',
-      options: [{ value: 'engineering', labelZh: '工程项目', labelEn: 'Engineering' }, { value: 'trade', labelZh: '贸易项目', labelEn: 'Trading' }, { value: 'manufacturing', labelZh: '制造项目', labelEn: 'Manufacturing' }],
+      options: PROJECT_SETUP_OPTIONS,
     },
     { key: 'projectNameZh', labelZh: '项目名称(中文)', labelEn: 'Project Name (ZH)', type: 'text', required: true, section: 'basic', span: 12, list: true },
     { key: 'projectNameEn', labelZh: '项目名称(英文)', labelEn: 'Project Name (EN)', type: 'text', required: true, section: 'basic', span: 12 },
@@ -161,7 +162,7 @@ export const projectSetup: DocDef = {
     { key: 'projectId', labelZh: '生成的项目档案', labelEn: 'Created Project', type: 'ref', ref: 'project', readonly: true, section: 'biz' },
   ],
   headerSchema: z.object({
-    projectKind: z.enum(['engineering', 'trade', 'manufacturing', 'store']).default('engineering'), projectNameZh: z.string().trim().min(1).max(100),
+    projectKind: z.lazy(() => z.enum(projectSetupValues())).default('engineering'), projectNameZh: z.string().trim().min(1).max(100),
     projectNameEn: z.string().trim().min(1).max(200), clientId: z.string().min(1).max(40), country: optStr(60), location: optStr(200),
     contractMode: optStr(20), managerId: optId, startDate: optDate, endDate: optDate,
     targetCost: z.coerce.number().min(0).nullish().transform((v) => (v === null || v === undefined ? null : v)),

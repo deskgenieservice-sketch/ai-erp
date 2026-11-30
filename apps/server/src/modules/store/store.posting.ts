@@ -1,5 +1,9 @@
 // 本模块单据的记账规则,模块加载时注册到财务核心(finance/posting.ts registerPostingRule)
+import { registerProjectKind } from '../finance/finance-hooks';
 import { registerAccountKeys, registerPostingRule, D, taxLines, balancing, DraftLine } from '../finance/posting';
+
+// 项目类型:门店经营(立项单可保存,不列入立项单下拉)
+registerProjectKind('store', { nameZh: '门店经营', nameEn: 'Store Operations', sort: 35, setup: true });
 
 // 门店运营专属科目键:门店收入、会员储值(合同负债)、收单手续费、储值赠送
 registerAccountKeys({

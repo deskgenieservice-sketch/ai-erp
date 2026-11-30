@@ -1,6 +1,10 @@
 // 本模块单据的记账规则,模块加载时注册到财务核心(finance/posting.ts registerPostingRule)
 import { Prisma } from '@prisma/client';
+import { registerProjectKind } from '../finance/finance-hooks';
 import { registerAccountKeys, registerPostingRule, ZERO, taxLines, balancing, DraftLine } from '../finance/posting';
+
+// 项目类型:运输经营
+registerProjectKind('logistics', { nameZh: '运输经营', nameEn: 'Transport Operations', sort: 70 });
 
 // 运输专属科目键:运费收入;外协运费、出车费用、维修保养记运输成本(默认主营业务成本,财务可改到明细科目)
 registerAccountKeys({

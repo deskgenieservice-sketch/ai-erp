@@ -1,5 +1,6 @@
 // 门店运营底座的基础资料:门店、收款渠道、会员(由门店模块自己注册,通用基础资料不再内置)
 import { z } from 'zod';
+import { registerCodeRule } from '../../core/code-rules';
 import { codeField, opt, optId, registerEntity, str } from '../masterdata/entities';
 
 const STORE_KINDS = [
@@ -17,10 +18,16 @@ const CHANNEL_KINDS = [
   { value: 'credit', labelZh: '挂账(记应收)', labelEn: 'On Account' }, { value: 'prepaid', labelZh: '会员储值', labelEn: 'Member Balance' },
 ];
 
+// 编码规则(sort 保持在默认规则里原有的位置)
+registerCodeRule({ key: 'store', nameZh: '门店编码', nameEn: 'Store code', prefix: 'ST', datePart: 'none', seqWidth: 3 }, 47);
+registerCodeRule({ key: 'member', nameZh: '会员号', nameEn: 'Member number', prefix: 'VIP', datePart: 'yyyy', seqWidth: 5 }, 48);
+
 registerEntity({
   // 门店运营底座:门店 / 站点(零售门店、餐厅、酒店、车队)
   key: 'store', model: 'store', autoCode: 'store', idField: 'id', nameZh: '门店', nameEn: 'Stores', managePerm: 'store:settings', manageByPermOnly: true,
   activeField: { key: 'isActive', activeValue: true, inactiveValue: false },
+  refType: 'store',
+  lookup: (db) => db.store.findMany({ where: { isActive: true }, orderBy: { code: 'asc' } }),
   searchFields: ['code', 'nameZh', 'nameEn', 'address'], orderBy: { code: 'asc' },
   fields: [
     { key: 'code', type: 'text', labelZh: '门店编码', labelEn: 'Code', autoCodeHint: true, list: true, width: 110 },
@@ -43,6 +50,8 @@ registerEntity({
   // 收款渠道:清算科目 + 手续费率;挂账记应收、会员储值冲合同负债,这两类不填科目
   key: 'payment-channel', model: 'paymentChannel', idField: 'id', nameZh: '收款渠道', nameEn: 'Payment Channels', managePerm: 'store:settings', manageByPermOnly: true,
   activeField: { key: 'isActive', activeValue: true, inactiveValue: false },
+  refType: 'paymentChannel',
+  lookup: (db) => db.paymentChannel.findMany({ where: { isActive: true }, orderBy: [{ sort: 'asc' }, { code: 'asc' }], select: { id: true, code: true, nameZh: true, nameEn: true, kind: true, feeRate: true } }),
   searchFields: ['code', 'nameZh', 'nameEn'], orderBy: { sort: 'asc' },
   fields: [
     { key: 'code', type: 'text', labelZh: '渠道编码', labelEn: 'Code', required: true, immutable: true, list: true, width: 110 },
@@ -63,6 +72,11 @@ registerEntity({
   // 会员:余额只由储值单 / 日结单变动,这里只读
   key: 'member', model: 'member', autoCode: 'member', idField: 'id', nameZh: '会员', nameEn: 'Members', managePerm: 'store:member:manage', manageByPermOnly: true,
   activeField: { key: 'isActive', activeValue: true, inactiveValue: false },
+  refType: 'member',
+  // ponytail: 一次性全量返回,会员上万后改为按手机号 / 会员号搜索
+  lookup: (db) => db.member.findMany({ where: { isActive: true }, orderBy: { code: 'asc' }, select: { id: true, code: true, nameZh: true, nameEn: true, phone: true, currency: true, balance: true } }),
+  // 会员英文名可不填,取中文名
+  validate: (data) => { if ('nameZh' in data && !data.nameEn) data.nameEn = data.nameZh; },
   searchFields: ['code', 'nameZh', 'nameEn', 'phone'], orderBy: { code: 'asc' },
   fields: [
     { key: 'code', type: 'text', labelZh: '会员号', labelEn: 'Member No.', autoCodeHint: true, list: true, width: 130 },

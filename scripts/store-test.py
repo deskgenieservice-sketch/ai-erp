@@ -167,7 +167,7 @@ try:
     print("准备:仓库、经营项目、门店、物料、会员、期初库存")
     orgs = {o["code"]: o for o in ok(call("GET", "/iam/orgs", T["sysadmin"]))}
     SVC, HQ, STORE_DEPT = orgs["CTSVC"]["id"], orgs["HQ"]["id"], orgs["CTSVC-STORE"]["id"]
-    ch = {c["code"]: c["id"] for c in ok(call("GET", "/masterdata/payment-channels", T[C]))}
+    ch = {c["code"]: c["id"] for c in ok(call("GET", "/masterdata/entity/payment-channel/options", T[C]))}
     CUST = next(p["id"] for p in ok(call("GET", "/masterdata/partners", T["admin"])) if p["code"] == "C-NG-001")
     WH = new_master("warehouse", {"nameZh": f"测试门店仓{TAG}", "nameEn": f"Test Store WH {TAG}"})
     PJ = new_master("project", {"nameZh": f"测试门店经营{TAG}", "nameEn": f"Test Store Ops {TAG}", "kind": "store"})
@@ -187,7 +187,7 @@ try:
     check("没有门店权限的用户 403", call("GET", "/biz/daily_settlement/defaults", T["sunjiu"])[0] == 403)
     rejected("收款渠道清算科目须是末级科目", call("POST", "/masterdata/admin/payment-channel", T["admin"], {"code": f"X{TAG}", "nameZh": "错误渠道", "nameEn": "Bad", "kind": "card", "accountCode": "6001"}), "不是末级")
     M = new_master("member", {"nameZh": f"测试会员{TAG}", "phone": f"080{TAG}", "storeId": S1, "currency": "CNY"}, user=C)
-    mrow = next(m for m in ok(call("GET", "/masterdata/members", T[C])) if m["id"] == M)
+    mrow = next(m for m in ok(call("GET", "/masterdata/entity/member/options", T[C])) if m["id"] == M)
     check("店员能建会员,自动会员号、英文名取中文名、余额 0", mrow["code"].startswith("VIP") and mrow["nameEn"] == mrow["nameZh"] and float(mrow["balance"]) == 0, mrow)
     check("会员维护权限:贸易业务员不能建会员", call("POST", "/masterdata/admin/member", T["sunjiu"], {"nameZh": "x"})[0] == 403)
 

@@ -164,7 +164,7 @@ try:
     orgs = {o["code"]: o for o in ok(call("GET", "/iam/orgs", T["sysadmin"]))}
     SVC, HQ, STORE_DEPT = orgs["CTSVC"]["id"], orgs["HQ"]["id"], orgs["CTSVC-STORE"]["id"]
     uid = {u: sql(f"select id from \"User\" where username = '{u}'") for u in ["zhangsan", "chenba"]}
-    ch = {c["code"]: c["id"] for c in ok(call("GET", "/masterdata/payment-channels", T[C]))}
+    ch = {c["code"]: c["id"] for c in ok(call("GET", "/masterdata/entity/payment-channel/options", T[C]))}
     PJ = new_master("project", {"nameZh": f"测试酒店经营{TAG}", "nameEn": f"Test Hotel Ops {TAG}", "kind": "store"})
     H = new_master("store", {"nameZh": f"测试酒店{TAG}", "nameEn": f"Test Hotel {TAG}", "kind": "hotel", "deptId": STORE_DEPT, "projectId": PJ, "consume": "none"})
     H2 = new_master("store", {"nameZh": f"测试酒店B{TAG}", "nameEn": f"Test Hotel B {TAG}", "kind": "hotel", "deptId": STORE_DEPT, "projectId": PJ, "consume": "none"})

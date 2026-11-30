@@ -170,7 +170,7 @@ try:
     print("准备:厨房仓、餐厅仓、经营项目、餐厅、食堂、客户、食材 / 半成品 / 菜品、期初库存、配方")
     orgs = {o["code"]: o for o in ok(call("GET", "/iam/orgs", T["sysadmin"]))}
     SVC, HQ, STORE_DEPT = orgs["CTSVC"]["id"], orgs["HQ"]["id"], orgs["CTSVC-STORE"]["id"]
-    ch = {c["code"]: c["id"] for c in ok(call("GET", "/masterdata/payment-channels", T[C]))}
+    ch = {c["code"]: c["id"] for c in ok(call("GET", "/masterdata/entity/payment-channel/options", T[C]))}
     rate_ngn = float(sql("select coalesce((select rate from \"ExchangeRate\" where currency = 'NGN' and \"effectiveDate\" <= current_date order by \"effectiveDate\" desc limit 1), (select \"rateToBase\" from \"Currency\" where code = 'NGN'))"))
     WK = new_master("warehouse", {"nameZh": f"测试中央厨房{TAG}", "nameEn": f"Test Central Kitchen {TAG}"})
     WR = new_master("warehouse", {"nameZh": f"测试餐厅仓{TAG}", "nameEn": f"Test Restaurant WH {TAG}"})

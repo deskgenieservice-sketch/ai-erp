@@ -5,6 +5,12 @@ import { ShopOutlined } from '@ant-design/icons';
 import { lazy } from 'react';
 import { board, doc, md, mdSet, page } from '../navKit';
 import type { FrontPack } from '../packs';
+import { registerRefKinds } from '../../utils/refKinds';
+
+// 会员下拉:编码 名称 · 手机 · 币种 余额
+registerRefKinds({
+  member: { optionLabel: (x, _l, name) => `${x.code ? `${x.code} ` : ''}${name(x)}${x.phone ? ` · ${x.phone}` : ''} · ${x.currency} ${Number(x.balance).toFixed(2)}` },
+});
 
 const StoreDailyPage = lazy(() => import('./StoreDailyPage'));
 

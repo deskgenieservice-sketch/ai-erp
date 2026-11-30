@@ -23,6 +23,7 @@ import { SearchService } from '../search/search.module';
 import { WorkflowService } from '../workflow/workflow.service';
 import { lockRow } from '../../core/row-lock';
 import { AttachmentType, DocDef, DocRecord, FieldMeta, ReviewFact, StageDef } from './doc-def';
+import { nameOfRef, refEntities } from '../masterdata/entities';
 import { DEFAULT_SUMMARY_HINT, FIELD_HINTS, SUMMARY_HINTS } from './doc-hints';
 import { GENERIC_ATTACHMENT_TYPES, GENERIC_STAGES } from './doc-stages';
 import { DocEventService } from '../../core/doc-events';
@@ -946,7 +947,7 @@ export class DocEngineService {
       }
     }
     const list = [...ids];
-    const [partners, items, projects, warehouses, orgs, users, accounts, banks, taxCodes, positions, laborTeams, equipments, stores, channels, members, vehicles, roomTypes, dormRooms, contractTypes, contractTemplates] = await Promise.all([
+    const [partners, items, projects, warehouses, orgs, users, accounts, banks, taxCodes, positions, dormRooms, contractTypes, contractTemplates] = await Promise.all([
       this.prisma.partner.findMany({ where: { id: { in: list } }, select: { id: true, code: true, nameZh: true, nameEn: true } }),
       this.prisma.item.findMany({ where: { id: { in: list } }, select: { id: true, code: true, nameZh: true, nameEn: true } }),
       this.prisma.project.findMany({ where: { id: { in: list } }, select: { id: true, code: true, nameZh: true, nameEn: true } }),
@@ -957,23 +958,16 @@ export class DocEngineService {
       this.prisma.bankAccount.findMany({ where: { id: { in: list } }, select: { id: true, code: true, nameZh: true, nameEn: true } }),
       this.prisma.taxCode.findMany({ where: { code: { in: list } }, select: { code: true, nameZh: true, nameEn: true } }),
       this.prisma.position.findMany({ where: { id: { in: list } }, select: { id: true, nameZh: true, nameEn: true } }),
-      this.prisma.laborTeam.findMany({ where: { id: { in: list } }, select: { id: true, code: true, nameZh: true, nameEn: true } }),
-      this.prisma.equipment.findMany({ where: { id: { in: list } }, select: { id: true, code: true, nameZh: true, nameEn: true } }),
-      this.prisma.store.findMany({ where: { id: { in: list } }, select: { id: true, code: true, nameZh: true, nameEn: true } }),
-      this.prisma.paymentChannel.findMany({ where: { id: { in: list } }, select: { id: true, code: true, nameZh: true, nameEn: true } }),
-      this.prisma.member.findMany({ where: { id: { in: list } }, select: { id: true, code: true, nameZh: true, nameEn: true } }),
-      this.prisma.vehicle.findMany({ where: { id: { in: list } }, select: { id: true, code: true, plateNo: true, nameZh: true, nameEn: true } }),
-      this.prisma.roomType.findMany({ where: { id: { in: list } }, select: { id: true, code: true, nameZh: true, nameEn: true } }),
       this.prisma.dormRoom.findMany({ where: { id: { in: list } }, select: { id: true, building: true, roomNo: true } }),
       this.prisma.contractType.findMany({ where: { code: { in: list } }, select: { code: true, nameZh: true, nameEn: true } }),
       this.prisma.contractTemplate.findMany({ where: { id: { in: list } }, select: { id: true, nameZh: true, nameEn: true, version: true } }),
     ]);
     type Row = { code?: string; nameZh: string; nameEn: string };
+    const extraNames = await Promise.all(refEntities().map((e) => nameOfRef(e, this.prisma, list)));
     const m = new Map<string, Row>();
-    for (const x of [...partners, ...items, ...projects, ...warehouses, ...banks, ...laborTeams, ...equipments, ...stores, ...channels, ...members]) m.set(x.id, { code: x.code, nameZh: x.nameZh, nameEn: x.nameEn });
-    // 车辆显示车牌号
-    for (const x of vehicles) m.set(x.id, { code: x.plateNo, nameZh: x.nameZh, nameEn: x.nameEn });
-    for (const x of roomTypes) m.set(x.id, { code: x.code, nameZh: x.nameZh, nameEn: x.nameEn });
+    for (const x of [...partners, ...items, ...projects, ...warehouses, ...banks]) m.set(x.id, { code: x.code, nameZh: x.nameZh, nameEn: x.nameEn });
+    // 行业实体(班组 / 设备 / 门店 / 渠道 / 会员 / 车辆 / 房型等):按 registerEntity 注册的 nameOf 解析
+    for (const names of extraNames) for (const [id, x] of names) m.set(id, x);
     // 宿舍房间显示「楼栋 房号」
     for (const x of dormRooms) m.set(x.id, { nameZh: `${x.building} ${x.roomNo}`, nameEn: `${x.building} ${x.roomNo}` });
     // 部门 / 人员 / 岗位只显示名称

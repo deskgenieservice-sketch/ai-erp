@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../api/client';
 import type { Named } from './format';
 import { pickName } from './format';
+import { refKindLabel, type Lookups } from './refKinds';
 import dayjs from 'dayjs';
 
 export interface Currency extends Named { code: string; symbol: string | null; rateToBase: string; isBase: boolean }
@@ -16,35 +17,21 @@ export interface PositionLite extends Named { id: string; code: string; deptId: 
 export interface Partner extends Named { id: string; code: string; kinds: string[]; country: string | null; bankName?: string | null; bankAccount?: string | null; riskLevel?: string | null }
 export interface ItemLite extends Named { id: string; code: string; spec: string | null; uom: string; hsCode: string | null; salesTaxCode?: string | null; purchaseTaxCode?: string | null }
 export interface Warehouse extends Named { id: string; code: string; location: string | null }
-/** 劳务班组(单据引用 ref:'laborTeam') */
-export interface LaborTeamLite extends Named { id: string; code: string; projectId: string | null; partnerId: string | null; dailyRate: string; currency: string }
-/** 机械设备(单据引用 ref:'equipment') */
-export interface EquipmentLite extends Named { id: string; code: string; model: string | null; ownership: 'own' | 'rented'; ownerPartnerId: string | null; rateUnit: string; rate: string; currency: string; projectId: string | null; status: string }
 export interface TaxCodeLite extends Named { id: string; code: string; jurisdiction: string; kind: string; rate: string; glAccountCode: string; effectiveFrom?: string | null; effectiveTo?: string | null }
-/** 门店(单据引用 store) */
-export interface StoreLite extends Named { id: string; code: string; kind: string; deptId: string; warehouseId: string | null; projectId: string; consume: string }
-/** 收款渠道(日结 / 储值) */
-export interface PaymentChannelLite extends Named { id: string; code: string; kind: 'cash' | 'card' | 'transfer' | 'mobile' | 'credit' | 'prepaid'; feeRate: string }
-/** 车辆(单据引用 vehicle):车牌、车型、载重、自有 / 外协、默认司机 */
-export interface VehicleLite extends Named { id: string; code: string; plateNo: string; vehicleType: string; capacity: string | null; ownership: 'own' | 'hired'; ownerPartnerId: string | null; driverId: string | null; deptId: string; status: string; odometer: string }
-/** 客房房型(夜审日报引用 roomType) */
-export interface RoomTypeLite extends Named { id: string; storeId: string; code: string; roomCount: number }
 /** 宿舍房间(入住登记引用 dormRoom) */
 export interface DormRoomLite { id: string; building: string; roomNo: string; beds: number; gender: string; monthlyRate: string; currency: string }
 /** 合同类型(合同审批单第一栏引用 contractType,值为编码);module 为空 = 通用类型 */
 export interface ContractTypeLite extends Named { code: string; category: 'income' | 'expense' | 'none'; module: string | null; hasAmount: boolean; profile: string; businessDocType: string | null; sort: number }
 /** 现行合同范本(合同审批单引用 contractTemplate),带最新文件 */
 export interface ContractTemplateLite extends Named { id: string; contractTypeCode: string; language: string; version: string; file: { id: string; fileName: string } | null }
-/** 会员(带余额) */
-export interface MemberLite extends Named { id: string; code: string; phone: string | null; currency: string; balance: string }
 export interface BankAccountLite extends Named { id: string; code: string; kind: 'bank' | 'cash'; bankName: string | null; accountNo: string | null; currency: string }
 
 export interface Masterdata {
   currencies: Currency[]; expenseAccounts: ExpenseAccount[]; projects: Project[]; orgs: Org[]; users: UserLite[];
   partners: Partner[]; positions: PositionLite[]; items: ItemLite[]; warehouses: Warehouse[]; bankAccounts: BankAccountLite[]; taxCodes: TaxCodeLite[];
-  laborTeams: LaborTeamLite[]; equipments: EquipmentLite[];
-  stores: StoreLite[]; paymentChannels: PaymentChannelLite[]; members: MemberLite[];
-  vehicles: VehicleLite[]; roomTypes: RoomTypeLite[]; dormRooms: DormRoomLite[];
+  /** 行业实体下拉(引用类型 → 行,服务端 GET /masterdata/lookups;如 laborTeam、store、vehicle) */
+  lookups: Lookups;
+  dormRooms: DormRoomLite[];
   contractTypes: ContractTypeLite[]; contractTemplates: ContractTemplateLite[];
 }
 
@@ -63,17 +50,11 @@ function load(): Promise<Masterdata> {
     api<Warehouse[]>('/masterdata/warehouses'),
     api<BankAccountLite[]>('/masterdata/bank-accounts'),
     api<TaxCodeLite[]>('/masterdata/tax-codes'),
-    api<LaborTeamLite[]>('/masterdata/labor-teams'),
-    api<EquipmentLite[]>('/masterdata/equipments'),
-    api<StoreLite[]>('/masterdata/stores'),
-    api<PaymentChannelLite[]>('/masterdata/payment-channels'),
-    api<MemberLite[]>('/masterdata/members'),
-    api<VehicleLite[]>('/masterdata/vehicles'),
-    api<RoomTypeLite[]>('/masterdata/room-types'),
+    api<Lookups>('/masterdata/lookups'),
     api<DormRoomLite[]>('/masterdata/dorm-rooms'),
     api<ContractTypeLite[]>('/contracts/types'),
     api<ContractTemplateLite[]>('/contracts/templates/active'),
-  ]).then(([currencies, expenseAccounts, projects, orgs, users, partners, positions, items, warehouses, bankAccounts, taxCodes, laborTeams, equipments, stores, paymentChannels, members, vehicles, roomTypes, dormRooms, contractTypes, contractTemplates]) => ({ currencies, expenseAccounts, projects, orgs, users, partners, positions, items, warehouses, bankAccounts, taxCodes, laborTeams, equipments, stores, paymentChannels, members, vehicles, roomTypes, dormRooms, contractTypes, contractTemplates }))
+  ]).then(([currencies, expenseAccounts, projects, orgs, users, partners, positions, items, warehouses, bankAccounts, taxCodes, lookups, dormRooms, contractTypes, contractTemplates]) => ({ currencies, expenseAccounts, projects, orgs, users, partners, positions, items, warehouses, bankAccounts, taxCodes, lookups, dormRooms, contractTypes, contractTemplates }))
     .catch((e) => { cache = null; throw e; });
   return cache;
 }
@@ -105,12 +86,6 @@ export function memoRefName(id: unknown): string | undefined {
   return x && `${x.code && !x.nameZh.startsWith(x.code) ? `${x.code} ` : ''}${pickName(x)}`;
 }
 
-/** 车辆显示:车牌 + 名称(名称就是车牌时只显示一次) */
-export function vehicleLabel(v: { plateNo: string; nameZh: string; nameEn: string }) {
-  const name = pickName(v);
-  return name && name !== v.plateNo ? `${v.plateNo} ${name}` : v.plateNo;
-}
-
 /** 引用字段 id → 显示名 */
 export function refLabel(md: Masterdata | undefined, ref: string | undefined, id: unknown): string {
   const label = refLabelRaw(md, ref, id);
@@ -127,13 +102,6 @@ function refLabelRaw(md: Masterdata | undefined, ref: string | undefined, id: un
     case 'item': return named(find(md.items));
     case 'project': return named(find(md.projects));
     case 'warehouse': return named(find(md.warehouses));
-    case 'laborTeam': return named(find(md.laborTeams));
-    case 'equipment': return named(find(md.equipments));
-    case 'store': return named(find(md.stores));
-    case 'paymentChannel': return named(find(md.paymentChannels));
-    case 'member': return named(find(md.members));
-    case 'vehicle': { const v = find(md.vehicles); return v ? vehicleLabel(v) : key; }
-    case 'roomType': return named(find(md.roomTypes));
     case 'dormRoom': { const r = find(md.dormRooms); return r ? `${r.building} ${r.roomNo}` : key; }
     case 'contractType': return pickName(md.contractTypes.find((x) => x.code === key)) || key;
     case 'contractTemplate': { const x = find(md.contractTemplates); return x ? `${pickName(x)} ${x.version}` : key; }
@@ -146,7 +114,11 @@ function refLabelRaw(md: Masterdata | undefined, ref: string | undefined, id: un
     case 'company': return pickName(find(md.orgs)) || key;
     case 'user': return pickName(find(md.users)) || key;
     case 'currency': { const c = md.currencies.find((x) => x.code === key); return c ? `${c.code}-${pickName(c)}` : key; }
-    default: return key;
+    default: {
+      // 行业实体:按引用类型取服务端下拉(各包 registerEntity 的 lookup),显示名由 pack.tsx 的 registerRefKinds 决定
+      const x = md.lookups[ref]?.find((r) => r.id === key);
+      return x ? refKindLabel(ref, x, pickName) : key;
+    }
   }
 }
 

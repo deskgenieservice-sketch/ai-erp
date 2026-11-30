@@ -4,6 +4,12 @@ import { BuildOutlined } from '@ant-design/icons';
 import { lazy, Suspense } from 'react';
 import { board, doc, group, mdSet, only, page } from '../navKit';
 import type { DocPanelProps, FrontPack } from '../packs';
+import { registerRefKinds } from '../../utils/refKinds';
+
+// 机械设备下拉:编码 名称 / 规格型号
+registerRefKinds({
+  equipment: { optionLabel: (x, _l, name) => `${x.code ? `${x.code} ` : ''}${name(x)}${x.model ? ` / ${x.model}` : ''}` },
+});
 
 const EngDashboard = lazy(() => import('./EngDashboard'));
 const ProjectRelationsPage = lazy(() => import('./ProjectRelationsPage'));

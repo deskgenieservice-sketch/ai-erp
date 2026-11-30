@@ -1,5 +1,6 @@
 // 工程模块的基础资料:劳务班组、机械设备(由工程模块自己注册,通用基础资料不再内置)
 import { z } from 'zod';
+import { registerCodeRule } from '../../core/code-rules';
 import { codeField, opt, optId, registerEntity, str } from '../masterdata/entities';
 
 const PAY_MODES = [
@@ -17,10 +18,19 @@ const EQUIPMENT_STATUS = [
   { value: 'repair', labelZh: '维修', labelEn: 'Under repair' }, { value: 'exit', labelZh: '退场', labelEn: 'Exited' },
 ];
 
+// 编码规则(sort 保持在默认规则里原有的位置)
+registerCodeRule({ key: 'laborTeam', nameZh: '劳务班组编码', nameEn: 'Labour team code', prefix: 'LT', datePart: 'none', seqWidth: 3 }, 45);
+registerCodeRule({ key: 'equipment', nameZh: '机械设备编码', nameEn: 'Equipment code', prefix: 'EQ', datePart: 'none', seqWidth: 3 }, 46);
+
 registerEntity({
   // 工程资源:劳务班组(只到班组与人数,不做工人花名册)
   key: 'labor-team', model: 'laborTeam', autoCode: 'laborTeam', idField: 'id', nameZh: '劳务班组', nameEn: 'Labour Teams', managePerm: 'eng:settings', manageByPermOnly: true,
   activeField: { key: 'isActive', activeValue: true, inactiveValue: false },
+  refType: 'laborTeam',
+  lookup: (db) => db.laborTeam.findMany({
+    where: { isActive: true }, orderBy: { code: 'asc' },
+    select: { id: true, code: true, nameZh: true, nameEn: true, projectId: true, partnerId: true, dailyRate: true, currency: true },
+  }),
   searchFields: ['code', 'nameZh', 'nameEn', 'leaderName', 'phone'], orderBy: { code: 'asc' },
   fields: [
     { key: 'code', type: 'text', labelZh: '班组编码', labelEn: 'Code', autoCodeHint: true, list: true, width: 120 },
@@ -48,6 +58,11 @@ registerEntity({
   // 工程资源:机械设备(自有 / 租赁)
   key: 'equipment', model: 'equipment', autoCode: 'equipment', idField: 'id', nameZh: '机械设备', nameEn: 'Equipment', managePerm: 'eng:settings', manageByPermOnly: true,
   activeField: { key: 'isActive', activeValue: true, inactiveValue: false },
+  refType: 'equipment',
+  lookup: (db) => db.equipment.findMany({
+    where: { isActive: true }, orderBy: { code: 'asc' },
+    select: { id: true, code: true, nameZh: true, nameEn: true, model: true, ownership: true, ownerPartnerId: true, rateUnit: true, rate: true, currency: true, projectId: true, status: true },
+  }),
   searchFields: ['code', 'nameZh', 'nameEn', 'model'], orderBy: { code: 'asc' },
   fields: [
     { key: 'code', type: 'text', labelZh: '设备编码', labelEn: 'Code', autoCodeHint: true, list: true, width: 120 },

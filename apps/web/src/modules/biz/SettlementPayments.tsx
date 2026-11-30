@@ -9,6 +9,10 @@ import { partnerItems } from '../../utils/catalog';
 import { money, pickName } from '../../utils/format';
 import { memoRefName, refLabel, type Masterdata } from '../../utils/masterdata';
 
+/** 基础数据下拉(GET /masterdata/lookups)里收款渠道 / 会员的行 */
+interface PaymentChannelLite { id: string; code: string; nameZh: string; nameEn: string; kind: 'cash' | 'card' | 'transfer' | 'mobile' | 'credit' | 'prepaid'; feeRate: string }
+interface MemberLite { id: string; code: string; nameZh: string; nameEn: string; phone: string | null; currency: string; balance: string }
+
 export interface PaymentRow { channelId: string | null; amount: number; partnerId?: string | null; memberId?: string | null; ref?: string | null }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -26,13 +30,15 @@ export function SettlementPayments({ value, onChange, editing, total, md }: {
   const rows = value ?? [];
   const sum = round2(rows.reduce((s, r) => s + (Number(r.amount) || 0), 0));
   const diff = round2(total - sum);
-  const channel = (id: string | null) => md?.paymentChannels.find((c) => c.id === id);
+  const channels = (md?.lookups.paymentChannel ?? []) as unknown as PaymentChannelLite[];
+  const members = (md?.lookups.member ?? []) as unknown as MemberLite[];
+  const channel = (id: string | null) => channels.find((c) => c.id === id);
   const set = (i: number, patch: Partial<PaymentRow>) => onChange?.(rows.map((r, idx) => (idx === i ? { ...r, ...patch } : r)));
   // 新加一行时金额默认填还差的数,常见只有一两种收款方式时省得手算
   const add = () => onChange?.([...rows, { channelId: null, amount: diff > 0 ? diff : 0, partnerId: null, memberId: null, ref: null }]);
   const remove = (i: number) => onChange?.(rows.filter((_, idx) => idx !== i));
-  const channelOptions = (md?.paymentChannels ?? []).map((c) => ({ value: c.id, label: `${c.code} ${pickName(c)}` }));
-  const memberOptions = (md?.members ?? []).map((m) => ({ value: m.id, label: `${m.code} ${pickName(m)}${m.phone ? ` · ${m.phone}` : ''} · ${t('store.balance')} ${money(m.balance)}` }));
+  const channelOptions = channels.map((c) => ({ value: c.id, label: `${c.code} ${pickName(c)}` }));
+  const memberOptions = members.map((m) => ({ value: m.id, label: `${m.code} ${pickName(m)}${m.phone ? ` · ${m.phone}` : ''} · ${t('store.balance')} ${money(m.balance)}` }));
 
   return (
     <div>

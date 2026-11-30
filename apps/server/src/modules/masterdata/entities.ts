@@ -3,13 +3,16 @@
 // 新增一种主数据 = 在 prisma schema 建表 + 在这里加一段配置,
 // 维护界面(列表/搜索/新建/编辑/停用/删除)由前端通用页面根据 fields 自动生成。
 // ============================================================
+import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { BIZ_MODULES, MODULE_KEYS } from '../../core/biz-modules';
+import { CONTRACT_BIZ_DOC_OPTIONS, contractBizDocValues } from '../contracts/contract-hooks';
+import { PROJECT_KIND_OPTIONS, projectKindValues } from '../finance/finance-hooks';
 
 export type FieldType = 'text' | 'textarea' | 'number' | 'boolean' | 'select' | 'multiselect' | 'date' | 'ref';
 
-/** ref 字段可引用的主数据:项目 / 往来单位 / 币种(存币种代码)/ 固定资产卡片;其余 id 存库,保存时校验存在 */
-export type RefKind = 'project' | 'partner' | 'currency' | 'fixedAsset' | 'dept' | 'company' | 'warehouse' | 'store' | 'item' | 'user' | 'vehicle';
+/** ref 字段可引用的主数据:项目 / 往来单位 / 币种(存币种代码)/ 固定资产卡片等核心主数据;行业实体用它的 refType(registerEntity 声明);其余 id 存库,保存时校验存在 */
+export type RefKind = string;
 
 export interface FieldDef {
   key: string;
@@ -41,7 +44,7 @@ export interface FieldDef {
 export interface EntityDef {
   key: string;
   /** Prisma 模型的 delegate 名 */
-  model: 'currency' | 'exchangeRate' | 'project' | 'partner' | 'item' | 'warehouse' | 'account' | 'bankAccount' | 'taxCode' | 'laborTeam' | 'equipment' | 'store' | 'paymentChannel' | 'member' | 'storeStockLevel' | 'vehicle' | 'vehicleLicense' | 'freightRate' | 'mealRate' | 'roomType' | 'dormRoom' | 'accountMap' | 'contractType';
+  model: string;
   /** 维护权限(默认 masterdata:manage),如会计科目只允许财务维护 */
   managePerm?: string;
   /** 只要求 managePerm、不要求通用的 masterdata:manage(如会员档案交给门店店员维护) */
@@ -61,6 +64,28 @@ export interface EntityDef {
   autoCode?: string;
   /** Excel 导入时判断「已存在则更新」的字段组合,默认 ['code'] */
   matchKey?: string[];
+  /**
+   * 声明本实体可被单据 / 基础资料字段引用(引用类型名,= DocField.ref / FieldDef.ref,如 'laborTeam'):
+   * 单据详情的引用名称解析(nameOf)、引用校验、导出文本、下拉接口(lookup)都按它走注册表,核心不认行业实体
+   */
+  refType?: string;
+  /** 引用名称:id → { code?, nameZh, nameEn };不写按 model 通用查询(id / code / nameZh / nameEn),显示特殊的(如车辆显示车牌)自带 */
+  nameOf?: (db: Db, ids: string[]) => Promise<Map<string, RefName>>;
+  /** 下拉数据(GET /masterdata/entity/:key/options;前端基础数据缓存按 refType 取 GET /masterdata/lookups) */
+  lookup?: (db: Db) => Promise<unknown[]>;
+  /** 保存 / 导入前的校验与补全(可就地改 data,不合规抛 BizException);在引用校验之前执行 */
+  validate?: (data: Record<string, unknown>) => void | Promise<void>;
+}
+
+type Db = Prisma.TransactionClient;
+export type RefName = { code?: string; nameZh: string; nameEn: string };
+
+/** 按 model 通用查询引用名称(取 id / code / nameZh / nameEn) */
+export async function nameOfRef(e: EntityDef, db: Db, ids: string[]): Promise<Map<string, RefName>> {
+  if (e.nameOf) return e.nameOf(db, ids);
+  const rows = await (db as unknown as Record<string, { findMany(a: object): Promise<{ id: string; code: string; nameZh: string; nameEn: string }[]> }>)[e.model]
+    .findMany({ where: { id: { in: ids } }, select: { id: true, code: true, nameZh: true, nameEn: true } });
+  return new Map(rows.map((x) => [x.id, { code: x.code, nameZh: x.nameZh, nameEn: x.nameEn }]));
 }
 
 export const str = (max: number) => z.string().trim().max(max);
@@ -70,7 +95,7 @@ export const dateField = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'YYYY-MM-DD').t
 export const optId = z.string().trim().max(40).nullish().transform((v) => v || null);
 export const codeField = z.string().trim().min(1).max(40).regex(/^[A-Za-z0-9_.-]+$/, 'letters, digits, _ . -');
 
-/** 合同大类 / 专属栏目组 / 审批后生成的业务单(合同类型基础资料用) */
+/** 合同大类 / 专属栏目组(合同类型基础资料用);审批后生成的业务单选项由合同台账注册(contracts/contract-hooks.ts) */
 const CONTRACT_CATEGORIES = [
   { value: 'income', labelZh: '收入类', labelEn: 'Income' },
   { value: 'expense', labelZh: '支出类', labelEn: 'Expense' },
@@ -84,12 +109,6 @@ const CONTRACT_PROFILES = [
   { value: 'service', labelZh: '服务 / 咨询', labelEn: 'Service' },
   { value: 'labor', labelZh: '劳务 / 用工', labelEn: 'Labour' },
   { value: 'general', labelZh: '仅通用栏目', labelEn: 'Common fields only' },
-];
-const CONTRACT_BIZ_DOCS = [
-  { value: 'main_contract', labelZh: '主合同', labelEn: 'Main Contract' },
-  { value: 'sub_contract', labelZh: '分包合同', labelEn: 'Subcontract' },
-  { value: 'sales_contract', labelZh: '销售合同', labelEn: 'Sales Contract' },
-  { value: 'purchase_order', labelZh: '采购订单', labelEn: 'Purchase Order' },
 ];
 
 const KIND_OPTIONS = [
@@ -159,10 +178,10 @@ export const ENTITIES: EntityDef[] = [
       { key: 'nameEn', type: 'text', labelZh: '英文名称', labelEn: 'Name (EN)', required: true, list: true },
       {
         key: 'kind', type: 'select', labelZh: '项目类型', labelEn: 'Type', required: true, list: true, width: 110,
-        options: [{ value: 'engineering', labelZh: '工程', labelEn: 'Engineering' }, { value: 'trade', labelZh: '贸易', labelEn: 'Trade' }, { value: 'manufacturing', labelZh: '制造', labelEn: 'Manufacturing' }, { value: 'store', labelZh: '门店经营', labelEn: 'Store Operations' }, { value: 'logistics', labelZh: '运输经营', labelEn: 'Transport Operations' }],
+        options: PROJECT_KIND_OPTIONS,
       },
     ],
-    schema: z.object({ code: codeField, nameZh: str(80).min(1), nameEn: str(160).min(1), kind: z.enum(['engineering', 'trade', 'manufacturing', 'store', 'logistics']) }),
+    schema: z.object({ code: codeField, nameZh: str(80).min(1), nameEn: str(160).min(1), kind: z.lazy(() => z.enum(projectKindValues())) }),
   },
   {
     key: 'partner', model: 'partner', autoCode: 'partner', idField: 'id', nameZh: '往来单位', nameEn: 'Business Partners',
@@ -369,7 +388,7 @@ export const ENTITIES: EntityDef[] = [
       { key: 'profile', type: 'select', labelZh: '专属栏目组', labelEn: 'Field profile', required: true, list: true, width: 120, options: CONTRACT_PROFILES },
       { key: 'module', type: 'select', labelZh: '所属业务模块(留空 = 通用)', labelEn: 'Module (blank = common)', list: true, width: 150,
         options: BIZ_MODULES.map((m) => ({ value: m.key, labelZh: m.nameZh, labelEn: m.nameEn })) },
-      { key: 'businessDocType', type: 'select', labelZh: '审批后生成的业务单', labelEn: 'Business document after approval', width: 160, options: CONTRACT_BIZ_DOCS },
+      { key: 'businessDocType', type: 'select', labelZh: '审批后生成的业务单', labelEn: 'Business document after approval', width: 160, options: CONTRACT_BIZ_DOC_OPTIONS },
       { key: 'sort', type: 'number', labelZh: '排序', labelEn: 'Sort', list: true, width: 70 },
       { key: 'remark', type: 'textarea', labelZh: '说明', labelEn: 'Remark' },
     ],
@@ -378,7 +397,7 @@ export const ENTITIES: EntityDef[] = [
       category: z.enum(['income', 'expense', 'none']).optional(), hasAmount: z.coerce.boolean().optional(),
       profile: z.enum(CONTRACT_PROFILES.map((o) => o.value) as [string, ...string[]]).optional(),
       module: z.enum(MODULE_KEYS as [string, ...string[]]).nullish().transform((v) => v || null),
-      businessDocType: z.enum(CONTRACT_BIZ_DOCS.map((o) => o.value) as [string, ...string[]]).nullish().transform((v) => v || null),
+      businessDocType: z.lazy(() => z.enum(contractBizDocValues())).nullish().transform((v) => v || null),
       sort: z.coerce.number().int().min(0).max(9999).optional(), remark: opt(500),
     }),
   },
@@ -409,4 +428,13 @@ export function registerEntity(def: EntityDef) {
 
 export function entityByKey(key: string) {
   return ENTITIES.find((e) => e.key === key);
+}
+
+/** 声明了引用类型的行业实体(单据引用 / 字段引用 / 下拉) */
+export function refEntities() {
+  return ENTITIES.filter((e) => e.refType);
+}
+
+export function entityByRefType(refType: string | undefined) {
+  return refType ? ENTITIES.find((e) => e.refType === refType) : undefined;
 }

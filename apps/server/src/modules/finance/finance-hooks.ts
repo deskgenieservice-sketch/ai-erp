@@ -1,7 +1,7 @@
 // 财务核心的注册接口:行业包在模块加载时注册,核心(预算 / 资金计划 / 折旧 / 工资)不反向认行业单据与项目类型。
 //   registerBudgetDoc:预算占用的在途单据来源(单据类型 → prisma 模型),defaultIncluded 声明默认纳入预算控制
 //   registerFundPlanSource:资金计划里的合同类型(工程:主合同 / 分包合同),提供合同信息与实际已收付、已审批合同清单
-//   registerProjectKind:项目类型对应的折旧 / 人工科目(制造:折旧进制造费用、人工进直接人工)
+//   registerProjectKind:项目类型(选项名称与顺序、立项单可选、折旧 / 人工科目;制造:折旧进制造费用、人工进直接人工)
 // 注册账户键(registerAccountKeys)与记账规则选项(replay / defaultEnabled)在 posting.ts
 import type { Prisma } from '@prisma/client';
 
@@ -68,21 +68,61 @@ export function fundPlanSourceTypes(): string[] {
   return [...PLAN_SOURCES.keys()];
 }
 
-// ---------------- 项目类型科目 ----------------
+// ---------------- 项目类型 ----------------
 
 export interface ProjectKindCfg {
+  /** 项目类型选项名称(项目档案「项目类型」下拉) */
+  nameZh: string;
+  nameEn: string;
+  /** 选项顺序(小的在前;不写排最后),各包按行业包 sort 的口径给 */
+  sort?: number;
+  /** 项目立项单(project_setup)可选该类型:给名称 = 列入下拉并可保存;true = 只允许保存、不列入下拉 */
+  setup?: { nameZh: string; nameEn: string } | true;
   /** 折旧费用记入的科目键(科目设置里的键) */
   depreciationAccount?: string;
   /** 工资人工费记入的科目键 */
   laborAccount?: string;
 }
 
-const PROJECT_KINDS = new Map<string, ProjectKindCfg>();
+type KindOption = { value: string; labelZh: string; labelEn: string };
 
-/** 注册项目类型(Project.kind)对应的折旧 / 人工科目;重复注册报错 */
+/** 核心只留通用的贸易;行业类型由各包注册 */
+const PROJECT_KINDS = new Map<string, ProjectKindCfg>([
+  ['trade', { nameZh: '贸易', nameEn: 'Trade', sort: 20, setup: { nameZh: '贸易项目', nameEn: 'Trading' } }],
+]);
+const kindOrder = (k: string) => PROJECT_KINDS.get(k)?.sort ?? Number.MAX_SAFE_INTEGER;
+const sortedKinds = () => [...PROJECT_KINDS.keys()].sort((a, b) => kindOrder(a) - kindOrder(b));
+
+/** 项目档案「项目类型」下拉选项(活数组:注册时就地重排,字段定义里直接引用它) */
+export const PROJECT_KIND_OPTIONS: KindOption[] = [];
+/** 项目立项单「项目类型」下拉选项(活数组,只含 setup 给了名称的类型) */
+export const PROJECT_SETUP_OPTIONS: KindOption[] = [];
+
+function refreshProjectKinds() {
+  const kinds = sortedKinds();
+  PROJECT_KIND_OPTIONS.splice(0, PROJECT_KIND_OPTIONS.length, ...kinds.map((k) => ({ value: k, labelZh: PROJECT_KINDS.get(k)!.nameZh, labelEn: PROJECT_KINDS.get(k)!.nameEn })));
+  PROJECT_SETUP_OPTIONS.splice(0, PROJECT_SETUP_OPTIONS.length, ...kinds.flatMap((k) => {
+    const s = PROJECT_KINDS.get(k)!.setup;
+    return s && s !== true ? [{ value: k, labelZh: s.nameZh, labelEn: s.nameEn }] : [];
+  }));
+}
+refreshProjectKinds();
+
+/** 已注册的项目类型(按选项顺序);用于运行时校验 */
+export function projectKindValues(): [string, ...string[]] {
+  return sortedKinds() as [string, ...string[]];
+}
+
+/** 立项单允许保存的项目类型(按选项顺序) */
+export function projectSetupValues(): [string, ...string[]] {
+  return sortedKinds().filter((k) => PROJECT_KINDS.get(k)!.setup) as [string, ...string[]];
+}
+
+/** 注册项目类型(Project.kind):选项名称与顺序、折旧 / 人工科目;重复注册报错 */
 export function registerProjectKind(kind: string, cfg: ProjectKindCfg) {
   if (PROJECT_KINDS.has(kind)) throw new Error(`project kind already registered: ${kind}`);
   PROJECT_KINDS.set(kind, cfg);
+  refreshProjectKinds();
 }
 
 export function projectKindCfg(kind: string | null | undefined): ProjectKindCfg | undefined {

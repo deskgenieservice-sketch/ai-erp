@@ -4,6 +4,16 @@ import { CarOutlined } from '@ant-design/icons';
 import { lazy } from 'react';
 import { board, doc, mdSet, page } from '../navKit';
 import type { FrontPack } from '../packs';
+import { registerRefKinds } from '../../utils/refKinds';
+import { vehicleLabel } from './vehicleLabel';
+
+// 车辆:显示车牌 + 名称,下拉再带核定载重
+registerRefKinds({
+  vehicle: {
+    label: (x, name) => vehicleLabel(x as never, name),
+    optionLabel: (x, _l, name) => `${vehicleLabel(x as never, name)}${x.capacity ? ` · ${Number(x.capacity)}t` : ''}`,
+  },
+});
 
 const FleetPage = lazy(() => import('./FleetPage'));
 const TripProfitPage = lazy(() => import('./TripProfitPage'));

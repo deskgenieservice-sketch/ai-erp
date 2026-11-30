@@ -6,8 +6,9 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { api } from '../../api/client';
-import { money } from '../../utils/format';
-import { refLabel, useMasterdata, vehicleLabel } from '../../utils/masterdata';
+import { money, pickName } from '../../utils/format';
+import { refLabel, useMasterdata } from '../../utils/masterdata';
+import { vehicleLabel } from './vehicleLabel';
 import { useApi } from '../../utils/useApi';
 
 interface TripRow {
@@ -83,7 +84,7 @@ export default function TripProfitPage() {
           <Segmented size="small" value={view} onChange={(v) => setView(v as 'trips' | 'vehicles')}
             options={[{ value: 'trips', label: t('logistics.byTrip') }, { value: 'vehicles', label: t('logistics.byVehicle') }]} />
           <Select allowClear showSearch optionFilterProp="label" size="small" style={{ width: 200 }} placeholder={t('logistics.allVehicles')} value={vehicleId} onChange={setVehicleId}
-            options={(md?.vehicles ?? []).map((v) => ({ value: v.id, label: vehicleLabel(v) }))} />
+            options={(md?.lookups.vehicle ?? []).map((v) => ({ value: v.id, label: vehicleLabel(v as never, pickName) }))} />
           <DatePicker.RangePicker size="small" value={range} allowClear={false} onChange={(v) => v?.[0] && v[1] && setRange([v[0], v[1]])} />
         </Space>
       )}

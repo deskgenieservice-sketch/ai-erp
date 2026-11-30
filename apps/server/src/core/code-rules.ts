@@ -19,18 +19,24 @@ export interface CodeRule {
   seqWidth: number;
 }
 
+/** 默认规则的排序位置:核心规则按书写顺序,行业规则按注册时给的 sort */
+const ORDER = new Map<string, number>();
 export const DEFAULT_CODE_RULES: CodeRule[] = [
   { key: 'project', nameZh: '项目编码', nameEn: 'Project code', prefix: 'PJ', datePart: 'yyyy', seqWidth: 4 },
   { key: 'contract', nameZh: '合同编码', nameEn: 'Contract code', prefix: 'CT', datePart: 'yyyy', seqWidth: 4 },
   { key: 'partner', nameZh: '往来单位编码', nameEn: 'Business partner code', prefix: 'BP', datePart: 'yyyy', seqWidth: 4 },
   { key: 'item', nameZh: '物料编码', nameEn: 'Item code', prefix: 'MT', datePart: 'yyyy', seqWidth: 4 },
   { key: 'warehouse', nameZh: '仓库编码', nameEn: 'Warehouse code', prefix: 'WH', datePart: 'none', seqWidth: 3 },
-  { key: 'laborTeam', nameZh: '劳务班组编码', nameEn: 'Labour team code', prefix: 'LT', datePart: 'none', seqWidth: 3 },
-  { key: 'equipment', nameZh: '机械设备编码', nameEn: 'Equipment code', prefix: 'EQ', datePart: 'none', seqWidth: 3 },
-  { key: 'store', nameZh: '门店编码', nameEn: 'Store code', prefix: 'ST', datePart: 'none', seqWidth: 3 },
-  { key: 'member', nameZh: '会员号', nameEn: 'Member number', prefix: 'VIP', datePart: 'yyyy', seqWidth: 5 },
-  { key: 'vehicle', nameZh: '车辆编码', nameEn: 'Vehicle code', prefix: 'VH', datePart: 'none', seqWidth: 3 },
 ];
+DEFAULT_CODE_RULES.forEach((r, i) => ORDER.set(r.key, i * 10));
+
+/** 行业包注册自己的编码规则(班组 / 设备 / 门店 / 会员 / 车辆等);sort 是在默认规则里的位置(核心规则依次为 0、10、20…),重复注册报错 */
+export function registerCodeRule(rule: CodeRule, sort: number) {
+  if (DEFAULT_CODE_RULES.some((r) => r.key === rule.key)) throw new Error(`code rule already registered: ${rule.key}`);
+  ORDER.set(rule.key, sort);
+  DEFAULT_CODE_RULES.push(rule);
+  DEFAULT_CODE_RULES.sort((a, b) => (ORDER.get(a.key) ?? 0) - (ORDER.get(b.key) ?? 0));
+}
 
 /** 业务单据的默认规则:前缀取单据定义,日期段按日 */
 export function docRule(prefix: string): CodeRule {

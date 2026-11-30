@@ -12,6 +12,7 @@ import { BizException, ZodPipe } from '../../common/http';
 import { PrismaService } from '../../common/prisma';
 import { DocEngineService } from '../docengine/doc-engine.service';
 import { DocAccessService } from '../../core/doc-access';
+import { contractBizDocCodes } from './contract-hooks';
 
 export const TEMPLATE_PERM = 'legal:template:manage';
 export const TEMPLATE_DOC = 'contract_template';
@@ -113,7 +114,7 @@ export class ContractLegalController {
     const bizDocs = new Map<string, { docType: string; id: string; docNo: string; status: string }>();
     for (const t of [...new Set(links.map((l) => l.toType))]) {
       const td = this.engine.listDefs().find((x) => x.code === t);
-      if (!td || !['main_contract', 'sub_contract', 'sales_contract', 'purchase_order'].includes(t)) continue;
+      if (!td || !contractBizDocCodes().includes(t)) continue;
       const rows2 = await (this.prisma as unknown as Record<string, { findMany(a: object): Promise<{ id: string; docNo: string; status: string }[]> }>)[td.model].findMany({ where: { id: { in: links.filter((l) => l.toType === t).map((l) => l.toId) } }, select: { id: true, docNo: true, status: true } });
       for (const b of rows2) bizDocs.set(b.id, { docType: t, ...b });
     }

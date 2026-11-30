@@ -1,7 +1,9 @@
 // 本模块单据的记账规则,模块加载时注册到财务核心(finance/posting.ts registerPostingRule)
 import { Prisma } from '@prisma/client';
 import { BizException } from '../../common/http';
-import { registerBudgetDoc, registerFundPlanSource } from '../finance/finance-hooks';
+import { registerBudgetDoc, registerFundPlanSource, registerProjectKind } from '../finance/finance-hooks';
+import { registerExtraPush } from '../trade/trade-hooks';
+import { registerContractKind } from '../contracts/contract-hooks';
 import { registerAccountKeys, registerPostingRule, ZERO, ctOf, signedVoucher, DraftLine } from '../finance/posting';
 
 // 工程专属科目键(质保金、合同履约成本明细、工程收入);after 让它们在财务设置页仍紧跟原来的分类
@@ -13,6 +15,25 @@ registerAccountKeys({
   revenueEng: { code: '6001.02', nameZh: '主营业务收入-工程', nameEn: 'Revenue - construction' },
   contractCostLabour: { code: '5401.05', nameZh: '合同履约成本-人工费', nameEn: 'Contract cost - labour' },
 }, { retentionReceivable: 'ar', retentionPayable: 'ap', contractCost: 'employeePayable', contractCostMaterial: 'contractCostOther', revenueEng: 'revenueTrade', contractCostLabour: 'contractCostDep' });
+
+// 项目类型:工程(立项单默认类型)
+registerProjectKind('engineering', { nameZh: '工程', nameEn: 'Engineering', sort: 10, setup: { nameZh: '工程项目', nameEn: 'Engineering' } });
+
+// 合同台账来源:主合同、分包合同(排在销售合同 / 采购订单之后);合同类型「审批后生成的业务单」选项
+registerContractKind({ code: 'main_contract', partner: 'clientId', end: 'endDate', direction: 'income', after: 'sales_contract', bizDoc: { nameZh: '主合同', nameEn: 'Main Contract', sort: 10 } });
+registerContractKind({ code: 'sub_contract', partner: 'subcontractorId', end: 'endDate', direction: 'expense', after: 'purchase_order', bizDoc: { nameZh: '分包合同', nameEn: 'Subcontract', sort: 20 } });
+
+// 合同审批单下推目标:生成主合同 / 分包合同(排在销售合同之前,保持原有顺序)
+const ymd = (v: unknown) => (v ? new Date(String(v instanceof Date ? v.toISOString() : v)).toISOString().slice(0, 10) : null);
+const num = (v: unknown) => (v === null || v === undefined || v === '' ? null : Number(v));
+registerExtraPush('contract_approval', {
+  target: 'main_contract', labelZh: '生成主合同', labelEn: 'Create main contract',
+  map: (d) => ({ header: { clientId: d.counterpartyId, projectId: d.projectId, startDate: ymd(d.startDate), endDate: ymd(d.finishDate ?? d.endDate), retentionRate: num(d.retentionPct), advanceRate: num(d.advancePct) }, lines: [] }),
+}, { before: 'sales_contract' });
+registerExtraPush('contract_approval', {
+  target: 'sub_contract', labelZh: '生成分包合同', labelEn: 'Create subcontract',
+  map: (d) => ({ header: { subcontractorId: d.counterpartyId, projectId: d.projectId, endDate: ymd(d.finishDate ?? d.endDate), scope: d.scopeOfWork ? String(d.scopeOfWork).slice(0, 200) : null, retentionRate: num(d.retentionPct) }, lines: [] }),
+}, { before: 'sales_contract' });
 
 // 预算占用:对下结算、领料、劳务用工、设备使用的在途单据计入预算控制(默认纳入)
 registerBudgetDoc('sub_settlement', { model: 'subSettlement', defaultIncluded: true });

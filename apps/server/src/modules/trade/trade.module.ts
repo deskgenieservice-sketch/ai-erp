@@ -22,7 +22,7 @@ const tradeModuleOf = (code: string) =>
   (SALES_DOCS.includes(code) ? 'sales' : FUND_DOCS.includes(code) ? undefined : 'scm');
 import { TRADE_DEFS } from './trade.defs';
 import { TRADE_LOOP_DEFS } from './trade-loop.defs';
-import { extraPushOf } from './trade-hooks';
+import { withExtras } from './trade-hooks';
 import { ShipmentController, shipmentOverdueRule } from './shipments';
 import { ReminderService } from '../collab/reminders';
 
@@ -179,10 +179,9 @@ export class TradeModule implements OnModuleInit {
   onModuleInit() {
     // 物流到港逾期提醒:预计到港日已过仍没有到港节点,每天提醒经办人一次
     this.reminders.register(shipmentOverdueRule(this.prisma));
-    // 行业包追加的下推目标(如外贸:发货单 → 出口退税申报)在这里并入
+    // 行业包追加的下推目标与表头字段(如外贸:发货单 → 出口退税申报;零售:调拨单 → 来源门店要货单)在这里并入
     ALL_DEFS.forEach((d) => {
-      const extra = extraPushOf(d.code);
-      this.engine.register({ ...d, module: d.module ?? tradeModuleOf(d.code), reviewFacts: d.reviewFacts ?? TRADE_REVIEW[d.code], ...(extra.length ? { pushTo: [...(d.pushTo ?? []), ...extra] } : {}) });
+      this.engine.register(withExtras({ ...d, module: d.module ?? tradeModuleOf(d.code), reviewFacts: d.reviewFacts ?? TRADE_REVIEW[d.code] }));
     });
     this.registry.registerModule({
       code: 'trade',

@@ -23,7 +23,7 @@ import { ratesOn } from '../../core/fx';
 import { Registry } from '../../core/registry';
 import { taxDefaults } from '../docengine/doc-tax';
 import { taxCodeDateWhere } from '../finance/tax-code';
-import { EntityDef, entityByKey, ENTITIES, FieldDef } from './entities';
+import { EntityDef, entityByKey, entityByRefType, ENTITIES, FieldDef, nameOfRef, refEntities } from './entities';
 
 /** Prisma delegate 的最小公共接口(各主数据表结构不同,统一按这几个方法调用) */
 interface Delegate {
@@ -89,62 +89,26 @@ class MasterdataLookupController {
     return this.prisma.warehouse.findMany({ where: { isActive: true }, orderBy: { code: 'asc' } });
   }
 
-  /** 门店下拉(单据引用 store):带部门、仓库、经营项目、扣库存方式 */
-  @Get('stores')
-  stores() {
-    return this.prisma.store.findMany({ where: { isActive: true }, orderBy: { code: 'asc' } });
+  /** 行业包注册的基础资料下拉(单据引用类型 → 下拉数据):前端基础数据缓存一次拉齐 */
+  @Get('lookups')
+  async lookups() {
+    const out: Record<string, unknown[]> = {};
+    for (const e of refEntities()) if (e.lookup) out[e.refType!] = await e.lookup(this.prisma);
+    return out;
   }
 
-  /** 收款渠道下拉(日结单 / 储值单):带类型与手续费率 */
-  @Get('payment-channels')
-  paymentChannels() {
-    return this.prisma.paymentChannel.findMany({ where: { isActive: true }, orderBy: [{ sort: 'asc' }, { code: 'asc' }], select: { id: true, code: true, nameZh: true, nameEn: true, kind: true, feeRate: true } });
-  }
-
-  /** 会员下拉(带余额与币种)
-   * ponytail: 一次性全量返回,会员上万后改为按手机号 / 会员号搜索 */
-  @Get('members')
-  members() {
-    return this.prisma.member.findMany({ where: { isActive: true }, orderBy: { code: 'asc' }, select: { id: true, code: true, nameZh: true, nameEn: true, phone: true, currency: true, balance: true } });
-  }
-
-  /** 车辆下拉(单据引用 vehicle):带车牌、车型、载重、自有 / 外协、默认司机、状态 */
-  @Get('vehicles')
-  vehicles() {
-    return this.prisma.vehicle.findMany({
-      where: { isActive: true, status: { not: 'retired' } }, orderBy: { code: 'asc' },
-      select: { id: true, code: true, plateNo: true, nameZh: true, nameEn: true, vehicleType: true, capacity: true, ownership: true, ownerPartnerId: true, driverId: true, deptId: true, status: true, odometer: true },
-    });
-  }
-
-  /** 客房房型下拉(夜审日报引用 roomType):带所属酒店与房间数 */
-  @Get('room-types')
-  roomTypes() {
-    return this.prisma.roomType.findMany({ where: { isActive: true }, orderBy: [{ storeId: 'asc' }, { sort: 'asc' }, { code: 'asc' }], select: { id: true, storeId: true, code: true, nameZh: true, nameEn: true, roomCount: true } });
+  /** 某个基础资料实体的下拉数据(行业包在 registerEntity 里提供 lookup:班组 / 设备 / 门店 / 收款渠道 / 会员 / 车辆 / 房型等) */
+  @Get('entity/:key/options')
+  async entityOptions(@Param('key') key: string) {
+    const e = entityByKey(key);
+    if (!e?.lookup) throw new BizException('common.notFound', 404);
+    return e.lookup(this.prisma);
   }
 
   /** 宿舍房间下拉(入住登记引用 dormRoom):带床位数与月租 */
   @Get('dorm-rooms')
   dormRooms() {
     return this.prisma.dormRoom.findMany({ where: { isActive: true }, orderBy: [{ building: 'asc' }, { roomNo: 'asc' }], select: { id: true, building: true, roomNo: true, beds: true, gender: true, monthlyRate: true, currency: true } });
-  }
-
-  /** 劳务班组下拉(单据引用 laborTeam):带默认单价与币种,前端可预填日单价 */
-  @Get('labor-teams')
-  laborTeams() {
-    return this.prisma.laborTeam.findMany({
-      where: { isActive: true }, orderBy: { code: 'asc' },
-      select: { id: true, code: true, nameZh: true, nameEn: true, projectId: true, partnerId: true, dailyRate: true, currency: true },
-    });
-  }
-
-  /** 机械设备下拉(单据引用 equipment):带单价、计价单位与自有 / 租赁 */
-  @Get('equipments')
-  equipments() {
-    return this.prisma.equipment.findMany({
-      where: { isActive: true }, orderBy: { code: 'asc' },
-      select: { id: true, code: true, nameZh: true, nameEn: true, model: true, ownership: true, ownerPartnerId: true, rateUnit: true, rate: true, currency: true, projectId: true, status: true },
-    });
   }
 
   /** 已审批的固定资产卡片下拉(设备档案关联自有设备用) */
@@ -231,7 +195,7 @@ class MasterdataAdminController {
   }
 
   private delegate(e: EntityDef): Delegate {
-    return this.prisma[e.model] as unknown as Delegate;
+    return (this.prisma as unknown as Record<string, Delegate>)[e.model];
   }
 
   /** 物料默认税码必须是存在、启用且方向匹配的税码(销项 / 进项) */
@@ -258,16 +222,8 @@ class MasterdataAdminController {
   private async assertRefs(e: EntityDef, data: Record<string, unknown>) {
     // 日期汇率:人工新增 / 修改 / 导入一律记为人工(自动抓取不会覆盖人工记录)
     if (e.model === 'exchangeRate') data.source = 'manual';
-    // 会员英文名可不填,取中文名
-    if (e.model === 'member' && 'nameZh' in data && !data.nameEn) data.nameEn = data.nameZh;
-    // 车辆名称可不填,取车牌号;外协车须有车主;证照属于车辆或司机(二选一)
-    if (e.model === 'vehicle') {
-      if (data.plateNo && !data.nameZh) data.nameZh = data.plateNo;
-      if (data.nameZh && !data.nameEn) data.nameEn = data.nameZh;
-      if (data.ownership === 'hired' && !data.ownerPartnerId) throw new BizException('masterdata.vehicleOwner');
-    }
-    if (e.model === 'vehicleLicense' && ('vehicleId' in data || 'driverId' in data) && !data.vehicleId === !data.driverId) throw new BizException('masterdata.licenseOwner');
-    if (e.model === 'storeStockLevel' && data.minQty !== undefined && data.maxQty !== undefined && Number(data.minQty) > Number(data.maxQty)) throw new BizException('masterdata.minMax');
+    // 行业实体自己的保存前校验与补全(车辆名称取车牌、外协车须有车主、上下限合理性等)
+    await e.validate?.(data);
     for (const f of e.fields) {
       if (f.account && data[f.key]) {
         const acc = await this.prisma.account.findUnique({ where: { code: String(data[f.key]) }, select: { isLeaf: true, isActive: true } });
@@ -276,17 +232,17 @@ class MasterdataAdminController {
       const v = f.type === 'ref' ? data[f.key] : undefined;
       if (!v) continue;
       const id = String(v);
-      const n = f.ref === 'project' ? await this.prisma.project.count({ where: { id } })
+      const extra = entityByRefType(f.ref);
+      const n = extra ? await this.delegate(extra).count({ where: { [extra.idField]: id } })
+        : f.ref === 'project' ? await this.prisma.project.count({ where: { id } })
         : f.ref === 'partner' ? await this.prisma.partner.count({ where: { id } })
           : f.ref === 'currency' ? await this.prisma.currency.count({ where: { code: id } })
             : f.ref === 'dept' ? await this.prisma.org.count({ where: { id, type: 'dept' } })
             : f.ref === 'company' ? await this.prisma.org.count({ where: { id, type: 'company' } })
               : f.ref === 'warehouse' ? await this.prisma.warehouse.count({ where: { id } })
-                : f.ref === 'store' ? await this.prisma.store.count({ where: { id } })
-                  : f.ref === 'item' ? await this.prisma.item.count({ where: { id } })
-                    : f.ref === 'user' ? await this.prisma.user.count({ where: { id } })
-                      : f.ref === 'vehicle' ? await this.prisma.vehicle.count({ where: { id } })
-                        : await this.prisma.fixedAsset.count({ where: { id } });
+                : f.ref === 'item' ? await this.prisma.item.count({ where: { id } })
+                  : f.ref === 'user' ? await this.prisma.user.count({ where: { id } })
+                    : await this.prisma.fixedAsset.count({ where: { id } });
       if (!n) throw new BizException('masterdata.invalidRef');
     }
   }
@@ -294,19 +250,23 @@ class MasterdataAdminController {
   /** 导出用:ref 字段的 id 换成「编码 名称」 */
   private async refTexts(fields: FieldDef[], rows: Record<string, unknown>[]) {
     const out = new Map<string, string>();
-    for (const kind of ['project', 'partner', 'fixedAsset', 'dept', 'company', 'warehouse', 'store', 'item', 'user', 'vehicle'] as const) {
+    for (const kind of ['project', 'partner', 'fixedAsset', 'dept', 'company', 'warehouse', 'item', 'user'] as const) {
       const ids = [...new Set(rows.flatMap((r) => fields.filter((f) => f.ref === kind).map((f) => r[f.key]).filter((v): v is string => typeof v === 'string' && !!v)))];
       if (!ids.length) continue;
       const list = kind === 'project' ? await this.prisma.project.findMany({ where: { id: { in: ids } }, select: { id: true, code: true, nameZh: true } })
         : kind === 'partner' ? await this.prisma.partner.findMany({ where: { id: { in: ids } }, select: { id: true, code: true, nameZh: true } })
           : kind === 'dept' || kind === 'company' ? await this.prisma.org.findMany({ where: { id: { in: ids } }, select: { id: true, code: true, nameZh: true } })
             : kind === 'warehouse' ? await this.prisma.warehouse.findMany({ where: { id: { in: ids } }, select: { id: true, code: true, nameZh: true } })
-              : kind === 'store' ? await this.prisma.store.findMany({ where: { id: { in: ids } }, select: { id: true, code: true, nameZh: true } })
-                : kind === 'item' ? await this.prisma.item.findMany({ where: { id: { in: ids } }, select: { id: true, code: true, nameZh: true } })
-                  : kind === 'user' ? (await this.prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, username: true, nameZh: true } })).map((x) => ({ id: x.id, code: x.username, nameZh: x.nameZh }))
-                    : kind === 'vehicle' ? (await this.prisma.vehicle.findMany({ where: { id: { in: ids } }, select: { id: true, plateNo: true, nameZh: true } })).map((x) => ({ id: x.id, code: x.plateNo, nameZh: x.nameZh }))
-                : (await this.prisma.fixedAsset.findMany({ where: { id: { in: ids } }, select: { id: true, docNo: true, assetName: true } })).map((x) => ({ id: x.id, code: x.docNo, nameZh: x.assetName }));
+              : kind === 'item' ? await this.prisma.item.findMany({ where: { id: { in: ids } }, select: { id: true, code: true, nameZh: true } })
+                : kind === 'user' ? (await this.prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, username: true, nameZh: true } })).map((x) => ({ id: x.id, code: x.username, nameZh: x.nameZh }))
+                  : (await this.prisma.fixedAsset.findMany({ where: { id: { in: ids } }, select: { id: true, docNo: true, assetName: true } })).map((x) => ({ id: x.id, code: x.docNo, nameZh: x.assetName }));
       for (const x of list) out.set(`${kind}:${x.id}`, `${x.code} ${x.nameZh}`);
+    }
+    // 行业实体(registerEntity 声明了 refType):名称取自各自的 nameOf
+    for (const e of refEntities()) {
+      const ids = [...new Set(rows.flatMap((r) => fields.filter((f) => f.ref === e.refType).map((f) => r[f.key]).filter((v): v is string => typeof v === 'string' && !!v)))];
+      if (!ids.length) continue;
+      for (const [id, x] of await nameOfRef(e, this.prisma, ids)) out.set(`${e.refType}:${id}`, `${x.code} ${x.nameZh}`);
     }
     return out;
   }
@@ -315,7 +275,7 @@ class MasterdataAdminController {
   @Get('meta')
   @RequirePerm('masterdata:view')
   meta() {
-    return ENTITIES.map(({ schema: _s, model: _m, ...rest }) => rest);
+    return ENTITIES.map(({ schema: _s, model: _m, refType: _r, nameOf: _n, lookup: _l, validate: _v, ...rest }) => rest);
   }
 
   /** 导出全部数据(受字段权限隐藏的列不导出) */

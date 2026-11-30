@@ -573,14 +573,6 @@ export const contractApproval: DocDef = {
   },
   pushTo: [
     {
-      target: 'main_contract', labelZh: '生成主合同', labelEn: 'Create main contract',
-      map: (d) => ({ header: { clientId: d.counterpartyId, projectId: d.projectId, startDate: ymd(d.startDate), endDate: ymd(d.finishDate ?? d.endDate), retentionRate: num(d.retentionPct), advanceRate: num(d.advancePct) }, lines: [] }),
-    },
-    {
-      target: 'sub_contract', labelZh: '生成分包合同', labelEn: 'Create subcontract',
-      map: (d) => ({ header: { subcontractorId: d.counterpartyId, projectId: d.projectId, endDate: ymd(d.finishDate ?? d.endDate), scope: d.scopeOfWork ? String(d.scopeOfWork).slice(0, 200) : null, retentionRate: num(d.retentionPct) }, lines: [] }),
-    },
-    {
       target: 'sales_contract', labelZh: '生成销售合同', labelEn: 'Create sales contract',
       map: (d) => ({ header: { customerId: d.counterpartyId, projectId: d.projectId, endDate: ymd(d.endDate), incoterm: d.incoterm ?? null, paymentTerm: d.paymentTerms ?? null, deliveryDate: ymd(d.deliveryDate) }, lines: [] }),
     },

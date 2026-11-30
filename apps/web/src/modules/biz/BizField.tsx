@@ -7,7 +7,8 @@ import i18n from '../../i18n';
 import { useTranslation } from 'react-i18next';
 import dayjs from 'dayjs';
 import { money, pickName } from '../../utils/format';
-import { Masterdata, memoRefName, refLabel, userLabel, vehicleLabel } from '../../utils/masterdata';
+import { Masterdata, memoRefName, refLabel, userLabel } from '../../utils/masterdata';
+import { refKindOptionLabel } from '../../utils/refKinds';
 import { CatalogPicker, CatalogItem } from '../../components/CatalogPicker';
 import { expenseAccountItems, itemItems, partnerItems, projectItems } from '../../utils/catalog';
 import type { FieldMeta } from './types';
@@ -34,16 +35,9 @@ export function refOptions(md: Masterdata | undefined, f: FieldMeta, docDate?: s
     case 'item': return md.items.map((i) => ({ value: i.id, label: `${label(i)}${i.spec ? ` / ${i.spec}` : ''}` }));
     case 'project': return md.projects.map((p) => ({ value: p.id, label: label(p) }));
     case 'warehouse': return md.warehouses.map((w) => ({ value: w.id, label: label(w) }));
-    case 'laborTeam': return md.laborTeams.map((x) => ({ value: x.id, label: label(x) }));
-    case 'equipment': return md.equipments.map((x) => ({ value: x.id, label: `${label(x)}${x.model ? ` / ${x.model}` : ''}` }));
-    case 'store': return md.stores.map((x) => ({ value: x.id, label: label(x) }));
-    case 'paymentChannel': return md.paymentChannels.map((x) => ({ value: x.id, label: label(x) }));
-    case 'member': return md.members.map((x) => ({ value: x.id, label: `${label(x)}${x.phone ? ` · ${x.phone}` : ''} · ${x.currency} ${Number(x.balance).toFixed(2)}` }));
-    case 'roomType': return md.roomTypes.map((x) => ({ value: x.id, label: `${pickName(md.stores.find((s) => s.id === x.storeId))} · ${label(x)}` }));
     case 'dormRoom': return md.dormRooms.map((x) => ({ value: x.id, label: `${x.building} ${x.roomNo} · ${x.beds}` }));
     case 'contractType': return md.contractTypes.map((x) => ({ value: x.code, label: pickName(x) }));
     case 'contractTemplate': return md.contractTemplates.map((x) => ({ value: x.id, label: `${pickName(x)} ${x.version}` }));
-    case 'vehicle': return md.vehicles.map((x) => ({ value: x.id, label: `${vehicleLabel(x)}${x.capacity ? ` · ${Number(x.capacity)}t` : ''}` }));
     // 税码按单据日期过滤生效期(不传日期 = 当天);服务端保存 / 提交时仍会校验
     case 'taxCode': return md.taxCodes.filter((c) => (!f.refFilter?.kind || c.kind === f.refFilter.kind) && taxCodeEffectiveOn(c, docDate ?? dayjs().format('YYYY-MM-DD'))).map((c) => ({ value: c.code, label: `${c.code} ${pickName(c)}` }));
     case 'bankAccount': return md.bankAccounts.filter((b) => b.kind === 'bank').map((b) => ({ value: b.id, label: `${label(b)} · ${b.currency}${b.accountNo ? ` · ${b.accountNo}` : ''}` }));
@@ -55,7 +49,8 @@ export function refOptions(md: Masterdata | undefined, f: FieldMeta, docDate?: s
     case 'expenseAccount': return md.expenseAccounts.filter((a) => a.isLeaf).map((a) => ({ value: a.code, label: `${a.code} ${pickName(a)}` }));
     // 部门费用预算明细:含上级科目(可按大类编预算)
     case 'budgetAccount': return md.expenseAccounts.map((a) => ({ value: a.code, label: `${a.code} ${pickName(a)}` }));
-    default: return [];
+    // 行业实体:按引用类型取服务端下拉,标签由 pack.tsx 的 registerRefKinds 决定
+    default: return (md.lookups[f.ref ?? ''] ?? []).map((x) => ({ value: x.id, label: refKindOptionLabel(f.ref!, x, md.lookups, pickName) }));
   }
 }
 
