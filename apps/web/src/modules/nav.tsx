@@ -13,7 +13,7 @@
 // ============================================================
 import {
   AccountBookOutlined, ApartmentOutlined, FormOutlined, AuditOutlined, AppstoreOutlined, ClusterOutlined, TeamOutlined, BarChartOutlined, CalculatorOutlined,
-  BankOutlined, CoffeeOutlined, ControlOutlined, DatabaseOutlined, FileDoneOutlined, GlobalOutlined, HddOutlined,
+  BankOutlined, ControlOutlined, DatabaseOutlined, FileDoneOutlined, GlobalOutlined, HddOutlined,
   HomeOutlined, InboxOutlined, LineChartOutlined, MessageOutlined, PayCircleOutlined, ProfileOutlined,
   RiseOutlined, SafetyCertificateOutlined, SendOutlined,
   SettingOutlined, ShoppingCartOutlined, UserOutlined, WalletOutlined,
@@ -241,14 +241,6 @@ const BIZ_MENUS: MenuDef[] = [
     only('trade_intl', doc('commission_settlement', 'trade:yj')),
     only('trade_intl', doc('export_refund', 'trade:ts')),
   ], 'sales'),
-  // 餐饮(餐饮 / 酒店):菜品配方(BOM)、中央厨房加工、厨房领用、团餐结算、成本分析;配送用零售板块的门店要货与调拨
-  board('catering', 'nav.catering', <CoffeeOutlined />, [
-    { ...doc('bom', 'mfg:bom', 'nav.recipe'), key: 'catering-bom' },
-    doc('kitchen_production', 'catering:jg'),
-    doc('kitchen_issue', 'catering:ly'),
-    doc('group_meal', 'catering:tc'),
-    page('/catering/cost', 'nav.foodCost', 'catering:report:view'),
-  ], 'catering', [mdSet('meal-rate', 'nav.mdMealRate', 'catering:master:manage')]),
   // 酒店:夜审日报(收入与收款走门店运营的销售日结单)、经营指标、客房房型
   board('hotel', 'nav.hotel', <BankOutlined />, [
     doc('night_audit', 'hotel:ys'),

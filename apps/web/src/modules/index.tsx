@@ -39,7 +39,6 @@ const BizFormPage = lazy(() => import('./biz/BizFormPage'));
 const StockPage = lazy(() => import('./trade/StockPage'));
 const ShipmentsPage = lazy(() => import('./trade/ShipmentsPage'));
 const WorkflowConfigPage = lazy(() => import('./admin/WorkflowConfigPage'));
-const FoodCostPage = lazy(() => import('./catering/FoodCostPage'));
 const HotelKpiPage = lazy(() => import('./hotel/HotelKpiPage'));
 const DormPage = lazy(() => import('./hotel/DormPage'));
 const VoucherPage = lazy(() => import('./finance/VoucherPage'));
@@ -200,14 +199,13 @@ const market: FrontModule = {
   docRoutes: Object.fromEntries(['opportunity', 'marketing_activity', 'service_ticket'].map((c) => [c, (id: string) => `/biz/${c}/${id}`])),
 };
 
-// 餐饮 / 酒店(暂留核心,建在门店运营底座行业包之上):餐饮成本、酒店经营指标、员工公寓看板
-// 门店底座本身(销售日结、会员储值、门店日报)在 store/pack.tsx;零售在 retail/pack.tsx
+// 酒店(暂留核心,建在门店运营底座行业包之上):酒店经营指标、员工公寓看板
+// 门店底座本身(销售日结、会员储值、门店日报)在 store/pack.tsx;零售、餐饮在各自的 pack.tsx
 const cateringHotel: FrontModule = {
   code: 'catering-hotel',
   routes: [
     { path: '/hotel/kpi', element: <HotelKpiPage />, titleKey: 'nav.hotelKpi', perm: 'hotel:report:view' },
     { path: '/dorm/board', element: <DormPage />, titleKey: 'nav.dormBoard', perm: 'dorm:report:view' },
-    { path: '/catering/cost', element: <FoodCostPage />, titleKey: 'nav.foodCost', perm: 'catering:report:view' },
   ],
 };
 

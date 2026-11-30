@@ -1,0 +1,153 @@
+// 餐饮行业包的数据表(行业包设计 docs/INDUSTRY-PACKS-DESIGN.md §4.3:prisma/ 目录即多文件 schema,迁移仍在 prisma/migrations)
+// 这些表只存 id,不与核心表建 Prisma 关系,核心 schema 无需反向关系字段
+
+/// 团餐餐标:客户(+ 食堂)+ 餐别 → 每份单价;团餐结算单单价填 0 时按它带出
+model MealRate {
+  id         String    @id @default(cuid())
+  customerId String
+  storeId    String? // 空 = 不限食堂
+  mealType   String // breakfast 早餐 / lunch 午餐 / dinner 晚餐 / supper 夜宵 / other
+  price      Decimal   @db.Decimal(18, 4)
+  currency   String
+  startDate  DateTime  @db.Date
+  endDate    DateTime? @db.Date
+  remark     String?
+  isActive   Boolean   @default(true)
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@index([customerId, mealType])
+}
+
+/// 中央厨房加工单:按配方(BOM)把原料加工成半成品 / 成品,同一仓库内原料出、成品入(成本 = 耗用原料的移动加权成本)
+model KitchenProduction {
+  id           String                  @id @default(cuid())
+  docNo        String                  @unique
+  custom       Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
+  docDate      DateTime                @db.Date
+  status       String                  @default("draft")
+  deptId       String
+  ownerId      String
+  createdById  String
+  wfInstanceId String?
+  warehouseId  String // 厨房仓库
+  costAmount   Decimal                 @default(0) @db.Decimal(18, 2) // 本单加工成本(审批后,本位币)
+  currency     String
+  rate         Decimal                 @db.Decimal(18, 10)
+  totalAmount  Decimal                 @default(0) @db.Decimal(18, 2)
+  baseAmount   Decimal                 @default(0) @db.Decimal(18, 2)
+  remark       String?
+  createdAt    DateTime                @default(now())
+  updatedAt    DateTime                @updatedAt
+  lines        KitchenProductionLine[]
+
+  @@index([warehouseId, docDate])
+}
+
+model KitchenProductionLine {
+  id         String            @id @default(cuid())
+  docId      String
+  doc        KitchenProduction @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq        Int
+  itemId     String // 产出品
+  qty        Decimal           @db.Decimal(18, 3)
+  bomNo      String? // 所用配方(保存时带出)
+  unitCost   Decimal?          @db.Decimal(18, 6) // 单位成本(审批后)
+  costAmount Decimal           @default(0) @db.Decimal(18, 2)
+  remark     String?
+
+  @@index([docId])
+}
+
+/// 厨房领用单:门店 / 食堂从仓库领用食材(团餐耗用、厨房日常耗用、报损),记主营业务成本
+model KitchenIssue {
+  id           String             @id @default(cuid())
+  docNo        String             @unique
+  custom       Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
+  docDate      DateTime           @db.Date
+  status       String             @default("draft")
+  deptId       String
+  ownerId      String
+  createdById  String
+  wfInstanceId String?
+  storeId      String
+  warehouseId  String?
+  projectId    String
+  purpose      String             @default("group_meal") // group_meal 团餐耗用 / kitchen 厨房日常耗用 / waste 报损
+  costAmount   Decimal            @default(0) @db.Decimal(18, 2) // 领用成本(审批后,本位币)
+  currency     String
+  rate         Decimal            @db.Decimal(18, 10)
+  totalAmount  Decimal            @default(0) @db.Decimal(18, 2)
+  baseAmount   Decimal            @default(0) @db.Decimal(18, 2)
+  remark       String?
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+  lines        KitchenIssueLine[]
+
+  @@index([storeId, docDate])
+}
+
+model KitchenIssueLine {
+  id         String       @id @default(cuid())
+  docId      String
+  doc        KitchenIssue @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq        Int
+  itemId     String
+  qty        Decimal      @db.Decimal(18, 3)
+  costAmount Decimal      @default(0) @db.Decimal(18, 2)
+  remark     String?
+
+  @@index([docId])
+}
+
+/// 团餐结算单:按日期 × 餐别 × 份数 × 餐标与客户结算(借应收 贷门店经营收入 + 销项税)
+model GroupMeal {
+  id           String          @id @default(cuid())
+  docNo        String          @unique
+  custom       Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
+  docDate      DateTime        @db.Date
+  status       String          @default("draft")
+  deptId       String
+  ownerId      String
+  createdById  String
+  wfInstanceId String?
+  storeId      String // 食堂
+  customerId   String
+  projectId    String
+  periodFrom   DateTime        @db.Date
+  periodTo     DateTime        @db.Date
+  taxInclusive Boolean         @default(true)
+  netAmount    Decimal         @default(0) @db.Decimal(18, 2)
+  taxAmount    Decimal         @default(0) @db.Decimal(18, 2)
+  currency     String
+  rate         Decimal         @db.Decimal(18, 10)
+  totalAmount  Decimal         @default(0) @db.Decimal(18, 2)
+  baseAmount   Decimal         @default(0) @db.Decimal(18, 2)
+  remark       String?
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  lines        GroupMealLine[]
+
+  @@index([customerId, periodFrom])
+  @@index([storeId, periodFrom])
+}
+
+model GroupMealLine {
+  id        String    @id @default(cuid())
+  docId     String
+  doc       GroupMeal @relation(fields: [docId], references: [id], onDelete: Cascade)
+  seq       Int
+  mealDate  DateTime  @db.Date
+  mealType  String
+  qty       Decimal   @db.Decimal(18, 3) // 份数 / 人次
+  price     Decimal   @db.Decimal(18, 4)
+  amount    Decimal   @db.Decimal(18, 2)
+  ratePrice Decimal?  @db.Decimal(18, 4) // 餐标(保存时带出)
+  taxCode   String?
+  taxRate   Decimal   @default(0) @db.Decimal(6, 3)
+  taxAmount Decimal   @default(0) @db.Decimal(18, 2)
+  netAmount Decimal   @default(0) @db.Decimal(18, 2)
+  remark    String?
+
+  @@index([docId])
+}

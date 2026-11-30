@@ -35,7 +35,6 @@ export const BIZ_MODULES: BizModuleDef[] = [
 
   { key: 'bom', group: 'general', nameZh: '物料清单 / 配方', nameEn: 'BOM / Recipes', requires: ['scm'], descZh: '产品物料清单,餐饮作菜品配方', descEn: 'Bills of materials, also used as recipes', linkZh: '物料取自供应链物料档案;生产工单与餐饮配方都用它展开用料', linkEn: 'Uses supply-chain items; production orders and recipes explode materials from it' },
 
-  { key: 'catering', group: 'store', nameZh: '餐饮', nameEn: 'Catering', requires: ['store', 'bom'], descZh: '中央厨房加工、厨房领用、团餐结算、餐饮成本', descEn: 'Central kitchen, kitchen issues, group meals, food cost', linkZh: '配方用物料清单,中央厨房加工与厨房领用走库存,团餐结算出应收', linkEn: 'Recipes use BOM; kitchen production and issues use stock; group meals post receivables' },
   { key: 'hotel', group: 'store', nameZh: '酒店', nameEn: 'Hotel', requires: ['store'], descZh: '房型、夜审日报、经营指标', descEn: 'Room types, night audit, hotel KPIs', linkZh: '房费收入走门店日结;夜审核对日结房费', linkEn: 'Room revenue flows through store settlements; night audit reconciles them' },
 
 ];
@@ -67,7 +66,6 @@ export interface IndustryDef {
 /** 行业 → 推荐模块。新建公司时按所选行业的并集预勾选,用户可再加减 */
 export const INDUSTRIES: IndustryDef[] = [
   { key: 'trade', nameZh: '贸易', nameEn: 'Trading', modules: ['sales', 'trade_intl', 'market', 'payroll'], sort: 20 },
-  { key: 'catering', nameZh: '餐饮', nameEn: 'Catering', modules: ['catering', 'retail', 'payroll'], sort: 50 },
   { key: 'hospitality', nameZh: '酒店', nameEn: 'Hospitality', modules: ['hotel', 'catering', 'payroll', 'dorm'], sort: 60 },
   { key: 'general', nameZh: '通用 / 服务', nameEn: 'General / Services', modules: ['payroll'], sort: 999 },
 ];
