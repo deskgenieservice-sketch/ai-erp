@@ -229,6 +229,8 @@ const BIZ_MENUS: MenuDef[] = [
     page('/trade/shipments', 'nav.shipments', 'trade:po:view', { keywords: ['物流', '在途', 'shipment'] }),
     doc('stock_transfer', 'trade:tr'),
     doc('stock_count', 'trade:pd'),
+    // 物料清单 / 配方:制造、餐饮、门店日结共用,属核心
+    { ...only('bom', doc('bom', 'mfg:bom')), key: 'supply-bom' },
     page('/trade/stock', 'menu.stock', 'trade:stock:view', { keywords: ['库存', '还剩多少', '存货', 'stock'] }),
   ], 'scm', [mdSet('item', 'menu.mdItem', 'masterdata:manage'), mdSet('warehouse', 'menu.mdWarehouse', 'scm:settings')]),
   heading('sec-industry', 'nav.secIndustry', <ClusterOutlined />, '#389e0d'),

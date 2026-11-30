@@ -1,7 +1,7 @@
 // ============================================================
 // 制造业行业包单据(通用单据引擎配置)
 // 业务链:
-//   物料清单 BOM(审批后生效,同一产品取最近审批的一版)
+//   物料清单 BOM(核心 modules/bom,审批后生效,同一产品取最近审批的一版)
 //   生产工单 MO(必挂项目,保存时按 BOM 展开用料)──下推──▶ 生产领料单(出库,成本进在制品)
 //                                                  └──下推──▶ 完工入库单(产品入库,结转完工成本)
 //   缺料分析 /mfg/mrp:未完工工单的未领用料 − 库存 − 在途采购 − 已申请未下单 = 缺料,按项目一键生成采购申请草稿(mfg.module.ts)
@@ -22,6 +22,7 @@ import { DocDef, DocRecord, ReviewFact, SectionMeta } from '../docengine/doc-def
 import { assertProjectActive } from '../docengine/contract-code';
 import { issueCost, lockStock, stockBalance, unitCostOf } from '../trade/stock-cost';
 import { allocate, returnToBatches } from '../trade/stock-batches';
+import { currentBom, itemName, unitQtyOf } from '../bom/bom.defs';
 
 const D = (v: unknown) => new Prisma.Decimal(String(v ?? 0));
 const num = (v: unknown) => Number(v ?? 0);
@@ -36,26 +37,10 @@ export const MFG_SECTIONS: SectionMeta[] = [
   { key: 'biz', titleZh: '数量与成本', titleEn: 'Quantity & Cost' },
 ];
 
-async function itemName(db: Prisma.TransactionClient, id: string) {
-  return (await db.item.findUnique({ where: { id }, select: { nameZh: true } }))?.nameZh ?? id;
-}
-
 /** 生产单据一律记本位币(成本按移动加权平均是本位币;本位币 = 单据所属公司的本位币) */
 async function assertBaseCurrency(db: Prisma.TransactionClient, d: DocRecord) {
   const baseCode = d.deptId ? await deptCurrency(db, String(d.deptId)) : await companyCurrency(db, currentCompanyId());
   if (d.currency !== baseCode) throw new BizException('eng.miCurrency', 400, { currency: baseCode });
-}
-
-/** 产品当前生效的 BOM:最近审批(单据日期、单号最大)的一版 */
-export async function currentBom(db: Prisma.TransactionClient, productId: string) {
-  return db.bom.findFirst({
-    where: { productId, status: 'approved' }, orderBy: [{ docDate: 'desc' }, { docNo: 'desc' }], include: { lines: { orderBy: { seq: 'asc' } } },
-  });
-}
-
-/** 单位产品用量(含损耗)= 明细用量 ÷ 基准数量 × (1 + 损耗率) */
-export function unitQtyOf(line: { qty: Prisma.Decimal; lossRate: Prisma.Decimal }, baseQty: Prisma.Decimal) {
-  return line.qty.div(baseQty.gt(0) ? baseQty : D(1)).mul(D(1).add(line.lossRate.div(100))).toDecimalPlaces(6);
 }
 
 /** 加锁读工单并校验:已审批、属于本单项目 */
@@ -67,54 +52,6 @@ export async function lockOrder(db: Prisma.TransactionClient, d: DocRecord) {
   if (mo.projectId !== d.projectId) throw new BizException('doc.badSource');
   return mo;
 }
-
-// ---------------- 物料清单 BOM ----------------
-
-export const bom: DocDef = {
-  code: 'bom', nameZh: '物料清单', nameEn: 'Bill of Materials', prefix: 'BM', perm: 'mfg:bom',
-  // 餐饮的菜品配方同样用 BOM(日结按配方扣原料)
-  model: 'bom', lineModel: 'bomLine', sections: MFG_SECTIONS, module: 'bom',
-  amountLabel: { zh: '参考材料成本', en: 'Reference Material Cost' },
-  linesTitle: { titleZh: '用料明细(用量 = 生产「基准数量」个产品所需)', titleEn: 'Components (qty per base quantity of product)' },
-  fields: [
-    { key: 'productId', labelZh: '产品', labelEn: 'Product', type: 'ref', ref: 'item', required: true, section: 'basic', span: 12, list: true },
-    { key: 'version', labelZh: '版本号', labelEn: 'Version', type: 'text', required: true, section: 'basic', list: true },
-    { key: 'baseQty', labelZh: '基准数量', labelEn: 'Base Quantity', type: 'number', required: true, section: 'basic', precision: 3 },
-  ],
-  lineColumns: [
-    { key: 'itemId', labelZh: '物料', labelEn: 'Component', type: 'ref', ref: 'item', required: true, width: 220 },
-    { key: 'qty', labelZh: '用量', labelEn: 'Qty', type: 'number', required: true, width: 110, precision: 4, aliases: ['数量', '单耗', 'Quantity'] },
-    { key: 'lossRate', labelZh: '损耗率(%)', labelEn: 'Loss (%)', type: 'number', width: 100, precision: 2, aliases: ['损耗', 'Scrap', 'Loss'] },
-    { key: 'price', labelZh: '参考单价', labelEn: 'Ref. Price', type: 'number', width: 120, precision: 4, aliases: ['单价', 'Price'] },
-    { key: 'amount', labelZh: '参考金额', labelEn: 'Ref. Amount', type: 'money', readonly: true, width: 130 },
-    { key: 'remark', labelZh: '说明', labelEn: 'Remark', type: 'text', width: 180 },
-  ],
-  headerSchema: z.object({
-    productId: z.string().min(1).max(40), version: z.string().trim().min(1).max(30), baseQty: z.coerce.number().positive().max(1e9).default(1),
-  }),
-  lineSchema: z.object({
-    itemId: z.string().min(1).max(40), qty: z.coerce.number().positive().max(1e9), lossRate: z.coerce.number().min(0).max(100).default(0),
-    price: z.coerce.number().min(0).max(1e9).default(0), remark: optStr(200),
-  }),
-  defaults: () => ({ baseQty: 1, version: 'V1.0' }),
-  title: (d) => `BOM ${d.version ?? ''}`.trim(),
-  /** 产品不能出现在自己的用料里;同一物料不重复;同一产品版本号不重复(作废的除外) */
-  validate: async (db, d) => {
-    const seen = new Set<string>();
-    for (const l of d.lines ?? []) {
-      const id = String(l.itemId);
-      if (id === d.productId) throw new BizException('mfg.bomSelf');
-      if (seen.has(id)) throw new BizException('mfg.bomDupItem', 400, { item: await itemName(db, id) });
-      seen.add(id);
-    }
-    const dup = await db.bom.findFirst({
-      where: { productId: String(d.productId), version: String(d.version), id: { not: d.id }, status: { in: ['approving', 'approved'] } }, select: { docNo: true },
-    });
-    if (dup) throw new BizException('mfg.bomDupVersion', 400, { version: String(d.version), docNo: dup.docNo });
-  },
-  app: mfgApp('PartitionOutlined', 1),
-  launchGroup: MFG_GROUP,
-};
 
 // ---------------- 生产工单 MO ----------------
 
@@ -586,4 +523,4 @@ export const MFG_REVIEW: Record<string, (db: Prisma.TransactionClient, d: DocRec
   },
 };
 
-export const MFG_DEFS: DocDef[] = [bom, productionOrder, productionIssue, productionReturn, productionReceipt];
+export const MFG_DEFS: DocDef[] = [productionOrder, productionIssue, productionReturn, productionReceipt];

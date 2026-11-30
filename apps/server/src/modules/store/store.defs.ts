@@ -12,7 +12,7 @@ import { z } from 'zod';
 import { BizException } from '../../common/http';
 import { lockRow } from '../../core/row-lock';
 import { DocDef, DocRecord, ReviewFact, SectionMeta } from '../docengine/doc-def';
-import { currentBom, unitQtyOf } from '../manufacturing/mfg.defs';
+import { currentBom, unitQtyOf } from '../bom/bom.defs';
 import { allocate } from '../trade/stock-batches';
 import { issueCost, lockStock, stockBalance, unitCostOf } from '../trade/stock-cost';
 import { TAX_HEADER_FIELDS, taxLineColumns } from '../trade/trade.defs';

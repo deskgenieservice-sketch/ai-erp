@@ -13,7 +13,7 @@ import { Registry } from '../../core/registry';
 import { currentCompanyId } from '../../core/request-context';
 import { companyCurrency } from '../../core/books';
 import { DocEngineService } from '../docengine/doc-engine.service';
-import { unitQtyOf } from '../manufacturing/mfg.defs';
+import { unitQtyOf } from '../bom/bom.defs';
 import { priceOf } from '../retail/retail.defs';
 import { stockBalance } from '../trade/stock-cost';
 import { CATERING_DEFS, CATERING_REVIEW } from './catering.defs';
