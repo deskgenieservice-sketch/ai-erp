@@ -1,6 +1,6 @@
 # 行业包设计稿
 
-> 2026-11-30 · 进度:**全部完成**——① 框架 ✅、② 运输试点 ✅、③ 推广 ✅(工程、制造〔BOM 回核心 modules/bom〕、门店底座、零售、餐饮、酒店〔员工宿舍回核心 modules/dorm〕、外贸〔trade_intl,决策 E 已实施:销售拆回核心〕共 8 个包)、④ 收尾 ✅(README / ARCHITECTURE §23 / 新增行业开发指南)。核心不再 import 任何行业目录,pack-check 过渡名单已删;核心行业只剩 general。设计状态:**已定稿(用户按 §6 建议全部采用:A 开关式、B 允许关闭在途审完、C 接受核心 schema 反向关系声明、D 启动同步内置角色、E 销售拆回核心、F 加法务职能、G 职能暂不改多选)**。下一步:按文末「残留耦合汇总」逐项改成注册制(解耦);**财务部分(posting / voucher / fund-plan / budget / assets / payroll / FUND_SOURCES / trade.review)已完成**,表中标 ✅。
+> 2026-11-30 · 进度:**全部完成**——① 框架 ✅、② 运输试点 ✅、③ 推广 ✅(工程、制造〔BOM 回核心 modules/bom〕、门店底座、零售、餐饮、酒店〔员工宿舍回核心 modules/dorm〕、外贸〔trade_intl,决策 E 已实施:销售拆回核心〕共 8 个包)、④ 收尾 ✅(README / ARCHITECTURE §23 / 新增行业开发指南)。核心不再 import 任何行业目录,pack-check 过渡名单已删;核心行业只剩 general。设计状态:**已定稿(用户按 §6 建议全部采用:A 开关式、B 允许关闭在途审完、C 接受核心 schema 反向关系声明、D 启动同步内置角色、E 销售拆回核心、F 加法务职能、G 职能暂不改多选)**。残留耦合汇总表(文末)已全部解决并标 ✅(财务 3 批、单据引擎与基础资料 2 批、最后一批零散项 10 项);仅剩两处有意保留:演示数据仍在 seed(标了 `ponytail:`)、日结单取零售价格的前端自动带价。
 > 背景:用户定的程序结构——**基本框架与行业特点分开**;行业在后台勾选添加 / 去掉,对应功能随之开通 / 解除;加进来的行业必须与现有体系**无缝对接**。
 
 ## 0. 目标与不做的事
@@ -64,6 +64,7 @@
 | ✅ `finance/posting.ts` | 工程 / 制造 / 门店 / 餐饮 / 运输 / 外贸 | 记账规则启用清单、凭证来源分支(`fundRule` 里按来源单据取项目 / 合同)、默认科目 key | **已解决**:`registerPostingRule(docType, rule, { replay?, defaultEnabled? })`(默认启用清单运行时由 `defaultFinanceSettings()` 合成);`registerAccountKeys(keys, after?)`(行业科目键,顺序与原来一致);`registerFundSource`(`fundRule` 按注册表分派)。核心不再出现行业单据编码 / 表 / 科目键 |
 | ✅ `finance/voucher.service.ts` | 工程 / 制造 / 门店 / 餐饮 / 外贸 | 补凭证 / 历史单据重放的单据类型表直接查行业表 | **已解决**:`registerPostingRule` 第 3 参数 `replay`(查询条件随单据,如竣工结算按 `contractKind` 过滤),重放表只留核心单据 + 遍历注册表。仅 `LEGACY_DOC_TYPES`(保存设置早于 `knownDocTypes` 时的历史口径,含 owner_measurement / sub_settlement)按历史数据原样保留 |
 | ✅ `finance/budget.ts` | 工程 | 预算占用单据类型 → 模型映射 | **已解决**:`registerBudgetDoc(docType, { model, defaultIncluded? })`(`finance/finance-hooks.ts`),核心自带报销 / 差旅 / 业务支付,工程注册对下结算 / 领料 / 劳务 / 设备;默认纳入清单由 `defaultBudgetSettings()` 运行时合成 |
+| ✅ `finance/posting.ts`(`isEngProject` / `expenseAccount`)、`finance/reconcile.service.ts`、`docengine/contract-code.ts` | 工程 / 制造 | 工程项目费用转合同履约成本、存货对账含 1408 委托加工物资、合同编码模型联合 | **已解决**:`registerProjectKind` 的 `expenseToContractCost`(工程注册 true,仍与财务设置 `projectExpenseToContractCost` 组合);`registerStockAccount(key, 默认编码)`(制造注册 `subcontractMaterial`);`ContractModel` 放宽为字符串 |
 | ✅ `docengine/doc-engine.service.ts`、`docengine/doc-def.ts` | 工程 / 门店 / 酒店 | 明细关联名称解析直接查劳务班组、设备、门店、房型;引用类型联合含行业实体 | **已解决**:`RefType` 放宽为字符串;`registerEntity` 带 `refType` + 可选 `nameOf(db, ids)`(不写按 model 通用查 id / code / nameZh / nameEn,车辆等特殊显示自带),引擎遍历注册表解析引用名称 |
 | ✅ `docengine/doc-hints.ts` | 全部行业 | AI 填单提示按单据编码写死 | **已解决**:`registerDocHints(summary, fields?)`,各包 `*.hints.ts` 注册(工程 / 外贸 / 制造 / 门店 / 零售 / 餐饮 / 酒店 / 运输),核心只留核心单据 |
 | ✅ `masterdata/masterdata.module.ts` | 工程 / 门店 / 零售 / 酒店 / 运输 | 班组 / 设备 / 门店 / 渠道 / 会员 / 房型 / 车辆下拉接口、引用校验直接查行业表 | **已解决**:`registerEntity` 带 `lookup(db)` / `validate(data)` / `refType`;专用下拉接口删除,改通用 `GET /masterdata/entity/:key/options` 与一次拉齐的 `GET /masterdata/lookups`(引用类型 → 行);引用校验 / 导出文本按注册表 |
@@ -71,11 +72,11 @@
 | ✅ `trade/trade.defs.ts` | 工程 / 外贸 | 收付款来源额度 / 回写表(`FUND_SOURCES`)含工程计量、分包结算、佣金、退税 | **已解决**:`registerFundSource(sourceType, def)`(`finance/fund-sources.ts`,字段 model / cap / done / kind / needApproved / fixed / resolve / voucher / reviewFacts);核心注册销售合同 / 采购订单 / 保证金 / 合同审批,工程在 `eng.fund-sources.ts`、外贸在 `trade-intl.fund-sources.ts` 注册;`sourceType` 校验改运行时 |
 | ✅ `trade/trade.review.ts` | 工程 | 收付款审核事实按 `sub_settlement` 分支 | **已解决**:`FundSourceDef.reviewFacts`,分包结算的付款占比核对随工程包注册 |
 | ✅ `contracts/contracts.module.ts`、`oa/oa.defs.ts`、`contracts/contract-legal.ts` | 工程 | 合同台账登记表、合同审批下推目标含主合同 / 分包合同 | **已解决**:`registerContractKind({ code, partner, executed?, invoiced?, end?, direction, after?, bizDoc? })`(台账顺序用 `after` 锚点保持);合同审批单下推走 `registerExtraPush(docCode, target, { before? })`,工程在 `eng.posting.ts` 注册 |
-| `oa/oa.defs.ts` | 合同审批单的下推目标含 `main_contract`、`sub_contract` |
-| `setup/setup-templates.ts` | 组织初始化模板的「工程部」写死职能 `engineering` 与模块 `eng_project` |
+| ✅ `oa/oa.defs.ts` | 合同审批单的下推目标含 `main_contract`、`sub_contract`:已解决,`registerExtraPush` |
+| ✅ `setup/setup-templates.ts` | 组织初始化模板的「工程部」:已解决,`setupTemplates` |
 | ✅ `market/market.defs.ts` | 工程 | 商机的行业选项含 `engineering` | **已解决**:选项 = 推荐了 `market` 模块的行业(取自合成后的 `INDUSTRIES`,当前为工程、贸易)+ 通用「其他」,值与顺序不变 |
 | `prisma/seed.ts` | 核心角色 `warehouse_keeper` 的 `dataScopes` 写着 `material_issue` / `material_return`(grants 只能追加权限点,带不了数据范围);`perm-recommend.ts` 的「市场 / 客服」规则候选角色含 `eng_staff`(两个行业共用的一条规则);演示数据(项目、客户等)仍在 seed 里 |
-| `web: biz/BizFormPage.tsx` | 入库单「批次去向」面板(已挪到核心 `trade/ReceiptBatchesPanel.tsx`)调用的接口 `/eng/goods-receipts/:id/batches` 仍由工程模块提供 |
+| ✅ `web: biz/BizFormPage.tsx` | 入库单「批次去向」接口:已挪到核心 `/trade/goods-receipts/:id/batches` |
 
 ### 制造残留耦合
 
@@ -151,26 +152,26 @@
 | ✅ `finance/fund-plan.ts` | 工程 | 资金计划合同类型含主合同 / 分包合同,直接查业主计量、质保金 | **已解决**:`registerFundPlanSource(type, { load, approvedIds })`(`finance/finance-hooks.ts`),工程在 `eng.posting.ts` 注册 main_contract / sub_contract;核心留 sales_contract / purchase_order / contract_approval,合同类型校验改运行时 |
 | ✅ `finance/budget.ts` | 工程 | 预算占用单据类型 → 模型映射 | **已解决**:`registerBudgetDoc(docType, { model, defaultIncluded? })`(`finance/finance-hooks.ts`),核心自带报销 / 差旅 / 业务支付,工程注册对下结算 / 领料 / 劳务 / 设备;默认纳入清单由 `defaultBudgetSettings()` 运行时合成 |
 | ✅ `finance/assets.ts`、`payroll/payroll.defs.ts` | 制造 | 项目类型为制造时折旧 / 人工记制造费用 / 直接人工科目 | **已解决**:`registerProjectKind(kind, { depreciationAccount?, laborAccount? })`(科目键,`finance/finance-hooks.ts`),制造在 `mfg.posting.ts` 注册;核心经 `ctx.projectKindAccount(projectId, 'depreciation' \| 'labor')` 取科目 |
-| `docengine/doc-engine.service.ts`、`docengine/doc-def.ts` | 工程 / 门店 / 酒店 | 明细关联名称解析直接查劳务班组、设备、门店、房型;引用类型联合含行业实体 | 引用类型改字符串,由 `registerEntity` 带 `nameOf` |
-| `docengine/doc-hints.ts` | 全部行业 | AI 填单提示按单据编码写死 | `DocDef.aiHints` 随单据注册 |
+| ✅ `docengine/doc-engine.service.ts`、`docengine/doc-def.ts` | 工程 / 门店 / 酒店 | 明细关联名称解析直接查劳务班组、设备、门店、房型;引用类型联合含行业实体 | **已解决**(第 1 批):`RefType` 放宽为字符串;`registerEntity` 带 `refType` / `nameOf(db, ids)`,引用名称解析遍历注册表 |
+| ✅ `docengine/doc-hints.ts` | 全部行业 | AI 填单提示按单据编码写死 | **已解决**:`registerDocHints(summary, fields?)`,各包 `*.hints.ts` 注册 |
 | ✅ `core/code-rules.ts` | 工程 / 门店 / 运输 | 编码规则表含劳务班组 / 设备 / 门店 / 会员 / 车辆 | **已解决**:`registerCodeRule(rule, sort)`,各包 entities 文件注册,`sort` 保持原有排位(核心规则 0、10、20…,行业 45–49) |
-| `masterdata/masterdata.module.ts` | 工程 / 门店 / 零售 / 酒店 | 班组 / 设备 / 门店 / 渠道 / 会员 / 房型下拉接口、引用校验直接查行业表 | `registerEntity` 带 `lookup` / `validate`,通用下拉接口 |
-| `masterdata/entities.ts` | 工程 / 制造 / 门店 / 零售 / 餐饮 / 酒店 | `EntityDef.model` 联合含行业表;项目 `kind`、合同类型选项含行业值 | `model` 放宽为字符串;`registerContractKind`;项目类型选项另起接口(`registerProjectKind` 已被财务用于折旧 / 人工科目) |
+| ✅ `masterdata/masterdata.module.ts` | 工程 / 门店 / 零售 / 酒店 | 班组 / 设备 / 门店 / 渠道 / 会员 / 房型下拉接口、引用校验直接查行业表 | **已解决**:`registerEntity` 带 `lookup(db)` / `validate(data)`,通用 `GET /masterdata/entity/:key/options` 与 `GET /masterdata/lookups`;「工程项目」工作台应用分组(`categories`)已挪到工程包 `eng.module`(最后一批第 10 项) |
+| ✅ `masterdata/entities.ts` | 工程 / 制造 / 门店 / 零售 / 餐饮 / 酒店 | `EntityDef.model` 联合含行业表;项目 `kind`、合同类型选项含行业值 | **已解决**:`model` 放宽为字符串;项目类型选项并入 `registerProjectKind`,合同类型选项并入 `registerContractKind` |
 | ✅ `trade/trade.defs.ts` | 工程 / 外贸 | 收付款来源额度 / 回写表(`FUND_SOURCES`)含工程计量、分包结算、佣金、退税 | **已解决**:`registerFundSource(sourceType, def)`(`finance/fund-sources.ts`,字段 model / cap / done / kind / needApproved / fixed / resolve / voucher / reviewFacts);核心注册销售合同 / 采购订单 / 保证金 / 合同审批,工程在 `eng.fund-sources.ts`、外贸在 `trade-intl.fund-sources.ts` 注册;`sourceType` 校验改运行时 |
 | ✅ `trade/trade.review.ts` | 工程 | 收付款审核事实按 `sub_settlement` 分支 | **已解决**:`FundSourceDef.reviewFacts`,分包结算的付款占比核对随工程包注册 |
-| `trade/trade-loop.defs.ts` | 零售 | 调拨单字段引用 `doc:store_requisition` | 引用类型字符串由包声明;调拨单追加字段走 `registerExtraFields` |
-| `trade/shipments.ts`、`web: trade/ShipmentPanel.tsx` | 外贸 | 发货单报关单号字段(发货报关属销售通用,仅被退税引用) | 可保留(核心字段);锁定已走 `registerDeliveryCustomsLock` |
-| `contracts/contracts.module.ts`、`oa/oa.defs.ts` | 工程 | 合同台账登记表、合同审批下推目标含主合同 / 分包合同 | `registerContractKind`;下推走 `registerExtraPush` 同类接口 |
-| `market/market.defs.ts` | 工程 | 商机的行业选项含 `engineering` | 选项由 `industries` 清单生成 |
-| `setup/setup-templates.ts` | 工程 / 制造 / 门店 / 零售 / 餐饮 / 酒店 | 组织初始化模板里的行业部门写死职能与模块 | 包清单声明 `setupTemplates` |
-| `common/i18n.ts` | 酒店 / 外贸 | 行业文案(`hotel.roomTypeStore`、`trade.yc*`) | 行业目录自带文案并注册 |
-| `prisma/seed.ts` | 全部行业 | 演示数据与示例人员、行业单据审批流模板、`warehouse_keeper` 的 dataScopes / 字段权限(grants 只能追加权限点) | 包清单声明 `seed` 钩子、`workflows`;grants 扩展为带数据范围 |
-| `iam/perm-recommend.ts` | 工程 | 「市场 / 客服」规则候选角色含 `eng_staff`(两行业共用一条规则) | 规则按 `roles` 归属拆分 |
-| `web: utils/bizModules.ts`、`i18n/packs/bizmod.ts` | 工程 / 外贸 / 制造 / 门店 / 运输 | 模块分组的类型联合、名称与排序 | 前端清单声明 `moduleGroups` |
-| `web: utils/masterdata.ts`、`biz/BizField.tsx` | 酒店 | 前端基础资料缓存与单据字段按 `roomType` 取数 | 通用实体注册表 |
-| `web: biz/BizFormPage.tsx` | 工程 | 入库单批次去向接口 `/eng/goods-receipts/:id/batches` 仍由工程提供 | 接口挪到核心 `trade/stock-batches` |
-| `web: finance/VoucherPage.tsx`、`i18n/packs/trade.ts` | 全部行业 | 凭证来源单据下拉、单据名词条写死各行业单据 | `FrontPack.docTypes` 带名称与来源 |
-| `web: i18n/packs/*.ts` | 全部行业 | 行业语言包在统一目录自动合并,没有跟着搬进行业目录 | 语言包放 `modules/<包>/i18n.ts`,glob 合并 |
+| ✅ `trade/trade-loop.defs.ts` | 零售 | 调拨单字段引用 `doc:store_requisition` | **已解决**:调拨单「来源门店要货单」字段走 `registerExtraFields`,零售包注册 |
+| ➖ `trade/shipments.ts`、`web: trade/ShipmentPanel.tsx` | 外贸 | 发货单报关单号字段(发货报关属销售通用,仅被退税引用) | 可保留(核心字段);锁定已走 `registerDeliveryCustomsLock` |
+| ✅ `contracts/contracts.module.ts`、`oa/oa.defs.ts` | 工程 | 合同台账登记表、合同审批下推目标含主合同 / 分包合同 | **已解决**:`registerContractKind`;下推走 `registerExtraPush`(`before` 锚点) |
+| ✅ `market/market.defs.ts` | 工程 | 商机的行业选项含 `engineering` | **已解决**:商机选项按行业清单生成 |
+| ✅ `setup/setup-templates.ts` | 工程 / 制造 / 门店 / 零售 / 餐饮 / 酒店 | 组织初始化模板里的行业部门写死职能与模块 | **已解决**:`IndustryPack.setupTemplates`(`need` + `after` 锚点保持推荐顺序),`deptTemplates()` 在核心模板上合成;工程 / 制造 / 门店 / 酒店 / 运输各自声明,选项内容与顺序不变 |
+| ✅ `common/i18n.ts` | 酒店 / 外贸 | 行业文案(`hotel.roomTypeStore`、`trade.yc*`) | **已解决**:各包 `*.messages.ts` 用 `registerMessages` 注册(124 + 2 条);核心仍在用的 `eng.projectRequired` / `eng.grPlan*` / `eng.batch*` / `mfg.bom*`(BOM 属核心)/ `trade.shipCustomsLocked` 等键留核心字典,`eng.miCurrency` 工程与制造共用也留核心 |
+| ✅ `prisma/seed.ts` | 全部行业 | 演示数据与示例人员、行业单据审批流模板、`warehouse_keeper` 的 dataScopes / 字段权限(grants 只能追加权限点) | **已解决(审批流与数据范围)**:`IndustryPack.workflows`(46 条行业单据审批流模板,节点构造器 `core/wf-steps.ts`)、`grantScopes` / `grantFieldPerms`(库管员的领料 / 生产单据数据范围与字段权限,`pack-roles` 启动同步只补不覆盖);**演示数据(公司 / 人员 / 门店 / 项目等)暂留**,seed.ts 集中处标 `ponytail:`,升级路径 = pack `seed` 钩子 |
+| ✅ `iam/perm-recommend.ts` | 工程 | 「市场 / 客服」规则候选角色含 `eng_staff`(两行业共用一条规则) | **已解决**:`PackRule.key` + `fallbackFor`,核心「市场 / 客服」规则只留 `trade_staff`,工程包规则 `fallbackFor: 'marketing'` 把 `eng_staff` 接在候选末尾,推荐结果与提示不变 |
+| ✅ `web: utils/bizModules.ts`、`i18n/packs/bizmod.ts` | 工程 / 外贸 / 制造 / 门店 / 运输 | 模块分组的类型联合、名称与排序 | **已解决**:`BizModule.group` 为字符串,行业分组由目录生成(`industryGroups`),分组名词条 `bizmod.group_<key>` 随行业包 `i18n.ts`(未用 `moduleGroups` 字段:服务端目录已带 group) |
+| ✅ `web: utils/masterdata.ts`、`biz/BizField.tsx` | 酒店 | 前端基础资料缓存与单据字段按 `roomType` 取数 | **已解决**:`registerRefKinds` + 通用实体注册表(第 1 批) |
+| ✅ `web: biz/BizFormPage.tsx` | 工程 | 入库单批次去向接口 `/eng/goods-receipts/:id/batches` 仍由工程提供 | **已解决**:批次去向接口挪到核心 `GET /trade/goods-receipts/:id/batches`;销售日结收款编辑器走 `FrontPack.fieldRenderers`(`daily_settlement.payments`,门店包)。**仍残留**:BizFormPage 日结单按门店 / 日期取零售价格表(`/retail/prices`)的自动带价,待做成字段联动注册 |
+| ✅ `web: finance/VoucherPage.tsx`、`i18n/packs/trade.ts` | 全部行业 | 凭证来源单据下拉、单据名词条写死各行业单据 | **已解决**:来源单据下拉取服务端 `voucher-source-types`(随记账规则注册),写死兜底列表只留核心单据;单据名词条 `doctype.*` 按行业拆进各包 `i18n.ts` |
+| ✅ `web: i18n/packs/*.ts` | 全部行业 | 行业语言包在统一目录自动合并,没有跟着搬进行业目录 | **已解决**:行业语言包放 `modules/<包>/i18n.ts`,`i18n/index.ts` 同时 glob 两处并按命名空间深度合并(`i18n/merge.ts`,ai:check 同步);混合文件 nav / doctype / bizmod 按键拆分,界面词条字典前后逐字相等 |
 
 ## 4. 设计
 

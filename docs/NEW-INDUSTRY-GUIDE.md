@@ -16,7 +16,8 @@ apps/server/prisma/<包名>.prisma   本行业的数据表
 apps/web/src/modules/<包名>/
   pack.tsx                清单(必需):路由、业务菜单板块(含录入 / 设置页)、单据同义词
   XxxPage.tsx             行业专属页面(看板、报表等;普通单据页由单据引擎自动生成,不用写)
-apps/web/src/i18n/packs/<包名>.ts  界面词条(菜单名、单据名 doctype.xxx 等)
+apps/web/src/modules/<包名>/i18n.ts  界面词条(菜单名、单据名 doctype.xxx 等;与 i18n/packs/*.ts 同格式,同名命名空间如 nav / doctype / bizmod 逐键合并)
+apps/server/src/modules/<包名>/<包名>.messages.ts  服务端提示语(registerMessages,有行业专属报错才需要)
 docs/manual/zh-CN|en-US/NN-<包名>.md  使用手册(AI 助手靠它回答本行业问题)
 scripts/<包名>-test.py    端到端测试
 ```
@@ -47,6 +48,13 @@ scripts/<包名>-test.py    端到端测试
 | 合同类单据进合同台账 / 合同类型的「审批后生成的业务单」 | `registerContractKind({ code, partner, executed?, invoiced?, end?, direction, after?, bizDoc? })`;合同审批单下推到它用 `registerExtraPush('contract_approval', target, { before? })` | engineering/eng.posting.ts |
 | 给核心单据追加表头字段 | `registerExtraFields('单据编码', fields, { 字段: zod })`(表头列须已在核心表里) | retail/retail.defs.ts(调拨单) |
 | AI 填单提示语(内容简介 / 重要字段灰色提示) | `registerDocHints({ 单据编码: h('中文', 'English') }, { 单据编码: { 字段: h(...) } })` | logistics/logistics.hints.ts |
+| 本行业单据的审批流模板 | `pack.ts` 的 `workflows: [{ docType, nameZh, nameEn, steps }]`,节点用 `core/wf-steps` 的 `leader` / `fin` / `ceo(额度)` / `handle(...)` / `keeper(...)`;seed 读清单生成,已有不覆盖 | logistics/pack.ts |
+| 核心角色(库管员等)对本行业单据的数据范围 / 字段权限 | `pack.ts` 的 `grantScopes: { 角色: { 单据: 'all' } }` / `grantFieldPerms: { 角色: { '单据.字段': 'hidden' } }`;启动同步只补不覆盖 | engineering/pack.ts、manufacturing/pack.ts |
+| 开通引导(组织初始化)的推荐部门 | `pack.ts` 的 `setupTemplates: [{ code, nameZh, nameEn, function, need: [模块], after: '紧跟的部门编码', positions }]`(岗位用 `p(...)`,来自 setup/setup-templates) | logistics/pack.ts |
+| 权限推荐规则里并入核心规则的候选角色 | `rules` 里写 `{ fallbackFor: '核心规则 key', duty: [...], roles: ['xx'], whyZh, whyEn }`:把角色接在核心规则候选末尾(仍取第一个已开通的) | engineering/pack.ts(fallbackFor 'marketing') |
+| 项目类型的会计政策 | `registerProjectKind` 的 `expenseToContractCost: true`(该类型项目上的费用转合同履约成本) | engineering/eng.posting.ts |
+| 存货对账时并入库存商品的科目 | `registerStockAccount('科目键', '默认编码')` | manufacturing/mfg.posting.ts |
+| 服务端提示语(报错文案) | `registerMessages({ 'xx.key': { zh, en } })`,放 `<包名>.messages.ts`,由 module 引入 | logistics/logistics.messages.ts |
 | 前端引用类型的显示名 / 下拉标签 | `pack.tsx` 顶层 `registerRefKinds({ 引用类型: { label?, optionLabel? } })`(不能 import 国际化 / format,取名函数由参数传入) | web logistics/pack.tsx |
 | 定时提醒 | `reminders.register({ module, collect })`,事项带 `deptId`(未开通模块的公司收不到) | logistics.module.ts vehicle_due |
 | 调拨单审批时联动 | `registerTransferHook(fn)` | retail.defs.ts |
@@ -54,6 +62,8 @@ scripts/<包名>-test.py    端到端测试
 | 数据表 | `prisma/<包名>.prisma`;引用核心表(Org、User、Project、Partner、Item…)正常建关系。Prisma 要求核心表写反向关系字段,统一加在 schema.prisma 对应模型里(设计决策 C) | prisma/logistics.prisma |
 | 业务菜单板块、录入 / 设置页 | `pack.tsx` 的 `boards`(navKit 的 board / doc / page / mdSet),板块和页面标 `module` | web logistics/pack.tsx |
 | 路由 | `pack.tsx` 的 `frontModule.routes` | 同上 |
+| 单据结构化(json)字段的专用编辑器 | `pack.tsx` 的 `fieldRenderers: { '单据类型.字段键': Component }`(组件用 lazy,props 为 `FieldRendererProps`,值由表单注入) | web store/pack.tsx(销售日结收款渠道) |
+| 业务模块分组(新建公司 / 调整模块弹窗里的行业分组) | 服务端 `modules[].group` 写分组 key,分组显示名词条 `bizmod.group_<key>` 放本包 `i18n.ts` | engineering/i18n.ts |
 | 单据口语同义词(顶栏搜索、AI 助手链接) | `doc('编码', '权限前缀', undefined, ['同义词', …])` | 同上 |
 | 单据详情页附加面板(挂在核心单据明细下方) | `pack.tsx` 的 `docPanels: { <单据类型>: [Panel] }`;面板入参 `{ id, doc, editable, refreshKey }`,显示条件由面板自己判断;面板组件用 `lazy` 加载 | web engineering/pack.tsx、DocPanels.tsx |
 | 不带主布局的页面(如打印页) | `pack.tsx` 的 `bareRoutes: [{ path, element }]`,App.tsx 统一包登录校验后渲染,不进菜单 / 页签 | web engineering/pack.tsx(甘特图打印) |

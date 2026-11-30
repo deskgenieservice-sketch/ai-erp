@@ -137,8 +137,6 @@ const messages: Dict = {
   'dorm.dateOrder': { zh: '退宿日期不能早于入住日期', en: 'Check-out cannot be before check-in' },
   'dorm.checkedOut': { zh: '这条入住记录已办过退宿', en: 'This stay has already been checked out' },
   'dorm.checkoutExists': { zh: '这条入住记录已有退宿单 {docNo}', en: 'This stay already has a check-out {docNo}' },
-  'masterdata.licenseOwner': { zh: '证照须填车辆或司机(二选一)', en: 'A licence belongs to either a vehicle or a driver' },
-  'masterdata.vehicleOwner': { zh: '外协车请选择车主(往来单位)', en: 'Select the owner of a hired vehicle' },
   'eng.miCurrency': { zh: '领料单按本位币({currency})核算成本', en: 'Material issues are costed in the base currency ({currency})' },
   'doc.importFormat': { zh: '只支持 .xlsx 或 .csv 文件(旧版 .xls 请另存为 .xlsx)', en: 'Only .xlsx or .csv files are supported (save .xls as .xlsx)' },
   'doc.importEmpty': { zh: '文件里没有读到明细行', en: 'No line rows were found in the file' },
