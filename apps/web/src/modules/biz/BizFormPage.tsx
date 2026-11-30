@@ -50,11 +50,10 @@ import { BUDGET_CHECK_DOC_TYPES, BudgetCheckPanel } from '../finance/BudgetCheck
 import { PLAN_DOC_TYPES, PaymentPlanPanel } from '../finance/PaymentPlanPanel';
 import { EInvoicePanel } from '../finance/EInvoicePanel';
 import { ContractHistoryPanel } from '../contracts/ContractHistoryPanel';
-import { SettlementPayments } from './SettlementPayments';
 import { DocRefSelect } from './DocRefSelect';
 import { clearPageCtx, setPageCtx } from '../../layout/pageContext';
 import { ReceiptBatchesPanel } from '../trade/ReceiptBatchesPanel';
-import { packDocPanels } from '../packs';
+import { packDocPanels, packFieldRenderer } from '../packs';
 import { ShipInfo, ShipmentPanel } from '../trade/ShipmentPanel';
 import {
   AiCheck, AiMarks, AiPayload, confirmHeaderKeys, confirmLineFields, emptyMarks, fromAiPayload, hasMarks, lineAllConfirmed, setLineConfirmed, toAiPayload,
@@ -690,10 +689,11 @@ export default function BizFormPage() {
     }
     // 结构化数据字段:按「单据.字段」用专用组件编辑(值由 Form.Item 注入)
     if (f.type === 'json') {
+      const Packed = packFieldRenderer(docType, f.key);
       const editor = docType === 'travel_claim' && f.key === 'allocations'
         ? <TravelAllocations editing={editing && access !== 'readonly'} total={total} currency={currency ?? ''} md={md} form={form} claimId={id} />
-        : docType === 'daily_settlement' && f.key === 'payments'
-          ? <SettlementPayments editing={editing && access !== 'readonly'} total={total} md={md} />
+        : Packed
+          ? <Packed editing={editing && access !== 'readonly'} total={total} md={md} />
           : null;
       return <Col key={f.key} span={24}><Form.Item name={f.key} noStyle>{editor ?? <span />}</Form.Item></Col>;
     }

@@ -4,9 +4,13 @@
 import type { ComponentType, ReactNode } from 'react';
 import type { FrontModule } from './index';
 import type { MenuDef } from './nav';
+import type { Masterdata } from '../utils/masterdata';
 
 /** 单据详情页附加面板的入参:doc 是当前单据(接口返回的整条记录),editable = 当前用户能改且不在编辑态 */
 export interface DocPanelProps { id: string; doc: any; editable: boolean; refreshKey?: number } // eslint-disable-line @typescript-eslint/no-explicit-any
+
+/** 单据结构化字段(json 类型)专用编辑器的入参:value / onChange 由表单注入;total = 单据合计金额,md = 基础数据 */
+export interface FieldRendererProps { value?: any; onChange?: (v: any) => void; editing: boolean; total: number; md: Masterdata | undefined } // eslint-disable-line @typescript-eslint/no-explicit-any
 
 export interface FrontPack {
   /** 包名(= 目录名,与服务端 pack.ts 的 key 一致) */
@@ -18,6 +22,8 @@ export interface FrontPack {
   boards?: MenuDef[];
   /** 单据详情页的附加面板(单据类型 → 面板组件列表),显示条件由面板自己判断;BizFormPage 在明细下方渲染 */
   docPanels?: Record<string, ComponentType<DocPanelProps>[]>;
+  /** 单据结构化字段的专用编辑器(键 = `单据类型.字段键`,如 daily_settlement.payments);BizFormPage 渲染 json 字段时按键取 */
+  fieldRenderers?: Record<string, ComponentType<FieldRendererProps>>;
   /** 不进主布局(无菜单 / 侧栏 / 页签)的页面,如打印页;App.tsx 统一包登录校验后渲染 */
   bareRoutes?: { path: string; element: ReactNode }[];
 }
@@ -38,3 +44,6 @@ export const packFrontModules = (): FrontModule[] => FRONT_PACKS.flatMap((p) => 
 export const packDocPanels = (docType: string): ComponentType<DocPanelProps>[] => FRONT_PACKS.flatMap((p) => p.docPanels?.[docType] ?? []);
 /** 各行业包的无布局页面(打印页等) */
 export const packBareRoutes = (): { path: string; element: ReactNode }[] => FRONT_PACKS.flatMap((p) => p.bareRoutes ?? []);
+/** 某单据字段的专用编辑器(各行业包的 fieldRenderers);没有返回 undefined */
+export const packFieldRenderer = (docType: string, fieldKey: string): ComponentType<FieldRendererProps> | undefined =>
+  FRONT_PACKS.map((p) => p.fieldRenderers?.[`${docType}.${fieldKey}`]).find(Boolean);
