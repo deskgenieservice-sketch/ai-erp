@@ -4,11 +4,11 @@ import dayjs from 'dayjs';
 import { useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams, useSearchParams } from 'react-router';
-import { api } from '../api/client';
-import { pickName } from '../utils/format';
-import { useMasterdata } from '../utils/masterdata';
-import { useApi } from '../utils/useApi';
-import { GTask, linesToGantt, ordered, PlanLine, plannedPct, recalc } from '../modules/engineering/gantt-model';
+import { api } from '../../api/client';
+import { pickName } from '../../utils/format';
+import { useMasterdata } from '../../utils/masterdata';
+import { useApi } from '../../utils/useApi';
+import { GTask, linesToGantt, ordered, PlanLine, plannedPct, recalc } from './gantt-model';
 
 const PAPER = { A3: { w: 1587, h: 1123 }, A4: { w: 1123, h: 794 } } as const;
 const MARGIN = 28;

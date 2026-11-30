@@ -45,6 +45,8 @@ scripts/<包名>-test.py    端到端测试
 | 业务菜单板块、录入 / 设置页 | `pack.tsx` 的 `boards`(navKit 的 board / doc / page / mdSet),板块和页面标 `module` | web logistics/pack.tsx |
 | 路由 | `pack.tsx` 的 `frontModule.routes` | 同上 |
 | 单据口语同义词(顶栏搜索、AI 助手链接) | `doc('编码', '权限前缀', undefined, ['同义词', …])` | 同上 |
+| 单据详情页附加面板(挂在核心单据明细下方) | `pack.tsx` 的 `docPanels: { <单据类型>: [Panel] }`;面板入参 `{ id, doc, editable, refreshKey }`,显示条件由面板自己判断;面板组件用 `lazy` 加载 | web engineering/pack.tsx、DocPanels.tsx |
+| 不带主布局的页面(如打印页) | `pack.tsx` 的 `bareRoutes: [{ path, element }]`,App.tsx 统一包登录校验后渲染,不进菜单 / 页签 | web engineering/pack.tsx(甘特图打印) |
 
 ## 三、步骤
 

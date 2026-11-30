@@ -43,11 +43,6 @@ const INVOICE_ALL = ['finance:invoice:view', 'finance:invoice:create'];
 const TRADE_DOCS = ['qt', 'sc', 'pq', 'rq', 'po', 'gr', 'dn', 'sr', 'pt', 'pd', 'tr', 'lc', 'yj', 'ts', 'receipt', 'payment'];
 const TRADE_VIEW = [...TRADE_DOCS.map((d) => `trade:${d}:view`), 'trade:stock:view'];
 const TRADE_ALL = [...TRADE_VIEW, ...TRADE_DOCS.map((d) => `trade:${d}:create`)];
-const ENG_DOCS = ['ps', 'bid', 'mc', 'vo', 'om', 'sub', 'svo', 'ss', 'mp', 'mi', 'mr', 'sp', 'pr', 'cl', 'qi', 'si', 'bp', 'fs', 'sfs', 'rr', 'srr', 'cb', 'lg', 'tb'];
-const ENG_DOC_TYPES = ['project_setup', 'bid', 'main_contract', 'variation_order', 'owner_measurement', 'sub_contract', 'sub_variation', 'sub_settlement', 'material_plan', 'material_issue', 'material_return', 'schedule_plan', 'progress_report', 'construction_log', 'quality_inspection', 'safety_inspection', 'business_plan', 'final_settlement', 'sub_final_settlement', 'retention_release', 'sub_retention_release', 'cost_budget', 'labor_timesheet', 'equipment_usage'];
-const ENG_VIEW = [...ENG_DOCS.map((d) => `eng:${d}:view`), 'eng:dashboard:view'];
-// 项目人员不含项目看板(含毛利等经营数据,只给部门经理、财务、领导)
-const ENG_ALL = [...ENG_DOCS.map((d) => `eng:${d}:view`), ...ENG_DOCS.map((d) => `eng:${d}:create`)];
 // 制造:BOM、生产工单、生产领料、完工入库(缺料分析随生产工单查看权限)
 const MFG_DOCS = ['bom', 'mo', 'll', 'tl', 'wg', 'bg', 'ft'];
 const MFG_DOC_TYPES = ['bom', 'production_order', 'production_issue', 'production_return', 'production_receipt', 'work_report', 'cost_allocation'];
@@ -89,22 +84,16 @@ const KEEPER_FIELDS = Object.fromEntries([
 const PURCHASER = [...['pq', 'rq', 'po', 'pt', 'lc'].flatMap((d) => [`trade:${d}:view`, `trade:${d}:create`]), 'trade:gr:view', 'trade:stock:view', 'masterdata:view'];
 const ROLES = [
   { code: 'super_admin', nameZh: '超级管理员', nameEn: 'Super Administrator', description: '仅用于演示与初始化,生产环境应停用', permissions: ['*'], dataScope: 'all', sort: 0 },
-  { code: 'sysadmin', nameZh: '系统管理员', nameEn: 'System Administrator', description: '三员之一:组织、用户、基础数据、系统配置、备份维护', permissions: ['system:org:manage', 'system:user:manage', 'system:theme', 'system:ai', 'system:integration', 'system:maintenance', 'system:workflow', 'system:coderule', 'system:print', 'system:customfield', 'masterdata:view', 'masterdata:manage', 'scm:settings', 'eng:settings', 'store:settings', 'retail:settings', 'kb:view', 'kb:manage'], dataScope: 'self', sort: 1 },
+  { code: 'sysadmin', nameZh: '系统管理员', nameEn: 'System Administrator', description: '三员之一:组织、用户、基础数据、系统配置、备份维护', permissions: ['system:org:manage', 'system:user:manage', 'system:theme', 'system:ai', 'system:integration', 'system:maintenance', 'system:workflow', 'system:coderule', 'system:print', 'system:customfield', 'masterdata:view', 'masterdata:manage', 'scm:settings', 'store:settings', 'retail:settings', 'kb:view', 'kb:manage'], dataScope: 'self', sort: 1 },
   { code: 'secadmin', nameZh: '安全管理员', nameEn: 'Security Administrator', description: '三员之一:定义角色、为用户分配角色', permissions: ['system:role:manage', 'system:role:assign'], dataScope: 'self', sort: 2 },
   { code: 'auditor', nameZh: '审计管理员', nameEn: 'Auditor', description: '三员之一:只读审计日志', permissions: ['system:audit'], dataScope: 'self', sort: 3 },
   { code: 'employee', nameZh: '普通员工', nameEn: 'Employee', description: '填报本人单据', permissions: EMP, dataScope: 'self', sort: 10 },
-  { code: 'dept_manager', nameZh: '部门经理', nameEn: 'Department Manager', description: '审批并查看本部门及下级数据(含数据空间)', permissions: [...EMP, ...FUND_MANAGER, ...TRADE_VIEW, ...ENG_VIEW, ...MFG_VIEW, ...STORE_VIEW, ...RETAIL_VIEW, ...CAT_VIEW, ...HOTEL_VIEW, ...DORM_VIEW, ...MARKET_VIEW, ...DATA_VIEW, 'eng:member:manage'], dataScope: 'deptTree', sort: 11 },
-  { code: 'finance', nameZh: '财务人员', nameEn: 'Finance Staff', description: '财务审核,收付款,查看全部报销(设置类权限在「财务设置」包)', permissions: [...EMP, ...TRADE_VIEW, ...ENG_VIEW, ...MFG_VIEW, ...STORE_VIEW, ...RETAIL_VIEW, ...CAT_VIEW, ...HOTEL_VIEW, ...DORM_VIEW, 'store:member:manage', 'trade:receipt:create', 'trade:payment:create', 'trade:yj:create', 'trade:ts:create', 'mfg:ft:create', ...FIN_ALL, ...FUND_ALL, ...INVOICE_ALL, 'masterdata:view', 'hr:payroll:view', 'payroll:manage'], dataScope: 'company', dataScopes: { expense_claim: 'all', travel_claim: 'all', loan_bill: 'all', payment_request: 'all', deposit_payment: 'all' }, sort: 12 },
+  { code: 'dept_manager', nameZh: '部门经理', nameEn: 'Department Manager', description: '审批并查看本部门及下级数据(含数据空间)', permissions: [...EMP, ...FUND_MANAGER, ...TRADE_VIEW, ...MFG_VIEW, ...STORE_VIEW, ...RETAIL_VIEW, ...CAT_VIEW, ...HOTEL_VIEW, ...DORM_VIEW, ...MARKET_VIEW, ...DATA_VIEW], dataScope: 'deptTree', sort: 11 },
+  { code: 'finance', nameZh: '财务人员', nameEn: 'Finance Staff', description: '财务审核,收付款,查看全部报销(设置类权限在「财务设置」包)', permissions: [...EMP, ...TRADE_VIEW, ...MFG_VIEW, ...STORE_VIEW, ...RETAIL_VIEW, ...CAT_VIEW, ...HOTEL_VIEW, ...DORM_VIEW, 'store:member:manage', 'trade:receipt:create', 'trade:payment:create', 'trade:yj:create', 'trade:ts:create', 'mfg:ft:create', ...FIN_ALL, ...FUND_ALL, ...INVOICE_ALL, 'masterdata:view', 'hr:payroll:view', 'payroll:manage'], dataScope: 'company', dataScopes: { expense_claim: 'all', travel_claim: 'all', loan_bill: 'all', payment_request: 'all', deposit_payment: 'all' }, sort: 12 },
   // 出纳:管钱不管账——日记账、银行对账、收付款,能看凭证但不能审核(不相容岗位分离)
   { code: 'cashier', nameZh: '出纳', nameEn: 'Cashier', description: '资金日报、日记账、银行流水导入与对账、收付款;不能审核凭证', permissions: [...EMP, 'trade:receipt:view', 'trade:receipt:create', 'trade:payment:view', 'trade:payment:create', 'finance:cashier', 'finance:voucher:view', 'masterdata:view'], dataScope: 'company', sort: 12 },
   { code: 'hr', nameZh: '人事专员', nameEn: 'HR Officer', description: '维护员工工资档案、生成并提交工资表、标记发放、导出银行文件;入职/调岗/离职、岗位任职、员工证件、印章台账;员工宿舍入住退宿', permissions: [...DORM_ALL, ...EMP, ...HR_DOCS_ALL, 'hr:employee:manage', 'office:seal:manage', 'hr:payroll:view', 'hr:payroll:create', 'payroll:manage', 'masterdata:view'], dataScope: 'self', dataScopes: Object.fromEntries(['payroll', 'hiring_request', 'leave_request', 'business_trip', 'overseas_trip', 'hr_onboard', 'hr_transfer', 'hr_resign'].map((d) => [d, 'all'])), sort: 15 },
-  { code: 'executive', nameZh: '公司领导', nameEn: 'Executive', description: '查看全公司数据与分析', permissions: [...EMP, ...FUND_VIEW, ...TRADE_VIEW, ...ENG_VIEW, ...MFG_VIEW, ...STORE_VIEW, ...RETAIL_VIEW, ...CAT_VIEW, ...HOTEL_VIEW, ...DORM_VIEW, ...MARKET_VIEW, ...DATA_VIEW, 'finance:voucher:view', 'finance:invoice:view'], dataScope: 'all', sort: 13 },
-  // 工程单据按「参与项目」共享(项目成员互相可见,不论所在部门);其他单据(如报销)仍只看本人
-  {
-    code: 'eng_staff', nameZh: '工程项目人员', nameEn: 'Project Staff', description: '立项、投标、合同、计量、变更签证、分包结算、领料与进度;工程单据在项目成员间共享',
-    permissions: [...ENG_ALL, ...MARKET_ALL, 'trade:pq:view', 'trade:pq:create', 'trade:gr:view', 'trade:gr:create', 'trade:stock:view', 'masterdata:view'], dataScope: 'self',
-    dataScopes: Object.fromEntries([...ENG_DOC_TYPES, 'purchase_requisition', 'goods_receipt'].map((d) => [d, 'project'])), sort: 16,
-  },
+  { code: 'executive', nameZh: '公司领导', nameEn: 'Executive', description: '查看全公司数据与分析', permissions: [...EMP, ...FUND_VIEW, ...TRADE_VIEW, ...MFG_VIEW, ...STORE_VIEW, ...RETAIL_VIEW, ...CAT_VIEW, ...HOTEL_VIEW, ...DORM_VIEW, ...MARKET_VIEW, ...DATA_VIEW, 'finance:voucher:view', 'finance:invoice:view'], dataScope: 'all', sort: 13 },
   // 生产计划员:编 BOM、开工单、领料、完工入库、看缺料并提采购申请;制造单据在项目成员间共享
   {
     code: 'mfg_staff', nameZh: '生产计划员', nameEn: 'Production Planner', description: '物料清单、生产工单、生产领料、完工入库、缺料分析与采购申请;制造单据在项目成员间共享',
@@ -118,13 +107,12 @@ const ROLES = [
   },
   { code: 'trade_staff', nameZh: '贸易业务员', nameEn: 'Trade Staff', description: '报价、销售合同、采购、出入库、收付款全流程', permissions: [...TRADE_ALL, ...MARKET_ALL, ...INVOICE_ALL, 'masterdata:view'], dataScope: 'self', sort: 14 },
   { code: 'purchaser', nameZh: '采购员', nameEn: 'Buyer', description: '采购申请、询价、采购订单、采购退货、到岸费用;查看入库与库存(下单与验收分离)', permissions: [...EMP, ...PURCHASER], dataScope: 'self', sort: 22 },
-  { code: 'warehouse_keeper', nameZh: '库管员', nameEn: 'Warehouse Keeper', description: '出入库、工程领料发料确认与库存查询;看不到价格金额(字段权限)', permissions: ['trade:gr:view', 'trade:gr:create', 'trade:dn:view', 'trade:dn:create', 'trade:sr:view', 'trade:pt:view', 'trade:pd:view', 'trade:pd:create', 'trade:tr:view', 'trade:tr:create', 'trade:stock:view', 'eng:mi:view', 'eng:mr:view', 'mfg:ll:view', 'mfg:tl:view', 'mfg:wg:view'], dataScope: 'dept', dataScopes: { material_issue: 'all', material_return: 'all', production_issue: 'all', production_return: 'all', production_receipt: 'all' }, fieldPerms: KEEPER_FIELDS, sort: 15 },
+  { code: 'warehouse_keeper', nameZh: '库管员', nameEn: 'Warehouse Keeper', description: '出入库、工程领料发料确认与库存查询;看不到价格金额(字段权限)', permissions: ['trade:gr:view', 'trade:gr:create', 'trade:dn:view', 'trade:dn:create', 'trade:sr:view', 'trade:pt:view', 'trade:pd:view', 'trade:pd:create', 'trade:tr:view', 'trade:tr:create', 'trade:stock:view', 'mfg:ll:view', 'mfg:tl:view', 'mfg:wg:view'], dataScope: 'dept', dataScopes: { material_issue: 'all', material_return: 'all', production_issue: 'all', production_return: 'all', production_receipt: 'all' }, fieldPerms: KEEPER_FIELDS, sort: 15 },
   // —— 设置包(权限分层 ARCHITECTURE §21 第 3 步):各模块的设置权限单独成包,不放进日常业务角色;
   //    岗位权限推荐只推荐给该模块部门的负责人 / 主管层级,管理员确认后生效。数据范围 self(看数范围取本人其他角色)
   { code: 'finance_settings', nameZh: '财务设置', nameEn: 'Finance Settings', description: '设置包:会计科目、资金账户、币种汇率、税码、国家参数、帐套与对接;往来单位 / 物料 / 项目档案维护(推荐给财务部门负责人 / 主管)', permissions: ['finance:settings', 'masterdata:view', 'masterdata:manage'], dataScope: 'self', sort: 30 },
   { code: 'hr_settings', nameZh: '人事行政设置', nameEn: 'HR & Admin Settings', description: '设置包:工资参数与工资档案、宿舍房间、合同类型与范本、知识库维护(推荐给人事行政部门负责人 / 主管)', permissions: ['payroll:settings', 'dorm:master:manage', 'legal:template:manage', 'kb:manage', 'masterdata:view'], dataScope: 'self', sort: 31 },
   { code: 'scm_settings', nameZh: '供应链设置', nameEn: 'Supply Chain Settings', description: '设置包:仓库、期初库存导入;往来单位 / 物料 / 项目档案维护(推荐给采购 / 仓储部门负责人 / 主管)', permissions: ['scm:settings', 'masterdata:view', 'masterdata:manage', 'trade:stock:view'], dataScope: 'self', sort: 32 },
-  { code: 'eng_settings', nameZh: '工程设置', nameEn: 'Engineering Settings', description: '设置包:劳务班组、机械设备(推荐给工程项目部门负责人 / 主管)', permissions: ['eng:settings', 'masterdata:view'], dataScope: 'self', sort: 33 },
   { code: 'store_settings', nameZh: '门店设置', nameEn: 'Store Settings', description: '设置包:门店、收款渠道、门店商品上下限、团餐餐标、客房房型(推荐给门店 / 餐饮 / 酒店负责人 / 主管)', permissions: ['store:settings', 'retail:settings', 'catering:master:manage', 'hotel:master:manage', 'masterdata:view'], dataScope: 'self', sort: 34 },
 ];
 // 行业包的内置角色,以及行业包给核心角色追加的权限(core/packs;load-packs 已在最前加载)

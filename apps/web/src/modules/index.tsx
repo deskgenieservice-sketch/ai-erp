@@ -39,13 +39,6 @@ const BizFormPage = lazy(() => import('./biz/BizFormPage'));
 const StockPage = lazy(() => import('./trade/StockPage'));
 const ShipmentsPage = lazy(() => import('./trade/ShipmentsPage'));
 const WorkflowConfigPage = lazy(() => import('./admin/WorkflowConfigPage'));
-const EngDashboard = lazy(() => import('./engineering/EngDashboard'));
-const ProjectRelationsPage = lazy(() => import('./engineering/ProjectRelationsPage'));
-const GanttPage = lazy(() => import('./engineering/GanttPage'));
-const PlanExecutionPage = lazy(() => import('./engineering/PlanExecutionPage'));
-const RetentionLedgerPage = lazy(() => import('./engineering/RetentionLedgerPage'));
-const CostBudgetPage = lazy(() => import('./engineering/CostBudgetPage'));
-const EquipmentLedgerPage = lazy(() => import('./engineering/EquipmentLedgerPage'));
 const MrpPage = lazy(() => import('./manufacturing/MrpPage'));
 const StoreDailyPage = lazy(() => import('./store/StoreDailyPage'));
 const ItemMarginPage = lazy(() => import('./retail/ItemMarginPage'));
@@ -203,52 +196,10 @@ const trade: FrontModule = {
   docRoutes: Object.fromEntries(TRADE_DOCS.map((d) => [d.code, (id: string) => `/biz/${d.code}/${id}`])),
 };
 
-/** 工程项目(通用单据引擎驱动) */
-const ENG_DOCS = [
-  { code: 'project_setup', perm: 'eng:ps' },
-  { code: 'bid', perm: 'eng:bid' },
-  { code: 'main_contract', perm: 'eng:mc' },
-  { code: 'variation_order', perm: 'eng:vo' },
-  { code: 'owner_measurement', perm: 'eng:om' },
-  { code: 'sub_contract', perm: 'eng:sub' },
-  { code: 'sub_variation', perm: 'eng:svo' },
-  { code: 'sub_settlement', perm: 'eng:ss' },
-  { code: 'material_plan', perm: 'eng:mp' },
-  { code: 'material_issue', perm: 'eng:mi' },
-  { code: 'material_return', perm: 'eng:mr' },
-  { code: 'schedule_plan', perm: 'eng:sp' },
-  { code: 'progress_report', perm: 'eng:pr' },
-  { code: 'business_plan', perm: 'eng:bp' },
-  { code: 'construction_log', perm: 'eng:cl' },
-  { code: 'quality_inspection', perm: 'eng:qi' },
-  { code: 'safety_inspection', perm: 'eng:si' },
-  { code: 'final_settlement', perm: 'eng:fs' },
-  { code: 'sub_final_settlement', perm: 'eng:sfs' },
-  { code: 'retention_release', perm: 'eng:rr' },
-  { code: 'sub_retention_release', perm: 'eng:srr' },
-  { code: 'cost_budget', perm: 'eng:cb' },
-  { code: 'labor_timesheet', perm: 'eng:lg' },
-  { code: 'equipment_usage', perm: 'eng:tb' },
-];
-
 // 市场运营(各行业共用):商机、市场活动、客服工单
 const market: FrontModule = {
   code: 'market',
   docRoutes: Object.fromEntries(['opportunity', 'marketing_activity', 'service_ticket'].map((c) => [c, (id: string) => `/biz/${c}/${id}`])),
-};
-
-const engineering: FrontModule = {
-  code: 'engineering',
-  routes: [
-    { path: '/eng/dashboard', element: <EngDashboard />, titleKey: 'menu.engDashboard', perm: 'eng:dashboard:view' },
-    { path: '/eng/relations', element: <ProjectRelationsPage />, titleKey: 'menu.projectRelations' },
-    { path: '/eng/gantt', element: <GanttPage />, titleKey: 'menu.gantt', perm: 'eng:sp:view' },
-    { path: '/eng/plan-execution', element: <PlanExecutionPage />, titleKey: 'nav.planExecution', perm: 'eng:bp:view' },
-    { path: '/eng/retention', element: <RetentionLedgerPage />, titleKey: 'nav.retentionLedger', perm: 'eng:rr:view' },
-    { path: '/eng/cost-budget', element: <CostBudgetPage />, titleKey: 'nav.costBudget', perm: 'eng:cb:view' },
-    { path: '/eng/equipment', element: <EquipmentLedgerPage />, titleKey: 'nav.equipmentLedger', perm: 'eng:tb:view' },
-  ],
-  docRoutes: Object.fromEntries(ENG_DOCS.map((d) => [d.code, (id: string) => `/biz/${d.code}/${id}`])),
 };
 
 // 制造:BOM、生产工单、生产领料、完工入库(通用单据引擎)+ 缺料分析
@@ -344,7 +295,7 @@ const admin: FrontModule = {
 };
 
 // 行业包的路由由 modules/*/pack.tsx 提供(packs.ts 自动收集),新增行业不用改这里
-export const MODULES: FrontModule[] = [workbench, flow, common, expense, office, market, trade, engineering, manufacturing, store, masterdata, roadmap, knowledge, admin, ...packFrontModules()];
+export const MODULES: FrontModule[] = [workbench, flow, common, expense, office, market, trade, manufacturing, store, masterdata, roadmap, knowledge, admin, ...packFrontModules()];
 
 export const ALL_ROUTES = MODULES.flatMap((m) => m.routes ?? []);
 export const DOC_ROUTES: Record<string, (id: string) => string> = Object.assign({}, ...MODULES.map((m) => m.docRoutes ?? {}));

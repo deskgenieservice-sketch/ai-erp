@@ -30,11 +30,6 @@ export const BIZ_MODULES: BizModuleDef[] = [
   { key: 'payroll', group: 'general', nameZh: '工资', nameEn: 'Payroll', requires: [], descZh: '工资表、薪资档案、工资条', descEn: 'Payroll runs, salary profiles, payslips', linkZh: '人员与部门取自组织人事;工资表审批后出凭证,挂项目的工资计入项目成本', linkEn: 'Uses HR staff and departments; approved payroll posts vouchers, project payroll goes to project cost' },
   { key: 'dorm', group: 'general', nameZh: '员工宿舍', nameEn: 'Staff Dormitory', requires: [], descZh: '宿舍房间、入住与退宿、床位看板', descEn: 'Dorm rooms, check-in / check-out, bed board', linkZh: '入住人员取自组织人事;住宿费清单供财务核算', linkEn: 'Residents come from HR; lodging charge lists feed finance' },
 
-  { key: 'eng_project', group: 'engineering', nameZh: '工程项目经营', nameEn: 'Project Business', requires: ['scm'], descZh: '立项、投标、主合同与分包、计量结算、变更签证、经营计划、进度、物资计划与领料', descEn: 'Project setup, bids, main / sub contracts, measurement, variations, plans, schedule, materials', linkZh: '材料入库、领料走供应链库存;计量收款、分包付款走财务收付款并自动出凭证;合同进合同台账', linkEn: 'Material receipts / issues use supply-chain stock; billing and subcontract payments flow through finance with vouchers; contracts join the contract ledger' },
-  { key: 'eng_site', group: 'engineering', nameZh: '现场管理', nameEn: 'Site Management', requires: ['eng_project'], descZh: '施工日志、质量检查、安全检查', descEn: 'Construction logs, quality and safety inspections', linkZh: '挂在工程项目上,整改照片与检查记录随项目归档', linkEn: 'Attached to projects; inspections and photos archive with the project' },
-  { key: 'eng_closeout', group: 'engineering', nameZh: '竣工与质保金', nameEn: 'Close-out & Retention', requires: ['eng_project'], descZh: '竣工结算、质保金退还与台账、成本预算', descEn: 'Final settlement, retention release, cost budget', linkZh: '竣工结算锁定合同;质保金台账与到期提醒,收回 / 退还走财务收付款', linkEn: 'Final settlement locks the contract; retention ledger and reminders; releases flow through finance' },
-  { key: 'eng_resources', group: 'engineering', nameZh: '劳务与机械', nameEn: 'Labor & Equipment', requires: ['eng_project'], descZh: '劳务班组与用工结算、机械设备与使用记录', descEn: 'Labor teams and timesheets, equipment usage', linkZh: '劳务结算记应付或应付职工薪酬,设备使用费计入项目成本', linkEn: 'Labour settlements post payables / payroll liabilities; equipment usage goes to project cost' },
-
   { key: 'sales', group: 'sales', nameZh: '销售', nameEn: 'Sales', requires: ['scm'], descZh: '报价、销售合同、发货、销售退货', descEn: 'Quotations, sales contracts, deliveries, returns', linkZh: '发货扣供应链库存并结转成本;收款走财务;报价可从市场商机来', linkEn: 'Deliveries reduce supply-chain stock and post cost of sales; receipts flow through finance' },
   { key: 'trade_intl', group: 'sales', nameZh: '外贸', nameEn: 'Export Trade', requires: ['sales'], descZh: '佣金结算、出口退税', descEn: 'Commissions, export tax refunds', linkZh: '佣金、出口退税挂在销售合同上,结算走财务', linkEn: 'Commissions and export refunds hang on sales contracts and settle through finance' },
 
@@ -75,7 +70,6 @@ export interface IndustryDef {
 
 /** 行业 → 推荐模块。新建公司时按所选行业的并集预勾选,用户可再加减 */
 export const INDUSTRIES: IndustryDef[] = [
-  { key: 'engineering', nameZh: '工程', nameEn: 'Engineering', modules: ['eng_project', 'eng_site', 'eng_closeout', 'eng_resources', 'market', 'payroll', 'dorm'], sort: 10 },
   { key: 'trade', nameZh: '贸易', nameEn: 'Trading', modules: ['sales', 'trade_intl', 'market', 'payroll'], sort: 20 },
   { key: 'manufacturing', nameZh: '制造', nameEn: 'Manufacturing', modules: ['sales', 'mfg', 'mfg_cost', 'payroll'], sort: 30 },
   { key: 'retail', nameZh: '零售', nameEn: 'Retail', modules: ['retail', 'payroll'], sort: 40 },

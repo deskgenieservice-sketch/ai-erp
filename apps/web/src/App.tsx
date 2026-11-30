@@ -7,11 +7,11 @@ import { AuthProvider, useAuth } from './auth/AuthProvider';
 import MainLayout from './layout/MainLayout';
 import { ALL_ROUTES } from './modules';
 import { HOME_PATH } from './modules/nav';
+import { packBareRoutes } from './modules/packs';
 import LoginPage from './pages/LoginPage';
 import { lazy } from 'react';
 
 const PrintPage = lazy(() => import('./pages/PrintPage'));
-const GanttPrintPage = lazy(() => import('./pages/GanttPrintPage'));
 import { ThemeProvider } from './theme/ThemeProvider';
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
@@ -44,8 +44,8 @@ function Guarded({ perm, children }: { perm?: string; children: React.ReactNode 
 const router = createBrowserRouter(createRoutesFromElements(
   <Route element={<Suspense fallback={<Spin />}><Outlet /></Suspense>} errorElement={<RouteError />}>
     <Route path="/login" element={<LoginPage />} />
-    {/* 打印页不套主框架 */}
-    <Route path="/print/gantt/:id" element={<RequireAuth><GanttPrintPage /></RequireAuth>} />
+    {/* 打印页不套主框架;行业包的无布局页面(如工程甘特图打印)由各 pack.tsx 的 bareRoutes 声明 */}
+    {packBareRoutes().map((r) => <Route key={r.path} path={r.path} element={<RequireAuth>{r.element}</RequireAuth>} />)}
     <Route path="/print/:docType/:id" element={<RequireAuth><PrintPage /></RequireAuth>} />
     <Route element={<RequireAuth><MainLayout /></RequireAuth>}>
       <Route index element={<Navigate to={HOME_PATH} replace />} />

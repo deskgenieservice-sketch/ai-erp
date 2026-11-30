@@ -12,7 +12,7 @@
 // 新增页面:在对应空间 / 板块里加一行即可,路由仍在 modules/index.tsx 注册
 // ============================================================
 import {
-  AccountBookOutlined, ApartmentOutlined, FormOutlined, AuditOutlined, AppstoreOutlined, ClusterOutlined, TeamOutlined, BarChartOutlined, BuildOutlined, CalculatorOutlined,
+  AccountBookOutlined, ApartmentOutlined, FormOutlined, AuditOutlined, AppstoreOutlined, ClusterOutlined, TeamOutlined, BarChartOutlined, CalculatorOutlined,
   BankOutlined, CoffeeOutlined, ControlOutlined, DatabaseOutlined, FileDoneOutlined, GlobalOutlined, HddOutlined,
   HomeOutlined, InboxOutlined, LineChartOutlined, MessageOutlined, PayCircleOutlined, ProfileOutlined,
   RiseOutlined, SafetyCertificateOutlined, SendOutlined,
@@ -210,7 +210,6 @@ const BIZ_MENUS: MenuDef[] = [
   board('market', 'nav.marketBoard', <TeamOutlined />, [
     only('market', doc('opportunity', 'market:opp')),
     only('market', doc('marketing_activity', 'market:act')),
-    only('eng_project', doc('bid', 'eng:bid')),
     only('sales', doc('quotation', 'trade:qt')),
     only('market', doc('service_ticket', 'market:svc')),
   ], undefined, [
@@ -232,59 +231,7 @@ const BIZ_MENUS: MenuDef[] = [
     doc('stock_count', 'trade:pd'),
     page('/trade/stock', 'menu.stock', 'trade:stock:view', { keywords: ['库存', '还剩多少', '存货', 'stock'] }),
   ], 'scm', [mdSet('item', 'menu.mdItem', 'masterdata:manage'), mdSet('warehouse', 'menu.mdWarehouse', 'scm:settings')]),
-  // 工程项目按业务子类分组,方便查找
   heading('sec-industry', 'nav.secIndustry', <ClusterOutlined />, '#389e0d'),
-  board('eng', 'menu.engineering', <BuildOutlined />, [
-    group('eng-contract', 'nav.engContract', [
-      doc('project_setup', 'eng:ps'),
-      doc('main_contract', 'eng:mc'),
-      doc('variation_order', 'eng:vo'),
-      doc('owner_measurement', 'eng:om'),
-      only('eng_closeout', doc('final_settlement', 'eng:fs')),
-      only('eng_closeout', doc('retention_release', 'eng:rr')),
-      page('/eng/retention', 'nav.retentionLedger', 'eng:rr:view', { keywords: ['质保金', 'retention'], module: 'eng_closeout' }),
-    ]),
-    group('eng-sub', 'nav.engSub', [
-      doc('sub_contract', 'eng:sub'),
-      doc('sub_variation', 'eng:svo'),
-      doc('sub_settlement', 'eng:ss'),
-      only('eng_closeout', doc('sub_final_settlement', 'eng:sfs')),
-      only('eng_closeout', doc('sub_retention_release', 'eng:srr')),
-    ]),
-    group('eng-plan', 'nav.engPlan', [
-      doc('business_plan', 'eng:bp'),
-      page('/eng/plan-execution', 'nav.planExecution', 'eng:bp:view'),
-      only('eng_closeout', doc('cost_budget', 'eng:cb')),
-    ]),
-    group('eng-schedule', 'nav.engSchedule', [
-      doc('schedule_plan', 'eng:sp'),
-      doc('progress_report', 'eng:pr'),
-      page('/eng/gantt', 'menu.gantt', 'eng:sp:view', { keywords: ['甘特', '进度计划', 'gantt'] }),
-      only('eng_site', doc('construction_log', 'eng:cl')),
-    ]),
-    group('eng-material', 'nav.engMaterial', [
-      doc('material_plan', 'eng:mp'),
-      // 材料入库单 = 入库单(与供应链共用,填所属项目与需用计划)
-      { ...doc('goods_receipt', 'trade:gr', 'nav.materialReceipt'), key: 'eng-goods-receipt' },
-      doc('material_issue', 'eng:mi'),
-      doc('material_return', 'eng:mr'),
-      { ...page('/trade/stock', 'menu.stock', 'trade:stock:view', { keywords: ['库存', '仓库', 'stock'] }), key: 'eng-stock' },
-    ]),
-    only('eng_resources', group('eng-resource', 'nav.engResource', [
-      doc('labor_timesheet', 'eng:lg'),
-      doc('equipment_usage', 'eng:tb'),
-      page('/eng/equipment', 'nav.equipmentLedger', 'eng:tb:view'),
-    ], [mdSet('labor-team', 'nav.mdLaborTeam', 'eng:settings'), mdSet('equipment', 'nav.mdEquipment', 'eng:settings')])),
-    only('eng_site', group('eng-qs', 'nav.engQs', [
-      doc('quality_inspection', 'eng:qi'),
-      doc('safety_inspection', 'eng:si'),
-    ])),
-    group('eng-analysis', 'nav.engAnalysis', [
-      page('/eng/dashboard', 'menu.engDashboard', 'eng:dashboard:view', { keywords: ['看板', 'dashboard'] }),
-      page('/eng/relations', 'menu.projectRelations', 'eng:dashboard:view'),
-      page('/eng/cost-budget', 'nav.costBudget', 'eng:cb:view', { module: 'eng_closeout' }),
-    ]),
-  ], 'eng_project'),
   board('trade', 'nav.trade', <GlobalOutlined />, [
     doc('sales_contract', 'trade:sc'),
     doc('delivery_note', 'trade:dn'),

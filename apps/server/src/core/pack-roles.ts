@@ -26,7 +26,7 @@ export class PackRoleSync implements OnModuleInit {
     };
     for (const { module: _m, functions: _f, ...r } of packRoles()) {
       if (await addPerms(r.code, r.permissions)) continue;
-      await this.prisma.role.create({ data: { ...r, dataScopes: {}, fieldPerms: {}, isSystem: true } });
+      await this.prisma.role.create({ data: { dataScopes: {}, fieldPerms: {}, ...r, isSystem: true } });
       created++;
     }
     for (const [code, perms] of Object.entries(packGrants())) await addPerms(code, perms);

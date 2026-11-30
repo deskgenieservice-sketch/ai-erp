@@ -1,7 +1,7 @@
 // 物资追溯面板(挂在单据页明细下方):
 //   材料需用计划 → 物资全貌(每行 计划 / 已入库 / 已领用 / 已退料 / 结余 + 相关采购、入库、领料、退料单据)
 //   工程领料单   → 批次来源(已审批:实际分配;草稿:先进先出预分配,可手工指定批次)
-//   入库单       → 批次去向(入库 / 已领 / 剩余,被哪些领料单、发货单领走)
+//   (入库单的批次去向面板是核心单据的,放在 trade/ReceiptBatchesPanel.tsx)
 import { App, Button, InputNumber, Modal, Progress, Space, Table, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -142,39 +142,6 @@ export function IssueBatchesPanel({ id, editable, refreshKey }: { id: string; ed
           </>
         )}
       </Modal>
-    </DocSection>
-  );
-}
-
-// ---------------- 入库单:批次去向 ----------------
-
-interface ReceiptBatchLine {
-  lineId: string; itemId: string; itemName: string; batch: string; qty: number; used: number; remaining: number;
-  consumers: { type: string; id: string; docNo: string; qty: number; returnedQty: number }[];
-}
-
-export function ReceiptBatchesPanel({ id, refreshKey }: { id: string; refreshKey?: number }) {
-  const { t } = useTranslation();
-  const { data } = useApi(() => api<ReceiptBatchLine[]>(`/eng/goods-receipts/${id}/batches`), [id, refreshKey]);
-  if (!data?.length) return null;
-  return (
-    <DocSection title={t('mat.batchDest')}>
-      <Table size="small" rowKey="lineId" pagination={false} dataSource={data}
-        columns={[
-          { title: t('mat.batch'), dataIndex: 'batch', width: 170 },
-          { title: t('mat.item'), render: (_, r) => r.itemName },
-          { title: t('mat.inQty'), dataIndex: 'qty', width: 90, align: 'right', render: fmtQty },
-          { title: t('mat.usedQty'), dataIndex: 'used', width: 90, align: 'right', render: fmtQty },
-          { title: t('mat.remaining'), dataIndex: 'remaining', width: 90, align: 'right', render: fmtQty },
-          {
-            title: t('mat.consumers'),
-            render: (_, r) => (r.consumers.length ? (
-              <Space wrap size={[12, 2]}>
-                {r.consumers.map((c, i) => <span key={i}><DocTag type={c.type} id={c.id} docNo={c.docNo} /> × {fmtQty(c.qty)}{c.returnedQty ? `(${t('mat.back')} ${fmtQty(c.returnedQty)})` : ''}</span>)}
-              </Space>
-            ) : <Typography.Text type="secondary">—</Typography.Text>),
-          },
-        ]} />
     </DocSection>
   );
 }

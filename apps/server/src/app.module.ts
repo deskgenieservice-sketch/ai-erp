@@ -12,7 +12,6 @@ import { AnalyticsModule } from './modules/analytics/analytics.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { CollabModule } from './modules/collab/collab.module';
 import { DocEngineModule } from './modules/docengine/doc-engine.module';
-import { EngineeringModule } from './modules/engineering/eng.module';
 import { ExpenseModule } from './modules/expense/expense.module';
 import { FinanceModule } from './modules/finance/finance.module';
 import { IamModule } from './modules/iam/iam.module';
@@ -74,7 +73,6 @@ import { WorkflowModule } from './modules/workflow/workflow.module';
     ...(packNestModules() as Type[]),
     CateringModule,
     HotelModule,
-    EngineeringModule,
     OaModule,
     MarketModule,
     ContractsModule,

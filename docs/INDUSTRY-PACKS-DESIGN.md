@@ -1,6 +1,6 @@
 # 行业包设计稿(待定稿)
 
-> 2026-11-29 · 进度:① 框架 ✅、② 运输试点 ✅(删目录演练通过),③ 推广其余 6 个行业进行中。状态:**已定稿(用户按 §6 建议全部采用:A 开关式、B 允许关闭在途审完、C 接受核心 schema 反向关系声明、D 启动同步内置角色、E 销售拆回核心、F 加法务职能、G 职能暂不改多选)**,实施中。
+> 2026-11-29 · 进度:① 框架 ✅、② 运输试点 ✅(删目录演练通过),③ 推广:工程 ✅(其余 5 个行业进行中)。状态:**已定稿(用户按 §6 建议全部采用:A 开关式、B 允许关闭在途审完、C 接受核心 schema 反向关系声明、D 启动同步内置角色、E 销售拆回核心、F 加法务职能、G 职能暂不改多选)**,实施中。
 > 背景:用户定的程序结构——**基本框架与行业特点分开**;行业在后台勾选添加 / 去掉,对应功能随之开通 / 解除;加进来的行业必须与现有体系**无缝对接**。
 
 ## 0. 目标与不做的事
@@ -53,6 +53,29 @@
 | **前端路由** | `web/src/modules/index.tsx` 的 `MODULES` 数组手工列出 | ⚠️ 加行业改核心 |
 | **数据中心行业指标** | `analytics.module.ts` 写死工程产值(owner_measurement) | ⚠️ 加行业改核心 |
 | **数据库表** | 一个 `schema.prisma`(行业表与核心表同文件) | ⚠️ 见 §6 决策 C |
+
+### 工程残留耦合(下一步)
+
+工程已迁成行业包(目录、清单、角色、基础资料、数据库表文件、前端板块 / 路由 / 面板都在行业目录里,`pnpm pack:check --drill engineering` 通过),但核心里还有下面这些**不 import 工程目录、却直接认工程单据编码 / 工程表**的地方,本次按约定不动,留待后续改成注册制:
+
+| 文件 | 用途 |
+|---|---|
+| `finance/fund-plan.ts` | 资金计划的合同类型含 `main_contract` / `sub_contract`,直接查 `mainContract`、`ownerMeasurement`、`retentionRelease` 汇总已收付 |
+| `finance/posting.ts` | 记账规则启用清单 / 来源单据列表写死 `owner_measurement`、`sub_settlement`、`material_issue`、`labor_timesheet`、`equipment_usage`、`final_settlement` 等编码,凭证来源分支按 `owner_measurement` / `sub_settlement` 取数 |
+| `finance/voucher.service.ts` | 补凭证 / 历史单据重放的单据类型表(`LEGACY_DOC_TYPES`、按类型查已审批单据)直接用 `ownerMeasurement` / `subSettlement` / `finalSettlement` |
+| `finance/budget.ts` | 预算占用的单据类型 → 模型映射含 `sub_settlement`、`material_issue`、`labor_timesheet`、`equipment_usage` |
+| `docengine/doc-engine.service.ts` | 单据明细里的关联名称解析直接查 `laborTeam`、`equipment` |
+| `docengine/doc-hints.ts` | AI 填单提示按单据编码写死工程单据(`main_contract`、`sub_contract`、`project_setup`、`owner_measurement`、`sub_settlement` 等) |
+| `masterdata/masterdata.module.ts` | 劳务班组 / 机械设备下拉接口直接查 `laborTeam`、`equipment`;项目类型选项里含「工程项目」 |
+| `masterdata/entities.ts` | `EntityDef.model` 联合类型含 `laborTeam` / `equipment`;项目 `kind` 选项含 `engineering`;合同类型的「生成业务单」选项含 `main_contract` / `sub_contract` |
+| `trade/trade.defs.ts` | 下推 / 回写额度表(`owner_measurement` → `ownerMeasurement.receivedAmount`、`sub_settlement` → `subSettlement.paidAmount`)写死工程模型 |
+| `trade/trade.review.ts` | 收付款审核事实按来源单据 `sub_settlement` 分支取数 |
+| `contracts/contracts.module.ts` | 合同台账登记表含 `main_contract`、`sub_contract` |
+| `oa/oa.defs.ts` | 合同审批单的下推目标含 `main_contract`、`sub_contract` |
+| `setup/setup-templates.ts` | 组织初始化模板的「工程部」写死职能 `engineering` 与模块 `eng_project` |
+| `market/market.defs.ts` | 商机的行业选项含 `engineering` |
+| `prisma/seed.ts` | 核心角色 `warehouse_keeper` 的 `dataScopes` 写着 `material_issue` / `material_return`(grants 只能追加权限点,带不了数据范围);`perm-recommend.ts` 的「市场 / 客服」规则候选角色含 `eng_staff`(两个行业共用的一条规则);演示数据(项目、客户等)仍在 seed 里 |
+| `web: biz/BizFormPage.tsx` | 入库单「批次去向」面板(已挪到核心 `trade/ReceiptBatchesPanel.tsx`)调用的接口 `/eng/goods-receipts/:id/batches` 仍由工程模块提供 |
 
 ## 4. 设计
 

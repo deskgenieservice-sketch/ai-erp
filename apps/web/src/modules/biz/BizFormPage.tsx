@@ -53,7 +53,8 @@ import { ContractHistoryPanel } from '../contracts/ContractHistoryPanel';
 import { SettlementPayments } from './SettlementPayments';
 import { DocRefSelect } from './DocRefSelect';
 import { clearPageCtx, setPageCtx } from '../../layout/pageContext';
-import { IssueBatchesPanel, PlanOverviewPanel, ReceiptBatchesPanel } from '../engineering/MaterialPanels';
+import { ReceiptBatchesPanel } from '../trade/ReceiptBatchesPanel';
+import { packDocPanels } from '../packs';
 import { ShipInfo, ShipmentPanel } from '../trade/ShipmentPanel';
 import {
   AiCheck, AiMarks, AiPayload, confirmHeaderKeys, confirmLineFields, emptyMarks, fromAiPayload, hasMarks, lineAllConfirmed, setLineConfirmed, toAiPayload,
@@ -950,9 +951,9 @@ export default function BizFormPage() {
       </Form>
       </div>
 
-      {/* 物资追溯:需用计划全貌 / 领料批次来源 / 入库批次去向 */}
-      {!isNew && docType === 'material_plan' && doc.status === 'approved' && <PlanOverviewPanel id={id!} refreshKey={version} />}
-      {!isNew && docType === 'material_issue' && <IssueBatchesPanel id={id!} editable={!!a?.edit && !editing} refreshKey={version} />}
+      {/* 行业包给本单据类型挂的附加面板(如工程的物资全貌 / 领料批次来源,显示条件由面板自己判断) */}
+      {!isNew && packDocPanels(docType).map((Panel, i) => <Panel key={i} id={id!} doc={doc} editable={!!a?.edit && !editing} refreshKey={version} />)}
+      {/* 入库批次去向 */}
       {!isNew && docType === 'goods_receipt' && doc.status === 'approved' && <ReceiptBatchesPanel id={id!} refreshKey={version} />}
       {/* 合同收付款计划(草稿也能排)/ 审批中单据的预算占用 */}
       {/* 合同审批单只有直进财务的(租赁 / 服务 / 用工等)才有收付款计划;经业务单进财务的在主合同等上排计划 */}

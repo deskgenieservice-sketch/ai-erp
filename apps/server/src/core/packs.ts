@@ -15,6 +15,8 @@ import {
 export interface PackRole {
   code: string; nameZh: string; nameEn: string; description: string;
   permissions: string[]; dataScope: string; sort: number;
+  /** 按单据类型覆盖的数据范围(如工程单据按参与项目共享:{ main_contract: 'project' }) */
+  dataScopes?: Record<string, string>;
   /** 所属业务模块:公司没开通就不推荐 */
   module?: string;
   /** 只能给这些部门职能下的岗位(跨模块护栏) */
