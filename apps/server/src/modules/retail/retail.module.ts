@@ -1,4 +1,5 @@
 // 零售模块:注册调价单 / 促销单 / 门店要货单、权限点、工作台应用;提供取价(日结单选商品时预填单价)与商品毛利报表
+import './retail.entities';
 import { Controller, Get, Module, OnModuleInit, Query } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';

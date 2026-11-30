@@ -39,7 +39,6 @@ const BizFormPage = lazy(() => import('./biz/BizFormPage'));
 const StockPage = lazy(() => import('./trade/StockPage'));
 const ShipmentsPage = lazy(() => import('./trade/ShipmentsPage'));
 const WorkflowConfigPage = lazy(() => import('./admin/WorkflowConfigPage'));
-const ItemMarginPage = lazy(() => import('./retail/ItemMarginPage'));
 const FoodCostPage = lazy(() => import('./catering/FoodCostPage'));
 const HotelKpiPage = lazy(() => import('./hotel/HotelKpiPage'));
 const DormPage = lazy(() => import('./hotel/DormPage'));
@@ -201,17 +200,15 @@ const market: FrontModule = {
   docRoutes: Object.fromEntries(['opportunity', 'marketing_activity', 'service_ticket'].map((c) => [c, (id: string) => `/biz/${c}/${id}`])),
 };
 
-// 零售 / 餐饮 / 酒店(暂留核心,建在门店运营底座行业包之上):商品毛利、餐饮成本、酒店经营指标、员工公寓看板 + 单据跳转
-// 门店底座本身(销售日结、会员储值、门店日报)在 store/pack.tsx
-const retail: FrontModule = {
-  code: 'retail',
+// 餐饮 / 酒店(暂留核心,建在门店运营底座行业包之上):餐饮成本、酒店经营指标、员工公寓看板
+// 门店底座本身(销售日结、会员储值、门店日报)在 store/pack.tsx;零售在 retail/pack.tsx
+const cateringHotel: FrontModule = {
+  code: 'catering-hotel',
   routes: [
-    { path: '/retail/margin', element: <ItemMarginPage />, titleKey: 'nav.itemMargin', perm: 'retail:report:view' },
     { path: '/hotel/kpi', element: <HotelKpiPage />, titleKey: 'nav.hotelKpi', perm: 'hotel:report:view' },
     { path: '/dorm/board', element: <DormPage />, titleKey: 'nav.dormBoard', perm: 'dorm:report:view' },
     { path: '/catering/cost', element: <FoodCostPage />, titleKey: 'nav.foodCost', perm: 'catering:report:view' },
   ],
-  docRoutes: Object.fromEntries(['price_change', 'promotion', 'store_requisition'].map((c) => [c, (id: string) => `/biz/${c}/${id}`])),
 };
 
 /** 行政 / 人事 / 法务申请(通用单据引擎驱动) */
@@ -287,7 +284,7 @@ const admin: FrontModule = {
 };
 
 // 行业包的路由由 modules/*/pack.tsx 提供(packs.ts 自动收集),新增行业不用改这里
-export const MODULES: FrontModule[] = [workbench, flow, common, expense, office, market, trade, retail, masterdata, roadmap, knowledge, admin, ...packFrontModules()];
+export const MODULES: FrontModule[] = [workbench, flow, common, expense, office, market, trade, cateringHotel, masterdata, roadmap, knowledge, admin, ...packFrontModules()];
 
 export const ALL_ROUTES = MODULES.flatMap((m) => m.routes ?? []);
 export const DOC_ROUTES: Record<string, (id: string) => string> = Object.assign({}, ...MODULES.map((m) => m.docRoutes ?? {}));

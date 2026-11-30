@@ -16,7 +16,7 @@ import {
   BankOutlined, CoffeeOutlined, ControlOutlined, DatabaseOutlined, FileDoneOutlined, GlobalOutlined, HddOutlined,
   HomeOutlined, InboxOutlined, LineChartOutlined, MessageOutlined, PayCircleOutlined, ProfileOutlined,
   RiseOutlined, SafetyCertificateOutlined, SendOutlined,
-  SettingOutlined, TagsOutlined, ShoppingCartOutlined, UserOutlined, WalletOutlined,
+  SettingOutlined, ShoppingCartOutlined, UserOutlined, WalletOutlined,
 } from '@ant-design/icons';
 import { ReactNode } from 'react';
 
@@ -241,14 +241,6 @@ const BIZ_MENUS: MenuDef[] = [
     only('trade_intl', doc('commission_settlement', 'trade:yj')),
     only('trade_intl', doc('export_refund', 'trade:ts')),
   ], 'sales'),
-  // 零售(零售 / 餐饮):价格与促销、门店要货、商品毛利
-  board('retail', 'nav.retail', <TagsOutlined />, [
-    doc('price_change', 'retail:tj'),
-    doc('promotion', 'retail:cx'),
-    doc('store_requisition', 'retail:yh'),
-    { ...doc('stock_transfer', 'trade:tr'), key: 'retail-transfer' },
-    page('/retail/margin', 'nav.itemMargin', 'retail:report:view'),
-  ], 'retail', [mdSet('store-stock-level', 'nav.mdStockLevel', 'retail:settings')]),
   // 餐饮(餐饮 / 酒店):菜品配方(BOM)、中央厨房加工、厨房领用、团餐结算、成本分析;配送用零售板块的门店要货与调拨
   board('catering', 'nav.catering', <CoffeeOutlined />, [
     { ...doc('bom', 'mfg:bom', 'nav.recipe'), key: 'catering-bom' },

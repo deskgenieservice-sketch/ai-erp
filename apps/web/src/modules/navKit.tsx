@@ -41,9 +41,6 @@ export const DOC_KEYWORDS: Record<string, string[]> = {
   stock_count: ['盘点', '盘库'],
   delivery_note: ['发货', '报关'],
   export_refund: ['退税'],
-  price_change: ['调价', '改价'],
-  promotion: ['促销', '打折', '优惠活动'],
-  store_requisition: ['要货', '补货', '门店缺货'],
   kitchen_production: ['中央厨房', '半成品'],
   night_audit: ['夜审'],
 };

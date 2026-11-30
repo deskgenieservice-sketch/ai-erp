@@ -17,7 +17,7 @@ const WEB = join(ROOT, 'apps/web');
 const args = process.argv.slice(2);
 // ponytail: 尚未迁成包的行业目录(没有 pack.ts / pack.tsx,仍由 app.module 直接引用)。它们建在行业包之上(行业 → 行业),
 // 所以允许 import 行业包目录;删包演练时也要连带删掉。全部迁成包后清空这份名单
-const PENDING_INDUSTRIES = ['retail', 'catering', 'hotel'];
+const PENDING_INDUSTRIES = ['catering', 'hotel'];
 const drillIdx = args.indexOf('--drill');
 const drillOnly = drillIdx >= 0 ? args.slice(drillIdx + 1).filter((a) => !a.startsWith('--')) : null;
 let failed = 0;

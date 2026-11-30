@@ -8,8 +8,7 @@ import { registerPack } from '../../core/packs';
 const DOCS = ['rj', 'cz']; // 销售日结单、会员储值单
 const VIEW = [...DOCS.map((d) => `store:${d}:view`), 'store:report:view'];
 const ALL = [...VIEW, ...DOCS.map((d) => `store:${d}:create`), 'store:member:manage'];
-// 店员也办零售 / 餐饮 / 酒店的业务(这几个行业还没迁成包,权限点只是字符串)
-const RETAIL_ALL = ['tj', 'cx', 'yh'].flatMap((d) => [`retail:${d}:view`, `retail:${d}:create`]).concat('retail:report:view');
+// 店员也办餐饮 / 酒店的业务(这两个行业还没迁成包,权限点只是字符串;零售的由零售包 grants 追加)
 const CAT_ALL = ['jg', 'ly', 'tc'].flatMap((d) => [`catering:${d}:view`, `catering:${d}:create`]).concat('catering:report:view');
 const HOTEL_ALL = ['hotel:ys:view', 'hotel:ys:create', 'hotel:report:view'];
 
@@ -31,12 +30,12 @@ registerPack({
     // 门店店员:做日结、收储值、维护会员、看门店日报与库存;日结 / 储值单在本部门共享
     {
       code: 'store_staff', nameZh: '门店店员', nameEn: 'Store Staff', description: '销售日结、会员储值与会员档案、门店日报、库存查询;调价、促销、门店要货与调拨、商品毛利;菜品配方、中央厨房加工、厨房领用、团餐结算、餐饮成本分析',
-      permissions: [...ALL, ...RETAIL_ALL, ...CAT_ALL, ...HOTEL_ALL, 'mfg:bom:view', 'mfg:bom:create', 'trade:stock:view', 'trade:tr:view', 'trade:tr:create', 'trade:pd:view', 'trade:pd:create', 'masterdata:view'],
+      permissions: [...ALL, ...CAT_ALL, ...HOTEL_ALL, 'mfg:bom:view', 'mfg:bom:create', 'trade:stock:view', 'trade:tr:view', 'trade:tr:create', 'trade:pd:view', 'trade:pd:create', 'masterdata:view'],
       dataScope: 'dept', sort: 18, module: 'store', functions: ['store'],
     },
     {
       code: 'store_settings', nameZh: '门店设置', nameEn: 'Store Settings', description: '设置包:门店、收款渠道、门店商品上下限、团餐餐标、客房房型(推荐给门店 / 餐饮 / 酒店负责人 / 主管)',
-      permissions: ['store:settings', 'retail:settings', 'catering:master:manage', 'hotel:master:manage', 'masterdata:view'], dataScope: 'self', sort: 34, module: 'store', functions: ['store'],
+      permissions: ['store:settings', 'catering:master:manage', 'hotel:master:manage', 'masterdata:view'], dataScope: 'self', sort: 34, module: 'store', functions: ['store'],
     },
   ],
   // 库管员在门店 / 配送中心也常见
