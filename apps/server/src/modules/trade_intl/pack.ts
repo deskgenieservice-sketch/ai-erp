@@ -20,12 +20,12 @@ registerPack({
   ],
   // 部门经理、公司领导看佣金与退税单据;财务办佣金结算与退税申报;贸易业务员全流程
   grants: { dept_manager: VIEW, finance: ALL, executive: VIEW, trade_staff: ALL },
-  // 按运行时路径取,打包工具(前端自检脚本)不会把整个 Nest 模块拖进来
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
   // 审批流模板(seed 读取清单生成 WfDefinition)
   workflows: [
     { docType: 'commission_settlement', nameZh: '佣金结算审批', nameEn: 'Commission Settlement Approval', steps: [leader, fin] },
     { docType: 'export_refund', nameZh: '出口退税申报审批', nameEn: 'Export Refund Declaration Approval', steps: [leader, fin] },
   ],
+  // 按运行时路径取,打包工具(前端自检脚本)不会把整个 Nest 模块拖进来
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
   nest: () => require(join(__dirname, 'trade-intl.module')).TradeIntlModule,
 });

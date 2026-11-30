@@ -4,6 +4,7 @@
 // 日结取价与价格核对走 price-hooks 的注册接口,由零售注册。三个行业的权限点由各自包的 grants 追加到本包的 store_staff / store_settings。
 import { join } from 'node:path';
 import { registerPack } from '../../core/packs';
+import { p } from '../setup/setup-templates';
 import { leader, fin } from '../../core/wf-steps';
 
 const DOCS = ['rj', 'cz']; // 销售日结单、会员储值单
@@ -44,12 +45,19 @@ registerPack({
     { duty: ['store_manager', 'store_clerk'], roles: ['store_staff'], whyZh: '职责 = 店长 / 店员 → 日结、会员、门店要货', whyEn: 'Duty = store staff → daily settlement, members, store requisitions' },
     { fn: ['store'], level: ['head', 'supervisor'], roles: ['store_settings'], whyZh: '门店 / 餐饮 / 酒店负责人 / 主管 → 门店设置(门店、收款渠道、上下限、餐标、房型)', whyEn: 'Store / F&B / hotel head / supervisor → store settings' },
   ],
-  // 按运行时路径取,打包工具(前端自检脚本)不会把整个 Nest 模块拖进来
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
   // 审批流模板(seed 读取清单生成 WfDefinition)
   workflows: [
     { docType: 'daily_settlement', nameZh: '销售日结审批', nameEn: 'Daily Settlement Approval', steps: [leader, fin] },
     { docType: 'member_topup', nameZh: '会员储值审批', nameEn: 'Member Top-up Approval', steps: [leader] },
   ],
+  // 开通引导的推荐部门(核心合成,紧跟在 after 指定的部门之后)
+  setupTemplates: [
+    {
+      code: 'STO', nameZh: '门店运营部', nameEn: 'Store Operations', function: 'store', need: ['retail', 'catering'], after: 'WH',
+      positions: [p('STO-MGR', '店长', 'Store Manager', 'store_manager', 'head'), p('STO-CLK', '店员', 'Store Clerk', 'store_clerk')],
+    },
+  ],
+  // 按运行时路径取,打包工具(前端自检脚本)不会把整个 Nest 模块拖进来
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
   nest: () => require(join(__dirname, 'store.module')).StoreModule,
 });

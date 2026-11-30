@@ -3,6 +3,7 @@
 // 酒店建在门店运营底座(store 包)之上;员工宿舍(dorm)各行业通用,已回核心 modules/dorm,不在本包里。
 import { join } from 'node:path';
 import { registerPack } from '../../core/packs';
+import { p } from '../setup/setup-templates';
 import { leader } from '../../core/wf-steps';
 
 const VIEW = ['hotel:ys:view', 'hotel:report:view'];
@@ -20,11 +21,18 @@ registerPack({
   ],
   // 部门经理、财务、公司领导看夜审与经营指标;门店店员办夜审;门店设置包维护客房房型
   grants: { dept_manager: VIEW, finance: VIEW, executive: VIEW, store_staff: ALL, store_settings: ['hotel:master:manage'] },
-  // 按运行时路径取,打包工具(前端自检脚本)不会把整个 Nest 模块拖进来
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
   // 审批流模板(seed 读取清单生成 WfDefinition)
   workflows: [
     { docType: 'night_audit', nameZh: '夜审日报审批', nameEn: 'Night Audit Approval', steps: [leader] },
   ],
+  // 开通引导的推荐部门(核心合成,紧跟在 after 指定的部门之后)
+  setupTemplates: [
+    {
+      code: 'HTL', nameZh: '酒店运营部', nameEn: 'Hotel Operations', function: 'store', need: ['hotel'], after: 'STO',
+      positions: [p('HTL-MGR', '酒店经理', 'Hotel Manager', 'store_manager', 'head'), p('HTL-FD', '前台接待', 'Front Desk Clerk', 'store_clerk')],
+    },
+  ],
+  // 按运行时路径取,打包工具(前端自检脚本)不会把整个 Nest 模块拖进来
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
   nest: () => require(join(__dirname, 'hotel.module')).HotelModule,
 });

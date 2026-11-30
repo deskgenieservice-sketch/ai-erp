@@ -7,6 +7,7 @@
 // 单据、记账规则、基础资料、权限点仍由各模块自己注册(registerDocType / registerPostingRule / registerEntity / registerModule)。
 // ============================================================
 import { BIZ_MODULE_MAP, BIZ_MODULES, BizModuleDef, IndustryDef, INDUSTRIES, INDUSTRY_KEYS, MODULE_KEYS } from './biz-modules';
+import type { PackDeptTemplate } from '../modules/setup/setup-templates';
 import {
   DEPT_FUNCTIONS, DUTIES, DUTY_KEYS, FUNCTION_KEYS, PackRule, RECOMMEND_RULES, ROLE_FUNCTIONS, ROLE_MODULE,
 } from '../modules/iam/perm-recommend';
@@ -48,7 +49,7 @@ export interface IndustryPack {
   /** 本行业单据的审批流模板(seed 读取清单生成 WfDefinition,已有的不覆盖;节点构造器见 core/wf-steps) */
   workflows?: PackWorkflow[];
   /** 组织初始化(开通引导)的行业部门模板:核心合成进选项,内容与顺序按包 sort */
-  setupTemplates?: unknown[];
+  setupTemplates?: PackDeptTemplate[];
   /** 对应的 Nest 模块(延迟取,seed 只读清单时不加载 Nest) */
   nest?: () => unknown;
 }
@@ -96,6 +97,11 @@ export function packWorkflows(): PackWorkflow[] {
   return PACKS.flatMap((p) => p.workflows ?? []);
 }
 
+/** 各行业包的开通引导部门模板(按包 sort) */
+export function packSetupTemplates(): PackDeptTemplate[] {
+  return PACKS.flatMap((p) => p.setupTemplates ?? []);
+}
+
 /** 行业包对应的 Nest 模块(app.module 用) */
 export function packNestModules(): unknown[] {
   return PACKS.flatMap((p) => (p.nest ? [p.nest()] : []));
@@ -129,7 +135,13 @@ export function finalizePacks() {
       if (DUTY_KEYS.includes(d.key)) throw dup('岗位职责', d.key);
       DUTIES.splice(DUTIES.findIndex((x) => x.key === 'staff'), 0, d);
     }
-    RECOMMEND_RULES.push(...(p.rules ?? []));
+    for (const r of p.rules ?? []) {
+      if (!r.fallbackFor) { RECOMMEND_RULES.push(r); continue; }
+      const base = RECOMMEND_RULES.find((x) => x.key === r.fallbackFor);
+      if (!base) throw new Error(`行业包 ${p.key} 的推荐规则 fallbackFor 指向不存在的规则:${r.fallbackFor}`);
+      base.roles.push(...r.roles);
+      base.roleWhy = { ...(base.roleWhy ?? {}), ...Object.fromEntries(r.roles.map((c) => [c, { zh: r.whyZh, en: r.whyEn }])) };
+    }
     for (const [code, fns] of Object.entries(p.roleFunctions ?? {})) ROLE_FUNCTIONS[code] = [...new Set([...(ROLE_FUNCTIONS[code] ?? []), ...fns])];
     for (const r of p.roles ?? []) {
       if (r.module) ROLE_MODULE[r.code] = r.module;

@@ -12,6 +12,7 @@ import { currentCompanyId } from '../../core/request-context';
 import { DocEngineService } from '../docengine/doc-engine.service';
 import { priceOf, RETAIL_DEFS, RETAIL_REVIEW } from './retail.defs';
 import './retail.hints';
+import './retail.messages';
 
 const D = (v: unknown) => new Prisma.Decimal(String(v ?? 0));
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);

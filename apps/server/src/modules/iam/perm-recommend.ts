@@ -153,6 +153,12 @@ export interface PackRule {
   roles: string[];
   whyZh: string;
   whyEn: string;
+  /** 规则标识:行业包规则用 fallbackFor 指向它,把自己的角色接在候选列表后面 */
+  key?: string;
+  /** 行业包规则专用:不单独成规则,而是把 roles 接到 key = fallbackFor 的核心规则候选列表末尾(「第一个存在且模块已开通的」语义不变),命中时用本规则的理由 */
+  fallbackFor?: string;
+  /** 候选角色各自的理由(fallbackFor 合并后生成);没有就用 whyZh / whyEn */
+  roleWhy?: Record<string, { zh: string; en: string }>;
 }
 
 /** 推荐规则表(按顺序全部匹配,结果取并集) */
@@ -167,7 +173,8 @@ export const RECOMMEND_RULES: PackRule[] = [
   { duty: ['buyer'], roles: ['purchaser'], whyZh: '职责 = 采购员 → 采购申请、询价、采购订单、采购退货', whyEn: 'Duty = buyer → requisitions, inquiries, purchase orders, returns' },
   { duty: ['warehouse_keeper'], roles: ['warehouse_keeper'], whyZh: '职责 = 库管 → 出入库、盘点调拨;看不到价格金额', whyEn: 'Duty = warehouse keeper → stock in / out, counts, transfers; prices hidden' },
   { duty: ['sales_rep'], roles: ['trade_staff'], whyZh: '职责 = 业务员 → 报价、销售合同、发货、收款', whyEn: 'Duty = sales rep → quotations, sales contracts, deliveries, receipts' },
-  { duty: ['marketing_officer'], roles: ['trade_staff', 'eng_staff'], whyZh: '职责 = 市场 / 客服 → 商机、市场活动、客服工单(随公司业务取贸易或工程业务角色)', whyEn: 'Duty = marketing → opportunities, campaigns, tickets (via the trade or project role)' },
+  // 候选角色按顺序取第一个已开通的;工程业务角色由工程包 rules 里 fallbackFor: 'marketing' 的规则接在后面
+  { key: 'marketing', duty: ['marketing_officer'], roles: ['trade_staff'], whyZh: '职责 = 市场 / 客服 → 商机、市场活动、客服工单(随公司业务取贸易业务角色)', whyEn: 'Duty = marketing → opportunities, campaigns, tickets (via the trade role)' },
   // 设置包:只推荐给该模块部门的负责人 / 主管(普通职员只办业务,不改设置)
   { fn: ['finance'], level: ['head', 'supervisor'], roles: ['finance_settings'], whyZh: '财务部门负责人 / 主管 → 财务设置(科目、资金账户、币种汇率、税码、帐套与对接)', whyEn: 'Finance head / supervisor → finance settings' },
   { fn: ['hr_admin'], level: ['head', 'supervisor'], roles: ['hr_settings'], whyZh: '人事行政负责人 / 主管 → 薪酬、宿舍、合同类型与范本、知识库维护', whyEn: 'HR & admin head / supervisor → payroll, dorm, contract and knowledge-base settings' },
@@ -194,7 +201,7 @@ export function recommendRoles(
     if (rule.level && !rule.level.includes(c.level ?? '')) continue;
     const role = rule.roles.find(ok);
     if (role) {
-      if (!out.has(role)) out.set(role, { role, reasonZh: rule.whyZh, reasonEn: rule.whyEn });
+      if (!out.has(role)) out.set(role, { role, reasonZh: rule.roleWhy?.[role]?.zh ?? rule.whyZh, reasonEn: rule.roleWhy?.[role]?.en ?? rule.whyEn });
     } else if (rule.roles.some((r) => existing.has(r) && ROLE_MODULE[r])) {
       notes.push({ zh: `${rule.whyZh.split(' → ')[0]},但公司未开通对应模块,未推荐业务角色`, en: `${rule.whyEn.split(' → ')[0]}, but the company has not enabled the module, so no business role is recommended` });
     }

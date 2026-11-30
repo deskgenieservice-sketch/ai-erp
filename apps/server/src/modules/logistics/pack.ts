@@ -2,6 +2,7 @@
 // 只放清单数据;单据、记账规则(logistics.posting.ts)、基础资料(logistics.entities.ts)、权限点仍由运输模块自己注册。
 import { join } from 'node:path';
 import { registerPack } from '../../core/packs';
+import { p } from '../setup/setup-templates';
 import { leader, fin } from '../../core/wf-steps';
 
 const DOCS = ['yd', 'pc', 'hd', 'fy', 'by']; // 运单、派车、回单、出车费用、维修保养
@@ -59,6 +60,13 @@ registerPack({
     { docType: 'trip_pod', nameZh: '回单签收审批', nameEn: 'Proof of Delivery Approval', steps: [leader, fin] },
     { docType: 'trip_expense', nameZh: '出车费用审批', nameEn: 'Trip Expense Approval', steps: [leader, fin] },
     { docType: 'vehicle_service', nameZh: '车辆维修保养审批', nameEn: 'Vehicle Service Approval', steps: [leader, fin] },
+  ],
+  // 开通引导的推荐部门(核心合成,紧跟在 after 指定的部门之后)
+  setupTemplates: [
+    {
+      code: 'FLT', nameZh: '车队', nameEn: 'Fleet', function: 'fleet', need: ['logistics'], after: 'HTL',
+      positions: [p('FLT-MGR', '车队长', 'Fleet Manager', 'dispatcher', 'head'), p('FLT-DSP', '调度员', 'Dispatcher', 'dispatcher'), p('FLT-DRV', '司机', 'Driver', 'driver')],
+    },
   ],
   nest: () => require(join(__dirname, 'logistics.module')).LogisticsModule,
 });

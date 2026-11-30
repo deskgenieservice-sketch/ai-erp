@@ -17,6 +17,7 @@ import { DocEngineService } from '../docengine/doc-engine.service';
 import { LOGISTICS_DEFS, LOGISTICS_REVIEW, rateOf } from './logistics.defs';
 import { LICENSE_KINDS } from './logistics.options';
 import './logistics.hints';
+import './logistics.messages';
 
 const D = (v: unknown) => new Prisma.Decimal(String(v ?? 0));
 const ZERO = new Prisma.Decimal(0);

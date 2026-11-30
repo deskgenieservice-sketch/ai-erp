@@ -3,6 +3,7 @@
 // 物料清单 BOM 属核心(modules/bom,与餐饮配方、门店日结共用),不在本包里。
 import { join } from 'node:path';
 import { registerPack } from '../../core/packs';
+import { p } from '../setup/setup-templates';
 import { leader, fin } from '../../core/wf-steps';
 
 const DOCS = ['mo', 'll', 'tl', 'wg', 'bg', 'ft']; // 生产工单、领料、退料、完工入库、报工、成本分摊(BOM 的 mfg:bom:* 由核心 bom 模块注册)
@@ -42,8 +43,6 @@ registerPack({
   rules: [
     { duty: ['planner'], roles: ['mfg_staff'], whyZh: '职责 = 生产计划 → BOM、工单、领料、完工、缺料分析', whyEn: 'Duty = planner → BOM, work orders, issues, completion, MRP' },
   ],
-  // 按运行时路径取,打包工具(前端自检脚本)不会把整个 Nest 模块拖进来
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
   // 库管员:生产领料 / 退料 / 完工入库看全部,且看不到价格金额与成本(核心角色 warehouse_keeper 的数据范围与字段权限)
   grantScopes: { warehouse_keeper: { production_issue: 'all', production_return: 'all', production_receipt: 'all' } },
   grantFieldPerms: {
@@ -58,5 +57,14 @@ registerPack({
     { docType: 'cost_allocation', nameZh: '成本分摊审批', nameEn: 'Cost Allocation Approval', steps: [leader] },
     { docType: 'production_receipt', nameZh: '完工入库审批', nameEn: 'Production Receipt Approval', steps: [leader, fin] },
   ],
+  // 开通引导的推荐部门(核心合成,紧跟在 after 指定的部门之后)
+  setupTemplates: [
+    {
+      code: 'PRD', nameZh: '生产部', nameEn: 'Production Department', function: 'production', need: ['mfg'], after: 'MKT',
+      positions: [p('PRD-MGR', '生产经理', 'Production Manager', 'planner', 'head'), p('PRD-PLN', '生产计划员', 'Production Planner', 'planner')],
+    },
+  ],
+  // 按运行时路径取,打包工具(前端自检脚本)不会把整个 Nest 模块拖进来
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
   nest: () => require(join(__dirname, 'mfg.module')).MfgModule,
 });

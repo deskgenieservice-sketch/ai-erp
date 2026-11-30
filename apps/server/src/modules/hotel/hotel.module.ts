@@ -12,6 +12,7 @@ import { currentCompanyId } from '../../core/request-context';
 import { DocEngineService } from '../docengine/doc-engine.service';
 import { HOTEL_DEFS, HOTEL_REVIEW, settlementRoomRevenue } from './hotel.defs';
 import './hotel.hints';
+import './hotel.messages';
 
 type Db = Prisma.TransactionClient;
 const ZERO = new Prisma.Decimal(0);

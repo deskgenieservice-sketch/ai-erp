@@ -21,13 +21,13 @@ registerPack({
   ],
   // 部门经理、财务、公司领导看餐饮单据与成本分析;门店店员办餐饮业务;门店设置包维护团餐餐标
   grants: { dept_manager: VIEW, finance: VIEW, executive: VIEW, store_staff: ALL, store_settings: ['catering:master:manage'] },
-  // 按运行时路径取,打包工具(前端自检脚本)不会把整个 Nest 模块拖进来
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
   // 审批流模板(seed 读取清单生成 WfDefinition)
   workflows: [
     { docType: 'kitchen_production', nameZh: '中央厨房加工审批', nameEn: 'Kitchen Production Approval', steps: [leader] },
     { docType: 'kitchen_issue', nameZh: '厨房领用审批', nameEn: 'Kitchen Issue Approval', steps: [leader] },
     { docType: 'group_meal', nameZh: '团餐结算审批', nameEn: 'Group Meal Billing Approval', steps: [leader, fin] },
   ],
+  // 按运行时路径取,打包工具(前端自检脚本)不会把整个 Nest 模块拖进来
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
   nest: () => require(join(__dirname, 'catering.module')).CateringModule,
 });

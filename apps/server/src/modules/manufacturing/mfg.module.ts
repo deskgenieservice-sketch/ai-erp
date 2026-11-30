@@ -14,6 +14,7 @@ import type { ReviewFactsFn } from '../docengine/doc-def';
 import { MFG_DEFS, MFG_REVIEW } from './mfg.defs';
 import { allocationFacts, MFG_COST_DEFS } from './mfg-cost.defs';
 import './mfg.hints';
+import './mfg.messages';
 
 const ALL_DEFS = [...MFG_DEFS, ...MFG_COST_DEFS];
 const REVIEW: Record<string, ReviewFactsFn> = { ...MFG_REVIEW, cost_allocation: allocationFacts };

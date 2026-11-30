@@ -2,6 +2,7 @@
 // 只放清单数据;单据(*.defs.ts)、记账规则(eng.posting.ts)、基础资料(eng.entities.ts)、权限点仍由工程模块自己注册。
 import { join } from 'node:path';
 import { registerPack } from '../../core/packs';
+import { p } from '../setup/setup-templates';
 import { leader, fin, ceo, handle, keeper } from '../../core/wf-steps';
 
 const DOCS = ['ps', 'bid', 'mc', 'vo', 'om', 'sub', 'svo', 'ss', 'mp', 'mi', 'mr', 'sp', 'pr', 'cl', 'qi', 'si', 'bp', 'fs', 'sfs', 'rr', 'srr', 'cb', 'lg', 'tb'];
@@ -60,12 +61,12 @@ registerPack({
     sysadmin: ['eng:settings'], warehouse_keeper: ['eng:mi:view', 'eng:mr:view'],
   },
   rules: [
+    // 市场 / 客服:公司没开贸易业务时取工程业务角色(接在核心 marketing 规则的候选列表后面,理由用本条)
+    { fallbackFor: 'marketing', duty: ['marketing_officer'], roles: ['eng_staff'], whyZh: '职责 = 市场 / 客服 → 商机、市场活动、客服工单(随公司业务取工程业务角色)', whyEn: 'Duty = marketing → opportunities, campaigns, tickets (via the project role)' },
     { duty: ['project_manager', 'engineer'], roles: ['eng_staff'], whyZh: '职责 = 项目经理 / 工程技术 → 工程单据,按参与项目共享', whyEn: 'Duty = project manager / engineer → project documents shared among project members' },
     { fn: ['engineering'], duty: ['staff'], roles: ['eng_staff'], whyZh: '工程项目部门的职员 → 工程单据', whyEn: 'Staff in a project department → project documents' },
     { fn: ['engineering'], level: ['head', 'supervisor'], roles: ['eng_settings'], whyZh: '工程项目负责人 / 主管 → 工程设置(劳务班组、机械设备)', whyEn: 'Engineering head / supervisor → engineering settings' },
   ],
-  // 按运行时路径取,打包工具(前端自检脚本)不会把整个 Nest 模块拖进来
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
   // 库管员:领料 / 退料单看全部,且看不到价格金额(核心角色 warehouse_keeper 的数据范围与字段权限)
   grantScopes: { warehouse_keeper: { material_issue: 'all', material_return: 'all' } },
   grantFieldPerms: {
@@ -98,5 +99,14 @@ registerPack({
     { docType: 'sub_variation', nameZh: '分包变更签证审批', nameEn: 'Subcontract Variation Approval', steps: [leader, fin, ceo(200_000)] },
     { docType: 'sub_settlement', nameZh: '对下结算审批', nameEn: 'Settlement Approval', steps: [leader, fin] },
   ],
+  // 开通引导的推荐部门(核心合成,紧跟在 after 指定的部门之后)
+  setupTemplates: [
+    {
+      code: 'ENG', nameZh: '工程部', nameEn: 'Engineering Department', function: 'engineering', need: ['eng_project'], after: 'FIN',
+      positions: [p('ENG-MGR', '工程部经理', 'Engineering Manager', 'project_manager', 'head'), p('ENG-PM', '项目经理', 'Project Manager', 'project_manager', 'supervisor'), p('ENG-ENG', '工程师', 'Engineer', 'engineer')],
+    },
+  ],
+  // 按运行时路径取,打包工具(前端自检脚本)不会把整个 Nest 模块拖进来
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
   nest: () => require(join(__dirname, 'eng.module')).EngineeringModule,
 });
