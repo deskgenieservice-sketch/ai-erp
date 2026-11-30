@@ -32,6 +32,8 @@ export interface IndustryPack {
   duties?: typeof DUTIES;
   roles?: PackRole[];
   rules?: PackRule[];
+  /** 核心角色也可用于本行业的部门职能(如采购员、库管员在工程项目部 / 工厂 / 门店),并入跨模块护栏 ROLE_FUNCTIONS */
+  roleFunctions?: Record<string, string[]>;
   /** 给核心内置角色追加的权限(如部门经理、财务、公司领导看本行业单据),同步时只补不删 */
   grants?: Record<string, string[]>;
   /** 对应的 Nest 模块(延迟取,seed 只读清单时不加载 Nest) */
@@ -98,6 +100,7 @@ export function finalizePacks() {
       DUTIES.splice(DUTIES.findIndex((x) => x.key === 'staff'), 0, d);
     }
     RECOMMEND_RULES.push(...(p.rules ?? []));
+    for (const [code, fns] of Object.entries(p.roleFunctions ?? {})) ROLE_FUNCTIONS[code] = [...new Set([...(ROLE_FUNCTIONS[code] ?? []), ...fns])];
     for (const r of p.roles ?? []) {
       if (r.module) ROLE_MODULE[r.code] = r.module;
       if (r.functions) ROLE_FUNCTIONS[r.code] = r.functions;

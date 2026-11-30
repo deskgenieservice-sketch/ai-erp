@@ -28,6 +28,29 @@ type Filter = z.infer<typeof filterSchema>;
 
 const num = (v: Prisma.Decimal | number | null | undefined) => Number(v ?? 0);
 
+/** 外币敞口来源:已审批、未收 / 未付完的外币单据。核心的在下面注册;行业包注册自己的(如工程 eng.analytics.ts) */
+export interface FxExposureSource {
+  docType: string;
+  direction: 'receivable' | 'payable';
+  /** where 已含:已审批、非本位币、当前用户数据范围;返回每张单据未结清的原币金额 */
+  load: (db: PrismaService, where: object) => Promise<{ docId: string; docNo: string; currency: string; docRate: number; amount: number; partnerId?: string }[]>;
+}
+const FX_SOURCES: FxExposureSource[] = [];
+export function registerFxExposureSource(s: FxExposureSource) {
+  if (FX_SOURCES.some((x) => x.docType === s.docType)) throw new Error(`外币敞口来源重复注册:${s.docType}`);
+  FX_SOURCES.push(s);
+}
+registerFxExposureSource({
+  docType: 'sales_contract', direction: 'receivable',
+  load: async (db, where) => (await db.salesContract.findMany({ where: where as Prisma.SalesContractWhereInput, select: { id: true, docNo: true, currency: true, rate: true, totalAmount: true, receivedAmount: true, customerId: true } }))
+    .map((r) => ({ docId: r.id, docNo: r.docNo, currency: r.currency, docRate: num(r.rate), amount: num(r.totalAmount) - num(r.receivedAmount), partnerId: r.customerId })),
+});
+registerFxExposureSource({
+  docType: 'purchase_order', direction: 'payable',
+  load: async (db, where) => (await db.purchaseOrder.findMany({ where: where as Prisma.PurchaseOrderWhereInput, select: { id: true, docNo: true, currency: true, rate: true, totalAmount: true, paidAmount: true, supplierId: true } }))
+    .map((r) => ({ docId: r.id, docNo: r.docNo, currency: r.currency, docRate: num(r.rate), amount: num(r.totalAmount) - num(r.paidAmount), partnerId: r.supplierId })),
+});
+
 @Injectable()
 export class AnalyticsService {
   constructor(private readonly prisma: PrismaService, private readonly dataScope: DataScopeService) {}
@@ -117,23 +140,12 @@ export class AnalyticsService {
       currency: { not: baseCode },
       ...(this.dataScope.where(await this.dataScope.resolve(user, docType), user, { ownerFields: ['createdById', 'ownerId'], deptField: 'deptId' })),
     });
-    const [sc, po, om, ss] = await Promise.all([
-      this.prisma.salesContract.findMany({ where: await scoped('sales_contract'), select: { id: true, docNo: true, currency: true, rate: true, totalAmount: true, receivedAmount: true, customerId: true } }),
-      this.prisma.purchaseOrder.findMany({ where: await scoped('purchase_order'), select: { id: true, docNo: true, currency: true, rate: true, totalAmount: true, paidAmount: true, supplierId: true } }),
-      this.prisma.ownerMeasurement.findMany({ where: await scoped('owner_measurement'), select: { id: true, docNo: true, currency: true, rate: true, netAmount: true, receivedAmount: true } }),
-      this.prisma.subSettlement.findMany({ where: await scoped('sub_settlement'), select: { id: true, docNo: true, currency: true, rate: true, netAmount: true, paidAmount: true, subcontractorId: true } }),
-    ]);
-    const partnerIds = [...new Set([...sc.map((r) => r.customerId), ...po.map((r) => r.supplierId), ...ss.map((r) => r.subcontractorId)])];
+    // 各来源各自按数据范围取未结清部分:核心(销售合同、采购订单)+ 行业包注册的(如工程的业主计量、对下结算)
+    const raws = (await Promise.all(FX_SOURCES.map(async (s) => (await s.load(this.prisma, await scoped(s.docType))).map((r) => ({ ...r, docType: s.docType, direction: s.direction })))))
+      .flat().filter((r) => r.amount > 0.005);
+    const partnerIds = [...new Set(raws.map((r) => r.partnerId).filter((x): x is string => !!x))];
     const partners = await this.prisma.partner.findMany({ where: { id: { in: partnerIds } }, select: { id: true, nameZh: true, nameEn: true } });
     const pname = new Map(partners.map((p) => [p.id, p]));
-
-    type Raw = { docType: string; docId: string; docNo: string; direction: 'receivable' | 'payable'; currency: string; docRate: number; amount: number; partnerId?: string };
-    const raws: Raw[] = [
-      ...sc.map((r) => ({ docType: 'sales_contract', docId: r.id, docNo: r.docNo, direction: 'receivable' as const, currency: r.currency, docRate: num(r.rate), amount: num(r.totalAmount) - num(r.receivedAmount), partnerId: r.customerId })),
-      ...om.map((r) => ({ docType: 'owner_measurement', docId: r.id, docNo: r.docNo, direction: 'receivable' as const, currency: r.currency, docRate: num(r.rate), amount: num(r.netAmount) - num(r.receivedAmount) })),
-      ...po.map((r) => ({ docType: 'purchase_order', docId: r.id, docNo: r.docNo, direction: 'payable' as const, currency: r.currency, docRate: num(r.rate), amount: num(r.totalAmount) - num(r.paidAmount), partnerId: r.supplierId })),
-      ...ss.map((r) => ({ docType: 'sub_settlement', docId: r.id, docNo: r.docNo, direction: 'payable' as const, currency: r.currency, docRate: num(r.rate), amount: num(r.netAmount) - num(r.paidAmount), partnerId: r.subcontractorId })),
-    ].filter((r) => r.amount > 0.005);
 
     const latest = new Map<string, number>();
     for (const c of new Set(raws.map((r) => r.currency))) {

@@ -23,6 +23,7 @@ export const DEPT_FUNCTIONS: (Labeled & { keywords: string[]; defaultDuty?: stri
   { key: 'engineering', nameZh: '工程项目', nameEn: 'Engineering / Projects', defaultDuty: 'engineer', keywords: ['工程', '项目部', '项目', '施工', '技术部', '工地', '营地', 'engineering', 'project', 'construction', 'site'] },
   { key: 'production', nameZh: '生产', nameEn: 'Production', keywords: ['生产', '车间', '制造', '工厂', '厂', '质检', 'production', 'workshop', 'factory', 'plant', 'manufacturing'] },
   { key: 'store', nameZh: '门店 / 餐饮 / 酒店', nameEn: 'Stores / F&B / Hotel', defaultDuty: 'store_clerk', keywords: ['门店', '店', '超市', '餐厅', '食堂', '厨房', '酒店', '前台', '客房', 'store', 'shop', 'outlet', 'restaurant', 'canteen', 'kitchen', 'hotel', 'front desk'] },
+  { key: 'legal', nameZh: '商法合规', nameEn: 'Legal & Compliance', keywords: ['法务', '商法', '合规', '法律', '合同管理', '风控', 'legal', 'compliance', 'contract'] },
   { key: 'it', nameZh: '信息技术', nameEn: 'IT', keywords: ['信息', '技术支持', '网络', '电脑', 'it', 'information', 'technology', 'digital'] },
   { key: 'other', nameZh: '其他', nameEn: 'Other', keywords: [] },
 ];
