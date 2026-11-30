@@ -585,6 +585,8 @@ export class EngineeringModule implements OnModuleInit {
       code: 'engineering',
       nameZh: '工程项目',
       nameEn: 'Engineering',
+      // 工作台「工程项目」应用分组(原在基础数据模块里注册)
+      categories: [{ code: 'engineering', nameZh: '工程项目', nameEn: 'Engineering Projects', sort: 40 }],
       permissions: [
         ...ENG_DEFS.flatMap((d) => [
           { code: `${d.perm}:view`, nameZh: `${d.nameZh}-查看`, nameEn: `${d.nameEn} - view` },

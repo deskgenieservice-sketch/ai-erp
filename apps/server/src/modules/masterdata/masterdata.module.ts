@@ -590,7 +590,6 @@ export class MasterdataModule implements OnModuleInit {
       nameEn: 'Master Data',
       categories: [
         { code: 'trade', nameZh: '贸易业务', nameEn: 'Trading', sort: 30 },
-        { code: 'engineering', nameZh: '工程项目', nameEn: 'Engineering Projects', sort: 40 },
         { code: 'masterdata', nameZh: '基础数据', nameEn: 'Master Data', sort: 80 },
       ],
       permissions: [
