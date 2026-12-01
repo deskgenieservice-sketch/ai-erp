@@ -169,7 +169,7 @@
 | ✅ `iam/perm-recommend.ts` | 工程 | 「市场 / 客服」规则候选角色含 `eng_staff`(两行业共用一条规则) | **已解决**:`PackRule.key` + `fallbackFor`,核心「市场 / 客服」规则只留 `trade_staff`,工程包规则 `fallbackFor: 'marketing'` 把 `eng_staff` 接在候选末尾,推荐结果与提示不变 |
 | ✅ `web: utils/bizModules.ts`、`i18n/packs/bizmod.ts` | 工程 / 外贸 / 制造 / 门店 / 运输 | 模块分组的类型联合、名称与排序 | **已解决**:`BizModule.group` 为字符串,行业分组由目录生成(`industryGroups`),分组名词条 `bizmod.group_<key>` 随行业包 `i18n.ts`(未用 `moduleGroups` 字段:服务端目录已带 group) |
 | ✅ `web: utils/masterdata.ts`、`biz/BizField.tsx` | 酒店 | 前端基础资料缓存与单据字段按 `roomType` 取数 | **已解决**:`registerRefKinds` + 通用实体注册表(第 1 批) |
-| ✅ `web: biz/BizFormPage.tsx` | 工程 | 入库单批次去向接口 `/eng/goods-receipts/:id/batches` 仍由工程提供 | **已解决**:批次去向接口挪到核心 `GET /trade/goods-receipts/:id/batches`;销售日结收款编辑器走 `FrontPack.fieldRenderers`(`daily_settlement.payments`,门店包)。**仍残留**:BizFormPage 日结单按门店 / 日期取零售价格表(`/retail/prices`)的自动带价,待做成字段联动注册 |
+| ✅ `web: biz/BizFormPage.tsx` | 工程 | 入库单批次去向接口 `/eng/goods-receipts/:id/batches` 仍由工程提供 | **已解决**:批次去向接口挪到核心 `GET /trade/goods-receipts/:id/batches`;销售日结收款编辑器走 `FrontPack.fieldRenderers`(`daily_settlement.payments`,门店包)。日结单选商品预填零售价改走 `FrontPack.linePrices`(`daily_settlement`,零售包注册),BizFormPage 不再认任何单据类型 |
 | ✅ `web: finance/VoucherPage.tsx`、`i18n/packs/trade.ts` | 全部行业 | 凭证来源单据下拉、单据名词条写死各行业单据 | **已解决**:来源单据下拉取服务端 `voucher-source-types`(随记账规则注册),写死兜底列表只留核心单据;单据名词条 `doctype.*` 按行业拆进各包 `i18n.ts` |
 | ✅ `web: i18n/packs/*.ts` | 全部行业 | 行业语言包在统一目录自动合并,没有跟着搬进行业目录 | **已解决**:行业语言包放 `modules/<包>/i18n.ts`,`i18n/index.ts` 同时 glob 两处并按命名空间深度合并(`i18n/merge.ts`,ai:check 同步);混合文件 nav / doctype / bizmod 按键拆分,界面词条字典前后逐字相等 |
 

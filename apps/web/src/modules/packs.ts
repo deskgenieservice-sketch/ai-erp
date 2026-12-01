@@ -12,6 +12,9 @@ export interface DocPanelProps { id: string; doc: any; editable: boolean; refres
 /** 单据结构化字段(json 类型)专用编辑器的入参:value / onChange 由表单注入;total = 单据合计金额,md = 基础数据 */
 export interface FieldRendererProps { value?: any; onChange?: (v: any) => void; editing: boolean; total: number; md: Masterdata | undefined } // eslint-disable-line @typescript-eslint/no-explicit-any
 
+/** 明细单价预填:itemId = 刚选的物料,header(key) 取表头字段当前值(日期字段可能是 dayjs 对象) */
+export type LinePriceSource = (ctx: { itemId: string; header: (key: string) => unknown }) => Promise<number | null | undefined>;
+
 export interface FrontPack {
   /** 包名(= 目录名,与服务端 pack.ts 的 key 一致) */
   key: string;
@@ -24,6 +27,9 @@ export interface FrontPack {
   docPanels?: Record<string, ComponentType<DocPanelProps>[]>;
   /** 单据结构化字段的专用编辑器(键 = `单据类型.字段键`,如 daily_settlement.payments);BizFormPage 渲染 json 字段时按键取 */
   fieldRenderers?: Record<string, ComponentType<FieldRendererProps>>;
+  /** 明细选了物料后的单价预填(单据类型 → 取价函数);BizFormPage 只在该行单价还没填时采用,返回 null / undefined 表示不预填。
+   *  取价函数里要用接口层请动态 import,清单本身要能被自检脚本在 node 里加载 */
+  linePrices?: Record<string, LinePriceSource>;
   /** 不进主布局(无菜单 / 侧栏 / 页签)的页面,如打印页;App.tsx 统一包登录校验后渲染 */
   bareRoutes?: { path: string; element: ReactNode }[];
 }
@@ -47,3 +53,6 @@ export const packBareRoutes = (): { path: string; element: ReactNode }[] => FRON
 /** 某单据字段的专用编辑器(各行业包的 fieldRenderers);没有返回 undefined */
 export const packFieldRenderer = (docType: string, fieldKey: string): ComponentType<FieldRendererProps> | undefined =>
   FRONT_PACKS.map((p) => p.fieldRenderers?.[`${docType}.${fieldKey}`]).find(Boolean);
+/** 某单据类型的明细单价预填函数(各行业包的 linePrices,取第一个);没有返回 undefined */
+export const packLinePrice = (docType: string): LinePriceSource | undefined =>
+  FRONT_PACKS.map((p) => p.linePrices?.[docType]).find(Boolean);

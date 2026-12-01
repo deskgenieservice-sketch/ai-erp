@@ -63,6 +63,7 @@ scripts/<包名>-test.py    端到端测试
 | 业务菜单板块、录入 / 设置页 | `pack.tsx` 的 `boards`(navKit 的 board / doc / page / mdSet),板块和页面标 `module` | web logistics/pack.tsx |
 | 路由 | `pack.tsx` 的 `frontModule.routes` | 同上 |
 | 单据结构化(json)字段的专用编辑器 | `pack.tsx` 的 `fieldRenderers: { '单据类型.字段键': Component }`(组件用 lazy,props 为 `FieldRendererProps`,值由表单注入) | web store/pack.tsx(销售日结收款渠道) |
+| 明细选物料后预填单价 | `pack.tsx` 的 `linePrices: { 单据类型: async ({ itemId, header }) => 单价 \| null }`(只在该行单价未填时采用;接口层用动态 import) | web retail/pack.tsx(销售日结按门店 / 营业日取价格表) |
 | 业务模块分组(新建公司 / 调整模块弹窗里的行业分组) | 服务端 `modules[].group` 写分组 key,分组显示名词条 `bizmod.group_<key>` 放本包 `i18n.ts` | engineering/i18n.ts |
 | 单据口语同义词(顶栏搜索、AI 助手链接) | `doc('编码', '权限前缀', undefined, ['同义词', …])` | 同上 |
 | 单据详情页附加面板(挂在核心单据明细下方) | `pack.tsx` 的 `docPanels: { <单据类型>: [Panel] }`;面板入参 `{ id, doc, editable, refreshKey }`,显示条件由面板自己判断;面板组件用 `lazy` 加载 | web engineering/pack.tsx、DocPanels.tsx |

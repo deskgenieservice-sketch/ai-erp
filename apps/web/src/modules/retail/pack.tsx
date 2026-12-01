@@ -4,13 +4,26 @@
 import { TagsOutlined } from '@ant-design/icons';
 import { lazy } from 'react';
 import { board, doc, mdSet, page } from '../navKit';
-import type { FrontPack } from '../packs';
+import type { FrontPack, LinePriceSource } from '../packs';
 
 const ItemMarginPage = lazy(() => import('./ItemMarginPage'));
+
+/** 销售日结单选了商品:按门店与营业日取价格表(含促销价);门店或日期没填就不预填 */
+const settlementPrice: LinePriceSource = async ({ itemId, header }) => {
+  const storeId = header('storeId') as string | undefined;
+  const date = header('docDate') as { format?: (f: string) => string } | string | undefined;
+  const day = date && typeof date === 'object' && date.format ? date.format('YYYY-MM-DD') : String(date ?? '').slice(0, 10);
+  if (!storeId || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+  const { api } = await import('../../api/client'); // 动态引入:清单要能被自检脚本在 node 里加载
+  const r = await api<Record<string, { price: string | null }>>('/retail/prices', { query: { storeId, date: day, itemIds: itemId } });
+  const p = r[itemId]?.price;
+  return p === null || p === undefined ? null : Number(p);
+};
 
 const pack: FrontPack = {
   key: 'retail',
   sort: 40,
+  linePrices: { daily_settlement: settlementPrice },
   frontModule: {
     code: 'retail',
     routes: [{ path: '/retail/margin', element: <ItemMarginPage />, titleKey: 'nav.itemMargin', perm: 'retail:report:view' }],

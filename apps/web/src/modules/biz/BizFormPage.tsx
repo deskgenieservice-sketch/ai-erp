@@ -53,7 +53,7 @@ import { ContractHistoryPanel } from '../contracts/ContractHistoryPanel';
 import { DocRefSelect } from './DocRefSelect';
 import { clearPageCtx, setPageCtx } from '../../layout/pageContext';
 import { ReceiptBatchesPanel } from '../trade/ReceiptBatchesPanel';
-import { packDocPanels, packFieldRenderer } from '../packs';
+import { packDocPanels, packFieldRenderer, packLinePrice } from '../packs';
 import { ShipInfo, ShipmentPanel } from '../trade/ShipmentPanel';
 import {
   AiCheck, AiMarks, AiPayload, confirmHeaderKeys, confirmLineFields, emptyMarks, fromAiPayload, hasMarks, lineAllConfirmed, setLineConfirmed, toAiPayload,
@@ -288,17 +288,13 @@ export default function BizFormPage() {
     if (baseLines.current && lines !== baseLines.current) dirtyRef.current = true;
   }, [lines]);
 
-  /** 日结单选了商品:按门店与营业日取价格表(含促销价)预填单价(单价还没填时);服务端保存时同样按价格表补,以服务端为准 */
+  /** 选了物料:行业包注册了取价(如零售给日结单按门店与营业日取价格表)就预填单价(单价还没填时);服务端保存时另有校验 / 补价,以服务端为准 */
   const prefillPrice = async (key: string, itemId: string) => {
-    if (docType !== 'daily_settlement') return;
-    const storeId = form.getFieldValue('storeId') as string | undefined;
-    const date = form.getFieldValue('docDate') as { format?: (f: string) => string } | string | undefined;
-    const day = date && typeof date === 'object' && date.format ? date.format('YYYY-MM-DD') : String(date ?? '').slice(0, 10);
-    if (!storeId || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return;
+    const source = packLinePrice(docType);
+    if (!source) return;
     try {
-      const r = await api<Record<string, { price: string | null }>>('/retail/prices', { query: { storeId, date: day, itemIds: itemId } });
-      const p = r[itemId]?.price;
-      if (p !== null && p !== undefined) setLines((ls) => ls.map((l) => (l.key === key && !Number(l.price) ? { ...l, price: Number(p) } : l)));
+      const p = await source({ itemId, header: (k) => form.getFieldValue(k) });
+      if (p !== null && p !== undefined && Number.isFinite(Number(p))) setLines((ls) => ls.map((l) => (l.key === key && !Number(l.price) ? { ...l, price: Number(p) } : l)));
     } catch { /* 取价失败不影响填写 */ }
   };
 
