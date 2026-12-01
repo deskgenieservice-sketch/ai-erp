@@ -30,6 +30,8 @@ export default function OrgPage() {
   const [selectedId, setSelectedId] = useState<string>();
   // editing: null=关闭;{ id } 为编辑;否则为新增(带默认上级/类型)
   const [editing, setEditing] = useState<{ id?: string; parentId?: string | null; type: 'company' | 'dept' } | null>(null);
+  // 弹窗表单的初始值:弹窗关闭时表单已卸载(destroyOnHidden),打开前 setFieldsValue 会丢,改走 initialValues
+  const [formInit, setFormInit] = useState<Record<string, unknown>>({});
   const [saving, setSaving] = useState(false);
   const [form] = Form.useForm<FormValues>();
   const { data: catalog } = useBizCatalog();
@@ -79,14 +81,12 @@ export default function OrgPage() {
   }, [orgs, byId, editing]);
 
   const openAdd = (parentId: string | null, type: 'company' | 'dept') => {
-    form.resetFields();
-    form.setFieldsValue({ type, parentId: parentId ?? undefined, sort: 0 });
+    setFormInit({ type, parentId: parentId ?? undefined, sort: 0 });
     setEditing({ parentId, type });
   };
 
   const openEdit = (o: Org) => {
-    form.resetFields();
-    form.setFieldsValue({ code: o.code, nameZh: o.nameZh, nameEn: o.nameEn, type: o.type, parentId: o.parentId ?? undefined, leaderId: o.leaderId ?? undefined, sort: o.sort, country: o.country ?? undefined });
+    setFormInit({ code: o.code, nameZh: o.nameZh, nameEn: o.nameEn, type: o.type, parentId: o.parentId ?? undefined, leaderId: o.leaderId ?? undefined, sort: o.sort, country: o.country ?? undefined });
     setEditing({ id: o.id, type: o.type });
   };
 
@@ -215,10 +215,11 @@ export default function OrgPage() {
         onOk={submit}
         onCancel={() => setEditing(null)}
       >
-        <Form form={form} layout="vertical" preserve={false}>
-          <Form.Item name="code" label={t('org.code')} rules={[{ required: true }]}><Input /></Form.Item>
+        <Form form={form} layout="vertical" preserve={false} initialValues={formInit}>
+          {/* 编码不填 = 按编码规则自动生成(部门 DP001 起);英文名不填 = 用中文名 */}
+          <Form.Item name="code" label={t('org.code')}><Input placeholder={t('setup.codeAuto')} /></Form.Item>
           <Form.Item name="nameZh" label={t('org.nameZh')} rules={[{ required: true }]}><Input /></Form.Item>
-          <Form.Item name="nameEn" label={t('org.nameEn')} rules={[{ required: true }]}><Input /></Form.Item>
+          <Form.Item name="nameEn" label={t('org.nameEn')}><Input placeholder={t('setup.enOptional')} /></Form.Item>
           {/* 新建只建部门(公司走向导);编辑时可改类型 */}
           <Form.Item name="type" label={t('org.type')} rules={[{ required: true }]} hidden={!editing?.id}>
             <Radio.Group options={[{ value: 'company', label: t('org.company') }, { value: 'dept', label: t('org.dept') }]} />

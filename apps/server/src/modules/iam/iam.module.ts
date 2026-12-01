@@ -30,6 +30,7 @@ import { BulkImportController } from './bulk-import';
 import { bizDayEnd, bizToday, bizTodayDate } from '../../core/biz-date';
 import { allocateUsername, vipCodes } from './username';
 import { currencyOfCountry } from '../../core/country';
+import { fillNameEn, newDeptCode, optCode, optNameEn } from '../../core/auto-naming';
 import { activateCurrency, FxFetchService } from '../finance/fx-fetch';
 import { FinanceModule } from '../finance/finance.module';
 
@@ -49,9 +50,11 @@ function tempPassword() {
 // ---------------- 组织 ----------------
 
 const orgSchema = z.object({
-  code,
+  /** 部门编码可不填(按编码规则自动生成);公司新建时必填;修改时留空 = 不变 */
+  code: optCode,
   nameZh,
-  nameEn,
+  /** 英文名选填,空 = 用中文名 */
+  nameEn: optNameEn(100),
   type: z.enum(['company', 'dept']),
   /** 公司选择的行业(部门忽略):只用于推荐模块与展示 */
   industries: z.array(z.enum(INDUSTRY_KEYS as [string, ...string[]])).max(INDUSTRY_KEYS.length).default([]),
@@ -92,7 +95,10 @@ class OrgController {
 
   @Post()
   @RequirePerm('system:org:manage')
-  async create(@CurrentUser() u: AuthUser, @Body(new ZodPipe(orgSchema)) dto: z.infer<typeof orgSchema>) {
+  async create(@CurrentUser() u: AuthUser, @Body(new ZodPipe(orgSchema)) raw: z.infer<typeof orgSchema>) {
+    const code = raw.code || (raw.type === 'dept' ? await newDeptCode(this.prisma) : '');
+    if (!code) throw new BizException('validation.failed', 400, undefined, [{ path: 'code', message: 'required' }]);
+    const dto = fillNameEn({ ...raw, code });
     let activated = false;
     const row = await this.prisma.$transaction(async (tx) => {
       const isCompany = dto.type === 'company';
@@ -122,15 +128,16 @@ class OrgController {
 
   @Put(':id')
   @RequirePerm('system:org:manage')
-  async update(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body(new ZodPipe(orgSchema)) dto: z.infer<typeof orgSchema>) {
-    if (dto.parentId) {
+  async update(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body(new ZodPipe(orgSchema)) raw: z.infer<typeof orgSchema>) {
+    if (raw.parentId) {
       // 不允许把节点挪到自己的下级下面,形成环
       const subtree = await this.dataScope.descendants([id]);
-      if (subtree.includes(dto.parentId)) throw new BizException('iam.orgCycle');
+      if (subtree.includes(raw.parentId)) throw new BizException('iam.orgCycle');
     }
-    const isCompany = dto.type === 'company';
-    const before = await this.prisma.org.findUnique({ where: { id }, select: { modules: true } });
+    const isCompany = raw.type === 'company';
+    const before = await this.prisma.org.findUnique({ where: { id }, select: { modules: true, code: true, nameZh: true, nameEn: true } });
     if (!before) throw new BizException('common.notFound', 404);
+    const dto = fillNameEn({ ...raw, code: raw.code || before.code }, before);
     // 模块:部门清空;公司传了就补齐依赖后覆盖,没传保持原值
     const modules = !isCompany ? [] : dto.modules ? expandModules(dto.modules) : before.modules;
     const row = await this.prisma.org.update({ where: { id }, data: { ...dto, industries: isCompany ? dto.industries : [], modules, parentId: dto.parentId ?? null, leaderId: dto.leaderId ?? null } });
@@ -170,7 +177,8 @@ const userSchema = z.object({
   // 新建时:不填 = 系统随机生成 7 位编码;填写只接受 VIP 号段(见 username.ts)。编辑时不可改
   username: z.string().trim().max(40).regex(/^[A-Za-z0-9_.-]*$/).optional(),
   nameZh,
-  nameEn,
+  /** 英文名选填,空 = 用中文名 */
+  nameEn: optNameEn(100),
   email: z.union([z.email(), z.literal('')]).nullish(),
   phone: z.string().trim().max(30).nullish(),
   // 收款银行卡改为多卡(UserBankCard),在用户管理的「银行卡」里维护:/iam/users/:userId/bank-cards
@@ -251,7 +259,7 @@ class UserController {
   @RequirePerm('system:user:manage')
   async create(@CurrentUser() u: AuthUser, @Body(new ZodPipe(createUserSchema)) dto: z.infer<typeof createUserSchema>) {
     const plain = dto.password ?? tempPassword();
-    const { password: _p, partTimeDeptIds, username: wanted, ...data } = dto;
+    const { password: _p, partTimeDeptIds, username: wanted, ...data } = fillNameEn(dto);
     const partTime = await this.checkPartTime(dto.deptId, partTimeDeptIds ?? []);
     const username = await allocateUsername(this.prisma, wanted);
     try {
@@ -272,7 +280,9 @@ class UserController {
   @Put(':id')
   @RequirePerm('system:user:manage')
   async update(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body(new ZodPipe(userSchema.omit({ username: true }))) dto: Omit<z.infer<typeof userSchema>, 'username'>) {
-    const { partTimeDeptIds, ...data } = dto;
+    const before = await this.prisma.user.findUnique({ where: { id }, select: { nameZh: true, nameEn: true } });
+    if (!before) throw new BizException('common.notFound', 404);
+    const { partTimeDeptIds, ...data } = fillNameEn(dto, before);
     const partTime = partTimeDeptIds ? await this.checkPartTime(dto.deptId, partTimeDeptIds) : undefined;
     await this.prisma.$transaction(async (tx) => {
       await tx.user.update({ where: { id }, data: { ...data, email: dto.email || null } });

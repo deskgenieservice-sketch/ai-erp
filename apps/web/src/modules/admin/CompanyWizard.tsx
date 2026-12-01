@@ -97,7 +97,7 @@ export default function CompanyWizard({ open, catalog, parentOptions, defaultPar
         <Form form={form} layout="vertical" initialValues={{ parentId: defaultParentId ?? undefined }}>
           <Form.Item name="code" label={t('org.code')} rules={[{ required: true }, { max: 40 }]}><Input /></Form.Item>
           <Form.Item name="nameZh" label={t('org.nameZh')} rules={[{ required: true }, { max: 100 }]}><Input /></Form.Item>
-          <Form.Item name="nameEn" label={t('org.nameEn')} rules={[{ required: true }, { max: 200 }]}><Input /></Form.Item>
+          <Form.Item name="nameEn" label={t('org.nameEn')} rules={[{ max: 200 }]}><Input placeholder={t('setup.enOptional')} /></Form.Item>
           <Form.Item
             name="country" label={t('org3.country')} extra={<span className="text-gray-400">{t('org3.countryHint')}</span>}
             normalize={(v) => (typeof v === 'string' ? v.toUpperCase() : v)} rules={[{ pattern: /^[A-Z]{2}$/, message: t('org3.countryFmt') }]}

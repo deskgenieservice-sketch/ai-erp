@@ -15,6 +15,7 @@ export interface SetupStatus {
   steps?: { key: StepKey; done: boolean; skipped: boolean }[];
   company?: { id: string; code: string; nameZh: string; nameEn: string; country: string | null; industries: string[]; modules: string[] };
   book?: { id: string; code: string; baseCurrency: string | null; startPeriod: string } | null;
+  countries?: { code: string; currency: string }[];
   counts?: { depts: number; positions: number; positionsWithoutRoles: number; people: number; deptsWithoutLeader: number; threeAdmins: number; bankAccounts: number };
 }
 

@@ -31,6 +31,8 @@ export default function PositionPage() {
   const [form] = Form.useForm<FormValues>();
   const [deptId, setDeptId] = useState('');
   const [editing, setEditing] = useState<PositionRow | 'new' | null>(null);
+  // 弹窗表单初始值:弹窗关闭时表单已卸载(destroyOnHidden),打开前 setFieldsValue 会丢,改走 initialValues
+  const [formInit, setFormInit] = useState<Record<string, unknown>>({});
   const [saving, setSaving] = useState(false);
   // 推荐角色预览:null = 未请求;forbidden = 无权限时整块不显示
   const [preview, setPreview] = useState<PreviewResult | null>(null);
@@ -57,9 +59,8 @@ export default function PositionPage() {
   const openEdit = (p: PositionRow | 'new') => {
     setEditing(p);
     setPreview(null);
-    form.resetFields();
-    if (p === 'new') form.setFieldsValue({ isActive: true, sort: 0, deptId: deptId || undefined });
-    else form.setFieldsValue({ ...p, reportsToId: p.reportsToId ?? undefined, headcount: p.headcount ?? undefined, description: p.description ?? '', duty: p.duty ?? undefined, level: p.level ?? undefined });
+    if (p === 'new') setFormInit({ isActive: true, sort: 0, deptId: deptId || undefined });
+    else setFormInit({ ...p, reportsToId: p.reportsToId ?? undefined, headcount: p.headcount ?? undefined, description: p.description ?? '', duty: p.duty ?? undefined, level: p.level ?? undefined });
   };
 
   // 防抖 400ms 调推荐预览;没有权限(403)时整块隐藏
@@ -204,11 +205,12 @@ export default function PositionPage() {
         open={!!editing} title={editing === 'new' ? t('org2.newPos') : t('org2.editPos')} confirmLoading={saving} destroyOnHidden width={560}
         onOk={submit} onCancel={() => setEditing(null)}
       >
-        <Form form={form} layout="vertical" preserve={false}>
-          <Form.Item name="code" label={t('org2.code')} rules={[{ required: true }]}><Input maxLength={40} /></Form.Item>
+        <Form form={form} layout="vertical" preserve={false} initialValues={formInit}>
+          {/* 编码不填 = 部门编码-01 起顺延;英文名不填 = 用中文名 */}
+          <Form.Item name="code" label={t('org2.code')}><Input maxLength={40} placeholder={t('setup.codeAuto')} /></Form.Item>
           <Row gutter={12}>
             <Col span={12}><Form.Item name="nameZh" label={t('org2.nameZh')} rules={[{ required: true }]}><Input maxLength={60} /></Form.Item></Col>
-            <Col span={12}><Form.Item name="nameEn" label={t('org2.nameEn')} rules={[{ required: true }]}><Input maxLength={100} /></Form.Item></Col>
+            <Col span={12}><Form.Item name="nameEn" label={t('org2.nameEn')}><Input maxLength={100} placeholder={t('setup.enOptional')} /></Form.Item></Col>
           </Row>
           <Form.Item name="deptId" label={t('org2.dept')} rules={[{ required: true }]}>
             <TreeSelect treeData={deptOptions} treeDefaultExpandAll showSearch treeNodeFilterProp="title" />

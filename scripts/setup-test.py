@@ -14,6 +14,7 @@
   ⑤ 推荐模板按模块变化;建部门(重复编码跳过)、建岗位(默认角色按规则推荐)
   ⑥ 人员:一键三员(第二次不重复建)、加人并设负责人;岗位不属于部门 400
   ⑦ 进度按数据判断;完成后不再需要引导;重新打开
+  推荐开通(/setup/quick、/setup/people)与编码 / 英文名选填另见 scripts/quick-setup-test.mjs
 """
 import json
 import sys
@@ -129,15 +130,18 @@ check("新人能用临时密码登录(须改密码)", s in (200, 201) and r["dat
 orgs = {o["code"]: o for o in ok(call("GET", "/iam/orgs", tok))}
 check("同时设为财务部负责人", orgs["FIN"]["leaderId"] == p["id"])
 st = ok(call("GET", "/setup/status", tok))
-check("其他部门没负责人 → 「人员」未完成", not next(x for x in st["steps"] if x["key"] == "people")["done"] and st["counts"]["deptsWithoutLeader"] == 2, st["counts"])
+# 12-01 起负责人不再卡「人员」完成(有人即完成),缺负责人只在计数里提示
+check("有人即「人员」完成;其他部门缺负责人只计数", next(x for x in st["steps"] if x["key"] == "people")["done"] and st["counts"]["deptsWithoutLeader"] == 2, st["counts"])
 ok(call("POST", "/setup/leaders", tok, {"items": [{"deptId": dept["ENG"], "leaderId": p["id"]}, {"deptId": dept["ADM"], "leaderId": p["id"]}]}))
 st = ok(call("GET", "/setup/status", tok))
-check("负责人填齐 → 「人员」完成;三员齐", next(x for x in st["steps"] if x["key"] == "people")["done"] and st["counts"]["threeAdmins"] == 3, st["counts"])
+check("负责人填齐;三员齐", st["counts"]["deptsWithoutLeader"] == 0 and st["counts"]["threeAdmins"] == 3, st["counts"])
 
 print("⑦ 跳过、完成、重新打开")
 ok(call("POST", "/setup/step", tok, {"key": "finance", "skipped": True}))
 st = ok(call("GET", "/setup/status", tok))
-check("财务底座标「以后再做」(没有资金账户,未完成)", next(x for x in st["steps"] if x["key"] == "finance")["skipped"])
+# 12-01 起资金账户改为「用到时再设」:帐套有本位币即算完成,标了以后再做也不显示为跳过
+fin_step = next(x for x in st["steps"] if x["key"] == "finance")
+check("财务底座按帐套本位币判完成(没有资金账户也算)", fin_step["done"] and not fin_step["skipped"] and st["counts"]["bankAccounts"] == 0, fin_step)
 ok(call("POST", "/setup/finish", tok))
 st = ok(call("GET", "/setup/status", tok))
 check("完成后不再需要引导", not st["needed"] and st["state"] == "done")

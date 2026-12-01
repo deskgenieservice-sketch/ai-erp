@@ -1,6 +1,11 @@
 // ============================================================
-// 开通引导(首次使用):公司信息 → 行业与模块 → 部门 → 岗位与权限 → 人员 → 财务底座
-//   进度按实际数据判断(不靠手工打勾);每步可「以后再做」;全部可随时回来继续。
+// 开通引导(首次使用)
+//   推荐开通(默认):POST /setup/quick 只要公司名称 + 国家 + 行业,一次装好公司 / 帐套(本位币按国家、启用期间=本月)/
+//     模块 / 推荐部门与岗位(带默认角色);随后 POST /setup/people 粘贴名单批量建人。其余(银行、期初等)用到时再设,
+//     全部可在后台改(组织架构、岗位、编码规则、财务设置)。
+//   逐项设置(高级):公司信息 → 行业与模块 → 部门 → 岗位与权限 → 人员 → 财务底座,每步可「以后再做」。
+//   部门 / 岗位 / 人员:英文名选填(空 = 用中文名)、编码可不填(见 core/auto-naming.ts)。
+//   进度按实际数据判断(不靠手工打勾);全部可随时回来继续。
 //   状态存 Setting 'setup':{ state: pending | done, mode, skipped[], modulesConfirmed }。
 //   没有这条设置 = 已完成(存量系统、演示库不弹引导);只有 seed:prod 全新初始化会写 pending。
 // 见 docs/ARCHITECTURE.md §19
@@ -12,7 +17,10 @@ import { z } from 'zod';
 import { AuthUser, CurrentUser, hasPerm, RequirePerm } from '../../common/auth';
 import { BizException, ZodPipe } from '../../common/http';
 import { PrismaService } from '../../common/prisma';
-import { expandModules, INDUSTRY_KEYS, MODULE_KEYS } from '../../core/biz-modules';
+import { expandModules, INDUSTRY_KEYS, MODULE_KEYS, modulesForIndustries } from '../../core/biz-modules';
+import { fillNameEn, newDeptCode, newPositionCode, optCode, optNameEn } from '../../core/auto-naming';
+import { bizToday } from '../../core/biz-date';
+import { COUNTRY_CURRENCY, currencyOfCountry } from '../../core/country';
 import { AuditService } from '../../core/core.module';
 import { DataScopeService } from '../../core/datascope';
 import { OrgService } from '../../core/org';
@@ -29,7 +37,6 @@ type StepKey = typeof STEP_KEYS[number];
 interface SetupState { state?: 'pending' | 'done'; mode?: 'recommended' | 'custom' | 'later'; skipped?: string[]; modulesConfirmed?: boolean }
 
 const DEFAULT_COMPANY_NAME = '本公司';
-const code = z.string().trim().min(1).max(40).regex(/^[A-Za-z0-9_.-]+$/);
 const name = z.string().trim().min(1).max(100);
 
 function tempPassword() {
@@ -38,33 +45,41 @@ function tempPassword() {
   return Array.from({ length: 6 }, () => letters[randomInt(letters.length)]).join('') + digits[randomInt(digits.length)] + digits[randomInt(digits.length)];
 }
 
+const country = z.string().trim().toUpperCase().regex(/^[A-Z]{2}$/);
+const industries = z.array(z.enum(INDUSTRY_KEYS as [string, ...string[]])).max(INDUSTRY_KEYS.length);
+/** 英文名、编码选填;本位币不填按国家带出,启用期间不填 = 本月 */
 const companySchema = z.object({
-  nameZh: name, nameEn: z.string().trim().min(1).max(200), code,
-  country: z.string().trim().toUpperCase().regex(/^[A-Z]{2}$/),
-  baseCurrency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/),
-  startPeriod: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
+  nameZh: name, nameEn: optNameEn(200), code: optCode,
+  country,
+  baseCurrency: z.union([z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/), z.literal('')]).optional().default(''),
+  startPeriod: z.union([z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/), z.literal('')]).optional().default(''),
 });
+/** 推荐开通:公司名称 + 国家 + 行业,其余全按推荐 */
+const quickSchema = z.object({ nameZh: name, nameEn: optNameEn(200), country, industries: industries.min(1) });
 const modulesSchema = z.object({
-  industries: z.array(z.enum(INDUSTRY_KEYS as [string, ...string[]])).max(INDUSTRY_KEYS.length),
+  industries,
   modules: z.array(z.enum(MODULE_KEYS as [string, ...string[]])).max(MODULE_KEYS.length),
 });
 const deptsSchema = z.object({
-  depts: z.array(z.object({ code, nameZh: name, nameEn: z.string().trim().min(1).max(200), function: z.enum(FUNCTION_KEYS as [string, ...string[]]).nullish() })).min(1).max(100),
+  depts: z.array(z.object({ code: optCode, nameZh: name, nameEn: optNameEn(200), function: z.enum(FUNCTION_KEYS as [string, ...string[]]).nullish() })).min(1).max(100),
 });
 const positionsSchema = z.object({
   positions: z.array(z.object({
-    deptId: z.string().min(1).max(40), code, nameZh: name, nameEn: z.string().trim().min(1).max(200),
+    deptId: z.string().min(1).max(40), code: optCode, nameZh: name, nameEn: optNameEn(200),
     duty: z.enum(DUTY_KEYS as [string, ...string[]]).nullish(), level: z.enum(LEVEL_KEYS as [string, ...string[]]).nullish(),
   })).min(1).max(300),
 });
 const leadersSchema = z.object({ items: z.array(z.object({ deptId: z.string().min(1).max(40), leaderId: z.string().max(40).nullish() })).min(1).max(200) });
 const personSchema = z.object({
-  nameZh: name, nameEn: z.string().trim().min(1).max(200),
+  nameZh: name, nameEn: optNameEn(200),
   email: z.union([z.email(), z.literal('')]).nullish(),
-  deptId: z.string().min(1).max(40), positionId: z.string().min(1).max(40),
-  /** 同时设为本部门负责人 */
+  /** 岗位不选 = 部门里的第一个普通岗位(没有就取第一个岗位) */
+  deptId: z.string().min(1).max(40), positionId: z.string().max(40).nullish(),
+  /** 同时设为本部门负责人;不勾时选了负责人级岗位且部门还没负责人,也自动设上 */
   asLeader: z.boolean().default(false),
 });
+/** 批量加人(粘贴名单) */
+const peopleSchema = z.object({ items: z.array(personSchema).min(1).max(200) });
 const stepSchema = z.object({ key: z.enum(STEP_KEYS), skipped: z.boolean() });
 const modeSchema = z.object({ mode: z.enum(['recommended', 'custom', 'later']) });
 
@@ -130,8 +145,9 @@ class SetupController {
       modules: !!st.modulesConfirmed || co.modules.length > 0,
       depts: depts.length > 0,
       positions: positions.length > 0 && noRoles === 0,
-      people: people > 0 && depts.length > 0 && noLeader === 0,
-      finance: !!book?.baseCurrency && banks > 0,
+      // 负责人、银行账户不再卡完成:缺的在后台提示,用到时再设
+      people: people > 0,
+      finance: !!book?.baseCurrency,
     };
     const skipped = st.skipped ?? [];
     const steps = STEP_KEYS.map((key) => ({ key, done: done[key], skipped: !done[key] && skipped.includes(key) }));
@@ -140,6 +156,8 @@ class SetupController {
       doneCount: steps.filter((s) => s.done).length, total: steps.length, steps,
       company: { id: co.id, code: co.code, nameZh: co.nameZh, nameEn: co.nameEn, country: co.country, industries: co.industries, modules: co.modules },
       book: book ? { id: book.id, code: book.code, baseCurrency: book.baseCurrency, startPeriod: book.startPeriod } : null,
+      /** 推荐开通的国家下拉:收录了默认本位币的国家 */
+      countries: Object.entries(COUNTRY_CURRENCY).map(([code, currency]) => ({ code, currency })),
       counts: { depts: depts.length, positions: positions.length, positionsWithoutRoles: noRoles, people, deptsWithoutLeader: noLeader, threeAdmins, bankAccounts: banks },
     };
   }
@@ -177,12 +195,45 @@ class SetupController {
     return true;
   }
 
+  // ---------------- 推荐开通 ----------------
+
+  /** 推荐开通:公司名称 + 国家 + 行业 → 公司 / 帐套 / 模块 / 推荐部门与岗位(带默认角色)一次装好;重复调用只补没建的 */
+  @Post('quick')
+  @RequirePerm('system:org:manage')
+  async quick(@CurrentUser() u: AuthUser, @Body(new ZodPipe(quickSchema)) dto: z.infer<typeof quickSchema>) {
+    await this.applyCompany(u, { nameZh: dto.nameZh, nameEn: dto.nameEn, code: '', country: dto.country, baseCurrency: '', startPeriod: '' });
+    const co = await this.rootCompany();
+    const modules = expandModules(modulesForIndustries(dto.industries));
+    await this.prisma.org.update({ where: { id: co.id }, data: { industries: dto.industries, modules } });
+    await this.saveState({ mode: 'recommended', modulesConfirmed: true }, u.id);
+    // 推荐部门(已建的编码跳过)→ 每个推荐部门下的推荐岗位(已建的编码跳过,默认角色按职能 / 职责 / 层级推荐)
+    const tpl = deptTemplates(modules);
+    const d = await this.createDepts(co.id, tpl.map(({ code, nameZh, nameEn, function: fn }) => ({ code, nameZh, nameEn, function: fn })));
+    const byCode = new Map((await this.deptsOf(co.id)).map((x) => [x.code, x.id]));
+    const pos = tpl.flatMap((t) => (byCode.has(t.code) ? t.positions.map((x) => ({ deptId: byCode.get(t.code)!, code: x.code, nameZh: x.nameZh, nameEn: x.nameEn, duty: x.duty, level: x.level })) : []));
+    const p = pos.length ? await this.createPositions(u, co.id, pos) : { created: 0, skipped: 0, rolesApplied: hasPerm(u, 'system:role:assign') };
+    const book = await this.rootBook(co.id);
+    await this.audit.log(u.id, 'setup.quick', `org:${co.id}`, { ...dto, modules, depts: d.created, positions: p.created });
+    return { modules, depts: d.created, positions: p.created, rolesApplied: p.rolesApplied, baseCurrency: book?.baseCurrency ?? null, startPeriod: book?.startPeriod ?? null };
+  }
+
+  // ---------------- 逐项设置 ----------------
+
   /** ① 公司信息:名称、国家、本位币、启用期间;本位币与启用期间同步到公司默认帐套 */
   @Post('company')
   @RequirePerm('system:org:manage')
   async company(@CurrentUser() u: AuthUser, @Body(new ZodPipe(companySchema)) dto: z.infer<typeof companySchema>) {
+    await this.applyCompany(u, dto);
+    return true;
+  }
+
+  /** 写公司信息与默认帐套;英文名空 = 中文名,编码空 = 不变,本位币空 = 按国家,启用期间空 = 帐套原值或本月 */
+  private async applyCompany(u: AuthUser, raw: z.infer<typeof companySchema>) {
     const co = await this.rootCompany();
     const book = await this.rootBook(co.id);
+    const baseCurrency = raw.baseCurrency || currencyOfCountry(raw.country) || '';
+    if (!baseCurrency) throw new BizException('validation.failed', 400, undefined, [{ path: 'baseCurrency', message: 'required' }]);
+    const dto = fillNameEn({ ...raw, code: raw.code || co.code, baseCurrency, startPeriod: raw.startPeriod || book?.startPeriod || bizToday().slice(0, 7) });
     const currency = await this.prisma.currency.findUnique({ where: { code: dto.baseCurrency } });
     if (!currency) throw new BizException('setup.currencyUnknown', 400, { code: dto.baseCurrency });
     // 帐套已经有凭证时不能再改本位币 / 启用期间(会让历史账失真)
@@ -202,7 +253,6 @@ class SetupController {
     if (activated) this.fx.triggerAsync(`setup ${dto.code}`);
     this.dataScope.invalidateOrgs();
     await this.audit.log(u.id, 'setup.company', `org:${co.id}`, dto);
-    return true;
   }
 
   /** ② 行业与模块(依赖自动补齐;空 = 只用常开功能,也算确认过) */
@@ -232,19 +282,29 @@ class SetupController {
     }));
   }
 
-  /** ③ 建部门(挂在公司下;编码已存在的跳过) */
+  /** ③ 建部门(挂在公司下;编码已存在的跳过,编码空的按编码规则生成) */
   @Post('depts')
   @RequirePerm('system:org:manage')
   async depts(@CurrentUser() u: AuthUser, @Body(new ZodPipe(deptsSchema)) dto: z.infer<typeof deptsSchema>) {
     const co = await this.rootCompany();
-    const existing = new Set((await this.prisma.org.findMany({ where: { code: { in: dto.depts.map((d) => d.code) } }, select: { code: true } })).map((o) => o.code));
-    const fresh = dto.depts.filter((d) => !existing.has(d.code));
-    await this.prisma.$transaction(fresh.map((d, i) => this.prisma.org.create({
-      data: { code: d.code, nameZh: d.nameZh, nameEn: d.nameEn, type: 'dept', parentId: co.id, function: d.function ?? null, sort: (i + 1) * 10 },
+    const r = await this.createDepts(co.id, dto.depts);
+    await this.audit.log(u.id, 'setup.depts', `org:${co.id}`, r.log);
+    return { created: r.created, skipped: r.skipped };
+  }
+
+  private async createDepts(companyId: string, list: z.infer<typeof deptsSchema>['depts']) {
+    const given = list.map((d) => d.code).filter(Boolean);
+    const existing = new Set((await this.prisma.org.findMany({ where: { code: { in: given } }, select: { code: true } })).map((o) => o.code));
+    const fresh = list.filter((d) => !d.code || !existing.has(d.code));
+    // 编码空的先取号(取号本身不在事务里,失败只会跳号,不影响数据)
+    const rows = [];
+    for (const d of fresh) rows.push(fillNameEn({ ...d, code: d.code || await newDeptCode(this.prisma) }));
+    const base = await this.prisma.org.count({ where: { parentId: companyId, type: 'dept' } });
+    await this.prisma.$transaction(rows.map((d, i) => this.prisma.org.create({
+      data: { code: d.code, nameZh: d.nameZh, nameEn: d.nameEn, type: 'dept', parentId: companyId, function: d.function ?? null, sort: (base + i + 1) * 10 },
     })));
     this.dataScope.invalidateOrgs();
-    await this.audit.log(u.id, 'setup.depts', `org:${co.id}`, { created: fresh.map((d) => d.code), skipped: [...existing] });
-    return { created: fresh.length, skipped: existing.size };
+    return { created: rows.length, skipped: existing.size, log: { created: rows.map((d) => d.code), skipped: [...existing] } };
   }
 
   /** ④ 建岗位:默认角色按「部门职能 + 职责 + 层级」推荐(有分配角色权限才写入,三员分立) */
@@ -252,14 +312,26 @@ class SetupController {
   @RequirePerm('system:org:manage')
   async positions(@CurrentUser() u: AuthUser, @Body(new ZodPipe(positionsSchema)) dto: z.infer<typeof positionsSchema>) {
     const co = await this.rootCompany();
+    return this.createPositions(u, co.id, dto.positions);
+  }
+
+  private async createPositions(u: AuthUser, companyId: string, list: z.infer<typeof positionsSchema>['positions']) {
+    const co = await this.prisma.org.findUniqueOrThrow({ where: { id: companyId } });
     const allowed = new Set((await this.deptsOf(co.id)).map((d) => d.id));
-    const deptRows = await this.prisma.org.findMany({ where: { id: { in: [...new Set(dto.positions.map((x) => x.deptId))] } }, select: { id: true, function: true } });
+    if (list.some((x) => !allowed.has(x.deptId))) throw new BizException('setup.deptNotInCompany', 400);
+    const deptRows = await this.prisma.org.findMany({ where: { id: { in: [...new Set(list.map((x) => x.deptId))] } }, select: { id: true, code: true, function: true } });
     const fnOf = new Map(deptRows.map((d) => [d.id, d.function]));
-    if (dto.positions.some((x) => !allowed.has(x.deptId))) throw new BizException('setup.deptNotInCompany', 400);
+    const codeOf = new Map(deptRows.map((d) => [d.id, d.code]));
     const rolePerms = new Map((await this.prisma.role.findMany({ select: { code: true, permissions: true } })).map((r) => [r.code, r.permissions]));
     const canRoles = hasPerm(u, 'system:role:assign');
-    const existing = new Set((await this.prisma.position.findMany({ where: { code: { in: dto.positions.map((x) => x.code) } }, select: { code: true } })).map((x) => x.code));
-    const fresh = dto.positions.filter((x) => !existing.has(x.code));
+    const given = list.map((x) => x.code).filter(Boolean);
+    const existing = new Set((await this.prisma.position.findMany({ where: { code: { in: given } }, select: { code: true } })).map((x) => x.code));
+    const taken = new Set(given);
+    const fresh = [];
+    for (const x of list) {
+      if (x.code && existing.has(x.code)) continue;
+      fresh.push(fillNameEn({ ...x, code: x.code || await newPositionCode(this.prisma, codeOf.get(x.deptId)!, taken) }));
+    }
     await this.prisma.$transaction(fresh.map((x, i) => {
       // 职责 / 层级没选:按岗位名称(结合部门职能)自动判断,判断结果一并保存
       const guess = classifyPosition(x.nameZh, x.nameEn, fnOf.get(x.deptId));
@@ -276,25 +348,61 @@ class SetupController {
     return { created: fresh.length, skipped: existing.size, rolesApplied: canRoles };
   }
 
+  // ---------------- 人员 ----------------
+
   /** ⑤ 加一个人:建账号(7 位编号、临时密码,首次登录须改)、设主岗(角色随岗位带出),可同时设为部门负责人 */
   @Post('person')
   @RequirePerm('system:user:manage')
   async person(@CurrentUser() u: AuthUser, @Body(new ZodPipe(personSchema)) dto: z.infer<typeof personSchema>) {
-    const pos = await this.prisma.position.findUnique({ where: { id: dto.positionId } });
-    if (!pos || pos.deptId !== dto.deptId) throw new BizException('setup.positionNotInDept', 400);
-    const plain = tempPassword();
-    const username = await allocateUsername(this.prisma);
-    const user = await this.prisma.$transaction(async (tx) => {
-      const row = await tx.user.create({
-        data: { username, nameZh: dto.nameZh, nameEn: dto.nameEn, email: dto.email || null, deptId: dto.deptId, position: pos.nameZh, passwordHash: await bcrypt.hash(plain, 10), mustChangePwd: true },
-      });
-      await this.org.setPrimaryPosition(tx, row.id, pos.id);
-      if (dto.asLeader) await tx.org.update({ where: { id: dto.deptId }, data: { leaderId: row.id } });
-      return row;
+    const [r] = await this.createPeople(u, [dto]);
+    return { id: r.id, username: r.username, tempPassword: r.tempPassword };
+  }
+
+  /** 批量加人(推荐开通的「粘贴名单」):每人建账号与临时密码;临时密码只返回这一次 */
+  @Post('people')
+  @RequirePerm('system:user:manage')
+  async people(@CurrentUser() u: AuthUser, @Body(new ZodPipe(peopleSchema)) dto: z.infer<typeof peopleSchema>) {
+    return this.createPeople(u, dto.items);
+  }
+
+  /**
+   * 先整批校验(部门属于本公司、岗位属于该部门),全部通过才逐个建账号。
+   * 岗位没选:取部门里第一个非负责人岗位,没有就取第一个岗位,部门一个岗位都没有则只挂部门(无默认角色)。
+   * 负责人:勾了 asLeader,或岗位是负责人级且该部门还没负责人(同批里先到先得)。
+   */
+  private async createPeople(u: AuthUser, items: z.infer<typeof personSchema>[]) {
+    const co = await this.rootCompany();
+    const depts = new Map((await this.deptsOf(co.id)).map((d) => [d.id, d]));
+    const positions = await this.prisma.position.findMany({ where: { deptId: { in: [...depts.keys()] }, isActive: true }, orderBy: [{ sort: 'asc' }, { code: 'asc' }] });
+    const plan = items.map((it, i) => {
+      const dept = depts.get(it.deptId);
+      if (!dept) throw new BizException('setup.deptNotInCompany', 400, { row: i + 1 });
+      const mine = positions.filter((p) => p.deptId === it.deptId);
+      const pos = it.positionId ? mine.find((p) => p.id === it.positionId) : (mine.find((p) => p.level !== 'head') ?? mine[0]);
+      if (it.positionId && !pos) throw new BizException('setup.positionNotInDept', 400, { row: i + 1 });
+      return { ...fillNameEn(it), dept, pos: pos ?? null };
     });
+    const hasLeader = new Set([...depts.values()].filter((d) => d.leaderId).map((d) => d.id));
+    const out: { id: string; username: string; tempPassword: string; nameZh: string; deptId: string; positionId: string | null; leader: boolean }[] = [];
+    for (const x of plan) {
+      const plain = tempPassword();
+      const username = await allocateUsername(this.prisma);
+      const leader = x.asLeader || (x.pos?.level === 'head' && !hasLeader.has(x.dept.id));
+      const hash = await bcrypt.hash(plain, 10);
+      const user = await this.prisma.$transaction(async (tx) => {
+        const row = await tx.user.create({
+          data: { username, nameZh: x.nameZh, nameEn: x.nameEn, email: x.email || null, deptId: x.dept.id, position: x.pos?.nameZh ?? null, passwordHash: hash, mustChangePwd: true },
+        });
+        if (x.pos) await this.org.setPrimaryPosition(tx, row.id, x.pos.id);
+        if (leader) await tx.org.update({ where: { id: x.dept.id }, data: { leaderId: row.id } });
+        return row;
+      });
+      if (leader) hasLeader.add(x.dept.id);
+      out.push({ id: user.id, username, tempPassword: plain, nameZh: x.nameZh, deptId: x.dept.id, positionId: x.pos?.id ?? null, leader });
+    }
     this.dataScope.invalidateOrgs();
-    await this.audit.log(u.id, 'setup.person', `user:${user.id}`, { username, deptId: dto.deptId, positionId: dto.positionId, asLeader: dto.asLeader });
-    return { id: user.id, username, tempPassword: plain };
+    await this.audit.log(u.id, 'setup.people', undefined, { created: out.map((x) => ({ username: x.username, deptId: x.deptId, positionId: x.positionId, leader: x.leader })) });
+    return out;
   }
 
   /** ⑤ 部门负责人 */

@@ -27,6 +27,8 @@ export const DEFAULT_CODE_RULES: CodeRule[] = [
   { key: 'partner', nameZh: '往来单位编码', nameEn: 'Business partner code', prefix: 'BP', datePart: 'yyyy', seqWidth: 4 },
   { key: 'item', nameZh: '物料编码', nameEn: 'Item code', prefix: 'MT', datePart: 'yyyy', seqWidth: 4 },
   { key: 'warehouse', nameZh: '仓库编码', nameEn: 'Warehouse code', prefix: 'WH', datePart: 'none', seqWidth: 3 },
+  // 部门编码:新建部门不填编码时按此生成(开通引导推荐的部门用模板里的 GMO / FIN 等);岗位编码随部门 = 部门编码-01
+  { key: 'dept', nameZh: '部门编码', nameEn: 'Department code', prefix: 'DP', datePart: 'none', seqWidth: 3 },
 ];
 DEFAULT_CODE_RULES.forEach((r, i) => ORDER.set(r.key, i * 10));
 

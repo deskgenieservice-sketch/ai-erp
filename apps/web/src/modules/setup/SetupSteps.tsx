@@ -1,5 +1,5 @@
 // 开通引导的六个步骤(SetupPage 按当前步骤渲染其一)
-import { CheckCircleFilled, ExclamationCircleFilled, PlusOutlined } from '@ant-design/icons';
+import { CheckCircleFilled, CopyOutlined, ExclamationCircleFilled, PlusOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Card, Checkbox, DatePicker, Form, Input, Select, Space, Table, Tag, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useMemo, useState } from 'react';
@@ -22,8 +22,8 @@ export interface StepProps {
   onBack?: () => void;
 }
 
-interface OrgRow { id: string; code: string; nameZh: string; nameEn: string; type: 'company' | 'dept'; parentId: string | null; leaderId: string | null; function?: string | null }
-interface PositionRow { id: string; code: string; nameZh: string; nameEn: string; deptId: string; roleCodes: string[] }
+export interface OrgRow { id: string; code: string; nameZh: string; nameEn: string; type: 'company' | 'dept'; parentId: string | null; leaderId: string | null; function?: string | null }
+export interface PositionRow { id: string; code: string; nameZh: string; nameEn: string; deptId: string; roleCodes: string[] }
 interface UserLite { id: string; username: string; nameZh: string; nameEn: string; deptId?: string | null }
 interface RoleLite { code: string; nameZh: string; nameEn: string }
 
@@ -31,7 +31,7 @@ const CODE_RE = /^[A-Za-z0-9_.-]+$/;
 
 const EMPTY: never[] = [];
 /** 列表接口:加载前返回同一个空数组(effect 依赖里用 data = [] 默认值会每次渲染都变,导致无限刷新) */
-function useList<T>(fn: () => Promise<T[]>) {
+export function useList<T>(fn: () => Promise<T[]>) {
   const q = useApi(fn, []);
   return { list: (q.data ?? EMPTY) as T[], reload: q.reload };
 }
@@ -48,13 +48,13 @@ function Footer({ onBack, onLater, onSave, saving, saveText }: { onBack?: () => 
   );
 }
 
-function useErr() {
+export function useErr() {
   const { message } = App.useApp();
   return (e: unknown) => { if (e instanceof ApiError) message.error(e.message); else throw e; };
 }
 
 /** 公司下的部门(含多级) */
-function deptsUnder(orgs: OrgRow[], companyId?: string) {
+export function deptsUnder(orgs: OrgRow[], companyId?: string) {
   if (!companyId) return [];
   const ids = new Set([companyId]);
   let grew = true;
@@ -66,9 +66,6 @@ function deptsUnder(orgs: OrgRow[], companyId?: string) {
 }
 
 // ---------------- ① 公司信息 ----------------
-
-/** 常用国家的默认本位币(选国家后自动带出,可改) */
-const COUNTRY_CURRENCY: Record<string, string> = { NG: 'NGN', CN: 'CNY', GH: 'GHS', US: 'USD', GB: 'GBP', DE: 'EUR', FR: 'EUR' };
 
 export function CompanyStep({ status, onSaved, onLater, onBack }: StepProps) {
   const { t } = useTranslation();
@@ -99,11 +96,12 @@ export function CompanyStep({ status, onSaved, onLater, onBack }: StepProps) {
     <div className="max-w-xl">
       <Typography.Paragraph type="secondary">{t('setup.companyIntro')}</Typography.Paragraph>
       <Form form={form} layout="vertical" onValuesChange={(c) => {
-        if (c.country && COUNTRY_CURRENCY[String(c.country).toUpperCase()]) form.setFieldValue('baseCurrency', COUNTRY_CURRENCY[String(c.country).toUpperCase()]);
+        const cur = c.country && status.countries?.find((x) => x.code === String(c.country).toUpperCase())?.currency;
+        if (cur) form.setFieldValue('baseCurrency', cur);
       }}>
         <Form.Item name="nameZh" label={t('org.nameZh')} rules={[{ required: true }, { max: 100 }]}><Input placeholder={t('setup.companyNamePh')} /></Form.Item>
-        <Form.Item name="nameEn" label={t('org.nameEn')} rules={[{ required: true }, { max: 200 }]}><Input /></Form.Item>
-        <Form.Item name="code" label={t('org.code')} rules={[{ required: true }, { pattern: CODE_RE, message: t('setup.codeFmt') }]}><Input style={{ width: 200 }} /></Form.Item>
+        <Form.Item name="nameEn" label={t('org.nameEn')} rules={[{ max: 200 }]}><Input placeholder={t('setup.enOptional')} /></Form.Item>
+        <Form.Item name="code" label={t('org.code')} rules={[{ pattern: CODE_RE, message: t('setup.codeFmt') }]}><Input style={{ width: 200 }} placeholder={t('setup.codeAuto')} /></Form.Item>
         <Form.Item name="country" label={t('org3.country')} extra={t('org3.countryHint')} normalize={(v) => (typeof v === 'string' ? v.toUpperCase() : v)} rules={[{ required: true }, { pattern: /^[A-Z]{2}$/, message: t('org3.countryFmt') }]}>
           <Input maxLength={2} placeholder="NG" style={{ width: 120 }} />
         </Form.Item>
@@ -188,7 +186,7 @@ export function DeptsStep({ status, mode, onSaved, onLater, onBack }: StepProps)
 
   const save = async () => {
     const picked = rows.filter((r) => r.checked);
-    if (picked.some((r) => !CODE_RE.test(r.code) || !r.nameZh.trim() || !r.nameEn.trim())) { err(new ApiError(t('setup.rowIncomplete'), 400)); return; }
+    if (picked.some((r) => (r.code && !CODE_RE.test(r.code)) || !r.nameZh.trim())) { err(new ApiError(t('setup.rowIncomplete'), 400)); return; }
     if (!picked.length) { if (existing.length) onSaved(); else err(new ApiError(t('setup.needOneDept'), 400)); return; }
     setSaving(true);
     try {
@@ -208,9 +206,9 @@ export function DeptsStep({ status, mode, onSaved, onLater, onBack }: StepProps)
         locale={{ emptyText: t('setup.noNewRows') }}
         columns={[
           { width: 40, render: (_, r) => <Checkbox checked={r.checked} onChange={(e) => set(r.key, { checked: e.target.checked })} /> },
-          { title: t('org.code'), width: 130, render: (_, r) => <Input size="small" value={r.code} status={r.code && !CODE_RE.test(r.code) ? 'error' : undefined} onChange={(e) => set(r.key, { code: e.target.value.trim() })} /> },
+          { title: t('org.code'), width: 130, render: (_, r) => <Input size="small" value={r.code} placeholder={t('setup.codeAuto')} status={r.code && !CODE_RE.test(r.code) ? 'error' : undefined} onChange={(e) => set(r.key, { code: e.target.value.trim() })} /> },
           { title: t('org.nameZh'), render: (_, r) => <Input size="small" value={r.nameZh} onChange={(e) => set(r.key, { nameZh: e.target.value })} /> },
-          { title: t('org.nameEn'), render: (_, r) => <Input size="small" value={r.nameEn} onChange={(e) => set(r.key, { nameEn: e.target.value })} /> },
+          { title: t('org.nameEn'), render: (_, r) => <Input size="small" value={r.nameEn} placeholder={t('setup.enOptional')} onChange={(e) => set(r.key, { nameEn: e.target.value })} /> },
           {
             title: t('setup.deptFunction'), width: 170,
             render: (_, r) => <Select size="small" allowClear style={{ width: 160 }} value={r.function ?? undefined} options={(meta?.functions ?? []).map((f) => ({ value: f.key, label: pickName(f) }))} onChange={(v) => set(r.key, { function: v ?? null })} />,
@@ -260,11 +258,11 @@ export function PositionsStep({ status, mode, onSaved, onLater, onBack }: StepPr
   }, [tpl, mode, depts, positions]);
 
   const set = (key: string, patch: Partial<PosDraft>) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch, roles: patch.duty !== undefined || patch.level !== undefined ? [] : r.roles } : r)));
-  const add = (deptId: string) => setRows((rs) => [...rs, { key: `new-${Date.now()}`, deptId, checked: true, code: `${depts.find((d) => d.id === deptId)?.code ?? 'POS'}-`, nameZh: '', nameEn: '', roles: [] }]);
+  const add = (deptId: string) => setRows((rs) => [...rs, { key: `new-${Date.now()}`, deptId, checked: true, code: '', nameZh: '', nameEn: '', roles: [] }]);
 
   const save = async () => {
     const picked = rows.filter((r) => r.checked);
-    if (picked.some((r) => !CODE_RE.test(r.code) || !r.nameZh.trim() || !r.nameEn.trim())) { err(new ApiError(t('setup.rowIncomplete'), 400)); return; }
+    if (picked.some((r) => (r.code && !CODE_RE.test(r.code)) || !r.nameZh.trim())) { err(new ApiError(t('setup.rowIncomplete'), 400)); return; }
     if (!picked.length) { if (positions.length) onSaved(); else err(new ApiError(t('setup.needOnePosition'), 400)); return; }
     setSaving(true);
     try {
@@ -278,7 +276,7 @@ export function PositionsStep({ status, mode, onSaved, onLater, onBack }: StepPr
 
   if (!depts.length) return (
     <div>
-      <Alert type="warning" showIcon message={t('setup.needDeptsFirst')} />
+      <Alert type="warning" showIcon title={t('setup.needDeptsFirst')} />
       <Footer onBack={onBack} onLater={onLater} onSave={onBack ?? onLater} saveText={t('bizmod.prev')} />
     </div>
   );
@@ -307,9 +305,9 @@ export function PositionsStep({ status, mode, onSaved, onLater, onBack }: StepPr
                 size="small" rowKey="key" pagination={false} dataSource={mine} scroll={{ x: 860 }}
                 columns={[
                   { width: 40, render: (_, r) => <Checkbox checked={r.checked} onChange={(e) => set(r.key, { checked: e.target.checked })} /> },
-                  { title: t('org.code'), width: 120, render: (_, r) => <Input size="small" value={r.code} onChange={(e) => set(r.key, { code: e.target.value.trim() })} /> },
+                  { title: t('org.code'), width: 120, render: (_, r) => <Input size="small" value={r.code} placeholder={t('setup.codeAuto')} onChange={(e) => set(r.key, { code: e.target.value.trim() })} /> },
                   { title: t('org.nameZh'), width: 130, render: (_, r) => <Input size="small" value={r.nameZh} onChange={(e) => set(r.key, { nameZh: e.target.value })} /> },
-                  { title: t('org.nameEn'), width: 150, render: (_, r) => <Input size="small" value={r.nameEn} onChange={(e) => set(r.key, { nameEn: e.target.value })} /> },
+                  { title: t('org.nameEn'), width: 150, render: (_, r) => <Input size="small" value={r.nameEn} placeholder={t('setup.enOptional')} onChange={(e) => set(r.key, { nameEn: e.target.value })} /> },
                   { title: t('permrec.dutyPh'), width: 140, render: (_, r) => <Select size="small" allowClear style={{ width: 130 }} value={r.duty ?? undefined} options={opts(meta?.duties)} placeholder={t('setup.auto')} onChange={(v) => set(r.key, { duty: v ?? null })} /> },
                   { title: t('setup.level'), width: 120, render: (_, r) => <Select size="small" allowClear style={{ width: 110 }} value={r.level ?? undefined} options={opts(meta?.levels)} placeholder={t('setup.auto')} onChange={(v) => set(r.key, { level: v ?? null })} /> },
                   { title: t('permrec.colRecommended'), render: (_, r) => r.roles.length ? r.roles.map((c) => <Tag key={c} color="green">{roleName(c)}</Tag>) : <span className="text-xs text-gray-400">{t('setup.rolesOnSave')}</span> },
@@ -329,7 +327,52 @@ export function PositionsStep({ status, mode, onSaved, onLater, onBack }: StepPr
 
 // ---------------- ⑤ 人员 ----------------
 
-interface Created { name: string; username: string; tempPassword: string; role?: string }
+export interface Created { name: string; username: string; tempPassword: string; role?: string }
+
+/** 本次新建的账号与临时密码(只显示这一次) */
+export function CreatedAccounts({ list }: { list: Created[] }) {
+  const { t } = useTranslation();
+  const { message } = App.useApp();
+  if (!list.length) return null;
+  // 复制成「姓名 账号 临时密码」三列,可直接贴进 Excel / 聊天发给本人
+  const copy = () => navigator.clipboard?.writeText(list.map((c) => [c.name, c.username, c.tempPassword].join('\t')).join('\n'))
+    .then(() => message.success(t('setup.copied'))).catch(() => undefined);
+  return (
+    <Alert
+      type="success" showIcon className="!mb-3" title={t('setup.createdTitle')}
+      action={<Button size="small" icon={<CopyOutlined />} onClick={copy}>{t('setup.copyAll')}</Button>}
+      description={(
+        <table className="text-sm"><tbody>
+          {list.map((c) => <tr key={c.username}><td className="pr-4">{c.name}</td><td className="pr-4">{t('setup.account')}:<Typography.Text copyable>{c.username}</Typography.Text></td><td>{t('setup.tempPwd')}:<Typography.Text copyable>{c.tempPassword}</Typography.Text></td></tr>)}
+        </tbody></table>
+      )}
+    />
+  );
+}
+
+/** 三员管理账号:一键建系统 / 安全 / 审计管理员(已有人担任的跳过) */
+export function ThreeAdminsCard({ status, onCreated }: { status: SetupStatus; onCreated: (rows: Created[]) => void }) {
+  const { t } = useTranslation();
+  const err = useErr();
+  const [busy, setBusy] = useState(false);
+  const admins = status.counts?.threeAdmins ?? 0;
+  const make = async () => {
+    setBusy(true);
+    try {
+      const r = await api<{ role: string; username: string; tempPassword: string }[]>('/setup/admins', { method: 'POST' });
+      onCreated(r.map((x) => ({ name: t(`setup.role_${x.role}`), username: x.username, tempPassword: x.tempPassword, role: x.role })));
+      notifySetupChanged();
+    } catch (e) { err(e); } finally { setBusy(false); }
+  };
+  return (
+    <Card size="small" className="!mb-3" title={t('setup.threeAdmins')}>
+      <Typography.Paragraph className="!mb-2 text-sm">{t('setup.threeAdminsDesc')}</Typography.Paragraph>
+      {admins >= 3
+        ? <Tag color="green">{t('setup.threeAdminsDone')}</Tag>
+        : <Button loading={busy} onClick={make}>{t('setup.makeAdmins', { n: 3 - admins })}</Button>}
+    </Card>
+  );
+}
 
 export function PeopleStep({ status, onSaved, onLater, onBack }: StepProps) {
   const { t } = useTranslation();
@@ -348,7 +391,7 @@ export function PeopleStep({ status, onSaved, onLater, onBack }: StepProps) {
 
   const addPerson = async (deptId: string) => {
     const d = drafts[deptId];
-    if (!d?.nameZh?.trim() || !d?.nameEn?.trim() || !d.positionId) { err(new ApiError(t('setup.personIncomplete'), 400)); return; }
+    if (!d?.nameZh?.trim()) { err(new ApiError(t('setup.personIncomplete'), 400)); return; }
     setBusy(deptId);
     try {
       const r = await api<{ id: string; username: string; tempPassword: string }>('/setup/person', { method: 'POST', body: { ...d, deptId } });
@@ -356,16 +399,6 @@ export function PeopleStep({ status, onSaved, onLater, onBack }: StepProps) {
       setDrafts((x) => ({ ...x, [deptId]: { nameZh: '', nameEn: '', asLeader: false } }));
       if (d.asLeader) setLeaders((l) => ({ ...l, [deptId]: r.id }));
       await Promise.all([reloadUsers(), reloadOrgs()]);
-      notifySetupChanged();
-    } catch (e) { err(e); } finally { setBusy(''); }
-  };
-
-  const makeAdmins = async () => {
-    setBusy('admins');
-    try {
-      const r = await api<{ role: string; username: string; tempPassword: string }[]>('/setup/admins', { method: 'POST' });
-      setCreated((c) => [...c, ...r.map((x) => ({ name: t(`setup.role_${x.role}`), username: x.username, tempPassword: x.tempPassword, role: x.role }))]);
-      await reloadUsers();
       notifySetupChanged();
     } catch (e) { err(e); } finally { setBusy(''); }
   };
@@ -379,27 +412,12 @@ export function PeopleStep({ status, onSaved, onLater, onBack }: StepProps) {
   };
 
   const userOpts = users.map((u) => ({ value: u.id, label: `${pickName(u)} (${u.username})` }));
-  const admins = status.counts?.threeAdmins ?? 0;
   return (
     <div>
       <Typography.Paragraph type="secondary">{t('setup.peopleIntro')}</Typography.Paragraph>
-      <Card size="small" className="!mb-3" title={t('setup.threeAdmins')}>
-        <Typography.Paragraph className="!mb-2 text-sm">{t('setup.threeAdminsDesc')}</Typography.Paragraph>
-        {admins >= 3
-          ? <Tag color="green">{t('setup.threeAdminsDone')}</Tag>
-          : <Button loading={busy === 'admins'} onClick={makeAdmins}>{t('setup.makeAdmins', { n: 3 - admins })}</Button>}
-      </Card>
-      {created.length > 0 && (
-        <Alert
-          type="success" showIcon className="!mb-3" message={t('setup.createdTitle')}
-          description={(
-            <table className="text-sm"><tbody>
-              {created.map((c) => <tr key={c.username}><td className="pr-4">{c.name}</td><td className="pr-4">{t('setup.account')}:<Typography.Text copyable>{c.username}</Typography.Text></td><td>{t('setup.tempPwd')}:<Typography.Text copyable>{c.tempPassword}</Typography.Text></td></tr>)}
-            </tbody></table>
-          )}
-        />
-      )}
-      {!depts.length && <Alert type="warning" showIcon className="!mb-3" message={t('setup.needDeptsFirst')} />}
+      <ThreeAdminsCard status={status} onCreated={(rows) => { setCreated((c) => [...c, ...rows]); reloadUsers(); }} />
+      <CreatedAccounts list={created} />
+      {!depts.length && <Alert type="warning" showIcon className="!mb-3" title={t('setup.needDeptsFirst')} />}
       {depts.map((d) => {
         const dr = drafts[d.id] ?? { nameZh: '', nameEn: '', asLeader: false };
         const setDr = (patch: Partial<typeof dr>) => setDrafts((x) => ({ ...x, [d.id]: { ...dr, ...patch } }));
@@ -414,8 +432,8 @@ export function PeopleStep({ status, onSaved, onLater, onBack }: StepProps) {
             </div>
             <Space wrap>
               <Input size="small" placeholder={t('org.nameZh')} style={{ width: 120 }} value={dr.nameZh} onChange={(e) => setDr({ nameZh: e.target.value })} />
-              <Input size="small" placeholder={t('org.nameEn')} style={{ width: 140 }} value={dr.nameEn} onChange={(e) => setDr({ nameEn: e.target.value })} />
-              <Select size="small" placeholder={t('setup.position')} style={{ width: 150 }} value={dr.positionId} options={positions.filter((p) => p.deptId === d.id).map((p) => ({ value: p.id, label: pickName(p) }))} onChange={(v) => setDr({ positionId: v })} />
+              <Input size="small" placeholder={t('setup.nameEnOpt')} style={{ width: 140 }} value={dr.nameEn} onChange={(e) => setDr({ nameEn: e.target.value })} />
+              <Select size="small" allowClear placeholder={t('setup.positionAuto')} style={{ width: 150 }} value={dr.positionId} options={positions.filter((p) => p.deptId === d.id).map((p) => ({ value: p.id, label: pickName(p) }))} onChange={(v) => setDr({ positionId: v })} />
               <Checkbox checked={dr.asLeader} onChange={(e) => setDr({ asLeader: e.target.checked })}>{t('setup.asLeader')}</Checkbox>
               <Button size="small" type="primary" ghost icon={<PlusOutlined />} loading={busy === d.id} onClick={() => addPerson(d.id)}>{t('setup.addPerson')}</Button>
             </Space>
@@ -434,6 +452,19 @@ export function PeopleStep({ status, onSaved, onLater, onBack }: StepProps) {
 
 export function FinanceStep({ status, onLater, onBack, onFinish }: StepProps & { onFinish: () => void }) {
   const { t } = useTranslation();
+  return (
+    <div className="max-w-3xl">
+      <Typography.Paragraph type="secondary">{t('setup.financeIntro')}</Typography.Paragraph>
+      <FinanceChecklist status={status} />
+      <Typography.Paragraph type="secondary" className="!mt-3 text-xs">{t('setup.financeHint')}</Typography.Paragraph>
+      <Footer onBack={onBack} onLater={onLater} onSave={onFinish} saveText={t('setup.finish')} />
+    </div>
+  );
+}
+
+/** 财务底座与基础资料清单:帐套已就绪打勾,其余都是「用到时再设」,点「去设置」打开对应页面 */
+export function FinanceChecklist({ status }: { status: SetupStatus }) {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const m = status.company?.modules ?? [];
   const c = status.counts;
@@ -448,18 +479,15 @@ export function FinanceStep({ status, onLater, onBack, onFinish }: StepProps & {
     </div>
   );
   return (
-    <div className="max-w-3xl">
-      <Typography.Paragraph type="secondary">{t('setup.financeIntro')}</Typography.Paragraph>
+    <div>
       {item(!!status.book?.baseCurrency, t('setup.fBook'), t('setup.fBookDesc', { cur: status.book?.baseCurrency ?? '-', period: status.book?.startPeriod ?? '-' }), '/finance/settings?tab=books')}
-      {item((c?.bankAccounts ?? 0) > 0, t('setup.fBank'), t('setup.fBankDesc', { n: c?.bankAccounts ?? 0 }), '/masterdata/bank-account')}
+      {item((c?.bankAccounts ?? 0) > 0, t('setup.fBank'), t('setup.fBankDesc', { n: c?.bankAccounts ?? 0 }), '/masterdata/bank-account', true)}
       {item(null, t('setup.fFx'), t('setup.fFxDesc'), '/masterdata/exchange-rate', true)}
       {item(null, t('setup.fPartner'), t('setup.fPartnerDesc'), '/masterdata/partner', true)}
       {m.includes('scm') && item(null, t('setup.fItem'), t('setup.fItemDesc'), '/masterdata/item', true)}
       {m.includes('scm') && item(null, t('setup.fWarehouse'), t('setup.fWarehouseDesc'), '/masterdata/warehouse', true)}
       {m.includes('eng_project') && item(null, t('setup.fProject'), t('setup.fProjectDesc'), '/masterdata/project', true)}
       {item(null, t('setup.fOpening'), t('setup.fOpeningDesc'), '/finance/opening', true)}
-      <Typography.Paragraph type="secondary" className="!mt-3 text-xs">{t('setup.financeHint')}</Typography.Paragraph>
-      <Footer onBack={onBack} onLater={onLater} onSave={onFinish} saveText={t('setup.finish')} />
     </div>
   );
 }

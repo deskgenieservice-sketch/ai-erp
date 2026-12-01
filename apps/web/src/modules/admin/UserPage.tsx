@@ -339,7 +339,7 @@ export default function UserPage() {
           )}
           <Row gutter={12}>
             <Col span={12}><Form.Item name="nameZh" label={t('iam.nameZh')} rules={[{ required: true }]}><Input maxLength={60} /></Form.Item></Col>
-            <Col span={12}><Form.Item name="nameEn" label={t('iam.nameEn')} rules={[{ required: true }]}><Input maxLength={100} /></Form.Item></Col>
+            <Col span={12}><Form.Item name="nameEn" label={t('iam.nameEn')}><Input maxLength={100} placeholder={t('setup.enOptional')} /></Form.Item></Col>
           </Row>
           <Form.Item name="deptId" label={t('iam.dept')} rules={[{ required: true }]}>
             <TreeSelect treeData={tree} treeDefaultExpandAll showSearch treeNodeFilterProp="title" />

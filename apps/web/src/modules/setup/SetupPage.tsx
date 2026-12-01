@@ -1,7 +1,8 @@
-// 开通引导:首次使用时按 公司信息 → 行业与模块 → 部门 → 岗位与权限 → 人员 → 财务底座 逐步设置
-// 三种进入方式:推荐设置(按行业预填)/ 自定义设置(不预填)/ 以后再设置(先进系统,顶部常驻提示)
-// 每步可「以后再做」;完成情况由后端按实际数据判断(见 apps/server/src/modules/setup)
-import { CheckCircleFilled, EditOutlined, RocketOutlined, StarFilled } from '@ant-design/icons';
+// 开通引导
+//   默认 = 推荐开通(QuickSetup):填公司名称 + 国家 + 行业一键装好,再粘贴名单加人,其余用到时再设
+//   逐项设置(高级):公司信息 → 行业与模块 → 部门 → 岗位与权限 → 人员 → 财务底座,每步可「以后再做」
+//   以后再设置:先进系统,顶部常驻提示。完成情况由后端按实际数据判断(见 apps/server/src/modules/setup)
+import { CheckCircleFilled } from '@ant-design/icons';
 import { App, Button, Card, Spin, Steps, Typography } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -10,6 +11,7 @@ import { api, ApiError } from '../../api/client';
 import { useAuth } from '../../auth/AuthProvider';
 import { notifySetupChanged, SetupMode, STEP_KEYS, StepKey, useSetupStatus } from './setupApi';
 import { CompanyStep, DeptsStep, FinanceStep, ModulesStep, PeopleStep, PositionsStep, StepProps } from './SetupSteps';
+import { QuickDone, QuickStart } from './QuickSetup';
 import { HOME_PATH } from '../nav';
 
 export default function SetupPage() {
@@ -19,7 +21,6 @@ export default function SetupPage() {
   const { status, reload } = useSetupStatus();
   const { reloadMe } = useAuth();
   const [current, setCurrent] = useState<number | null>(null);
-  const [choosing, setChoosing] = useState(false);
 
   // 进来时停在第一个没完成的步骤
   useEffect(() => {
@@ -29,14 +30,15 @@ export default function SetupPage() {
   }, [status, current]);
 
   const mode: SetupMode = status?.mode === 'custom' ? 'custom' : 'recommended';
-  const showLanding = choosing || (status && !status.mode);
+  // 推荐开通装好 = 公司信息已填且有部门;没装好(含「以后再设置」回来的)先显示一页开通表单
+  const quickReady = !!status?.steps?.find((s) => s.key === 'company')?.done && (status?.counts?.depts ?? 0) > 0;
+  const showLanding = !!(status && (!status.mode || status.mode === 'later' || (status.mode === 'recommended' && !quickReady)));
 
   const chooseMode = async (m: SetupMode) => {
     try {
       await api('/setup/mode', { method: 'POST', body: { mode: m } });
       notifySetupChanged();
       if (m === 'later') { navigate(HOME_PATH); return; }
-      setChoosing(false);
       reload();
     } catch (e) {
       if (e instanceof ApiError) message.error(e.message);
@@ -66,27 +68,20 @@ export default function SetupPage() {
 
   if (!status) return <div className="p-10 text-center"><Spin /></div>;
 
+  // 一键开通后:公司名称、模块变了,左侧菜单要跟着变
+  const quickDone = async () => {
+    notifySetupChanged();
+    reload();
+    await reloadMe();
+    message.success(t('setup.quickOk'));
+  };
+
   if (showLanding) {
-    const opt = (m: SetupMode, icon: React.ReactNode, primary = false) => (
-      <Card hoverable className={`flex-1 ${primary ? '!border-blue-400' : ''}`} onClick={() => chooseMode(m)}>
-        <div className="mb-2 text-lg font-semibold">{icon} {t(`setup.mode_${m}`)}</div>
-        <Typography.Paragraph type="secondary" className="!mb-0">{t(`setup.mode_${m}Desc`)}</Typography.Paragraph>
-      </Card>
-    );
-    return (
-      <div className="mx-auto max-w-4xl py-6">
-        <Typography.Title level={3}>{t('setup.welcome')}</Typography.Title>
-        <Typography.Paragraph>{t('setup.welcomeDesc')}</Typography.Paragraph>
-        <ol className="mb-5 grid gap-1 pl-5 text-gray-600 sm:grid-cols-2">
-          {STEP_KEYS.map((k) => <li key={k}>{t(`setup.step_${k}`)}:{t(`setup.stepHint_${k}`)}</li>)}
-        </ol>
-        <div className="flex flex-col gap-3 md:flex-row">
-          {opt('recommended', <StarFilled className="text-yellow-500" />, true)}
-          {opt('custom', <EditOutlined />)}
-          {opt('later', <RocketOutlined />)}
-        </div>
-      </div>
-    );
+    return <QuickStart status={status} onDone={quickDone} onCustom={() => { setCurrent(null); chooseMode('custom'); }} onLater={() => chooseMode('later')} />;
+  }
+
+  if (mode === 'recommended') {
+    return <QuickDone status={status} onChanged={() => { notifySetupChanged(); reload(); }} onCustom={() => { setCurrent(null); chooseMode('custom'); }} onFinish={finish} />;
   }
 
   const key = STEP_KEYS[current ?? 0];
@@ -98,7 +93,7 @@ export default function SetupPage() {
       title={<span>{t('setup.title')} <Typography.Text type="secondary" className="!text-xs">({t(`setup.mode_${mode}`)} · {t('setup.progress', { n: status.doneCount, total: status.total })})</Typography.Text></span>}
       extra={(
         <span className="flex gap-2">
-          <Button size="small" onClick={() => setChoosing(true)}>{t('setup.switchMode')}</Button>
+          <Button size="small" onClick={() => chooseMode('recommended')}>{t('setup.backToQuick')}</Button>
           <Button size="small" type={status.doneCount === status.total ? 'primary' : 'default'} icon={<CheckCircleFilled />} onClick={finish}>{t('setup.finish')}</Button>
         </span>
       )}

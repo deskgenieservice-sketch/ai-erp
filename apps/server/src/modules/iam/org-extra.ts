@@ -19,6 +19,7 @@ import { assertPositionRolesFit, SodService } from './perm-recommend.controller'
 import { AuditService } from '../../core/core.module';
 import { OrgService } from '../../core/org';
 import { bizTodayDate } from '../../core/biz-date';
+import { fillNameEn, newPositionCode, optCode, optNameEn } from '../../core/auto-naming';
 
 const code = z.string().trim().min(1).max(40).regex(/^[A-Za-z0-9_.-]+$/, 'letters, digits, _ . -');
 const nameZh = z.string().trim().min(1).max(60);
@@ -42,7 +43,8 @@ const assignSchema = z.object({
 });
 
 const positionSchema = z.object({
-  code, nameZh, nameEn,
+  /** 编码可不填:新建 = 部门编码-01 起顺延,修改 = 不变;英文名选填,空 = 用中文名 */
+  code: optCode, nameZh, nameEn: optNameEn(100),
   deptId: z.string().min(1).max(40),
   reportsToId: z.string().max(40).nullish().transform((v) => v || null),
   headcount: z.number().int().min(0).max(100000).nullish(),
@@ -85,8 +87,15 @@ export class PositionController {
   }
 
   @Post()
-  async create(@CurrentUser() u: AuthUser, @Body(new ZodPipe(positionSchema)) dto: z.infer<typeof positionSchema>) {
+  async create(@CurrentUser() u: AuthUser, @Body(new ZodPipe(positionSchema)) raw: z.infer<typeof positionSchema>) {
     if (!canManageOrg(u)) throw new BizException('common.forbidden', 403);
+    let code = raw.code;
+    if (!code) {
+      const dept = await this.prisma.org.findUnique({ where: { id: raw.deptId }, select: { code: true } });
+      if (!dept) throw new BizException('common.notFound', 404);
+      code = await newPositionCode(this.prisma, dept.code);
+    }
+    const dto = fillNameEn({ ...raw, code });
     if (dto.roleCodes?.length && !hasPerm(u, 'system:role:assign')) throw new BizException('common.forbidden', 403);
     await this.assertNoCycle(null, dto.reportsToId);
     if (dto.roleCodes?.length) await assertPositionRolesFit(this.prisma, dto.deptId, dto.roleCodes);
@@ -97,9 +106,10 @@ export class PositionController {
 
   /** 修改岗位;默认角色变化需安全管理员权限,保存后同步全部任职人的角色 */
   @Put(':id')
-  async update(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body(new ZodPipe(positionSchema)) dto: z.infer<typeof positionSchema>) {
+  async update(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body(new ZodPipe(positionSchema)) raw: z.infer<typeof positionSchema>) {
     const old = await this.prisma.position.findUnique({ where: { id } });
     if (!old) throw new BizException('common.notFound', 404);
+    const dto = fillNameEn({ ...raw, code: raw.code || old.code }, old);
     const rolesChanged = dto.roleCodes !== undefined && [...dto.roleCodes].sort().join() !== [...old.roleCodes].sort().join();
     const structural = !canManageOrg(u);
     if (rolesChanged && !hasPerm(u, 'system:role:assign')) throw new BizException('common.forbidden', 403);
