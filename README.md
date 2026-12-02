@@ -63,6 +63,7 @@ pnpm pack:check [--drill [包名]]   # 行业包边界自检:核心不引用行�
 - 手动:「系统管理 → 数据维护台 → 立即备份」,或命令行 `bash scripts/backup.sh`
 - 恢复:「数据维护台」备份列表里点「还原」(仅超级管理员,重输密码 + 输入 RESTORE;执行前自动备份现状、失败自动退回);或命令行 `bash scripts/restore.sh backups/db-xxx.dump [backups/files-xxx.tar.gz]`(建议先停 server)
 - 清空到出厂:「数据维护台 → 危险操作」,或 `bash scripts/factory-reset.sh`(删全部业务数据后重新初始化,附件文件不删)
+- 忘记密码 / 账号被锁:有其他管理员时在「用户管理 → 重置密码 / 解锁」;谁都登不进去时在服务器执行 `node scripts/reset-password.mjs [用户名,默认 admin] [临时密码,不填随机]`,登录后须改密
 
 ## 接入 AI 大模型
 
