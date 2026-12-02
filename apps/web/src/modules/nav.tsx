@@ -339,7 +339,7 @@ export const NAV: SpaceDef[] = [
           { key: 'deliveries', labelKey: 'wfx.hook.tabDeliveries', tab: 'deliveries', keywords: ['推送记录','日志','delivery'] },
         ],
       }),
-        page('/admin/maintenance', 'menu.maintenance', 'system:maintenance', { keywords: ['维护', '备份', '索引重建'] }),
+        page('/admin/maintenance', 'menu.maintenance', 'system:maintenance', { keywords: ['维护', '备份', '索引重建', '还原', '恢复', '出厂', 'restore', 'reset'] }),
       ]),
     ],
   },
