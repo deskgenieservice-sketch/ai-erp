@@ -29,9 +29,9 @@ import { ReminderService } from '../collab/reminders';
 import { BulkImportController } from './bulk-import';
 import { bizDayEnd, bizToday, bizTodayDate } from '../../core/biz-date';
 import { allocateUsername, vipCodes } from './username';
-import { currencyOfCountry } from '../../core/country';
+import { createCompanyWithBook } from '../../core/company';
 import { fillNameEn, newDeptCode, optCode, optNameEn } from '../../core/auto-naming';
-import { activateCurrency, FxFetchService } from '../finance/fx-fetch';
+import { FxFetchService } from '../finance/fx-fetch';
 import { FinanceModule } from '../finance/finance.module';
 
 const DATA_SCOPES = ['self', 'dept', 'deptTree', 'company', 'all', 'custom', 'project'] as const;
@@ -101,24 +101,16 @@ class OrgController {
     const dto = fillNameEn({ ...raw, code });
     let activated = false;
     const row = await this.prisma.$transaction(async (tx) => {
-      const isCompany = dto.type === 'company';
-      const modules = isCompany ? expandModules(dto.modules ?? modulesForIndustries(dto.industries)) : [];
-      const org = await tx.org.create({ data: { ...dto, industries: isCompany ? dto.industries : [], modules, parentId: dto.parentId ?? null, leaderId: dto.leaderId ?? null } });
-      // 新公司自动建默认帐套(每家公司独立记账);编码与公司相同,重名时加后缀
-      if (dto.type === 'company') {
-        const taken = await tx.accountBook.findUnique({ where: { code: dto.code } });
-        const baseCurrency = currencyOfCountry(org.country) ?? null;
-        // 本位币在币种表里但处于停用:自动启用(事务提交后触发一次汇率抓取)
-        activated = await activateCurrency(tx, baseCurrency);
-        await tx.accountBook.create({
-          data: {
-            code: taken ? `${dto.code}-${org.id.slice(-4)}` : dto.code, nameZh: dto.nameZh, nameEn: dto.nameEn,
-            type: 'company', isDefault: true, companyId: org.id, startPeriod: bizToday().slice(0, 7),
-            baseCurrency, jurisdiction: org.country ?? null,
-          },
-        });
+      if (dto.type === 'dept') {
+        return tx.org.create({ data: { ...dto, industries: [], modules: [], parentId: dto.parentId ?? null, leaderId: dto.leaderId ?? null } });
       }
-      return org;
+      // 新公司自动建默认帐套(每家公司独立记账,见 core/company.ts)
+      const r = await createCompanyWithBook(tx, {
+        code: dto.code, nameZh: dto.nameZh, nameEn: dto.nameEn, country: dto.country, industries: dto.industries,
+        modules: expandModules(dto.modules ?? modulesForIndustries(dto.industries)), parentId: dto.parentId ?? null, leaderId: dto.leaderId ?? null, sort: dto.sort,
+      });
+      activated = r.activated;
+      return r.org;
     });
     if (activated) this.fx.triggerAsync(`org ${row.code}`);
     this.dataScope.invalidateOrgs();

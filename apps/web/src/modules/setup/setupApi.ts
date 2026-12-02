@@ -16,6 +16,8 @@ export interface SetupStatus {
   company?: { id: string; code: string; nameZh: string; nameEn: string; country: string | null; industries: string[]; modules: string[] };
   book?: { id: string; code: string; baseCurrency: string | null; startPeriod: string } | null;
   countries?: { code: string; currency: string }[];
+  /** 下属公司(直属顶级公司),各自独立帐套 */
+  subsidiaries?: { id: string; code: string; nameZh: string; nameEn: string; country: string | null; baseCurrency: string | null; depts: number }[];
   counts?: { depts: number; positions: number; positionsWithoutRoles: number; people: number; deptsWithoutLeader: number; threeAdmins: number; bankAccounts: number };
 }
 

@@ -1,4 +1,4 @@
-// 新建公司向导:①基本信息 → ②选行业 → ③确认业务模块(按行业推荐,可加减)→ ④确认创建
+// 新建公司向导:①基本信息 → ②选行业 → ③确认业务模块(按行业推荐,可加减)→ ④确认创建(可同时按推荐建部门与岗位)
 // 行业只用来推荐模块,开关以模块为准;建好后可在公司详情「业务模块」随时调整
 import { App, Button, Checkbox, Descriptions, Form, Input, Modal, Steps, Tag, TreeSelect, Typography } from 'antd';
 import type { TreeSelectProps } from 'antd';
@@ -33,10 +33,12 @@ export default function CompanyWizard({ open, catalog, parentOptions, defaultPar
   // 模块是按哪组行业推荐出来的:行业变了再进第 ③ 步时重新推荐,没变则保留用户的加减
   const [recommendedFor, setRecommendedFor] = useState<string>();
   const [saving, setSaving] = useState(false);
+  // 建好后顺带按推荐建部门与岗位(POST /setup/company-templates;下属公司编码加公司编码前缀)
+  const [withTemplates, setWithTemplates] = useState(true);
 
   const reset = () => {
     form.resetFields();
-    setStep(0); setInfo(undefined); setIndustries([]); setModules([]); setRecommendedFor(undefined);
+    setStep(0); setInfo(undefined); setIndustries([]); setModules([]); setRecommendedFor(undefined); setWithTemplates(true);
   };
   const close = () => { reset(); onClose(); };
 
@@ -64,6 +66,13 @@ export default function CompanyWizard({ open, catalog, parentOptions, defaultPar
         body: { ...info, type: 'company', parentId: info.parentId ?? null, leaderId: null, sort: 0, country: info.country ?? null, industries, modules },
       });
       message.success(t('bizmod.created'));
+      if (withTemplates) {
+        // 公司已建好:部门岗位失败只提示,可在组织架构里手工补
+        try {
+          const r = await api<{ depts: number; positions: number }>('/setup/company-templates', { method: 'POST', body: { companyId: row.id } });
+          message.success(t('bizmod.templatesDone', r));
+        } catch (e) { if (e instanceof ApiError) message.error(e.message); }
+      }
       reset();
       onCreated(row.id);
     } catch (e) {
@@ -140,8 +149,14 @@ export default function CompanyWizard({ open, catalog, parentOptions, defaultPar
           <Descriptions.Item label={t('bizmod.modules')}>
             {modules.length ? moduleNames(modules).map((n) => <Tag key={n} color="blue">{n}</Tag>) : t('bizmod.coreOnly')}
           </Descriptions.Item>
-          <Descriptions.Item label={t('bizmod.nextSteps')}>{t('bizmod.afterCreate')}</Descriptions.Item>
+          {!withTemplates && <Descriptions.Item label={t('bizmod.nextSteps')}>{t('bizmod.afterCreate')}</Descriptions.Item>}
         </Descriptions>
+      )}
+      {step === 3 && info && (
+        <div className="mt-3">
+          <Checkbox checked={withTemplates} onChange={(e) => setWithTemplates(e.target.checked)}>{t('bizmod.withTemplates')}</Checkbox>
+          <div className="ml-6 text-xs text-gray-500">{t('bizmod.withTemplatesHint', { code: info.code })}</div>
+        </div>
       )}
     </Modal>
   );

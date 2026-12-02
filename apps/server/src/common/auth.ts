@@ -11,6 +11,7 @@ import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import type { Request } from 'express';
 import { BizException } from './http';
+import { maintenanceGate } from './maintenance-gate';
 import { DataScopeService } from '../core/datascope';
 import { bizToday } from '../core/biz-date';
 import { setCurrentCompany, setCurrentUser } from '../core/request-context';
@@ -149,6 +150,7 @@ export class AuthGuard implements CanActivate {
   ) {}
 
   async canActivate(ctx: ExecutionContext): Promise<boolean> {
+    if (maintenanceGate.busy) throw new BizException('maintenance.inProgress', 503);
     const targets = [ctx.getHandler(), ctx.getClass()];
     if (this.reflector.getAllAndOverride<boolean>(IS_PUBLIC, targets)) return true;
 

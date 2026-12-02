@@ -61,7 +61,8 @@ pnpm pack:check [--drill [包名]]   # 行业包边界自检:核心不引用行�
 
 - 自动:服务内置每日 `BACKUP_DAILY_AT`(默认 02:00)备份,保留 `BACKUP_KEEP_DAYS` 天
 - 手动:「系统管理 → 数据维护台 → 立即备份」,或命令行 `bash scripts/backup.sh`
-- 恢复(高危,只在命令行):先停 server,再 `bash scripts/restore.sh backups/db-xxx.dump [backups/files-xxx.tar.gz]`,按提示输入 RESTORE 确认
+- 恢复:「数据维护台」备份列表里点「还原」(仅超级管理员,重输密码 + 输入 RESTORE;执行前自动备份现状、失败自动退回);或命令行 `bash scripts/restore.sh backups/db-xxx.dump [backups/files-xxx.tar.gz]`(建议先停 server)
+- 清空到出厂:「数据维护台 → 危险操作」,或 `bash scripts/factory-reset.sh`(删全部业务数据后重新初始化,附件文件不删)
 
 ## 接入 AI 大模型
 

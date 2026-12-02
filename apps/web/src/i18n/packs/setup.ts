@@ -62,6 +62,11 @@ export default {
       fProject: '项目档案', fProjectDesc: '也可以走「项目立项」单',
       fOpening: '期初余额与期初库存', fOpeningDesc: '录启用月份前一个月末的科目余额;库存在「库存查询」里导入',
       financeHint: '各行业板块自己的资料(门店、车辆、宿舍房间、物料清单等)在对应板块里建,详见「从零开始」使用说明。',
+      subsTitle: '下属公司(选填)', subsHint: '集团一次建好:每家下属公司单独记账(自己的帐套,本位币按所在国家),部门和岗位按它的行业推荐建好,编码前自动加公司编码(如 NG01-FIN)。以后再加也行:组织架构 →「新增公司」。',
+      subAdd: '添加下属公司', subName: '公司名称', subCountry: '国家', subIndustries: '行业', subCode: '编码',
+      subsDone: '下属公司', subRow: '{{name}}({{code}}):本位币 {{cur}},{{depts}} 个部门',
+      pickCompany: '加到哪家公司',
+
     },
   },
   'en-US': {
@@ -126,6 +131,11 @@ export default {
       fProject: 'Projects', fProjectDesc: 'Or use the Project Setup document',
       fOpening: 'Opening balances & stock', fOpeningDesc: 'Balances as of the month-end before the start month; import opening stock in Inventory',
       financeHint: 'Industry-specific data (stores, vehicles, dorm rooms, BOMs…) is created in each module; see the "Start from scratch" manual.',
+      subsTitle: 'Subsidiaries (optional)', subsHint: 'Set up the whole group at once: each subsidiary keeps its own books (own ledger, base currency from its country); departments and positions follow its industries, codes are prefixed with the company code (e.g. NG01-FIN). You can also add one later: Organization → "Add company".',
+      subAdd: 'Add subsidiary', subName: 'Company name', subCountry: 'Country', subIndustries: 'Industries', subCode: 'Code',
+      subsDone: 'Subsidiaries', subRow: '{{name}} ({{code}}): base currency {{cur}}, {{depts}} departments',
+      pickCompany: 'Company',
+
     },
   },
 };

@@ -61,7 +61,7 @@ docker compose -f docker-compose.prod.yml exec -e INIT_COMPANY_NAME="XX 国际�
 
 ## 六、日常运维
 
-- **备份**:每天自动备份数据库与附件(`BACKUP_DAILY_AT`,保留 `BACKUP_KEEP_DAYS` 天),备份在容器卷 `/data/backups`;务必每天同步到另一台机器。每季度做一次恢复演练(`scripts/restore.sh`)。
+- **备份**:每天自动备份数据库与附件(`BACKUP_DAILY_AT`,保留 `BACKUP_KEEP_DAYS` 天),备份在容器卷 `/data/backups`;务必每天同步到另一台机器。每季度做一次恢复演练(数据维护台「还原」或 `scripts/restore.sh`,见 ARCHITECTURE §3)。
 - **升级**:`git pull && docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build`,启动时自动迁移数据库;升级前先手动备份一次。
 - **账号**:员工离职走「离职审批」,到期自动停用账号并移交待办;忘记密码由系统管理员在「用户管理」重置。
 - **AI 不可用时**(如 GB10 关机):AI 助手、AI 填表提示不可用,其余业务功能不受影响;可临时在「AI 配置」切到云端模型。

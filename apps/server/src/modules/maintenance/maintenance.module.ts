@@ -1,21 +1,27 @@
 // ============================================================
-// 数据维护台:数据库概况 / 备份(手动 + 每日定时)/ 下载备份 / 重建索引 / 清理孤立附件
-// 恢复是高危操作,只提供命令行脚本 scripts/restore.sh,不放在网页上
+// 数据维护台:数据库概况 / 备份(手动 + 每日定时)/ 下载备份 / 重建索引 / 清理孤立附件 / 还原 / 清空到出厂
+// 还原与清空(RestoreService):只给超级管理员,须重输本人密码 + 输入确认词;执行前自动备份现状,
+//   执行中全局闸门让其他请求返回 503,失败自动用那份备份退回;脚本与命令行共用 scripts/restore.sh、factory-reset.sh
 // ============================================================
 import {
-  Controller, Get, Injectable, Logger, Module, OnApplicationBootstrap, OnModuleDestroy, OnModuleInit, Param, Post, Res,
+  Body, Controller, Get, Injectable, Logger, Module, OnApplicationBootstrap, OnModuleDestroy, OnModuleInit, Param, Post, Res,
   StreamableFile,
 } from '@nestjs/common';
+import bcrypt from 'bcryptjs';
 import type { Response } from 'express';
 import { execFile } from 'node:child_process';
 import { createReadStream } from 'node:fs';
 import { readdir, stat, unlink } from 'node:fs/promises';
 import { join, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
+import { z } from 'zod';
 import { AuthUser, CurrentUser, RequirePerm } from '../../common/auth';
-import { BizException } from '../../common/http';
+import { BizException, ZodPipe } from '../../common/http';
+import { maintenanceGate } from '../../common/maintenance-gate';
 import { PrismaService } from '../../common/prisma';
 import { AuditService } from '../../core/core.module';
+import { CustomFieldService } from '../../core/custom-fields';
+import { DataScopeService } from '../../core/datascope';
 import { Registry } from '../../core/registry';
 import { uploadDir } from '../collab/collab.module';
 import { KbModule } from '../kb/kb.module';
@@ -27,6 +33,8 @@ import { goLiveChecks } from './golive-check';
 const execFileAsync = promisify(execFile);
 const ROOT = resolve(__dirname, '../../../../..');
 const BACKUP_SCRIPT = join(ROOT, 'scripts/backup.sh');
+const RESTORE_SCRIPT = join(ROOT, 'scripts/restore.sh');
+const RESET_SCRIPT = join(ROOT, 'scripts/factory-reset.sh');
 const BACKUP_FILE_RE = /^(db|files)-\d{8}-\d{6}\.(dump|tar\.gz)$/;
 
 function backupDir() {
@@ -160,6 +168,9 @@ export class BackupService implements OnModuleInit, OnModuleDestroy {
     if (this.timer) clearTimeout(this.timer);
   }
 
+  get isRunning() { return this.running; }
+
+  /** 返回 dbFile = 本次数据库备份的完整路径(还原前的自动备份用它回滚) */
   async run(trigger: string) {
     if (this.running) throw new BizException('maintenance.backupRunning');
     this.running = true;
@@ -167,7 +178,9 @@ export class BackupService implements OnModuleInit, OnModuleDestroy {
     try {
       const { stdout } = await execFileAsync('bash', [BACKUP_SCRIPT], { timeout: 10 * 60_000, env: process.env });
       this.logger.log(`备份完成(${trigger}),耗时 ${Date.now() - started}ms`);
-      return { output: stdout.trim(), ms: Date.now() - started };
+      const dbName = /db-\d{8}-\d{6}\.dump/.exec(stdout)?.[0];
+      const dbFile = dbName ? join(backupDir(), dbName) : null;
+      return { output: stdout.trim(), ms: Date.now() - started, dbFile };
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       throw new BizException('maintenance.backupFailed', 500, { reason: msg.slice(0, 200) });
@@ -187,6 +200,127 @@ export class BackupService implements OnModuleInit, OnModuleDestroy {
   }
 }
 
+/** 检索索引按全部已注册单据重建 */
+async function reindexSearchAll(registry: Registry, search: SearchService) {
+  const fns: Record<string, () => Promise<string[]>> = {};
+  for (const d of registry.listDocTypes()) if (d.listIds) fns[d.code] = d.listIds;
+  return search.reindexAll(fns);
+}
+
+const restoreSchema = z.object({
+  db: z.string().regex(/^db-\d{8}-\d{6}\.dump$/),
+  files: z.string().regex(/^files-\d{8}-\d{6}\.tar\.gz$/).nullish(),
+  password: z.string().min(1).max(200),
+  confirm: z.string().max(20),
+});
+const resetSchema = z.object({ password: z.string().min(1).max(200), confirm: z.string().max(20) });
+
+/**
+ * 还原 / 清空到出厂:先自动备份现状 → 关闸门(其他请求 503)→ 执行脚本 → 失败用自动备份回滚 → 开闸门、刷新内存缓存。
+ * 数据库整体被替换,执行人的登录令牌随之失效(前端完成后回登录页)。
+ * ponytail: 定时任务(提醒、汇率抓取)不受闸门约束,还原那一两分钟里跑到会报错一次,下个周期自愈
+ */
+@Injectable()
+export class RestoreService {
+  private readonly logger = new Logger('Restore');
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly backup: BackupService,
+    private readonly audit: AuditService,
+    private readonly dataScope: DataScopeService,
+    private readonly customFields: CustomFieldService,
+    private readonly registry: Registry,
+    private readonly search: SearchService,
+    private readonly kb: KbService,
+  ) {}
+
+  /** 只有超级管理员;重输本人密码;确认词必须一字不差 */
+  async authorize(u: AuthUser, password: string, confirm: string, word: string, action: string) {
+    if (!u.permissions.includes('*')) throw new BizException('maintenance.superOnly', 403);
+    const me = await this.prisma.user.findUniqueOrThrow({ where: { id: u.id }, select: { passwordHash: true } });
+    if (!(await bcrypt.compare(password, me.passwordHash))) {
+      await this.audit.log(u.id, `${action}_denied`, 'system:restore');
+      throw new BizException('iam.badAdminPassword', 400);
+    }
+    if (confirm.trim() !== word) throw new BizException('maintenance.confirmWord', 400, { word });
+  }
+
+  private script(file: string, args: string[], env: Record<string, string>) {
+    return execFileAsync('bash', [file, ...args], { timeout: 30 * 60_000, env: { ...process.env, ...env }, maxBuffer: 16 * 1024 * 1024 });
+  }
+
+  /** 公共流程:fn 执行替换;actor 用于事后在新库里补记审计(账号在新库里不存在时只写日志) */
+  private async replace(u: AuthUser, action: string, detail: Record<string, unknown>, fn: () => Promise<unknown>) {
+    if (maintenanceGate.busy || this.backup.isRunning) throw new BizException('maintenance.backupRunning');
+    const pre = await this.backup.run(`${action} ${u.username}`);
+    if (!pre.dbFile) throw new BizException('maintenance.backupFailed', 500, { reason: 'no db file' });
+    await this.audit.log(u.id, action, 'system:restore', { ...detail, preBackup: pre.dbFile });
+    maintenanceGate.busy = true;
+    const started = Date.now();
+    try {
+      await fn();
+    } catch (e) {
+      const reason = errText(e);
+      this.logger.error(`${action} 失败,用 ${pre.dbFile} 回滚: ${reason}`);
+      const rolled = await this.script(RESTORE_SCRIPT, [pre.dbFile], { RESTORE_YES: '1' }).then(() => true, (e2) => { this.logger.error(`回滚失败: ${errText(e2)}`); return false; });
+      await this.afterReplace();
+      maintenanceGate.busy = false;
+      throw rolled
+        ? new BizException('maintenance.restoreRolledBack', 500, { reason })
+        : new BizException('maintenance.restoreBroken', 500, { reason, file: pre.dbFile });
+    }
+    await this.afterReplace();
+    maintenanceGate.busy = false;
+    const ms = Date.now() - started;
+    this.logger.log(`${action} 完成(${u.username}),耗时 ${ms}ms,执行前备份 ${pre.dbFile}`);
+    // 新库里补一条审计;执行人在新库里不存在(如清空到出厂)时外键会失败,只留日志
+    await this.audit.log(u.id, `${action}.done`, 'system:restore', { ...detail, preBackup: pre.dbFile, ms }).catch(() => undefined);
+    return { ms, preBackup: pre.dbFile.split('/').pop() };
+  }
+
+  /** 库被整体替换后:重建连接池(旧连接的预编译语句指向已删除的表)、清内存缓存、重建检索索引 */
+  private async afterReplace() {
+    try {
+      await this.prisma.$disconnect();
+      await this.prisma.$connect();
+      this.dataScope.invalidateOrgs();
+      await this.customFields.reload();
+      await reindexSearchAll(this.registry, this.search);
+      // 清空到出厂后知识库没有使用说明(平时只在首次启动导入):后台补导,不阻塞返回
+      if (!await this.prisma.kbDoc.count({ where: { category: 'manual' } })) {
+        void this.kb.importManual().catch((e) => this.logger.warn(`导入使用说明失败: ${errText(e)}`));
+      }
+    } catch (e) {
+      this.logger.error(`还原后刷新缓存失败(重启服务可恢复): ${errText(e)}`);
+    }
+  }
+
+  async restore(u: AuthUser, dto: z.infer<typeof restoreSchema>) {
+    await this.authorize(u, dto.password, dto.confirm, 'RESTORE', 'maintenance.restore');
+    const dir = backupDir();
+    const dbFile = join(dir, dto.db);
+    const filesFile = dto.files ? join(dir, dto.files) : null;
+    for (const f of [dbFile, filesFile]) if (f) await stat(f).catch(() => { throw new BizException('common.notFound', 404); });
+    return this.replace(u, 'maintenance.restore', { db: dto.db, files: dto.files ?? null }, () =>
+      this.script(RESTORE_SCRIPT, filesFile ? [dbFile, filesFile] : [dbFile], { RESTORE_YES: '1' }));
+  }
+
+  /** 清空到出厂:admin 的初始密码 = 执行人刚输入并验证过的密码(首次登录仍须修改) */
+  async factoryReset(u: AuthUser, dto: z.infer<typeof resetSchema>) {
+    await this.authorize(u, dto.password, dto.confirm, 'RESET', 'maintenance.factory_reset');
+    return this.replace(u, 'maintenance.factory_reset', {}, () =>
+      this.script(RESET_SCRIPT, [], { RESET_YES: '1', INIT_ADMIN_PASSWORD: dto.password }));
+  }
+}
+
+/** 脚本报错时取 stderr 的最后几行(比 message 里的整条命令有用) */
+function errText(e: unknown): string {
+  const x = e as { stderr?: string; message?: string };
+  const tail = (x.stderr ?? '').trim().split('\n').slice(-3).join(' | ');
+  return (tail || x.message || String(e)).slice(0, 300);
+}
+
 @Controller('system/maintenance')
 class MaintenanceController {
   constructor(
@@ -198,7 +332,22 @@ class MaintenanceController {
     private readonly kb: KbService,
     private readonly orphans: OrphanAttachmentService,
     private readonly llm: LlmService,
+    private readonly restorer: RestoreService,
   ) {}
+
+  /** 从备份还原(数据库 + 可选附件包):超级管理员、重输密码、确认词 RESTORE;执行前自动备份,失败自动回滚 */
+  @Post('restore')
+  @RequirePerm('system:maintenance')
+  restore(@CurrentUser() u: AuthUser, @Body(new ZodPipe(restoreSchema)) dto: z.infer<typeof restoreSchema>) {
+    return this.restorer.restore(u, dto);
+  }
+
+  /** 清空到出厂状态:超级管理员、重输密码、确认词 RESET;执行前自动备份,失败自动回滚 */
+  @Post('factory-reset')
+  @RequirePerm('system:maintenance')
+  factoryReset(@CurrentUser() u: AuthUser, @Body(new ZodPipe(resetSchema)) dto: z.infer<typeof resetSchema>) {
+    return this.restorer.factoryReset(u, dto);
+  }
 
   /** 上线体检:逐项检查是否具备正式启用条件(只读) */
   @Get('golive-check')
@@ -283,7 +432,7 @@ class MaintenanceController {
   }
 }
 
-@Module({ imports: [KbModule], controllers: [MaintenanceController], providers: [BackupService, OrphanAttachmentService] })
+@Module({ imports: [KbModule], controllers: [MaintenanceController], providers: [BackupService, OrphanAttachmentService, RestoreService] })
 export class MaintenanceModule implements OnModuleInit, OnApplicationBootstrap {
   constructor(
     private readonly registry: Registry,

@@ -1,6 +1,6 @@
-// 数据维护台:库/附件概览、备份与下载、索引重建、数据表占用
-import { CloudDownloadOutlined, DatabaseOutlined, DeleteOutlined, ReloadOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Card, Col, Popconfirm, Row, Space, Statistic, Table, Tag, Typography } from 'antd';
+// 数据维护台:库/附件概览、备份与下载、还原 / 清空到出厂(超级管理员)、索引重建、数据表占用
+import { CloudDownloadOutlined, DatabaseOutlined, DeleteOutlined, ReloadOutlined, RollbackOutlined } from '@ant-design/icons';
+import { App, Button, Card, Col, Popconfirm, Row, Space, Statistic, Table, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -8,6 +8,8 @@ import { api, ApiError, download } from '../../api/client';
 import { dateTime } from '../../utils/format';
 import { useApi } from '../../utils/useApi';
 import { GoLiveCheck } from './GoLiveCheck';
+import { DangerModal, DangerZone, pairedFiles } from './RestorePanel';
+import { useAuth } from '../../auth/AuthProvider';
 
 interface TableStat { name: string; rows: number; size: number }
 interface Backup { name: string; size: number; createdAt: string; kind: 'db' | 'files' }
@@ -29,6 +31,10 @@ export default function MaintenancePage() {
   const { data, loading, reload } = useApi(() => api<Overview>('/system/maintenance/overview'), []);
   const orphans = useApi(() => api<OrphanResult>('/system/maintenance/orphan-attachments'), []);
   const [busy, setBusy] = useState<string | null>(null);
+  // 还原 / 清空只给超级管理员(后端同样校验)
+  const { me } = useAuth();
+  const isSuper = !!me?.permissions.includes('*');
+  const [restoring, setRestoring] = useState<Backup | null>(null);
 
   /** 统一执行维护动作:按钮 loading + 错误提示 */
   const run = async (key: string, fn: () => Promise<void>) => {
@@ -75,11 +81,16 @@ export default function MaintenancePage() {
     { title: t('maint.size'), dataIndex: 'size', width: 120, align: 'right', render: (v) => bytes(v) },
     { title: t('maint.createdAt'), dataIndex: 'createdAt', width: 170, render: (v) => dateTime(v) },
     {
-      title: t('common.actions'), width: 100,
+      title: t('common.actions'), width: isSuper ? 170 : 100,
       render: (_, r) => (
-        <Typography.Link disabled={busy === `dl:${r.name}`} onClick={() => downloadBackup(r.name)}>
-          <CloudDownloadOutlined /> {t('maint.download')}
-        </Typography.Link>
+        <Space size={12}>
+          <Typography.Link disabled={busy === `dl:${r.name}`} onClick={() => downloadBackup(r.name)}>
+            <CloudDownloadOutlined /> {t('maint.download')}
+          </Typography.Link>
+          {isSuper && r.kind === 'db' && (
+            <Typography.Link type="danger" onClick={() => setRestoring(r)}><RollbackOutlined /> {t('maint.restore')}</Typography.Link>
+          )}
+        </Space>
       ),
     },
   ];
@@ -149,7 +160,8 @@ export default function MaintenancePage() {
         <Table<TableStat> rowKey="name" size="middle" loading={loading} dataSource={tables} columns={tableColumns} pagination={{ pageSize: 20, showTotal: (n) => `${t('common.total')} ${n}` }} />
       </Card>
 
-      <Alert type="warning" showIcon title={t('maint.restoreWarn')} />
+      {isSuper && <DangerZone />}
+      {restoring && <DangerModal kind="restore" backup={restoring} files={pairedFiles(restoring.name, data?.backups ?? [])} onClose={() => setRestoring(null)} />}
     </Space>
   );
 }

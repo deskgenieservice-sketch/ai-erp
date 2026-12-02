@@ -17,7 +17,7 @@ export default {
       prev: '上一步', next: '下一步', create: '创建公司', created: '公司已创建,已自动建立默认帐套',
       parentHint: '集团下属公司选集团;独立公司留空',
       industryHint: '可多选。行业只用来推荐业务模块,下一步可以自行加减,以后也能在公司详情里随时调整。',
-      nextSteps: '后续操作', afterCreate: '在组织架构里给公司建部门,再到岗位管理、用户管理里添加岗位和人员',
+      nextSteps: '后续操作', afterCreate: '在组织架构里给公司建部门,再到岗位管理、用户管理里添加岗位和人员', withTemplates: '同时按推荐建部门与岗位', withTemplatesHint: '按开通的模块建常用部门与岗位(带默认权限);下属公司的编码前会加公司编码,如 {{code}}-FIN', templatesDone: '已建 {{depts}} 个部门、{{positions}} 个岗位',
     },
   },
   'en-US': {
@@ -37,7 +37,7 @@ export default {
       prev: 'Back', next: 'Next', create: 'Create company', created: 'Company created with its default ledger',
       parentHint: 'Pick the group for a subsidiary; leave empty for a standalone company',
       industryHint: 'Pick one or more. Industries only drive the module recommendation; you can adjust modules in the next step and any time later.',
-      nextSteps: 'Next steps', afterCreate: 'Create departments under the company in Organization, then add positions and users',
+      nextSteps: 'Next steps', afterCreate: 'Create departments under the company in Organization, then add positions and users', withTemplates: 'Also create recommended departments and positions', withTemplatesHint: 'Common departments and positions (with default roles) for the enabled modules; for a subsidiary, codes are prefixed with the company code, e.g. {{code}}-FIN', templatesDone: '{{depts}} departments and {{positions}} positions created',
     },
   },
 };

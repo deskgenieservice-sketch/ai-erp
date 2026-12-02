@@ -19,6 +19,7 @@ import { BizException, ZodPipe } from '../../common/http';
 import { PrismaService } from '../../common/prisma';
 import { expandModules, INDUSTRY_KEYS, MODULE_KEYS, modulesForIndustries } from '../../core/biz-modules';
 import { fillNameEn, newDeptCode, newPositionCode, optCode, optNameEn } from '../../core/auto-naming';
+import { createCompanyWithBook, newCompanyCode } from '../../core/company';
 import { bizToday } from '../../core/biz-date';
 import { COUNTRY_CURRENCY, currencyOfCountry } from '../../core/country';
 import { AuditService } from '../../core/core.module';
@@ -54,8 +55,14 @@ const companySchema = z.object({
   baseCurrency: z.union([z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/), z.literal('')]).optional().default(''),
   startPeriod: z.union([z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/), z.literal('')]).optional().default(''),
 });
-/** 推荐开通:公司名称 + 国家 + 行业,其余全按推荐 */
-const quickSchema = z.object({ nameZh: name, nameEn: optNameEn(200), country, industries: industries.min(1) });
+/** 下属公司(一次建好集团):各自独立帐套,编码不填 = 国家代码 + 序号(NG01) */
+const subsidiarySchema = z.object({ nameZh: name, nameEn: optNameEn(200), code: optCode, country, industries: industries.min(1) });
+/** 推荐开通:公司名称 + 国家 + 行业,其余全按推荐;可同时列出下属公司 */
+const quickSchema = z.object({
+  nameZh: name, nameEn: optNameEn(200), country, industries: industries.min(1),
+  subsidiaries: z.array(subsidiarySchema).max(20).default([]),
+});
+const companyTplSchema = z.object({ companyId: z.string().min(1).max(40) });
 const modulesSchema = z.object({
   industries,
   modules: z.array(z.enum(MODULE_KEYS as [string, ...string[]])).max(MODULE_KEYS.length),
@@ -151,11 +158,18 @@ class SetupController {
     };
     const skipped = st.skipped ?? [];
     const steps = STEP_KEYS.map((key) => ({ key, done: done[key], skipped: !done[key] && skipped.includes(key) }));
+    // 下属公司(直属顶级公司的公司):各自帐套本位币与部门数,推荐开通完成页展示
+    const subRows = await this.prisma.org.findMany({ where: { type: 'company', parentId: co.id }, orderBy: [{ sort: 'asc' }, { code: 'asc' }] });
+    const subsidiaries = await Promise.all(subRows.map(async (s) => {
+      const [b, ds] = await Promise.all([this.rootBook(s.id), this.deptsOf(s.id)]);
+      return { id: s.id, code: s.code, nameZh: s.nameZh, nameEn: s.nameEn, country: s.country, baseCurrency: b?.baseCurrency ?? null, depts: ds.length };
+    }));
     return {
       needed: st.state === 'pending', state: st.state ?? 'done', mode: st.mode ?? null,
       doneCount: steps.filter((s) => s.done).length, total: steps.length, steps,
       company: { id: co.id, code: co.code, nameZh: co.nameZh, nameEn: co.nameEn, country: co.country, industries: co.industries, modules: co.modules },
       book: book ? { id: book.id, code: book.code, baseCurrency: book.baseCurrency, startPeriod: book.startPeriod } : null,
+      subsidiaries,
       /** 推荐开通的国家下拉:收录了默认本位币的国家 */
       countries: Object.entries(COUNTRY_CURRENCY).map(([code, currency]) => ({ code, currency })),
       counts: { depts: depts.length, positions: positions.length, positionsWithoutRoles: noRoles, people, deptsWithoutLeader: noLeader, threeAdmins, bankAccounts: banks },
@@ -197,24 +211,74 @@ class SetupController {
 
   // ---------------- 推荐开通 ----------------
 
-  /** 推荐开通:公司名称 + 国家 + 行业 → 公司 / 帐套 / 模块 / 推荐部门与岗位(带默认角色)一次装好;重复调用只补没建的 */
+  /**
+   * 推荐开通:公司名称 + 国家 + 行业 → 公司 / 帐套 / 模块 / 推荐部门与岗位(带默认角色)一次装好;重复调用只补没建的。
+   * 下属公司(一次建好集团):挂在顶级公司下,各建独立帐套(本位币按各自国家),部门岗位按各自行业推荐,编码加公司编码前缀。
+   */
   @Post('quick')
   @RequirePerm('system:org:manage')
   async quick(@CurrentUser() u: AuthUser, @Body(new ZodPipe(quickSchema)) dto: z.infer<typeof quickSchema>) {
+    // 下属公司编码先查重(手填的不能和别的组织 / 本批重复),全部通过再动库
+    const given = dto.subsidiaries.map((s) => s.code.toUpperCase()).filter(Boolean);
+    if (new Set(given).size !== given.length) throw new BizException('iam.codeTaken', 400);
     await this.applyCompany(u, { nameZh: dto.nameZh, nameEn: dto.nameEn, code: '', country: dto.country, baseCurrency: '', startPeriod: '' });
     const co = await this.rootCompany();
     const modules = expandModules(modulesForIndustries(dto.industries));
     await this.prisma.org.update({ where: { id: co.id }, data: { industries: dto.industries, modules } });
     await this.saveState({ mode: 'recommended', modulesConfirmed: true }, u.id);
-    // 推荐部门(已建的编码跳过)→ 每个推荐部门下的推荐岗位(已建的编码跳过,默认角色按职能 / 职责 / 层级推荐)
-    const tpl = deptTemplates(modules);
-    const d = await this.createDepts(co.id, tpl.map(({ code, nameZh, nameEn, function: fn }) => ({ code, nameZh, nameEn, function: fn })));
-    const byCode = new Map((await this.deptsOf(co.id)).map((x) => [x.code, x.id]));
-    const pos = tpl.flatMap((t) => (byCode.has(t.code) ? t.positions.map((x) => ({ deptId: byCode.get(t.code)!, code: x.code, nameZh: x.nameZh, nameEn: x.nameEn, duty: x.duty, level: x.level })) : []));
-    const p = pos.length ? await this.createPositions(u, co.id, pos) : { created: 0, skipped: 0, rolesApplied: hasPerm(u, 'system:role:assign') };
+    const r = await this.installTemplates(u, co.id, modules, '');
+    const subs = [];
+    for (const s of dto.subsidiaries) subs.push(await this.ensureSubsidiary(u, co.id, s));
     const book = await this.rootBook(co.id);
-    await this.audit.log(u.id, 'setup.quick', `org:${co.id}`, { ...dto, modules, depts: d.created, positions: p.created });
-    return { modules, depts: d.created, positions: p.created, rolesApplied: p.rolesApplied, baseCurrency: book?.baseCurrency ?? null, startPeriod: book?.startPeriod ?? null };
+    await this.audit.log(u.id, 'setup.quick', `org:${co.id}`, { ...dto, modules, depts: r.depts, positions: r.positions, subsidiaries: subs.map((x) => ({ code: x.code, created: x.created, depts: x.depts, positions: x.positions })) });
+    return { modules, depts: r.depts, positions: r.positions, rolesApplied: r.rolesApplied, baseCurrency: book?.baseCurrency ?? null, startPeriod: book?.startPeriod ?? null, subsidiaries: subs };
+  }
+
+  /**
+   * 按推荐给某家公司建部门与岗位(已建的编码跳过,默认角色按职能 / 职责 / 层级推荐)。
+   * prefix:下属公司用自己的编码做前缀(NG01-FIN、NG01-FIN-MGR),避免和母公司的 FIN / FIN-MGR 撞号;顶级公司不加。
+   */
+  private async installTemplates(u: AuthUser, companyId: string, modules: string[], prefix: string) {
+    const code = (c: string) => (prefix ? `${prefix}-${c}` : c);
+    const tpl = deptTemplates(modules).map((t) => ({ ...t, code: code(t.code), positions: t.positions.map((x) => ({ ...x, code: code(x.code) })) }));
+    const d = await this.createDepts(companyId, tpl.map(({ code: c, nameZh, nameEn, function: fn }) => ({ code: c, nameZh, nameEn, function: fn })));
+    const byCode = new Map((await this.deptsOf(companyId)).map((x) => [x.code, x.id]));
+    const pos = tpl.flatMap((t) => (byCode.has(t.code) ? t.positions.map((x) => ({ deptId: byCode.get(t.code)!, code: x.code, nameZh: x.nameZh, nameEn: x.nameEn, duty: x.duty, level: x.level })) : []));
+    const p = pos.length ? await this.createPositions(u, companyId, pos) : { created: 0, skipped: 0, rolesApplied: hasPerm(u, 'system:role:assign') };
+    return { depts: d.created, positions: p.created, rolesApplied: p.rolesApplied };
+  }
+
+  /** 下属公司:已有(同一上级下编码相同,或没填编码时中文名相同)就沿用只补部门岗位,没有就建公司 + 独立帐套 */
+  private async ensureSubsidiary(u: AuthUser, parentId: string, s: z.infer<typeof subsidiarySchema>) {
+    const modules = expandModules(modulesForIndustries(s.industries));
+    const want = s.code.toUpperCase();
+    let co = await this.prisma.org.findFirst({ where: { type: 'company', parentId, ...(want ? { code: want } : { nameZh: s.nameZh }) } });
+    const created = !co;
+    if (!co) {
+      if (want && await this.prisma.org.findUnique({ where: { code: want } })) throw new BizException('iam.codeTaken', 400);
+      const code = want || await newCompanyCode(this.prisma, s.country);
+      const sort = (await this.prisma.org.count({ where: { parentId, type: 'company' } }) + 1) * 10;
+      const r = await this.prisma.$transaction((tx) => createCompanyWithBook(tx, {
+        ...fillNameEn({ nameZh: s.nameZh, nameEn: s.nameEn }), code, country: s.country, industries: s.industries, modules, parentId, sort,
+      }));
+      if (r.activated) this.fx.triggerAsync(`setup ${code}`);
+      this.dataScope.invalidateOrgs();
+      co = r.org;
+    }
+    const t = await this.installTemplates(u, co.id, co.modules, co.code);
+    const book = await this.rootBook(co.id);
+    return { id: co.id, code: co.code, nameZh: co.nameZh, created, baseCurrency: book?.baseCurrency ?? null, ...t };
+  }
+
+  /** 新增公司向导「同时按推荐建部门与岗位」:顶级公司不加前缀,下属公司用公司编码做前缀 */
+  @Post('company-templates')
+  @RequirePerm('system:org:manage')
+  async companyTemplates(@CurrentUser() u: AuthUser, @Body(new ZodPipe(companyTplSchema)) dto: z.infer<typeof companyTplSchema>) {
+    const co = await this.prisma.org.findFirst({ where: { id: dto.companyId, type: 'company' } });
+    if (!co) throw new BizException('common.notFound', 404);
+    const r = await this.installTemplates(u, co.id, co.modules, co.parentId ? co.code : '');
+    await this.audit.log(u.id, 'setup.companyTemplates', `org:${co.id}`, r);
+    return r;
   }
 
   // ---------------- 逐项设置 ----------------

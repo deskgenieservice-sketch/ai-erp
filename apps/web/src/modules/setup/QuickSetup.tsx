@@ -1,6 +1,6 @@
 // 推荐开通:只填公司名称 + 国家 + 行业,一键装好帐套 / 模块 / 部门 / 岗位与权限(后端 POST /setup/quick);
 // 装好后在 QuickDone 粘贴名单批量建人,其余基础资料「用到时再设」。全部都能在后台改(组织架构、岗位、编码规则、财务设置)。
-import { CheckCircleFilled, DeleteOutlined, FileExcelOutlined, ThunderboltOutlined } from '@ant-design/icons';
+import { CheckCircleFilled, DeleteOutlined, FileExcelOutlined, PlusOutlined, ThunderboltOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Card, Checkbox, Form, Input, Select, Space, Table, Typography } from 'antd';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -46,7 +46,10 @@ export function QuickStart({ status, onDone, onCustom, onLater }: { status: Setu
     const v = await form.validateFields();
     setSaving(true);
     try {
-      await api('/setup/quick', { method: 'POST', body: { nameZh: v.nameZh, nameEn: v.nameEn ?? '', country: v.country, industries: v.industries } });
+      const subsidiaries = ((v.subsidiaries ?? []) as { nameZh?: string; code?: string; country?: string; industries?: string[] }[])
+        .filter((s) => s.nameZh?.trim())
+        .map((s) => ({ nameZh: s.nameZh!.trim(), code: s.code?.trim() ?? '', country: s.country, industries: s.industries }));
+      await api('/setup/quick', { method: 'POST', body: { nameZh: v.nameZh, nameEn: v.nameEn ?? '', country: v.country, industries: v.industries, subsidiaries } });
       onDone();
     } catch (e) { err(e); } finally { setSaving(false); }
   };
@@ -81,6 +84,34 @@ export function QuickStart({ status, onDone, onCustom, onLater }: { status: Setu
               ))}
             </Checkbox.Group>
           </Form.Item>
+
+          {/* 一次建好集团:下属公司各自独立帐套,部门岗位编码加公司编码前缀 */}
+          <Typography.Title level={5} className="!mt-2">{t('setup.subsTitle')}</Typography.Title>
+          <Typography.Paragraph type="secondary" className="text-xs">{t('setup.subsHint')}</Typography.Paragraph>
+          <Form.List name="subsidiaries">
+            {(fields, { add, remove }) => (
+              <div>
+                {fields.map((f) => (
+                  <div key={f.key} className="mb-2 flex flex-wrap items-start gap-2 rounded border border-gray-200 p-2">
+                    <Form.Item name={[f.name, 'nameZh']} rules={[{ required: true, message: t('setup.subName') }, { max: 100 }]} className="!mb-0 min-w-[180px] flex-1">
+                      <Input placeholder={t('setup.subName')} aria-label={t('setup.subName')} />
+                    </Form.Item>
+                    <Form.Item name={[f.name, 'country']} rules={[{ required: true, message: t('setup.subCountry') }]} className="!mb-0">
+                      <Select showSearch optionFilterProp="label" options={countryOpts} placeholder={t('setup.subCountry')} aria-label={t('setup.subCountry')} style={{ width: 200 }} />
+                    </Form.Item>
+                    <Form.Item name={[f.name, 'industries']} rules={[{ required: true, type: 'array', min: 1, message: t('setup.subIndustries') }]} className="!mb-0">
+                      <Select mode="multiple" maxTagCount="responsive" placeholder={t('setup.subIndustries')} aria-label={t('setup.subIndustries')} style={{ width: 220 }} options={(catalog?.industries ?? []).map((ind) => ({ value: ind.key, label: pickName(ind) }))} />
+                    </Form.Item>
+                    <Form.Item name={[f.name, 'code']} rules={[{ max: 40 }, { pattern: /^[A-Za-z0-9_.-]*$/, message: 'A-Z 0-9 _ . -' }]} className="!mb-0">
+                      <Input placeholder={`${t('setup.subCode')} · ${t('setup.codeAuto')}`} aria-label={t('setup.subCode')} style={{ width: 120 }} />
+                    </Form.Item>
+                    <Button type="text" danger aria-label={t('common.delete')} icon={<DeleteOutlined />} onClick={() => remove(f.name)} />
+                  </div>
+                ))}
+                <Button icon={<PlusOutlined />} onClick={() => add({ country: form.getFieldValue('country'), industries: form.getFieldValue('industries') })}>{t('setup.subAdd')}</Button>
+              </div>
+            )}
+          </Form.List>
         </Form>
         <Typography.Paragraph type="secondary" className="text-xs">{t('setup.quickWhat')}</Typography.Paragraph>
         <Button type="primary" size="large" icon={<ThunderboltOutlined />} loading={saving} onClick={submit}>{t('setup.quickGo')}</Button>
@@ -110,6 +141,14 @@ export function QuickDone({ status, onChanged, onCustom, onFinish }: { status: S
         description={(
           <div>
             <div className="mb-2">{t('setup.quickDoneDesc', { cur: status.book?.baseCurrency ?? '-', period: status.book?.startPeriod ?? '-', depts: c?.depts ?? 0, positions: c?.positions ?? 0 })}</div>
+            {!!status.subsidiaries?.length && (
+              <div className="mb-2">
+                <div className="font-medium">{t('setup.subsDone')}</div>
+                <ul className="m-0 list-disc pl-5">
+                  {status.subsidiaries.map((s) => <li key={s.id}>{t('setup.subRow', { name: pickName(s), code: s.code, cur: s.baseCurrency ?? '-', depts: s.depts })}</li>)}
+                </ul>
+              </div>
+            )}
             <Space wrap>
               {link('/admin/orgs', 'setup.editOrgs')}
               {link('/admin/positions', 'setup.editPositions')}
@@ -156,7 +195,13 @@ function PastePeople({ status, onCreated }: { status: SetupStatus; onCreated: (r
   const { message } = App.useApp();
   const { list: orgs, reload: reloadOrgs } = useList(() => api<OrgRow[]>('/iam/orgs'));
   const { list: positions, reload: reloadPositions } = useList(() => api<(PositionRow & { level?: string | null })[]>('/iam/positions'));
-  const depts = useMemo(() => deptsUnder(orgs, status.company?.id), [orgs, status.company?.id]);
+  // 集团:先选加到哪家公司,部门只列这家公司自己的(不含下属公司的同名部门,免得「财务部」认错公司)
+  const companies = useMemo(() => [status.company, ...(status.subsidiaries ?? [])].filter((x): x is NonNullable<typeof x> => !!x), [status.company, status.subsidiaries]);
+  const [companyId, setCompanyId] = useState(status.company?.id);
+  const depts = useMemo(() => {
+    const subIds = new Set(companies.filter((x) => x.id !== companyId).map((x) => x.id));
+    return deptsUnder(orgs.filter((o) => !subIds.has(o.id)), companyId);
+  }, [orgs, companyId, companies]);
   const [text, setText] = useState('');
   const [rows, setRows] = useState<Row[]>([]);
   const [busy, setBusy] = useState(false);
@@ -220,10 +265,22 @@ function PastePeople({ status, onCreated }: { status: SetupStatus; onCreated: (r
     } catch (e) { err(e); } finally { setBusy(false); }
   };
 
-  if (!depts.length) return <Alert type="warning" showIcon title={t('setup.needDeptsFirst')} />;
+  const companyPicker = companies.length > 1 && (
+    <Space className="!mb-2" wrap>
+      <span>{t('setup.pickCompany')}</span>
+      <Select
+        style={{ minWidth: 240 }} value={companyId} aria-label={t('setup.pickCompany')}
+        options={companies.map((x) => ({ value: x.id, label: `${pickName(x)} (${x.code})` }))}
+        onChange={(v) => { setCompanyId(v); setRows([]); }}
+      />
+    </Space>
+  );
+
+  if (!depts.length) return <div>{companyPicker}<Alert type="warning" showIcon title={t('setup.needDeptsFirst')} /></div>;
 
   return (
     <div>
+      {companyPicker}
       <Typography.Paragraph type="secondary" className="text-sm">{t('setup.pasteIntro', { depts: depts.slice(0, 3).map((d) => pickName(d)).join(t('setup.listSep')) })}</Typography.Paragraph>
       <Input.TextArea rows={5} value={text} onChange={(e) => setText(e.target.value)} placeholder={t('setup.pastePh')} aria-label={t('setup.pastePh')} />
       <Space className="!mt-2" wrap>
