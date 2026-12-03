@@ -100,6 +100,16 @@ const BIZ_MENUS: MenuDef[] = [
     doc('leave_request', 'hr:leave'),
     doc('business_trip', 'hr:btrip'),
     doc('overseas_trip', 'hr:trip'),
+    // 考勤(各行业通用):打卡与我的考勤、补卡 / 加班申请、考勤报表(结账、导入打卡);考勤组与节假日在设置空间
+    only('attendance', group('attendance', 'nav.attendance', [
+      page('/attendance/me', 'nav.attendanceMe', undefined, { keywords: ['打卡', '签到', '考勤', '上班打卡', '下班打卡', '迟到', '我的考勤', 'attendance', 'punch', 'clock in'] }),
+      doc('attendance_correction', 'attendance:bk'),
+      doc('overtime_request', 'attendance:jb'),
+      page('/attendance/report', 'nav.attendanceReport', 'attendance:report:view', { keywords: ['考勤报表', '考勤汇总', '考勤结账', '导入打卡', '出勤', 'attendance report'] }),
+    ], [
+      mdSet('attendance-group', 'nav.mdAttendanceGroup', 'attendance:master:manage'),
+      mdSet('attendance-holiday', 'nav.mdAttendanceHoliday', 'attendance:master:manage'),
+    ])),
     page('/hr/employee-documents', 'org2.menuDocs'),
     // 通讯录不再单列:员工在「消息 → 通讯录」里查人;增删人员、授权在「设置 → 用户管理」(仅管理员)
   ]),

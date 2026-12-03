@@ -42,6 +42,8 @@ const ShipmentsPage = lazy(() => import('./trade/ShipmentsPage'));
 const WorkflowConfigPage = lazy(() => import('./admin/WorkflowConfigPage'));
 const DormPage = lazy(() => import('./dorm/DormPage'));
 const VehicleBoardPage = lazy(() => import('./vehicle/VehicleBoardPage'));
+const MyAttendancePage = lazy(() => import('./attendance/MyAttendancePage'));
+const AttendanceReportPage = lazy(() => import('./attendance/AttendanceReportPage'));
 const VoucherPage = lazy(() => import('./finance/VoucherPage'));
 const TrialBalancePage = lazy(() => import('./finance/TrialBalancePage'));
 const FxRevaluationPage = lazy(() => import('./finance/FxRevaluationPage'));
@@ -210,6 +212,15 @@ const vehicle: FrontModule = {
   routes: [{ path: '/vehicle/board', element: <VehicleBoardPage />, titleKey: 'nav.vehicleBoard', perm: 'vehicle:report:view' }],
 };
 
+// 考勤(各行业通用):我的考勤与打卡、考勤报表(补卡 / 加班申请走通用单据引擎)
+const attendance: FrontModule = {
+  code: 'attendance',
+  routes: [
+    { path: '/attendance/me', element: <MyAttendancePage />, titleKey: 'nav.attendanceMe', perm: 'attendance:punch' },
+    { path: '/attendance/report', element: <AttendanceReportPage />, titleKey: 'nav.attendanceReport', perm: 'attendance:report:view' },
+  ],
+};
+
 /** 行政 / 人事 / 法务申请(通用单据引擎驱动) */
 const OA_DOCS = [
   { code: 'seal_request', perm: 'oa:seal' },
@@ -283,7 +294,7 @@ const admin: FrontModule = {
 };
 
 // 行业包的路由由 modules/*/pack.tsx 提供(packs.ts 自动收集),新增行业不用改这里
-export const MODULES: FrontModule[] = [workbench, flow, common, expense, office, market, trade, dorm, vehicle, masterdata, roadmap, knowledge, admin, ...packFrontModules()];
+export const MODULES: FrontModule[] = [workbench, flow, common, expense, office, market, trade, dorm, vehicle, attendance, masterdata, roadmap, knowledge, admin, ...packFrontModules()];
 
 export const ALL_ROUTES = MODULES.flatMap((m) => m.routes ?? []);
 export const DOC_ROUTES: Record<string, (id: string) => string> = Object.assign({}, ...MODULES.map((m) => m.docRoutes ?? {}));

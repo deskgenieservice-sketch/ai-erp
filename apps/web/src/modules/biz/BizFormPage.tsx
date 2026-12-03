@@ -858,6 +858,8 @@ export default function BizFormPage() {
       </div>
 
       {doc._source && isNew && <Alert className="mt-3" type="info" showIcon title={t('biz.fromSource', { docNo: doc._source.docNo })} />}
+      {/* 工资草稿:该月考勤还没结账,缺勤 / 加班没有带入 */}
+      {isNew && docType === 'payroll' && (draft as { attendanceClosed?: boolean } | undefined)?.attendanceClosed === false && <Alert className="mt-3" type="warning" showIcon title={t('attendance.pay.attendanceOpenTip')} />}
       <OpinionBar history={history.data} />
       {myTask && myTask.kind !== 'approve'
         ? <HandlePanel task={myTask} stage={meta.stages?.find((x) => x.key === myTask.stage)} stages={meta.stages} attachmentTypes={meta.attachmentTypes ?? []} docType={docType} docId={id!} onDone={load} />

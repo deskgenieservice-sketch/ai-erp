@@ -219,11 +219,11 @@ class MasterdataAdminController {
   }
 
   /** ref 字段(项目 / 往来单位 / 币种 / 固定资产 / 部门 / 仓库 / 门店)必须指向存在的主数据;科目编码字段须是存在的末级科目 */
-  private async assertRefs(e: EntityDef, data: Record<string, unknown>) {
+  private async assertRefs(e: EntityDef, data: Record<string, unknown>, selfId?: string) {
     // 日期汇率:人工新增 / 修改 / 导入一律记为人工(自动抓取不会覆盖人工记录)
     if (e.model === 'exchangeRate') data.source = 'manual';
     // 行业实体自己的保存前校验与补全(车辆名称取车牌、外协车须有车主、上下限合理性等)
-    await e.validate?.(data);
+    await e.validate?.(data, { db: this.prisma as unknown as Prisma.TransactionClient, id: selfId });
     for (const f of e.fields) {
       if (f.account && data[f.key]) {
         const acc = await this.prisma.account.findUnique({ where: { code: String(data[f.key]) }, select: { isLeaf: true, isActive: true } });
@@ -414,7 +414,7 @@ class MasterdataAdminController {
         const data = (exist ? Object.fromEntries(Object.entries(parsed.data as Record<string, unknown>).filter(([k]) => k in values)) : parsed.data) as Record<string, unknown>;
         for (const f of restricted) delete data[f];
         await this.assertItemTaxCodes(e, data);
-        await this.assertRefs(e, data);
+        await this.assertRefs(e, data, exist ? String(exist[e.idField]) : undefined);
         if (exist) {
           for (const f of e.fields) if (f.immutable) delete data[f.key];
           await d.update({ where: { [e.idField]: exist[e.idField] }, data });
@@ -517,7 +517,7 @@ class MasterdataAdminController {
     for (const f of e.fields) if (f.immutable) delete data[f.key];
     for (const f of Object.keys((await this.fieldPerms.forUser(u)).forResource(e.key))) delete data[f];
     await this.assertItemTaxCodes(e, data);
-    await this.assertRefs(e, data);
+    await this.assertRefs(e, data, id);
     try {
       const row = await this.delegate(e).update({ where: { [e.idField]: id }, data });
       await this.audit.log(u.id, `masterdata.${key}.update`, `${key}:${id}`, data);

@@ -20,7 +20,7 @@ registerPack({
       linkEn: 'PODs recognise freight revenue, trip expenses clear driver advances, maintenance goes to vehicle cost, all with vouchers',
     },
   ],
-  industries: [{ key: 'logistics', nameZh: '运输', nameEn: 'Logistics', modules: ['logistics', 'vehicle', 'payroll'], sort: 70 }],
+  industries: [{ key: 'logistics', nameZh: '运输', nameEn: 'Logistics', modules: ['logistics', 'vehicle', 'attendance', 'payroll'], sort: 70 }],
   deptFunctions: [
     { key: 'fleet', nameZh: '车队 / 运输', nameEn: 'Fleet / Transport', keywords: ['车队', '运输', '物流', '调度', 'fleet', 'transport', 'haulage', 'logistics', 'dispatch'] },
   ],

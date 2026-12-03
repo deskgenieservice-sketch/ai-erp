@@ -34,6 +34,20 @@ export interface PayrollParams {
     monthlyThreshold: number;
     brackets: CnBracket[];
   };
+  /** 考勤接工资(docs/ARCHITECTURE.md §25) */
+  attendance: AttendancePayParams;
+}
+
+export interface AttendancePayParams {
+  /** 计薪天数口径:should = 当月应出勤天数(考勤月结);fixed = 固定天数 */
+  dayBasis: 'should' | 'fixed';
+  fixedDays: number;
+  /** 每天工时(算加班时薪) */
+  hoursPerDay: number;
+  /** 加班倍率:工作日 / 休息日 / 节假日 */
+  otRates: { weekday: number; restday: number; holiday: number };
+  /** 是否按不带薪天数(旷工 + 事假)扣工资 */
+  deductAbsence: boolean;
 }
 
 export const DEFAULT_PAYROLL_PARAMS: PayrollParams = {
@@ -65,6 +79,7 @@ export const DEFAULT_PAYROLL_PARAMS: PayrollParams = {
       { upTo: null, rate: 45, quick: 181920 },
     ],
   },
+  attendance: { dayBasis: 'should', fixedDays: 21.75, hoursPerDay: 8, otRates: { weekday: 1.5, restday: 2, holiday: 3 }, deductAbsence: true },
 };
 
 export const r2 = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
@@ -107,6 +122,24 @@ export interface PayInput {
   /** CN:每月个人社保公积金、专项附加扣除 */
   cnSocialEE: number;
   cnSpecialDeduction: number;
+  /** 缺勤扣款(按比例减少固定工资,养老金 / NHF 基数同比例减少),见 attendancePay */
+  absenceDeduction?: number;
+  /** 加班费:进应发与计税(按一次性收入计),不进养老金基数 */
+  overtimePay?: number;
+}
+
+/** 由考勤月结数据算缺勤扣款与加班费 */
+export function attendancePay(
+  a: { basic: number; housing: number; transport: number; otherAllowance: number; shouldDays: number; unpaidDays: number; otWeekday: number; otRestday: number; otHoliday: number },
+  ap: AttendancePayParams,
+): { absenceDeduction: number; overtimePay: number } {
+  const days = ap.dayBasis === 'should' && a.shouldDays > 0 ? a.shouldDays : ap.fixedDays;
+  if (!(days > 0)) return { absenceDeduction: 0, overtimePay: 0 };
+  const fixed = a.basic + a.housing + a.transport + a.otherAllowance;
+  const absenceDeduction = ap.deductAbsence ? r2(Math.min(fixed, (fixed / days) * Math.max(0, a.unpaidDays))) : 0;
+  const hourly = ap.hoursPerDay > 0 ? a.basic / days / ap.hoursPerDay : 0;
+  const overtimePay = r2(hourly * (a.otWeekday * ap.otRates.weekday + a.otRestday * ap.otRates.restday + a.otHoliday * ap.otRates.holiday));
+  return { absenceDeduction, overtimePay };
 }
 
 /** 累计计算需要的本年此前数据(同一员工本年已审批工资表,不含本期) */
@@ -157,13 +190,20 @@ export interface PayResult {
 }
 
 export function computePay(p: PayInput, params: PayrollParams, ytd?: Ytd, timing?: NgTiming): PayResult {
-  const fixed = p.basic + p.housing + p.transport + p.otherAllowance;
-  const grossPay = r2(fixed + p.bonus);
-  const pensionBase = p.basic + p.housing + p.transport;
+  const fullFixed = p.basic + p.housing + p.transport + p.otherAllowance;
+  const absence = Math.min(Math.max(p.absenceDeduction ?? 0, 0), fullFixed);
+  // 缺勤按比例减少固定工资各项,养老金 / NHF 基数同比例
+  const ratio = fullFixed > 0 ? (fullFixed - absence) / fullFixed : 1;
+  const fixed = fullFixed - absence;
+  const ot = Math.max(p.overtimePay ?? 0, 0);
+  const grossPay = r2(fixed + p.bonus + ot);
   const ng = params.ng;
-  const pensionEE = p.pensionEnabled ? r2((pensionBase * ng.pensionEERate) / 100) : 0;
-  const pensionER = p.pensionEnabled ? r2((pensionBase * ng.pensionERRate) / 100) : 0;
-  const nhf = p.nhfEnabled ? r2((p.basic * ng.nhfRate) / 100) : 0;
+  const bht = p.basic + p.housing + p.transport;
+  const pensionOf = (base: number, rate: number) => (p.pensionEnabled ? r2((base * rate) / 100) : 0);
+  const nhfOf = (basic: number) => (p.nhfEnabled ? r2((basic * ng.nhfRate) / 100) : 0);
+  const pensionEE = pensionOf(bht * ratio, ng.pensionEERate);
+  const pensionER = pensionOf(bht * ratio, ng.pensionERRate);
+  const nhf = nhfOf(p.basic * ratio);
   const nsitf = p.scheme === 'NG_PAYE' ? r2((grossPay * ng.nsitfRate) / 100) : 0;
 
   let paye = 0;
@@ -174,16 +214,19 @@ export function computePay(p: PayInput, params: PayrollParams, ytd?: Ytd, timing
     const t = timing ?? { month: 1, employedMonths: 12, remaining: 11 };
     const rentRelief = Math.min((p.annualRent * ng.rentReliefRate) / 100, ng.rentReliefCap);
     const regularNow = fixed - pensionEE - nhf;
+    // 以后月份按全额固定工资预测(本月缺勤不外推)
+    const regularFull = fullFixed - pensionOf(bht, ng.pensionEERate) - nhfOf(p.basic);
     const k = y.months + 1;
     // 系统启用前 / 无工资表的在职月份按本月固定应税估算
     const unpaid = Math.max(0, t.employedMonths - k - t.remaining);
     const n = k + t.remaining + unpaid;
-    const projected = Math.max(0, y.regular + regularNow * (1 + t.remaining + unpaid) - rentRelief);
-    const bonusYtd = y.bonus + p.bonus;
+    const projected = Math.max(0, y.regular + regularNow + regularFull * (t.remaining + unpaid) - rentRelief);
+    // 加班费与奖金一样按一次性收入计税
+    const bonusYtd = y.bonus + p.bonus + ot;
     const due = (progressiveTax(projected, ng.bands) * k) / n
       + (bonusYtd > 0 ? progressiveTax(projected + bonusYtd, ng.bands) - progressiveTax(projected, ng.bands) : 0);
     paye = r2(Math.max(0, due - y.taxWithheld));
-    taxableMonthly = r2(regularNow + p.bonus);
+    taxableMonthly = r2(regularNow + p.bonus + ot);
   } else if (p.scheme === 'CN_IIT') {
     const y = ytd ?? { months: 0, income: 0, deductions: 0, regular: 0, bonus: 0, taxWithheld: 0 };
     cnDeductions = r2(params.cn.monthlyThreshold + p.cnSocialEE + p.cnSpecialDeduction + pensionEE + nhf);

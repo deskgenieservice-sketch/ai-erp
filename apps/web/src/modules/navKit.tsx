@@ -21,6 +21,8 @@ export const DOC_KEYWORDS: Record<string, string[]> = {
   asset_request: ['申购电脑', '资产报废', '资产调拨'],
   dorm_checkin: ['住宿舍', '入住宿舍', '宿舍登记'],
   dorm_checkout: ['退宿', '搬出宿舍'],
+  attendance_correction: ['补卡', '忘打卡', '漏打卡', '忘记打卡', '补打卡', '没打卡'],
+  overtime_request: ['加班', '加班费', '申请加班', '周末加班', '节假日加班'],
   vehicle_request: ['用车', '派车', '叫车', '借车', '申请用车', '要车'],
   travel_claim: ['差旅', '住宿费', '酒店费', '机票', '车票', '出差报销', '出差补助'],
   loan_bill: ['借款', '借钱', '备用金', '预支'],

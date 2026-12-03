@@ -16,7 +16,7 @@ registerPack({
   ],
   industries: [
     // 行业 key 是 trade(与已有公司的行业数据一致);销售 / 市场运营 / 工资属核心(推荐列表只是 key,允许引用)
-    { key: 'trade', nameZh: '贸易', nameEn: 'Trading', modules: ['sales', 'trade_intl', 'market', 'vehicle', 'payroll'], sort: 20 },
+    { key: 'trade', nameZh: '贸易', nameEn: 'Trading', modules: ['sales', 'trade_intl', 'market', 'vehicle', 'attendance', 'payroll'], sort: 20 },
   ],
   // 部门经理、公司领导看佣金与退税单据;财务办佣金结算与退税申报;贸易业务员全流程
   grants: { dept_manager: VIEW, finance: ALL, executive: VIEW, trade_staff: ALL },

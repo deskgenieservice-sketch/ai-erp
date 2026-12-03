@@ -240,7 +240,8 @@ export default function MasterDataPage() {
     const label = (x: unknown) => { const o = f.options?.find((op) => op.value === x); return o ? optionLabel(o) : String(x); };
     if (f.type === 'boolean') return v ? t('common.yes') : t('common.no');
     if (f.type === 'select') return label(v);
-    if (f.type === 'multiselect') return Array.isArray(v) ? v.map((x) => <Tag key={String(x)}>{label(x)}</Tag>) : String(v);
+    // 多选引用(如考勤组适用部门 / 人员):按主数据缓存显示名称
+    if (f.type === 'multiselect') return Array.isArray(v) ? v.map((x) => <Tag key={String(x)}>{f.ref ? refText(f, x) : label(x)}</Tag>) : String(v);
     if (f.type === 'date') return String(v).slice(0, 10);
     if (f.type === 'ref') return refText(f, v);
     return String(v);
@@ -277,7 +278,7 @@ export default function MasterDataPage() {
       case 'textarea': return <Input.TextArea rows={3} disabled={disabled} />;
       case 'number': return <InputNumber style={{ width: '100%' }} disabled={disabled} placeholder={f.autoCodeHint ? t('fin.autoCodeHint') : undefined} />;
       case 'select': return <Select allowClear options={opts} disabled={disabled} />;
-      case 'multiselect': return <Select mode="multiple" allowClear options={opts} disabled={disabled} />;
+      case 'multiselect': return <Select mode="multiple" allowClear showSearch optionFilterProp="label" options={f.ref ? refOpts(f) : opts} disabled={disabled} />;
       case 'date': return <Input type="date" disabled={disabled} />;
       case 'ref': return <Select allowClear showSearch optionFilterProp="label" options={refOpts(f)} disabled={disabled} />;
       default: return <Input disabled={disabled} placeholder={f.autoCodeHint ? t('fin.autoCodeHint') : undefined} />;

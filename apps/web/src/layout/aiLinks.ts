@@ -94,7 +94,7 @@ export function extractDocNos(text: string): string[] {
 }
 
 // 不对用户展示的系统内部信息:页面路由的一级目录(与前端路由一致)
-const ROUTE_ROOTS = 'api|biz|flow|finance|admin|masterdata|print|drafts|space|me|im|kb|apps|setup|workbench|payroll|hr|office|contracts|eng|trade|mfg|store|hotel|dorm|retail|catering|logistics|search|profile|account|expense|messages|roadmap|ask|data|market|gantt';
+const ROUTE_ROOTS = 'api|biz|flow|finance|admin|masterdata|print|drafts|space|me|im|kb|apps|setup|workbench|payroll|hr|office|contracts|eng|trade|mfg|store|hotel|dorm|attendance|retail|catering|logistics|search|profile|account|expense|messages|roadmap|ask|data|market|gantt';
 const ROUTE_PATH = new RegExp(`(^|[\\s\`'"(（「:：,，])\\/(?:${ROUTE_ROOTS})(?:\\/[\\w:.-]+)*\\/?(?:\\?[^\\s\`'")）」]*)?(?=$|[\\s\`'")）」,，。;；!！?？])`, 'gim');
 // 权限码(如 finance:voucher:view):三段及以上才算,避免误伤普通「a:b」写法
 const PERM_CODE = /\b[a-z]+(?::[a-z_]+){2,}\b/g;

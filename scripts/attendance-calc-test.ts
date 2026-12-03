@@ -1,0 +1,28 @@
+// 考勤每日判定纯函数自测(不碰数据库)。用法:cd apps/server && BIZ_TZ=Africa/Lagos npx tsx ../../scripts/attendance-calc-test.ts
+import { judgeDay, coverOf, dayKind, summarize, instantOf, localOf, hm } from '../apps/server/src/modules/attendance/attendance.calc';
+const rule = { workStart: '09:00', workEnd: '18:00', lateGrace: 5, earlyGrace: 0, absentAfter: 120, workDays: [1,2,3,4,5] };
+const none = { am: null, pm: null };
+const ok = (c: boolean, m: string) => { if (!c) { console.log('FAIL', m); process.exitCode = 1; } else console.log('ok  ', m); };
+const j = (p: string[], cover = none as any) => judgeDay({ date: '2026-12-01', kind: 'work', employed: true, rule, punches: p.map(hm), cover });
+ok(j(['08:55','18:01']).status === 'normal', '正常');
+ok(j(['09:05','18:00']).status === 'normal', '宽限内不算迟到');
+const l = j(['09:20','18:00']); ok(l.status === 'late' && l.lateMinutes === 20, '迟到20分');
+const e = j(['09:00','17:30']); ok(e.status === 'early' && e.earlyMinutes === 30, '早退30分');
+const a = j(['11:30','18:00']); ok(a.absentDays === 0.5 && a.lateMinutes === 0 && a.status === 'halfAbsent', '迟到超阈值折旷工半天');
+ok(j([]).absentDays === 1, '无打卡旷工');
+ok(j(['09:00']).status === 'missing' && j(['09:00']).absentDays === 0, '缺卡不扣');
+ok(j([], { am: 'paid', pm: 'paid' }).status === 'leave', '全天假');
+const h = j([], { am: 'unpaid', pm: null }); ok(h.absentDays === 0.5 && h.unpaidLeaveDays === 0.5, '半天事假+下午没打卡');
+ok(j(['14:00','18:00'], { am: 'paid', pm: null }).status === 'half', '半天假下午打卡');
+const hol = new Map<string, 'holiday'|'workday'>([['2026-12-25','holiday'],['2026-12-26','workday']]);
+ok(dayKind('2026-12-25', rule.workDays, hol) === 'holiday' && dayKind('2026-12-26', rule.workDays, hol) === 'work' && dayKind('2026-12-27', rule.workDays, hol) === 'rest', '节假日/调休/周日');
+process.env.TZ = 'UTC';
+const c1 = coverOf('2026-12-01', [{ start: instantOf('2026-12-01','14:00'), end: instantOf('2026-12-01','18:00'), cover: 'paid' }]);
+ok(c1.am === null && c1.pm === 'paid', '下午假覆盖');
+const c2 = coverOf('2026-12-02', [{ start: instantOf('2026-12-01','09:00'), end: instantOf('2026-12-03','12:00'), cover: 'trip' }]);
+ok(c2.am === 'trip' && c2.pm === 'trip', '跨天出差中间一天');
+const c3 = coverOf('2026-12-03', [{ start: instantOf('2026-12-01','09:00'), end: instantOf('2026-12-03','12:00'), cover: 'trip' }]);
+ok(c3.am === 'trip' && c3.pm === null, '结束12:00不覆盖下午');
+ok(localOf(instantOf('2026-12-01','08:30')).min === 510 && localOf(instantOf('2026-12-01','08:30')).date === '2026-12-01', '时区往返');
+const s = summarize([j(['09:20','18:00']), j([]), j([], { am: 'paid', pm: 'paid' }), { ...j([]), kind: 'rest' } as any]);
+ok(s.shouldDays === 3 && s.actualDays === 1 && s.lateCount === 1 && s.absentDays === 1 && s.paidLeaveDays === 1, '月汇总');

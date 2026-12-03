@@ -29,7 +29,7 @@ const D = (n: number) => new Prisma.Decimal(n);
 // ---------------- 角色 ----------------
 // 员工可发起的申请:报销、差旅、借款、业务支付、保证金,以及行政 / 人事 / 法务申请
 // 「数据」板块(数据中心 / 分析看板 / 查数)只给超级管理员(权限 *),不进任何角色;需要时管理员可在角色权限里单独授予
-const EMP = ['expense:claim:view', 'expense:claim:create', 'kb:view', 'iam:permreq:view', 'iam:permreq:create', ...['finance:travel', 'finance:loan', 'finance:payreq', 'finance:deposit', 'oa:seal', 'oa:supplies', 'oa:asset', 'vehicle:yc', 'hr:leave', 'hr:btrip', 'hr:trip', 'hr:hiring', 'legal:contract', 'legal:supp', 'legal:stop', 'legal:poa'].flatMap((p) => [`${p}:view`, `${p}:create`])];
+const EMP = ['expense:claim:view', 'expense:claim:create', 'kb:view', 'attendance:punch', 'iam:permreq:view', 'iam:permreq:create', ...['finance:travel', 'finance:loan', 'finance:payreq', 'finance:deposit', 'oa:seal', 'oa:supplies', 'oa:asset', 'vehicle:yc', 'attendance:bk', 'attendance:jb', 'hr:leave', 'hr:btrip', 'hr:trip', 'hr:hiring', 'legal:contract', 'legal:supp', 'legal:stop', 'legal:poa'].flatMap((p) => [`${p}:view`, `${p}:create`])];
 // 人事单据:入职 / 调岗 / 离职
 const HR_DOCS_ALL = ['hr:onboard', 'hr:transfer', 'hr:resign'].flatMap((p) => [`${p}:view`, `${p}:create`]);
 const FIN_ALL = ['finance:voucher:view', 'finance:voucher:manage', 'finance:cashier', 'finance:asset:view', 'finance:asset:create'];
@@ -71,7 +71,7 @@ const ROLES = [
   { code: 'finance', nameZh: '财务人员', nameEn: 'Finance Staff', description: '财务审核,收付款,查看全部报销(设置类权限在「财务设置」包)', permissions: [...EMP, ...TRADE_VIEW, 'mfg:bom:view', ...DORM_VIEW, 'trade:receipt:create', 'trade:payment:create', 'mfg:ft:create', ...FIN_ALL, ...FUND_ALL, ...INVOICE_ALL, 'masterdata:view', 'hr:payroll:view', 'payroll:manage'], dataScope: 'company', dataScopes: { expense_claim: 'all', travel_claim: 'all', loan_bill: 'all', payment_request: 'all', deposit_payment: 'all' }, sort: 12 },
   // 出纳:管钱不管账——日记账、银行对账、收付款,能看凭证但不能审核(不相容岗位分离)
   { code: 'cashier', nameZh: '出纳', nameEn: 'Cashier', description: '资金日报、日记账、银行流水导入与对账、收付款;不能审核凭证', permissions: [...EMP, 'trade:receipt:view', 'trade:receipt:create', 'trade:payment:view', 'trade:payment:create', 'finance:cashier', 'finance:voucher:view', 'masterdata:view'], dataScope: 'company', sort: 12 },
-  { code: 'hr', nameZh: '人事专员', nameEn: 'HR Officer', description: '维护员工工资档案、生成并提交工资表、标记发放、导出银行文件;入职/调岗/离职、岗位任职、员工证件、印章台账;员工宿舍入住退宿', permissions: [...DORM_ALL, ...EMP, ...HR_DOCS_ALL, 'hr:employee:manage', 'office:seal:manage', 'hr:payroll:view', 'hr:payroll:create', 'payroll:manage', 'masterdata:view'], dataScope: 'self', dataScopes: Object.fromEntries(['payroll', 'hiring_request', 'leave_request', 'business_trip', 'overseas_trip', 'hr_onboard', 'hr_transfer', 'hr_resign'].map((d) => [d, 'all'])), sort: 15 },
+  { code: 'hr', nameZh: '人事专员', nameEn: 'HR Officer', description: '维护员工工资档案、生成并提交工资表、标记发放、导出银行文件;入职/调岗/离职、岗位任职、员工证件、印章台账;员工宿舍入住退宿', permissions: [...DORM_ALL, ...EMP, ...HR_DOCS_ALL, 'hr:employee:manage', 'office:seal:manage', 'hr:payroll:view', 'hr:payroll:create', 'payroll:manage', 'attendance:report:view', 'attendance:manage', 'masterdata:view'], dataScope: 'self', dataScopes: Object.fromEntries(['payroll', 'hiring_request', 'leave_request', 'attendance_correction', 'overtime_request', 'business_trip', 'overseas_trip', 'hr_onboard', 'hr_transfer', 'hr_resign'].map((d) => [d, 'all'])), sort: 15 },
   { code: 'executive', nameZh: '公司领导', nameEn: 'Executive', description: '查看全公司数据与分析', permissions: [...EMP, ...FUND_VIEW, ...TRADE_VIEW, 'mfg:bom:view', ...DORM_VIEW, ...MARKET_VIEW, ...DATA_VIEW, 'finance:voucher:view', 'finance:invoice:view'], dataScope: 'all', sort: 13 },
   { code: 'trade_staff', nameZh: '贸易业务员', nameEn: 'Trade Staff', description: '报价、销售合同、采购、出入库、收付款全流程', permissions: [...TRADE_ALL, ...MARKET_ALL, ...INVOICE_ALL, 'masterdata:view'], dataScope: 'self', sort: 14 },
   { code: 'purchaser', nameZh: '采购员', nameEn: 'Buyer', description: '采购申请、询价、采购订单、采购退货、到岸费用;查看入库与库存(下单与验收分离)', permissions: [...EMP, ...PURCHASER], dataScope: 'self', sort: 22 },
@@ -79,7 +79,7 @@ const ROLES = [
   // —— 设置包(权限分层 ARCHITECTURE §21 第 3 步):各模块的设置权限单独成包,不放进日常业务角色;
   //    岗位权限推荐只推荐给该模块部门的负责人 / 主管层级,管理员确认后生效。数据范围 self(看数范围取本人其他角色)
   { code: 'finance_settings', nameZh: '财务设置', nameEn: 'Finance Settings', description: '设置包:会计科目、资金账户、币种汇率、税码、国家参数、帐套与对接;往来单位 / 物料 / 项目档案维护(推荐给财务部门负责人 / 主管)', permissions: ['finance:settings', 'masterdata:view', 'masterdata:manage'], dataScope: 'self', sort: 30 },
-  { code: 'hr_settings', nameZh: '人事行政设置', nameEn: 'HR & Admin Settings', description: '设置包:工资参数与工资档案、宿舍房间、合同类型与范本、知识库维护(推荐给人事行政部门负责人 / 主管)', permissions: ['payroll:settings', 'dorm:master:manage', 'vehicle:master:manage', 'legal:template:manage', 'kb:manage', 'masterdata:view'], dataScope: 'self', sort: 31 },
+  { code: 'hr_settings', nameZh: '人事行政设置', nameEn: 'HR & Admin Settings', description: '设置包:工资参数与工资档案、宿舍房间、合同类型与范本、知识库维护(推荐给人事行政部门负责人 / 主管)', permissions: ['payroll:settings', 'dorm:master:manage', 'vehicle:master:manage', 'attendance:master:manage', 'legal:template:manage', 'kb:manage', 'masterdata:view'], dataScope: 'self', sort: 31 },
   { code: 'scm_settings', nameZh: '供应链设置', nameEn: 'Supply Chain Settings', description: '设置包:仓库、期初库存导入;往来单位 / 物料 / 项目档案维护(推荐给采购 / 仓储部门负责人 / 主管)', permissions: ['scm:settings', 'masterdata:view', 'masterdata:manage', 'trade:stock:view'], dataScope: 'self', sort: 32 },
   // 车辆管理员:派车节点的默认处理岗位;车辆档案与证照、派车看板与用车统计(车辆设置在 vehicle:master:manage)
   { code: 'vehicle_admin', nameZh: '车辆管理员', nameEn: 'Vehicle Administrator', description: '派车与还车跟进、车辆档案与证照维护、派车看板与用车统计', permissions: ['vehicle:master:manage', 'vehicle:report:view', 'vehicle:yc:view', 'masterdata:view'], dataScope: 'self', sort: 36 },
@@ -506,6 +506,9 @@ async function seedRest(org: Record<string, string>, uid: Record<string, string>
     ['dorm_checkout', '宿舍退宿审批', 'Dorm Check-out Approval', [leader]],
     // 用车申请:部门负责人 → 派车(车辆管理员)→ 还车登记(发起人)
     ['vehicle_request', '用车申请审批', 'Vehicle Request Approval', [leader, handle('dispatch', '派车', 'Dispatch', '确认派车', 'Dispatched', { assignee: { type: 'role', value: 'vehicle_admin', mode: 'any' } }), handle('return', '还车登记', 'Vehicle Return', '确认还车', 'Returned')]],
+    // 考勤:补卡、加班都是部门负责人审批
+    ['attendance_correction', '补卡审批', 'Punch Correction Approval', [leader]],
+    ['overtime_request', '加班审批', 'Overtime Approval', [leader]],
     ['receipt', '收款确认', 'Receipt Confirmation', [fin]],
     ['payment', '付款审批', 'Payment Approval', [leader, fin, ceo(200_000)]],
     // 部门费用预算:部门负责人 → 财务 → 总经理(新版本审批通过即替换旧版 = 预算调整)

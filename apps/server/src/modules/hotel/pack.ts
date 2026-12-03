@@ -17,7 +17,7 @@ registerPack({
   ],
   industries: [
     // 行业 key 是 hospitality(与已有公司的行业数据一致);推荐模块里的餐饮 / 员工宿舍属别的包 / 核心(推荐列表只是 key,允许引用)
-    { key: 'hospitality', nameZh: '酒店', nameEn: 'Hospitality', modules: ['hotel', 'catering', 'vehicle', 'payroll', 'dorm'], sort: 60 },
+    { key: 'hospitality', nameZh: '酒店', nameEn: 'Hospitality', modules: ['hotel', 'catering', 'vehicle', 'attendance', 'payroll', 'dorm'], sort: 60 },
   ],
   // 部门经理、财务、公司领导看夜审与经营指标;门店店员办夜审;门店设置包维护客房房型
   grants: { dept_manager: VIEW, finance: VIEW, executive: VIEW, store_staff: ALL, store_settings: ['hotel:master:manage'] },

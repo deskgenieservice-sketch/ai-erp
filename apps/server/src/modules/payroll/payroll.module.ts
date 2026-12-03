@@ -8,6 +8,8 @@ import { BizException, ZodPipe } from '../../common/http';
 import { PrismaService } from '../../common/prisma';
 import { AuditService } from '../../core/core.module';
 import { Registry } from '../../core/registry';
+import { currentCompanyId } from '../../core/request-context';
+import { periodClosedOf } from '../attendance/attendance.service';
 import { DocEngineService } from '../docengine/doc-engine.service';
 import { FinanceModule } from '../finance/finance.module';
 import { VoucherService } from '../finance/voucher.service';
@@ -60,6 +62,14 @@ const paramsSchema = z.object({
     pensionEERate: rate, pensionERRate: rate, nhfRate: rate, nsitfRate: rate,
   }),
   cn: z.object({ monthlyThreshold: z.coerce.number().min(0), brackets: z.array(z.object({ upTo, rate, quick: z.coerce.number().min(0) })).min(1).max(20).superRefine(checkBands) }),
+  // 考勤接工资(旧客户端不传时保持原值,见 saveParams)
+  attendance: z.object({
+    dayBasis: z.enum(['should', 'fixed']),
+    fixedDays: z.coerce.number().min(1).max(31),
+    hoursPerDay: z.coerce.number().min(1).max(24),
+    otRates: z.object({ weekday: z.coerce.number().min(0).max(10), restday: z.coerce.number().min(0).max(10), holiday: z.coerce.number().min(0).max(10) }),
+    deductAbsence: z.boolean(),
+  }).optional(),
 });
 
 const draftQuery = z.object({ period, currency: z.string().regex(/^[A-Z]{3}$/).default('NGN') });
@@ -126,7 +136,8 @@ export class PayrollController {
   @Put('params')
   @RequirePerm('payroll:settings')
   async saveParams(@CurrentUser() u: AuthUser, @Body(new ZodPipe(paramsSchema)) dto: z.infer<typeof paramsSchema>) {
-    const value = dto as unknown as Prisma.InputJsonValue;
+    const merged = { ...dto, attendance: dto.attendance ?? (await payrollParams(this.prisma)).attendance };
+    const value = merged as unknown as Prisma.InputJsonValue;
     await this.prisma.setting.upsert({ where: { key: PAYROLL_PARAMS_KEY }, create: { key: PAYROLL_PARAMS_KEY, value, updatedBy: u.id }, update: { value, updatedBy: u.id } });
     await this.audit.log(u.id, 'payroll.params.save', PAYROLL_PARAMS_KEY);
     return dto;
@@ -156,11 +167,20 @@ export class PayrollController {
       orderBy: { empNo: 'asc' },
     });
     const base = await this.engine.defaults(this.engine.def(payroll.code), u);
+    // 考勤接工资:该公司该期间已结账时,从考勤月结快照带出应出勤、不带薪天数(旷工 + 事假)、三类加班小时;未结账时不带,前端提示
+    const months = new Map((await this.prisma.attendanceMonth.findMany({ where: { period: q.period, userId: { in: profiles.map((p) => p.userId) } } })).map((m) => [m.userId, m]));
+    const company = currentCompanyId();
+    const attendanceClosed = company ? await periodClosedOf(this.prisma as unknown as Prisma.TransactionClient, company, q.period) : months.size > 0;
     return {
-      ...base, period: q.period, currency: q.currency, docDate: end.toISOString().slice(0, 10),
-      lines: profiles.map((p) => ({
-        userId: p.userId, basic: num(p.basic), housing: num(p.housing), transport: num(p.transport), otherAllowance: num(p.otherAllowance), bonus: 0, otherDeduction: 0,
-      })),
+      ...base, period: q.period, currency: q.currency, docDate: end.toISOString().slice(0, 10), attendanceClosed,
+      lines: profiles.map((p) => {
+        const m = attendanceClosed ? months.get(p.userId) : undefined;
+        return {
+          userId: p.userId, basic: num(p.basic), housing: num(p.housing), transport: num(p.transport), otherAllowance: num(p.otherAllowance), bonus: 0, otherDeduction: 0,
+          shouldDays: m ? num(m.shouldDays) : 0, unpaidDays: m ? num(m.absentDays) + num(m.unpaidLeaveDays) : 0,
+          otWeekday: m ? num(m.otWeekday) : 0, otRestday: m ? num(m.otRestday) : 0, otHoliday: m ? num(m.otHoliday) : 0,
+        };
+      }),
     };
   }
 

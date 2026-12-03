@@ -73,8 +73,8 @@ export interface EntityDef {
   nameOf?: (db: Db, ids: string[]) => Promise<Map<string, RefName>>;
   /** 下拉数据(GET /masterdata/entity/:key/options;前端基础数据缓存按 refType 取 GET /masterdata/lookups) */
   lookup?: (db: Db) => Promise<unknown[]>;
-  /** 保存 / 导入前的校验与补全(可就地改 data,不合规抛 BizException);在引用校验之前执行 */
-  validate?: (data: Record<string, unknown>) => void | Promise<void>;
+  /** 保存 / 导入前的校验与补全(可就地改 data,不合规抛 BizException);在引用校验之前执行;ctx.id = 正在修改的记录 id(新建没有),ctx.db 可查库(局部修改时合并原值做跨字段校验) */
+  validate?: (data: Record<string, unknown>, ctx?: { db: Db; id?: string }) => void | Promise<void>;
 }
 
 type Db = Prisma.TransactionClient;

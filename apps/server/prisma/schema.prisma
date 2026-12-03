@@ -2216,6 +2216,14 @@ model PayrollLine {
   cnSocialEE     Decimal @default(0) @db.Decimal(18, 2)
   taxableMonthly Decimal @default(0) @db.Decimal(18, 2)
   cnDeductions   Decimal @default(0) @db.Decimal(18, 2)
+  // 考勤接工资(ARCHITECTURE §25):应出勤、不带薪天数、三类加班小时(可编辑,考勤已结账时草稿带出);缺勤扣款 / 加班费由服务端按参数算
+  shouldDays       Decimal @default(0) @db.Decimal(5, 1)
+  unpaidDays       Decimal @default(0) @db.Decimal(5, 1)
+  otWeekday        Decimal @default(0) @db.Decimal(6, 2)
+  otRestday        Decimal @default(0) @db.Decimal(6, 2)
+  otHoliday        Decimal @default(0) @db.Decimal(6, 2)
+  absenceDeduction Decimal @default(0) @db.Decimal(18, 2)
+  overtimePay      Decimal @default(0) @db.Decimal(18, 2)
   remark         String?
 
   @@index([docId])
@@ -3627,4 +3635,162 @@ model VehicleRequest {
 
   @@index([deptId, docDate])
   @@index([vehicleId, startAt])
+}
+
+// ============================================================
+// 考勤(核心通用模块 attendance,ARCHITECTURE §25)
+// ============================================================
+
+/// 考勤组:一个班次(上下班时间 + 宽限 + 工作日)+ 适用部门 / 人员 + 打卡方式
+model AttendanceGroup {
+  id              String   @id @default(cuid())
+  code            String   @unique
+  nameZh          String
+  nameEn          String
+  orgId           String // 所属公司
+  workStart       String   @default("09:00") // HH:mm
+  workEnd         String   @default("18:00")
+  breakMinutes    Int      @default(60) // 午休分钟
+  lateGrace       Int      @default(5) // 迟到宽限(分钟)
+  earlyGrace      Int      @default(0) // 早退宽限(分钟)
+  absentAfter     Int      @default(120) // 迟到 / 早退超过多少分钟算旷工半天;0 = 不折算
+  workDays        Int[]    @default([1, 2, 3, 4, 5]) // ISO 周几:周一 = 1 … 周日 = 7
+  deptIds         String[] // 适用部门(含下级部门)
+  userIds         String[] // 点名人员(优先于部门)
+  allowWeb        Boolean  @default(true) // 允许网页 / 手机打卡
+  requireLocation Boolean  @default(false) // 打卡必须在打卡点范围内
+  lat             Decimal? @db.Decimal(10, 7)
+  lng             Decimal? @db.Decimal(10, 7)
+  radiusM         Int      @default(300)
+  isActive        Boolean  @default(true)
+  remark          String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+/// 节假日 / 调休上班日;orgId 空串 = 所有公司
+model AttendanceHoliday {
+  id        String   @id @default(cuid())
+  date      DateTime @db.Date
+  kind      String // holiday 放假 / workday 调休上班
+  nameZh    String
+  nameEn    String
+  orgId     String   @default("")
+  createdAt DateTime @default(now())
+
+  @@unique([orgId, date])
+}
+
+/// 打卡记录(原始流水):网页 / 手机打卡、考勤机导入、补卡生成
+model AttendancePunch {
+  id           String   @id @default(cuid())
+  userId       String
+  punchAt      DateTime
+  source       String // device 考勤机 / web 网页 / mobile 手机定位 / correction 补卡
+  deviceSn     String?
+  lat          Decimal? @db.Decimal(10, 7)
+  lng          Decimal? @db.Decimal(10, 7)
+  correctionId String? // 补卡单 id
+  importBatch  String? // 导入批次
+  createdById  String
+  createdAt    DateTime @default(now())
+
+  @@unique([userId, punchAt])
+  @@index([punchAt])
+}
+
+/// 考勤结账状态(公司 × 期间)
+model AttendancePeriod {
+  id         String   @id @default(cuid())
+  orgId      String
+  period     String // YYYY-MM
+  closedAt   DateTime @default(now())
+  closedById String
+
+  @@unique([orgId, period])
+}
+
+/// 月度考勤快照(结账时写入;工资草稿从这里带出)
+model AttendanceMonth {
+  id              String   @id @default(cuid())
+  orgId           String
+  period          String
+  userId          String
+  groupId         String?
+  shouldDays      Decimal  @default(0) @db.Decimal(5, 1)
+  actualDays      Decimal  @default(0) @db.Decimal(5, 1)
+  absentDays      Decimal  @default(0) @db.Decimal(5, 1)
+  paidLeaveDays   Decimal  @default(0) @db.Decimal(5, 1)
+  unpaidLeaveDays Decimal  @default(0) @db.Decimal(5, 1)
+  tripDays        Decimal  @default(0) @db.Decimal(5, 1)
+  lateCount       Int      @default(0)
+  lateMinutes     Int      @default(0)
+  earlyCount      Int      @default(0)
+  earlyMinutes    Int      @default(0)
+  missingCount    Int      @default(0)
+  otWeekday       Decimal  @default(0) @db.Decimal(6, 2)
+  otRestday       Decimal  @default(0) @db.Decimal(6, 2)
+  otHoliday       Decimal  @default(0) @db.Decimal(6, 2)
+  detail          Json // 每日判定结果数组
+  createdAt       DateTime @default(now())
+
+  @@unique([period, userId])
+  @@index([orgId, period])
+}
+
+/// 补卡申请:审批通过后写一条 correction 打卡
+model AttendanceCorrection {
+  id           String   @id @default(cuid())
+  docNo        String   @unique
+  custom       Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
+  docDate      DateTime @db.Date
+  status       String   @default("draft")
+  deptId       String
+  ownerId      String
+  createdById  String
+  wfInstanceId String?
+  punchDate    DateTime @db.Date // 补卡日期
+  punchTime    String // HH:mm
+  direction    String // in 上班 / out 下班
+  reason       String
+  currency     String
+  rate         Decimal  @db.Decimal(18, 10)
+  totalAmount  Decimal  @default(0) @db.Decimal(18, 2)
+  baseAmount   Decimal  @default(0) @db.Decimal(18, 2)
+  remark       String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([deptId, docDate])
+  @@index([ownerId, punchDate])
+}
+
+/// 加班申请:按日历自动判定工作日 / 休息日 / 节假日;付加班费(pay)的计入工资,调休(timeoff)不计
+model OvertimeRequest {
+  id           String   @id @default(cuid())
+  docNo        String   @unique
+  custom       Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
+  docDate      DateTime @db.Date
+  status       String   @default("draft")
+  deptId       String
+  ownerId      String
+  createdById  String
+  wfInstanceId String?
+  otDate       DateTime @db.Date // 加班日期
+  startAt      DateTime
+  endAt        DateTime
+  hours        Decimal  @db.Decimal(5, 1)
+  otType       String   @default("weekday") // weekday 工作日 / restday 休息日 / holiday 节假日(服务端判定)
+  compensation String   @default("pay") // pay 加班费 / timeoff 调休
+  reason       String
+  currency     String
+  rate         Decimal  @db.Decimal(18, 10)
+  totalAmount  Decimal  @default(0) @db.Decimal(18, 2)
+  baseAmount   Decimal  @default(0) @db.Decimal(18, 2)
+  remark       String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([deptId, docDate])
+  @@index([ownerId, otDate])
 }

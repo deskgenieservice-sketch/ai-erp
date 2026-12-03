@@ -12,7 +12,7 @@ import { z } from 'zod';
 import { BizException } from '../../common/http';
 import { DocDef } from '../docengine/doc-def';
 import type { DraftLine, DraftVoucher, PostingContext } from '../finance/posting';
-import { computePay, DEFAULT_PAYROLL_PARAMS, ngTiming, PayrollParams, r2, TaxScheme, Ytd } from './payroll-calc';
+import { attendancePay, computePay, DEFAULT_PAYROLL_PARAMS, ngTiming, PayrollParams, r2, TaxScheme, Ytd } from './payroll-calc';
 
 type Db = Prisma.TransactionClient;
 const D = (v: unknown) => new Prisma.Decimal(String(v ?? 0));
@@ -25,13 +25,19 @@ export const PAYROLL_PARAMS_KEY = 'payroll:params';
 export async function payrollParams(db: Db | Prisma.TransactionClient): Promise<PayrollParams> {
   const row = await db.setting.findUnique({ where: { key: PAYROLL_PARAMS_KEY } });
   const v = (row?.value ?? {}) as Partial<PayrollParams>;
-  return { ng: { ...DEFAULT_PAYROLL_PARAMS.ng, ...(v.ng ?? {}) }, cn: { ...DEFAULT_PAYROLL_PARAMS.cn, ...(v.cn ?? {}) } };
+  const att = { ...DEFAULT_PAYROLL_PARAMS.attendance, ...(v.attendance ?? {}) };
+  return {
+    ng: { ...DEFAULT_PAYROLL_PARAMS.ng, ...(v.ng ?? {}) }, cn: { ...DEFAULT_PAYROLL_PARAMS.cn, ...(v.cn ?? {}) },
+    attendance: { ...att, otRates: { ...DEFAULT_PAYROLL_PARAMS.attendance.otRates, ...(v.attendance?.otRates ?? {}) } },
+  };
 }
 
 const lineSchema = z.object({
   userId: z.string().min(1).max(40),
   basic: money, housing: money, transport: money, otherAllowance: money,
   bonus: money, otherDeduction: money,
+  // 考勤接工资:应出勤、不带薪天数、三类加班小时(考勤结账后草稿带出,可改);缺勤扣款 / 加班费由服务端按参数算
+  shouldDays: money, unpaidDays: money, otWeekday: money, otRestday: money, otHoliday: money,
   remark: z.string().trim().max(200).nullish().transform((v) => v || null),
 });
 
@@ -39,15 +45,16 @@ const lineSchema = z.object({
 async function ytdOf(db: Db, userId: string, period: string): Promise<Ytd> {
   const rows = await db.payrollLine.findMany({
     where: { userId, payroll: { status: 'approved', period: { gte: `${period.slice(0, 4)}-01`, lt: period } } },
-    select: { grossPay: true, bonus: true, pensionEE: true, nhf: true, cnDeductions: true, paye: true },
+    select: { grossPay: true, bonus: true, overtimePay: true, pensionEE: true, nhf: true, cnDeductions: true, paye: true },
   });
   const sum = (f: (r: (typeof rows)[number]) => unknown) => rows.reduce((s, r) => s + num(f(r)), 0);
   return {
     months: rows.length,
     income: sum((r) => r.grossPay),
     deductions: sum((r) => r.cnDeductions),
-    regular: sum((r) => num(r.grossPay) - num(r.bonus) - num(r.pensionEE) - num(r.nhf)),
-    bonus: sum((r) => r.bonus),
+    // 加班费与奖金一样按一次性收入计(与 computePay 一致)
+    regular: sum((r) => num(r.grossPay) - num(r.bonus) - num(r.overtimePay) - num(r.pensionEE) - num(r.nhf)),
+    bonus: sum((r) => num(r.bonus) + num(r.overtimePay)),
     taxWithheld: sum((r) => r.paye),
   };
 }
@@ -66,14 +73,20 @@ async function computeLines(db: Db, h: Record<string, unknown>, lines: Record<st
     if (!p || !p.isActive) throw new BizException('payroll.noProfile', 400, { user: userId });
     if (p.payCurrency !== h.currency) throw new BizException('payroll.currencyMismatch', 400, { user: p.user.nameZh, currency: p.payCurrency });
     const scheme = p.taxScheme as TaxScheme;
+    // 缺勤扣款与加班费:按固定项与考勤天数 / 小时、工资参数里的考勤口径算(服务端算,不信任前端)
+    const att = attendancePay({
+      basic: num(l.basic), housing: num(l.housing), transport: num(l.transport), otherAllowance: num(l.otherAllowance),
+      shouldDays: num(l.shouldDays), unpaidDays: num(l.unpaidDays), otWeekday: num(l.otWeekday), otRestday: num(l.otRestday), otHoliday: num(l.otHoliday),
+    }, params.attendance);
     const r = computePay({
       scheme, basic: num(l.basic), housing: num(l.housing), transport: num(l.transport), otherAllowance: num(l.otherAllowance),
       bonus: num(l.bonus), otherDeduction: num(l.otherDeduction), pensionEnabled: p.pensionEnabled, nhfEnabled: p.nhfEnabled,
       annualRent: num(p.annualRent), cnSocialEE: num(p.cnSocialEE), cnSpecialDeduction: num(p.cnSpecialDeduction),
+      absenceDeduction: att.absenceDeduction, overtimePay: att.overtimePay,
     }, params, scheme === 'NONE' ? undefined : await ytdOf(db, userId, period), ngTiming(period, p.joinDate, p.leaveDate));
     if (r.netPay < 0) throw new BizException('payroll.negativeNet', 400, { user: p.user.nameZh });
     out.push({
-      ...l, qty: 1, price: r.grossPay, empNo: p.empNo, deptId: p.user.deptId, projectId: p.costProjectId, taxScheme: scheme,
+      ...l, absenceDeduction: att.absenceDeduction, overtimePay: att.overtimePay, qty: 1, price: r.grossPay, empNo: p.empNo, deptId: p.user.deptId, projectId: p.costProjectId, taxScheme: scheme,
       grossPay: r.grossPay, pensionEE: r.pensionEE, nhf: r.nhf, paye: r.paye, netPay: r.netPay, pensionER: r.pensionER, nsitf: r.nsitf,
       cnSocialEE: scheme === 'CN_IIT' ? num(p.cnSocialEE) : 0, taxableMonthly: r.taxableMonthly, cnDeductions: r.cnDeductions,
     });
@@ -102,7 +115,15 @@ export const payroll: DocDef = {
     { key: 'housing', labelZh: '住房补贴', labelEn: 'Housing', type: 'number', width: 100, precision: 2 },
     { key: 'transport', labelZh: '交通补贴', labelEn: 'Transport', type: 'number', width: 100, precision: 2 },
     { key: 'otherAllowance', labelZh: '其他补贴', labelEn: 'Other Allow.', type: 'number', width: 100, precision: 2 },
-    { key: 'bonus', labelZh: '奖金 / 加班', labelEn: 'Bonus / OT', type: 'number', width: 100, precision: 2 },
+    { key: 'bonus', labelZh: '奖金', labelEn: 'Bonus', type: 'number', width: 100, precision: 2 },
+    // 考勤接工资:结账后的月份草稿自动带出;缺勤扣款 / 加班费按工资设置里的考勤口径由服务端算
+    { key: 'shouldDays', labelZh: '应出勤天数', labelEn: 'Due Days', type: 'number', width: 100, precision: 1 },
+    { key: 'unpaidDays', labelZh: '不带薪天数', labelEn: 'Unpaid Days', type: 'number', width: 100, precision: 1 },
+    { key: 'otWeekday', labelZh: '工作日加班(h)', labelEn: 'OT Weekday (h)', type: 'number', width: 110, precision: 2 },
+    { key: 'otRestday', labelZh: '休息日加班(h)', labelEn: 'OT Rest Day (h)', type: 'number', width: 110, precision: 2 },
+    { key: 'otHoliday', labelZh: '节假日加班(h)', labelEn: 'OT Holiday (h)', type: 'number', width: 110, precision: 2 },
+    { key: 'absenceDeduction', labelZh: '缺勤扣款', labelEn: 'Absence Ded.', type: 'money', readonly: true, width: 100 },
+    { key: 'overtimePay', labelZh: '加班费', labelEn: 'Overtime Pay', type: 'money', readonly: true, width: 100 },
     { key: 'grossPay', labelZh: '应发', labelEn: 'Gross', type: 'money', readonly: true, width: 110 },
     { key: 'pensionEE', labelZh: '养老金(个人)', labelEn: 'Pension (EE)', type: 'money', readonly: true, width: 100 },
     { key: 'nhf', labelZh: 'NHF', labelEn: 'NHF', type: 'money', readonly: true, width: 90 },

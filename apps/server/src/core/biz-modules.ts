@@ -32,6 +32,8 @@ export const BIZ_MODULES: BizModuleDef[] = [
 
   { key: 'vehicle', group: 'general', nameZh: '车辆与用车', nameEn: 'Vehicles & Car Use', requires: [], descZh: '车辆档案与证照、用车申请(审批、派车、还车)、派车看板与用车统计', descEn: 'Vehicle register & licences, car-use requests (approval, dispatch, return), dispatch board and usage report', linkZh: '车辆证照与保养到期自动提醒;运输包、工程机械设备台账引用这里的车辆档案', linkEn: 'Licence and service due reminders; the transport pack and the engineering equipment ledger reference these vehicles' },
 
+  { key: 'attendance', group: 'general', nameZh: '考勤', nameEn: 'Attendance', requires: [], descZh: '考勤组与节假日、网页 / 手机打卡与考勤机导入、补卡与加班申请、月度考勤汇总与结账', descEn: 'Attendance groups & holidays, web / mobile punch and time-clock import, correction and overtime requests, monthly summary and close', linkZh: '请假、出差审批后自动计入出勤;结账后的缺勤与加班小时带入工资草稿(缺勤扣款、加班费)', linkEn: 'Approved leave and trips count as attendance; closed-month absences and overtime hours flow into payroll drafts (absence deduction, overtime pay)' },
+
   { key: 'sales', group: 'general', nameZh: '销售', nameEn: 'Sales', requires: ['scm'], descZh: '报价、销售合同、发货、销售退货', descEn: 'Quotations, sales contracts, deliveries, returns', linkZh: '发货扣供应链库存并结转成本;收款走财务;报价可从市场商机来', linkEn: 'Deliveries reduce supply-chain stock and post cost of sales; receipts flow through finance' },
 
   { key: 'bom', group: 'general', nameZh: '物料清单 / 配方', nameEn: 'BOM / Recipes', requires: ['scm'], descZh: '产品物料清单,餐饮作菜品配方', descEn: 'Bills of materials, also used as recipes', linkZh: '物料取自供应链物料档案;生产工单与餐饮配方都用它展开用料', linkEn: 'Uses supply-chain items; production orders and recipes explode materials from it' },

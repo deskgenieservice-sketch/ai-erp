@@ -11,6 +11,8 @@ import { useApi } from '../../utils/useApi';
 interface Slip {
   id: string; period: string; docNo: string; currency: string; paidAt: string | null; empNo: string; taxScheme: string;
   basic: number; housing: number; transport: number; otherAllowance: number; bonus: number; grossPay: number;
+  /** 考勤接工资:缺勤扣款(从应发里减)、加班费 */
+  absenceDeduction?: number; overtimePay?: number; unpaidDays?: number;
   pensionEE: number; nhf: number; paye: number; otherDeduction: number; cnSocialEE: number; netPay: number; remark: string | null;
 }
 
@@ -49,6 +51,8 @@ export default function MyPayslipsPage() {
               items={[
                 ...row(t('payroll.basic'), open.basic), ...row(t('payroll.housing'), open.housing), ...row(t('payroll.transport'), open.transport),
                 ...row(t('payroll.otherAllowance'), open.otherAllowance), ...row(t('payroll.bonus'), open.bonus),
+                ...row(t('payroll.overtimePay'), Number(open.overtimePay ?? 0)),
+                ...row(t('payroll.absenceDeduction', { days: Number(open.unpaidDays ?? 0) }), -Number(open.absenceDeduction ?? 0)),
                 { key: 'gross', label: t('payroll.gross'), children: <b>{money(open.grossPay)} {open.currency}</b> },
               ]}
             />

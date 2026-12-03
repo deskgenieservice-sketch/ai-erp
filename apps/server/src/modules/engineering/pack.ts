@@ -33,7 +33,7 @@ registerPack({
     { key: 'eng_resources', group: 'engineering', nameZh: '劳务与机械', nameEn: 'Labor & Equipment', requires: ['eng_project'], descZh: '劳务班组与用工结算、机械设备与使用记录', descEn: 'Labor teams and timesheets, equipment usage', linkZh: '劳务结算记应付或应付职工薪酬,设备使用费计入项目成本', linkEn: 'Labour settlements post payables / payroll liabilities; equipment usage goes to project cost' },
   ],
   industries: [
-    { key: 'engineering', nameZh: '工程', nameEn: 'Engineering', modules: ['eng_project', 'eng_site', 'eng_closeout', 'eng_resources', 'market', 'vehicle', 'payroll', 'dorm'], sort: 10 },
+    { key: 'engineering', nameZh: '工程', nameEn: 'Engineering', modules: ['eng_project', 'eng_site', 'eng_closeout', 'eng_resources', 'market', 'vehicle', 'attendance', 'payroll', 'dorm'], sort: 10 },
   ],
   deptFunctions: [
     { key: 'engineering', nameZh: '工程项目', nameEn: 'Engineering / Projects', defaultDuty: 'engineer', keywords: ['工程', '项目部', '项目', '施工', '技术部', '工地', '营地', 'engineering', 'project', 'construction', 'site'] },
