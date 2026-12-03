@@ -8,7 +8,7 @@ import { Link } from 'react-router';
 import { api } from '../../api/client';
 import { money, pickName } from '../../utils/format';
 import { refLabel, useMasterdata } from '../../utils/masterdata';
-import { vehicleLabel } from './vehicleLabel';
+import { vehicleLabel } from '../vehicle/vehicleLabel';
 import { useApi } from '../../utils/useApi';
 
 interface TripRow {

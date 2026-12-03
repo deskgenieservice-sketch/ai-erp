@@ -2,8 +2,7 @@
 import { registerMessages } from '../../common/i18n';
 
 registerMessages({
-  'masterdata.licenseOwner': { zh: '证照须填车辆或司机(二选一)', en: 'A licence belongs to either a vehicle or a driver' },
-  'masterdata.vehicleOwner': { zh: '外协车请选择车主(往来单位)', en: 'Select the owner of a hired vehicle' },
+  'logistics.vehicleNoProject': { zh: '车辆 {plate} 没有设置经营项目,运输业务单据须选择已设经营项目的车辆(请到车辆档案补填)', en: 'Vehicle {plate} has no operating project; set one in the vehicle register before using it in transport documents' },
   'logistics.vehicleInvalid': { zh: '车辆不存在、已停用或已报废', en: 'The vehicle does not exist, is inactive or retired' },
   'logistics.customerInvalid': { zh: '客户不存在、已停用或不是客户', en: 'The customer does not exist, is inactive or is not a customer' },
   'logistics.vendorInvalid': { zh: '修理厂不存在、已停用或不是供应商', en: 'The workshop does not exist, is inactive or is not a supplier' },

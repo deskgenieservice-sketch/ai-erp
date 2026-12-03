@@ -14,13 +14,13 @@ registerPack({
   sort: 70,
   modules: [
     {
-      key: 'logistics', group: 'logistics', nameZh: '运输车队', nameEn: 'Fleet & Haulage', requires: [],
+      key: 'logistics', group: 'logistics', nameZh: '运输车队', nameEn: 'Fleet & Haulage', requires: ['vehicle'],
       descZh: '车辆证照、运价、运单派车回单、出车费用、维修保养', descEn: 'Vehicles, rates, waybills, trips, PODs, trip expenses, maintenance',
       linkZh: '回单签收确认运费收入,出车费用冲司机借支,维修保养计入车辆成本,都自动出凭证',
       linkEn: 'PODs recognise freight revenue, trip expenses clear driver advances, maintenance goes to vehicle cost, all with vouchers',
     },
   ],
-  industries: [{ key: 'logistics', nameZh: '运输', nameEn: 'Logistics', modules: ['logistics', 'payroll'], sort: 70 }],
+  industries: [{ key: 'logistics', nameZh: '运输', nameEn: 'Logistics', modules: ['logistics', 'vehicle', 'payroll'], sort: 70 }],
   deptFunctions: [
     { key: 'fleet', nameZh: '车队 / 运输', nameEn: 'Fleet / Transport', keywords: ['车队', '运输', '物流', '调度', 'fleet', 'transport', 'haulage', 'logistics', 'dispatch'] },
   ],
@@ -32,7 +32,7 @@ registerPack({
     // 车队调度:运单、派车、回单、出车费用、维修保养;运输单据在本部门共享
     {
       code: 'fleet_staff', nameZh: '车队调度', nameEn: 'Fleet Dispatcher', description: '运单、派车、回单签收、出车费用、车辆维修保养;车辆 / 证照 / 运价维护;车队看板与单车单趟利润',
-      permissions: [...ALL, 'masterdata:view'], dataScope: 'dept', sort: 19, module: 'logistics', functions: ['fleet'],
+      permissions: [...ALL, 'vehicle:master:manage', 'masterdata:view'], dataScope: 'dept', sort: 19, module: 'logistics', functions: ['fleet'],
     },
     // 司机:只记出车费用(冲借支 / 垫付报销),看本人单据
     {
@@ -41,7 +41,7 @@ registerPack({
     },
     {
       code: 'fleet_settings', nameZh: '运输设置', nameEn: 'Transport Settings', description: '设置包:车辆、车辆与司机证照、运价(推荐给车队负责人 / 主管)',
-      permissions: ['logistics:master:manage', 'masterdata:view'], dataScope: 'self', sort: 35, module: 'logistics', functions: ['fleet'],
+      permissions: ['logistics:master:manage', 'vehicle:master:manage', 'masterdata:view'], dataScope: 'self', sort: 35, module: 'logistics', functions: ['fleet'],
     },
   ],
   // 部门经理、财务、公司领导能看运输单据与报表(原写在 seed 核心角色里)

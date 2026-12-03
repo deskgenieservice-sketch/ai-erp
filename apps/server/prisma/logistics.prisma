@@ -1,47 +1,6 @@
 // 运输行业包的数据表(行业包设计 docs/INDUSTRY-PACKS-DESIGN.md §4.3:prisma/ 目录即多文件 schema,迁移仍在 prisma/migrations)
 // 核心表(Org、User、Project…)上指向这些表的反向关系字段按决策 C 留在 schema.prisma 里
 
-/// 车辆档案:自有车 / 外协车(挂靠、临时雇车);运单、派车、出车费用、维修都挂车辆;经营项目决定凭证记入哪个项目
-model Vehicle {
-  id              String    @id @default(cuid())
-  code            String    @unique
-  plateNo         String    @unique // 车牌号
-  nameZh          String
-  nameEn          String
-  vehicleType     String    @default("truck") // truck 普通货车 / van 厢式车 / tanker 罐车 / flatbed 平板车 / tipper 自卸车 / pickup 皮卡 / bus 客车 / other
-  capacity        Decimal?  @db.Decimal(18, 3) // 核定载重(吨)
-  ownership       String    @default("own") // own 自有 / hired 外协
-  ownerPartnerId  String? // 外协车的车主(往来单位,外协运费挂应付)
-  driverId        String? // 默认司机(人员)
-  deptId          String // 所属车队(部门)
-  projectId       String // 经营项目(凭证项目核算)
-  odometer        Decimal   @default(0) @db.Decimal(18, 1) // 当前里程(km,回单 / 维修回写取大值)
-  nextServiceKm   Decimal?  @db.Decimal(18, 1) // 下次保养里程
-  nextServiceDate DateTime? @db.Date // 下次保养日期
-  status          String    @default("idle") // idle 空闲 / onTrip 出车中 / repair 维修 / retired 报废
-  remark          String?
-  isActive        Boolean   @default(true)
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
-}
-
-/// 车辆与司机证照:行驶证、保险、车检、营运证、司机驾驶证;到期前按提醒规则提醒
-model VehicleLicense {
-  id         String    @id @default(cuid())
-  vehicleId  String? // 车辆证照填车辆
-  driverId   String? // 司机证照填人员
-  kind       String // registration 行驶证 / insurance 保险 / roadworthiness 车检 / permit 营运证 / driver_license 驾驶证 / other
-  number     String?
-  issueDate  DateTime? @db.Date
-  expiryDate DateTime  @db.Date
-  remark     String?
-  isActive   Boolean   @default(true)
-  createdAt  DateTime  @default(now())
-  updatedAt  DateTime  @updatedAt
-
-  @@index([expiryDate])
-}
-
 /// 运价:客户 + 起运地 + 目的地(+ 车型)+ 计费单位 → 单价;客户为空 = 标准运价;运单单价填 0 时按它带出
 model FreightRate {
   id          String    @id @default(cuid())

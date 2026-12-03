@@ -162,6 +162,9 @@ def facts(doc_type, doc_id, user="shenershier"):
 
 
 def new_master(entity, body, user="admin"):
+    # 11-28 权限分层后调度(fleet_staff)没有设置权限:车辆 / 证照 / 运价由车队长(fleet_settings)建档
+    if user == C and entity in ("vehicle", "vehicle-license", "freight-rate"):
+        user = "shenershier"
     i = ok(call("POST", f"/masterdata/admin/{entity}", T[user], body))["id"]
     created_masters.append((entity, i))
     return i

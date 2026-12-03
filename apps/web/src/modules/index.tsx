@@ -4,6 +4,7 @@
 // 路由、页签标题、单据跳转会自动接上;菜单入口统一在 modules/nav.tsx 里按空间 / 板块挂。
 // ============================================================
 import { packFrontModules } from './packs';
+import './vehicle/refKinds';
 import { lazy, ReactNode } from 'react';
 import { leafItems, NAV } from './nav';
 
@@ -40,6 +41,7 @@ const StockPage = lazy(() => import('./trade/StockPage'));
 const ShipmentsPage = lazy(() => import('./trade/ShipmentsPage'));
 const WorkflowConfigPage = lazy(() => import('./admin/WorkflowConfigPage'));
 const DormPage = lazy(() => import('./dorm/DormPage'));
+const VehicleBoardPage = lazy(() => import('./vehicle/VehicleBoardPage'));
 const VoucherPage = lazy(() => import('./finance/VoucherPage'));
 const TrialBalancePage = lazy(() => import('./finance/TrialBalancePage'));
 const FxRevaluationPage = lazy(() => import('./finance/FxRevaluationPage'));
@@ -202,6 +204,12 @@ const dorm: FrontModule = {
   routes: [{ path: '/dorm/board', element: <DormPage />, titleKey: 'nav.dormBoard', perm: 'dorm:report:view' }],
 };
 
+// 车辆与用车(各行业通用):派车看板与用车统计
+const vehicle: FrontModule = {
+  code: 'vehicle',
+  routes: [{ path: '/vehicle/board', element: <VehicleBoardPage />, titleKey: 'nav.vehicleBoard', perm: 'vehicle:report:view' }],
+};
+
 /** 行政 / 人事 / 法务申请(通用单据引擎驱动) */
 const OA_DOCS = [
   { code: 'seal_request', perm: 'oa:seal' },
@@ -275,7 +283,7 @@ const admin: FrontModule = {
 };
 
 // 行业包的路由由 modules/*/pack.tsx 提供(packs.ts 自动收集),新增行业不用改这里
-export const MODULES: FrontModule[] = [workbench, flow, common, expense, office, market, trade, dorm, masterdata, roadmap, knowledge, admin, ...packFrontModules()];
+export const MODULES: FrontModule[] = [workbench, flow, common, expense, office, market, trade, dorm, vehicle, masterdata, roadmap, knowledge, admin, ...packFrontModules()];
 
 export const ALL_ROUTES = MODULES.flatMap((m) => m.routes ?? []);
 export const DOC_ROUTES: Record<string, (id: string) => string> = Object.assign({}, ...MODULES.map((m) => m.docRoutes ?? {}));

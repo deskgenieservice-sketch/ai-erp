@@ -68,7 +68,7 @@ print("① 模块目录")
 s, r = call("GET", "/iam/orgs/biz-modules", admin)
 cat = r.get("data") or {}
 keys = [m["key"] for m in cat.get("modules", [])]
-check("目录接口返回模块与行业推荐", s == 200 and len(keys) == 18 and len(cat.get("industries", [])) == 8, (s, keys))
+check("目录接口返回模块与行业推荐", s == 200 and len(keys) == 19 and len(cat.get("industries", [])) == 8, (s, keys))
 check("依赖声明完整(餐饮依赖门店与配方)", next(m for m in cat["modules"] if m["key"] == "catering")["requires"] == ["store", "bom"])
 
 print("② 存量公司迁移后可见范围不变")
@@ -95,8 +95,8 @@ if not test_id:
     s, r = call("POST", "/iam/orgs", admin, body={**base, "industries": ["catering"]})
     check("新建公司成功", s in (200, 201), (s, r))
     test_id = r["data"]["id"]
-    check("不传模块 = 按行业推荐并补依赖(餐饮 → 餐饮 + 零售 + 门店 + 配方 + 供应链 + 工资)",
-          modules_of(test_id) == {"catering", "retail", "store", "bom", "scm", "payroll"}, modules_of(test_id))
+    check("不传模块 = 按行业推荐并补依赖(餐饮 → 餐饮 + 零售 + 门店 + 配方 + 供应链 + 车辆 + 工资)",
+          modules_of(test_id) == {"catering", "retail", "store", "bom", "scm", "vehicle", "payroll"}, modules_of(test_id))
     check("新公司自动建默认帐套", sql(f"SELECT count(*) FROM \"AccountBook\" WHERE \"companyId\" = '{test_id}'") == "1")
 else:
     print("  (MODTEST 已存在,复用)")

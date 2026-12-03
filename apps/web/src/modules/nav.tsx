@@ -126,6 +126,14 @@ const BIZ_MENUS: MenuDef[] = [
       doc('dorm_checkout', 'dorm:ts'),
       page('/dorm/board', 'nav.dormBoard', 'dorm:report:view', { keywords: ['宿舍', '床位', '住宿费', '公寓', 'dorm'] }),
     ], [mdSet('dorm-room', 'nav.mdDormRoom', 'dorm:master:manage')])),
+    // 车辆与用车(各行业通用):用车申请(审批 → 派车 → 还车)、派车看板与用车统计;车辆档案与证照在设置空间
+    only('vehicle', group('vehicle', 'nav.vehicle', [
+      doc('vehicle_request', 'vehicle:yc'),
+      page('/vehicle/board', 'nav.vehicleBoard', 'vehicle:report:view', { keywords: ['派车', '用车统计', '车辆看板', '车辆', '用车', 'vehicle', 'car'] }),
+    ], [
+      mdSet('vehicle', 'nav.mdVehicle', 'vehicle:master:manage'),
+      mdSet('vehicle-license', 'nav.mdLicense', 'vehicle:master:manage'),
+    ])),
   ]),
   heading('sec-fin', 'nav.fin', <AccountBookOutlined />, '#08979c'),
   board('fin-claim', 'nav.finClaim', <FileDoneOutlined />, [

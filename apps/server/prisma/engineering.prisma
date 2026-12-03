@@ -907,6 +907,7 @@ model Equipment {
   model          String? // 规格型号
   ownership      String   @default("own") // own 自有 / rented 租赁
   fixedAssetId   String? // 自有设备关联的固定资产卡片
+  vehicleId      String? // 关联车辆档案(运输车 / 工程车;证照保养在车辆档案管)
   ownerPartnerId String? // 租赁设备的出租方(往来单位)
   rateUnit       String   @default("shift") // hour 台时 / shift 台班 / day 天 / month 月
   rate           Decimal  @default(0) @db.Decimal(18, 4) // 租赁单价或自有设备内部核算单价

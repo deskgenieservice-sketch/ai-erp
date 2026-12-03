@@ -16,7 +16,8 @@ import { bizToday } from '../../core/biz-date';
 import { lockRow } from '../../core/row-lock';
 import { DocDef, DocRecord, ReviewFact, SectionMeta } from '../docengine/doc-def';
 import { TAX_HEADER_FIELDS, taxLineColumns } from '../trade/trade.defs';
-import { CHARGE_UNIT_VALUES, CHARGE_UNITS, EXPENSE_KIND_VALUES, EXPENSE_KINDS, LICENSE_KINDS, VEHICLE_TYPE_VALUES, VEHICLE_TYPES } from './logistics.options';
+import { LICENSE_KINDS, VEHICLE_TYPE_VALUES, VEHICLE_TYPES } from '../vehicle/vehicle.options';
+import { CHARGE_UNIT_VALUES, CHARGE_UNITS, EXPENSE_KIND_VALUES, EXPENSE_KINDS } from './logistics.options';
 
 const D = (v: unknown) => new Prisma.Decimal(String(v ?? 0));
 const ZERO = new Prisma.Decimal(0);
@@ -40,10 +41,11 @@ const LIVE = ['approving', 'approved'];
 
 // ---------------- 公共校验 ----------------
 
-/** 车辆:存在、启用、未报废 */
+/** 车辆:存在、启用、未报废,且设了经营项目(运输业务凭证按项目核算;车辆档案已在核心,乘用车可不设项目) */
 export async function activeVehicle(db: Prisma.TransactionClient, id: unknown) {
   const v = id ? await db.vehicle.findUnique({ where: { id: String(id) } }) : null;
   if (!v || !v.isActive || v.status === 'retired') throw new BizException('logistics.vehicleInvalid');
+  if (!v.projectId) throw new BizException('logistics.vehicleNoProject', 400, { plate: v.plateNo });
   return v;
 }
 

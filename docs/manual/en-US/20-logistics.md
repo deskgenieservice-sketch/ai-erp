@@ -5,14 +5,14 @@ order: 20
 
 # Transport
 
-Entry: the **Transport** board in the **Business** space (for companies with the Logistics industry): Waybill, Dispatch / Trip, Proof of Delivery, Trip Expenses, Vehicle Service, Fleet Board and Trip Profit; the Vehicles, Vehicle & Driver Licences and Freight Rates masters are under "Data Entry → Transport" (for users who maintain them).
+Entry: the **Transport** board in the **Business** space (for companies with the Logistics industry): Waybill, Dispatch / Trip, Proof of Delivery, Trip Expenses, Vehicle Service, Fleet Board and Trip Profit; the Freight Rates master is under "Data Entry → Transport" (for users who maintain it); the Vehicle and Vehicle & Driver Licence masters now live in the core Vehicles & Car Use module (see 10-administration.md, "Vehicles and Car Use").
 
 The main flow is **Waybill → Trip → Proof of Delivery (POD)**. A waybill is one customer consignment. It can be split across several vehicles and trips. Each trip recognises freight revenue on the signed quantity when it returns.
 
 | Document / master | Purpose | Key checks | Default flow |
 |---|---|---|---|
-| Vehicle | Plate, type, capacity, own / hired, default driver, fleet department, operating project, odometer, next service | Hired vehicles need an owner. A blank name defaults to the plate | — |
-| Vehicle & driver licence | Registration, insurance, roadworthiness, operating permit, driver's licence, with an expiry date | Belongs to either a vehicle or a driver | — |
+| Vehicle (core Vehicles & Car Use) | Plate, category, type, capacity, own / hired, default driver, fleet department, operating project, odometer, next service | Hired vehicles need an owner. A blank name defaults to the plate. Transport documents require the vehicle to have an operating project | — |
+| Vehicle & driver licence (core) | Registration, insurance, roadworthiness, operating permit, driver's licence, with an expiry date | Belongs to either a vehicle or a driver | — |
 | Freight rate | Customer + origin + destination (+ vehicle type) + charge unit → rate, with a validity period | — | — |
 | Waybill | Customer, route, charge unit (ton / trip / piece / CBM), cargo and quantity. A price of 0 takes the rate table | Cannot be submitted without a rate. Deliver-by cannot be before pickup | Fleet manager |
 | Trip | One run: vehicle, driver, departure, loading lines (pushed from the waybill) | A vehicle cannot be dispatched again before its last trip's POD. Cannot exceed the undispatched quantity. Hire fee only (and required) for hired vehicles | Fleet manager |

@@ -16,7 +16,7 @@ registerPack({
     { key: 'retail', group: 'store', nameZh: '零售', nameEn: 'Retail', requires: ['store'], descZh: '价格表、调价、促销、门店要货、商品毛利', descEn: 'Price lists, promotions, store requisitions, item margin', linkZh: '门店要货下推供应链调拨单;价格表供日结取价', linkEn: 'Store requisitions push supply-chain transfers; price lists feed settlements' },
   ],
   industries: [
-    { key: 'retail', nameZh: '零售', nameEn: 'Retail', modules: ['retail', 'payroll'], sort: 40 },
+    { key: 'retail', nameZh: '零售', nameEn: 'Retail', modules: ['retail', 'vehicle', 'payroll'], sort: 40 },
   ],
   // 部门经理、财务、公司领导看零售单据与商品毛利;系统管理员维护门店商品上下限;
   // 门店店员办调价 / 促销 / 门店要货(store_staff / store_settings 是门店包的角色,同步时所有包的角色先建、再统一补 grants)

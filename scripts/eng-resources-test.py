@@ -455,7 +455,7 @@ try:
     check("设备使用 meta:设备引用 equipment、自有 / 租赁只读、租赁应付只读", cols["equipmentId"]["ref"] == "equipment" and cols["equipmentId"]["required"] and cols["ownership"]["readonly"] and keys["rentAmount"]["readonly"] and keys["partnerId"]["readonly"], (keys.keys(), cols.keys()))
     md_meta = {m["key"]: m for m in ok(call("GET", "/masterdata/admin/meta", T["wangwu"]))}
     check("主数据 meta 含 labor-team / equipment,引用字段类型正确", {f["key"]: f.get("ref") for f in md_meta["labor-team"]["fields"] if f["type"] == "ref"} == {"projectId": "project", "partnerId": "partner", "currency": "currency"}
-          and {f["key"]: f.get("ref") for f in md_meta["equipment"]["fields"] if f["type"] == "ref"} == {"fixedAssetId": "fixedAsset", "ownerPartnerId": "partner", "currency": "currency", "projectId": "project"})
+          and {f["key"]: f.get("ref") for f in md_meta["equipment"]["fields"] if f["type"] == "ref"} == {"fixedAssetId": "fixedAsset", "vehicleId": "vehicle", "ownerPartnerId": "partner", "currency": "currency", "projectId": "project"})
     check("凭证来源类型下拉含两种新单据", {"labor_timesheet", "equipment_usage"} <= {x["code"] for x in ok(call("GET", "/finance/voucher-source-types", T["wangwu"]))})
 
 finally:

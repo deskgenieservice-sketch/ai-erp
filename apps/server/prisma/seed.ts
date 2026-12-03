@@ -29,7 +29,7 @@ const D = (n: number) => new Prisma.Decimal(n);
 // ---------------- 角色 ----------------
 // 员工可发起的申请:报销、差旅、借款、业务支付、保证金,以及行政 / 人事 / 法务申请
 // 「数据」板块(数据中心 / 分析看板 / 查数)只给超级管理员(权限 *),不进任何角色;需要时管理员可在角色权限里单独授予
-const EMP = ['expense:claim:view', 'expense:claim:create', 'kb:view', 'iam:permreq:view', 'iam:permreq:create', ...['finance:travel', 'finance:loan', 'finance:payreq', 'finance:deposit', 'oa:seal', 'oa:supplies', 'oa:asset', 'hr:leave', 'hr:btrip', 'hr:trip', 'hr:hiring', 'legal:contract', 'legal:supp', 'legal:stop', 'legal:poa'].flatMap((p) => [`${p}:view`, `${p}:create`])];
+const EMP = ['expense:claim:view', 'expense:claim:create', 'kb:view', 'iam:permreq:view', 'iam:permreq:create', ...['finance:travel', 'finance:loan', 'finance:payreq', 'finance:deposit', 'oa:seal', 'oa:supplies', 'oa:asset', 'vehicle:yc', 'hr:leave', 'hr:btrip', 'hr:trip', 'hr:hiring', 'legal:contract', 'legal:supp', 'legal:stop', 'legal:poa'].flatMap((p) => [`${p}:view`, `${p}:create`])];
 // 人事单据:入职 / 调岗 / 离职
 const HR_DOCS_ALL = ['hr:onboard', 'hr:transfer', 'hr:resign'].flatMap((p) => [`${p}:view`, `${p}:create`]);
 const FIN_ALL = ['finance:voucher:view', 'finance:voucher:manage', 'finance:cashier', 'finance:asset:view', 'finance:asset:create'];
@@ -79,8 +79,10 @@ const ROLES = [
   // —— 设置包(权限分层 ARCHITECTURE §21 第 3 步):各模块的设置权限单独成包,不放进日常业务角色;
   //    岗位权限推荐只推荐给该模块部门的负责人 / 主管层级,管理员确认后生效。数据范围 self(看数范围取本人其他角色)
   { code: 'finance_settings', nameZh: '财务设置', nameEn: 'Finance Settings', description: '设置包:会计科目、资金账户、币种汇率、税码、国家参数、帐套与对接;往来单位 / 物料 / 项目档案维护(推荐给财务部门负责人 / 主管)', permissions: ['finance:settings', 'masterdata:view', 'masterdata:manage'], dataScope: 'self', sort: 30 },
-  { code: 'hr_settings', nameZh: '人事行政设置', nameEn: 'HR & Admin Settings', description: '设置包:工资参数与工资档案、宿舍房间、合同类型与范本、知识库维护(推荐给人事行政部门负责人 / 主管)', permissions: ['payroll:settings', 'dorm:master:manage', 'legal:template:manage', 'kb:manage', 'masterdata:view'], dataScope: 'self', sort: 31 },
+  { code: 'hr_settings', nameZh: '人事行政设置', nameEn: 'HR & Admin Settings', description: '设置包:工资参数与工资档案、宿舍房间、合同类型与范本、知识库维护(推荐给人事行政部门负责人 / 主管)', permissions: ['payroll:settings', 'dorm:master:manage', 'vehicle:master:manage', 'legal:template:manage', 'kb:manage', 'masterdata:view'], dataScope: 'self', sort: 31 },
   { code: 'scm_settings', nameZh: '供应链设置', nameEn: 'Supply Chain Settings', description: '设置包:仓库、期初库存导入;往来单位 / 物料 / 项目档案维护(推荐给采购 / 仓储部门负责人 / 主管)', permissions: ['scm:settings', 'masterdata:view', 'masterdata:manage', 'trade:stock:view'], dataScope: 'self', sort: 32 },
+  // 车辆管理员:派车节点的默认处理岗位;车辆档案与证照、派车看板与用车统计(车辆设置在 vehicle:master:manage)
+  { code: 'vehicle_admin', nameZh: '车辆管理员', nameEn: 'Vehicle Administrator', description: '派车与还车跟进、车辆档案与证照维护、派车看板与用车统计', permissions: ['vehicle:master:manage', 'vehicle:report:view', 'vehicle:yc:view', 'masterdata:view'], dataScope: 'self', sort: 36 },
 ];
 // 行业包的内置角色,以及行业包给核心角色追加的权限(core/packs;load-packs 已在最前加载)
 for (const { module: _m, functions: _f, ...role } of packRoles()) (ROLES as { code: string }[]).push(role);
@@ -130,6 +132,8 @@ const USERS = [
   { username: 'hanershisan', nameZh: '韩二十三', nameEn: 'Han Ershisan', dept: 'CTLOG-FLEET', position: '调度员', roles: ['employee', 'fleet_staff'] },
   { username: 'yangershisi', nameZh: '杨二十四', nameEn: 'Yang Ershisi', dept: 'CTLOG-FLEET', position: '司机', roles: ['employee', 'fleet_driver'] },
   { username: 'zhuershiwu', nameZh: '朱二十五', nameEn: 'Zhu Ershiwu', dept: 'CTLOG-FIN', position: '会计', roles: ['finance'] },
+  // 车辆管理员(用车申请的派车节点;演示乘用车挂在工程部)
+  { username: 'taoershiliu', nameZh: '陶二十六', nameEn: 'Tao Ershiliu', dept: 'ENG', position: '车辆管理员', roles: ['employee', 'vehicle_admin'] },
 ];
 
 async function main() {
@@ -385,6 +389,13 @@ async function seedRest(org: Record<string, string>, uid: Record<string, string>
       })),
     });
   }
+  // —— 车辆管理:演示乘用车 2 台(挂工程部);运输车见下方运输演示 ——
+  if (org.ENG) {
+    for (const v of [
+      { code: 'VH101', plateNo: 'ABJ-101-CA', nameZh: '商务车 1 号', nameEn: 'MPV No.1', vehicleType: 'mpv', odometer: 12800 },
+      { code: 'VH102', plateNo: 'ABJ-102-CB', nameZh: '轿车 1 号', nameEn: 'Sedan No.1', vehicleType: 'sedan', odometer: 6400 },
+    ]) await prisma.vehicle.upsert({ where: { code: v.code }, update: {}, create: { ...v, category: 'passenger', ownership: 'own', deptId: org.ENG } });
+  }
   const channels = [
     { code: 'CASH', nameZh: '现金', nameEn: 'Cash', kind: 'cash', accountCode: '1001', feeRate: 0, sort: 1 },
     { code: 'POS', nameZh: '刷卡(POS 机)', nameEn: 'Card (POS terminal)', kind: 'card', accountCode: '1012', feeRate: 0.5, sort: 2 },
@@ -493,6 +504,8 @@ async function seedRest(org: Record<string, string>, uid: Record<string, string>
     ['bom', '物料清单审批', 'BOM Approval', [leader]],
     ['dorm_checkin', '宿舍入住审批', 'Dorm Check-in Approval', [leader]],
     ['dorm_checkout', '宿舍退宿审批', 'Dorm Check-out Approval', [leader]],
+    // 用车申请:部门负责人 → 派车(车辆管理员)→ 还车登记(发起人)
+    ['vehicle_request', '用车申请审批', 'Vehicle Request Approval', [leader, handle('dispatch', '派车', 'Dispatch', '确认派车', 'Dispatched', { assignee: { type: 'role', value: 'vehicle_admin', mode: 'any' } }), handle('return', '还车登记', 'Vehicle Return', '确认还车', 'Returned')]],
     ['receipt', '收款确认', 'Receipt Confirmation', [fin]],
     ['payment', '付款审批', 'Payment Approval', [leader, fin, ceo(200_000)]],
     // 部门费用预算:部门负责人 → 财务 → 总经理(新版本审批通过即替换旧版 = 预算调整)

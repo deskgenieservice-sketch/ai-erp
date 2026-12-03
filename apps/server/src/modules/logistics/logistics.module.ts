@@ -1,5 +1,5 @@
 // 运输模块:注册运单 / 派车单 / 回单签收单 / 出车费用单 / 车辆维修保养单、权限点、工作台应用;
-// 提供运价查询、单车单趟利润、车队看板(在途趟次 + 证照与保养到期),并注册「车辆证照与保养到期」提醒
+// 提供运价查询、单车单趟利润、车队看板(在途趟次 + 证照与保养到期);车辆档案与到期提醒在核心 ../vehicle
 import './logistics.posting';
 import './logistics.entities';
 import { Controller, Get, Module, OnModuleInit, Query } from '@nestjs/common';
@@ -12,10 +12,8 @@ import { bizTodayDate } from '../../core/biz-date';
 import { companyOfDept } from '../../core/org';
 import { Registry } from '../../core/registry';
 import { currentCompanyId } from '../../core/request-context';
-import { ReminderService } from '../collab/reminders';
 import { DocEngineService } from '../docengine/doc-engine.service';
 import { LOGISTICS_DEFS, LOGISTICS_REVIEW, rateOf } from './logistics.defs';
-import { LICENSE_KINDS } from './logistics.options';
 import './logistics.hints';
 import './logistics.messages';
 
@@ -163,48 +161,10 @@ class LogisticsController {
 
 @Module({ controllers: [LogisticsController] })
 export class LogisticsModule implements OnModuleInit {
-  constructor(private readonly engine: DocEngineService, private readonly registry: Registry, private readonly reminders: ReminderService, private readonly prisma: PrismaService) {}
+  constructor(private readonly engine: DocEngineService, private readonly registry: Registry) {}
 
   onModuleInit() {
     LOGISTICS_DEFS.forEach((d) => this.engine.register({ ...d, reviewFacts: d.reviewFacts ?? LOGISTICS_REVIEW[d.code] }));
-    // 证照 N 天内到期(含已过期)与保养日期到期:提醒司机与车队负责人,每 7 天一次,最多 5 次(去重键含到期日,续期后重新计数)
-    this.reminders.register({
-      code: 'vehicle_due', nameZh: '车辆证照与保养到期提醒', nameEn: 'Vehicle licences & service due',
-      module: 'logistics',
-      defaults: { enabled: true, days: 30, repeatDays: 7, maxTimes: 5 },
-      collect: async (st, now) => {
-        const today = bizTodayDate(now);
-        const until = new Date(today.getTime() + st.days * 864e5);
-        const leaders = new Map((await this.prisma.org.findMany({ where: { leaderId: { not: null } }, select: { id: true, leaderId: true } })).map((o) => [o.id, o.leaderId!]));
-        const users = new Map((await this.prisma.user.findMany({ where: { isActive: true }, select: { id: true, deptId: true, nameZh: true } })).map((u) => [u.id, u]));
-        const vehicles = new Map((await this.prisma.vehicle.findMany({ where: { isActive: true } })).map((v) => [v.id, v]));
-        const who = (...ids: (string | null | undefined)[]) => [...new Set(ids.filter((x): x is string => !!x && users.has(x)))];
-        const items = [];
-        for (const l of await this.prisma.vehicleLicense.findMany({ where: { isActive: true, expiryDate: { lte: until } }, take: 2000 })) {
-          const v = l.vehicleId ? vehicles.get(l.vehicleId) : undefined;
-          const driver = l.driverId ? users.get(l.driverId) : undefined;
-          if (l.vehicleId && !v) continue;
-          const userIds = v ? who(v.driverId, leaders.get(v.deptId)) : who(l.driverId, driver?.deptId ? leaders.get(driver.deptId) : null);
-          if (!userIds.length) continue;
-          const days = Math.round((l.expiryDate.getTime() - today.getTime()) / 864e5);
-          const kind = LICENSE_KINDS.find((k) => k.value === l.kind)?.labelZh ?? l.kind;
-          items.push({
-            key: `vehicle_license:${l.id}:${iso(l.expiryDate)}`, userIds, deptId: v?.deptId ?? driver?.deptId,
-            title: `【证照到期】${v ? `车辆 ${v.plateNo}` : `司机 ${driver?.nameZh ?? ''}`} ${kind}${l.number ? `(${l.number})` : ''}${days >= 0 ? `将于 ${days} 天后` : `已于 ${-days} 天前`}到期(${iso(l.expiryDate)}),请及时续办`,
-          });
-        }
-        for (const v of vehicles.values()) {
-          if (!v.nextServiceDate || v.nextServiceDate > until) continue;
-          const userIds = who(v.driverId, leaders.get(v.deptId));
-          if (!userIds.length) continue;
-          items.push({
-            key: `vehicle_service:${v.id}:${iso(v.nextServiceDate)}`, userIds, deptId: v.deptId,
-            title: `【保养到期】车辆 ${v.plateNo} 下次保养日期 ${iso(v.nextServiceDate)}${v.nextServiceKm ? ` / 里程 ${v.nextServiceKm.toString()} km(当前 ${v.odometer.toString()} km)` : ''},请安排保养`,
-          });
-        }
-        return items;
-      },
-    });
     this.registry.registerModule({
       code: 'logistics',
       nameZh: '运输业务',
@@ -215,7 +175,7 @@ export class LogisticsModule implements OnModuleInit {
           { code: `${d.perm}:create`, nameZh: `${d.nameZh}-新建/提交`, nameEn: `${d.nameEn} - create & submit` },
         ]),
         { code: 'logistics:report:view', nameZh: '车队看板与单车单趟利润', nameEn: 'Fleet board & trip profit' },
-        { code: 'logistics:master:manage', nameZh: '运输设置(车辆、证照、运价)', nameEn: 'Transport settings (vehicles, licences, freight rates)' },
+        { code: 'logistics:master:manage', nameZh: '运输设置(运价)', nameEn: 'Transport settings (freight rates)' },
       ],
       apps: [
         ...LOGISTICS_DEFS.map((d) => ({

@@ -17,7 +17,7 @@ registerPack({
   ],
   industries: [
     // 推荐模块里的零售属另一个行业包(推荐列表只是 key,允许引用)
-    { key: 'catering', nameZh: '餐饮', nameEn: 'Catering', modules: ['catering', 'retail', 'payroll'], sort: 50 },
+    { key: 'catering', nameZh: '餐饮', nameEn: 'Catering', modules: ['catering', 'retail', 'vehicle', 'payroll'], sort: 50 },
   ],
   // 部门经理、财务、公司领导看餐饮单据与成本分析;门店店员办餐饮业务;门店设置包维护团餐餐标
   grants: { dept_manager: VIEW, finance: VIEW, executive: VIEW, store_staff: ALL, store_settings: ['catering:master:manage'] },

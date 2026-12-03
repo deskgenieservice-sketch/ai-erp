@@ -71,6 +71,7 @@ registerEntity({
     { key: 'model', type: 'text', labelZh: '规格型号', labelEn: 'Model', list: true, width: 130 },
     { key: 'ownership', type: 'select', labelZh: '自有 / 租赁', labelEn: 'Own / Rented', required: true, list: true, width: 100, options: OWNERSHIP },
     { key: 'fixedAssetId', type: 'ref', ref: 'fixedAsset', labelZh: '关联固定资产(自有)', labelEn: 'Fixed Asset (own)' },
+    { key: 'vehicleId', type: 'ref', ref: 'vehicle', labelZh: '关联车辆档案(运输车 / 工程车)', labelEn: 'Linked Vehicle (transport / site vehicle)' },
     { key: 'ownerPartnerId', type: 'ref', ref: 'partner', labelZh: '出租方(租赁)', labelEn: 'Lessor (rented)', list: true, width: 200 },
     { key: 'rateUnit', type: 'select', labelZh: '计价单位', labelEn: 'Rate Unit', required: true, list: true, width: 100, options: RATE_UNITS },
     { key: 'rate', type: 'number', labelZh: '单价(租赁价或内部核算价)', labelEn: 'Rate (rental / internal)', list: true, width: 130 },
@@ -81,7 +82,7 @@ registerEntity({
   ],
   schema: z.object({
     code: codeField, nameZh: str(80).min(1), nameEn: str(160).min(1), model: opt(100),
-    ownership: z.enum(['own', 'rented']).optional(), fixedAssetId: optId, ownerPartnerId: optId,
+    ownership: z.enum(['own', 'rented']).optional(), fixedAssetId: optId, vehicleId: optId, ownerPartnerId: optId,
     rateUnit: z.enum(['hour', 'shift', 'day', 'month']).optional(), rate: z.coerce.number().min(0).max(1e9).optional(),
     currency: z.string().trim().toUpperCase().length(3).optional(), projectId: optId,
     status: z.enum(['idle', 'working', 'repair', 'exit']).optional(), remark: opt(500),

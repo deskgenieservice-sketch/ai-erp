@@ -106,6 +106,17 @@ Members are maintained day to day by store staff with "Maintain members". Grant 
 - A saved document keeps the rate it was saved with; later rate changes do not affect it. Saving a draft again recalculates with the current rate.
 - Maintain both Chinese and English names for every record. Click "AI Translate" to generate the name in the other language in one step, and review the result.
 
+## Vehicles and Car Use
+
+**Entry**: **Vehicles & Car Use** in the Office board (visible to companies with the Vehicles & Car Use module, recommended for every industry): Vehicle Request, Dispatch Board and usage report. The Vehicle and Vehicle & Driver Licence masters are under Settings → Vehicles & Car Use (needs the vehicle settings permission).
+
+- **Vehicle register**: plate, **category** (passenger car / transport vehicle / special vehicle), type (sedan, SUV, MPV, truck…), own / hired, default driver, department / fleet, odometer and next service; own vehicles can link a fixed-asset card. The operating project is only needed for transport-pack voucher accounting and may be blank for passenger cars (transport documents require the vehicle to have one). The engineering equipment ledger can link a vehicle; licences and service stay in the vehicle register, machine-shift cost is still calculated on the equipment.
+- **Vehicle Request** (YC): the applicant picks the category, start / end time, origin / destination, whether a driver is needed and the purpose. Passenger cars need the number of passengers; transport vehicles need the cargo (weight and project optional). Flow: department head approval → **Dispatch** (default handler: the Vehicle Administrator role) → **Return** (the applicant).
+- **Dispatch**: choose the vehicle and driver (required when a driver was requested); the start odometer may be left blank (= current vehicle odometer). Checks: the vehicle is in service, the category matches (special vehicles may serve transport requests) and the same vehicle is not booked for an overlapping period. If a check fails the task stays open; fix and retry.
+- **Return**: enter the end odometer (not below the start), fuel, tolls and other costs. The system computes mileage, sets the document amount to the sum of the three costs and writes the vehicle odometer back (maximum). Costs are recorded for statistics only and **no voucher is posted**; actual payment goes through expense claims.
+- **Dispatch Board**: active vehicles by category with bookings now and over the next 7 days, in-use status and licences expiring within 30 days. **Usage**: pick a month; totals by vehicle and by project for trips, mileage, fuel, tolls and other costs. Requires the dispatch board and usage report permission.
+- **Permissions**: every employee can file a vehicle request; the Vehicle Administrator role = board + vehicle settings + dispatch; the HR & Admin Settings package also includes vehicle settings. Licence and service due reminders are configured under Reminder Rules (formerly part of the transport pack).
+
 ## Data Maintenance Console
 
 | Function | Description |

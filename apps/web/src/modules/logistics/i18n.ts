@@ -14,13 +14,12 @@ export default {
       licenses: '证照到期', within: '到期日在', daysUnit: '天内(含已过期)', owner: '车辆 / 司机', licenseKind: '证照', licenseNo: '证号',
       expiry: '到期日', daysLeft: '剩余', expired: '已过期 {{n}} 天', left: '{{n}} 天',
       licenseTip: '证照在「主数据 · 车辆与司机证照」维护,续期后改到期日即可;到期提醒规则在「提醒规则」里调整。',
-      vt: { truck: '普通货车', van: '厢式车', tanker: '罐车', flatbed: '平板车', tipper: '自卸车', pickup: '皮卡', bus: '客车', other: '其他' },
+      vt: { sedan: '轿车', suv: 'SUV', mpv: '商务车', truck: '普通货车', van: '厢式车', tanker: '罐车', flatbed: '平板车', tipper: '自卸车', pickup: '皮卡', bus: '客车', other: '其他' },
       st: { idle: '空闲', onTrip: '出车中', repair: '维修', retired: '报废' },
       lk: { registration: '行驶证', insurance: '保险', roadworthiness: '车检', permit: '营运证', driver_license: '驾驶证', other: '其他' },
     },
     nav: {
-      logistics: '运输业务', fleet: '车队看板', tripProfit: '单车单趟利润', mdVehicle: '车辆',
-      mdLicense: '车辆与司机证照', mdFreightRate: '运价',
+      logistics: '运输业务', fleet: '车队看板', tripProfit: '单车单趟利润', mdFreightRate: '运价',
     },
     doctype: {
       waybill: '运单', trip: '派车单', trip_pod: '回单签收单', trip_expense: '出车费用单',
@@ -44,13 +43,12 @@ export default {
       licenses: 'Licence Expiry', within: 'Expiring within', daysUnit: 'days (incl. expired)', owner: 'Vehicle / Driver', licenseKind: 'Licence', licenseNo: 'Number',
       expiry: 'Expires', daysLeft: 'Remaining', expired: 'Expired {{n}} days ago', left: '{{n}} days',
       licenseTip: 'Maintain licences under Master Data · Vehicle & Driver Licences; update the expiry date after renewal. Reminder settings are under Reminder Rules.',
-      vt: { truck: 'Truck', van: 'Box Van', tanker: 'Tanker', flatbed: 'Flatbed', tipper: 'Tipper', pickup: 'Pickup', bus: 'Bus', other: 'Other' },
+      vt: { sedan: 'Sedan', suv: 'SUV', mpv: 'MPV', truck: 'Truck', van: 'Box Van', tanker: 'Tanker', flatbed: 'Flatbed', tipper: 'Tipper', pickup: 'Pickup', bus: 'Bus', other: 'Other' },
       st: { idle: 'Idle', onTrip: 'On Trip', repair: 'In Repair', retired: 'Retired' },
       lk: { registration: 'Registration', insurance: 'Insurance', roadworthiness: 'Roadworthiness', permit: 'Operating Permit', driver_license: "Driver's Licence", other: 'Other' },
     },
     nav: {
-      logistics: 'Transport', fleet: 'Fleet Board', tripProfit: 'Trip Profit', mdVehicle: 'Vehicles',
-      mdLicense: 'Vehicle & Driver Licences', mdFreightRate: 'Freight Rates',
+      logistics: 'Transport', fleet: 'Fleet Board', tripProfit: 'Trip Profit', mdFreightRate: 'Freight Rates',
     },
     doctype: {
       waybill: 'Waybill', trip: 'Dispatch / Trip', trip_pod: 'Proof of Delivery', trip_expense: 'Trip Expenses',

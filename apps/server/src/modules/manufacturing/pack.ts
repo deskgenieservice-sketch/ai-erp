@@ -19,7 +19,7 @@ registerPack({
     { key: 'mfg_cost', group: 'manufacturing', nameZh: '生产成本', nameEn: 'Production Costing', requires: ['mfg'], descZh: '报工、成本分摊', descEn: 'Work reports, cost allocation', linkZh: '按工时把车间费用和人工分到工单,完工入库时结转', linkEn: 'Allocates workshop overhead and labour to work orders by hours' },
   ],
   industries: [
-    { key: 'manufacturing', nameZh: '制造', nameEn: 'Manufacturing', modules: ['sales', 'mfg', 'mfg_cost', 'payroll'], sort: 30 },
+    { key: 'manufacturing', nameZh: '制造', nameEn: 'Manufacturing', modules: ['sales', 'mfg', 'mfg_cost', 'vehicle', 'payroll'], sort: 30 },
   ],
   deptFunctions: [
     { key: 'production', nameZh: '生产', nameEn: 'Production', keywords: ['生产', '车间', '制造', '工厂', '厂', '质检', 'production', 'workshop', 'factory', 'plant', 'manufacturing'] },

@@ -30,6 +30,8 @@ export const BIZ_MODULES: BizModuleDef[] = [
   { key: 'payroll', group: 'general', nameZh: '工资', nameEn: 'Payroll', requires: [], descZh: '工资表、薪资档案、工资条', descEn: 'Payroll runs, salary profiles, payslips', linkZh: '人员与部门取自组织人事;工资表审批后出凭证,挂项目的工资计入项目成本', linkEn: 'Uses HR staff and departments; approved payroll posts vouchers, project payroll goes to project cost' },
   { key: 'dorm', group: 'general', nameZh: '员工宿舍', nameEn: 'Staff Dormitory', requires: [], descZh: '宿舍房间、入住与退宿、床位看板', descEn: 'Dorm rooms, check-in / check-out, bed board', linkZh: '入住人员取自组织人事;住宿费清单供财务核算', linkEn: 'Residents come from HR; lodging charge lists feed finance' },
 
+  { key: 'vehicle', group: 'general', nameZh: '车辆与用车', nameEn: 'Vehicles & Car Use', requires: [], descZh: '车辆档案与证照、用车申请(审批、派车、还车)、派车看板与用车统计', descEn: 'Vehicle register & licences, car-use requests (approval, dispatch, return), dispatch board and usage report', linkZh: '车辆证照与保养到期自动提醒;运输包、工程机械设备台账引用这里的车辆档案', linkEn: 'Licence and service due reminders; the transport pack and the engineering equipment ledger reference these vehicles' },
+
   { key: 'sales', group: 'general', nameZh: '销售', nameEn: 'Sales', requires: ['scm'], descZh: '报价、销售合同、发货、销售退货', descEn: 'Quotations, sales contracts, deliveries, returns', linkZh: '发货扣供应链库存并结转成本;收款走财务;报价可从市场商机来', linkEn: 'Deliveries reduce supply-chain stock and post cost of sales; receipts flow through finance' },
 
   { key: 'bom', group: 'general', nameZh: '物料清单 / 配方', nameEn: 'BOM / Recipes', requires: ['scm'], descZh: '产品物料清单,餐饮作菜品配方', descEn: 'Bills of materials, also used as recipes', linkZh: '物料取自供应链物料档案;生产工单与餐饮配方都用它展开用料', linkEn: 'Uses supply-chain items; production orders and recipes explode materials from it' },

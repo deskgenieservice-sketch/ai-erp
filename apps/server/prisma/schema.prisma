@@ -3538,3 +3538,93 @@ model CustomField {
 
   @@unique([docType, key])
 }
+
+/// 车辆档案(核心通用):乘用车 / 运输车 / 特种车;自有车 / 外协车;用车申请、运单、派车、出车费用、维修都挂车辆;经营项目(运输包)决定凭证记入哪个项目
+model Vehicle {
+  id              String    @id @default(cuid())
+  code            String    @unique
+  plateNo         String    @unique // 车牌号
+  nameZh          String
+  nameEn          String
+  vehicleType     String    @default("truck") // truck 普通货车 / van 厢式车 / tanker 罐车 / flatbed 平板车 / tipper 自卸车 / pickup 皮卡 / bus 客车 / sedan 轿车 / suv / mpv 商务车 / other
+  capacity        Decimal?  @db.Decimal(18, 3) // 核定载重(吨)
+  ownership       String    @default("own") // own 自有 / hired 外协
+  ownerPartnerId  String? // 外协车的车主(往来单位,外协运费挂应付)
+  driverId        String? // 默认司机(人员)
+  deptId          String // 所属部门 / 车队
+  projectId       String? // 经营项目(运输包凭证项目核算;乘用车可空)
+  category        String    @default("transport") // passenger 乘用车 / transport 运输车 / special 特种车
+  fixedAssetId    String? // 自有车关联的固定资产卡片
+  odometer        Decimal   @default(0) @db.Decimal(18, 1) // 当前里程(km,回单 / 维修回写取大值)
+  nextServiceKm   Decimal?  @db.Decimal(18, 1) // 下次保养里程
+  nextServiceDate DateTime? @db.Date // 下次保养日期
+  status          String    @default("idle") // idle 空闲 / onTrip 出车中 / repair 维修 / retired 报废
+  remark          String?
+  isActive        Boolean   @default(true)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+}
+
+/// 车辆与司机证照:行驶证、保险、车检、营运证、司机驾驶证;到期前按提醒规则提醒
+model VehicleLicense {
+  id         String    @id @default(cuid())
+  vehicleId  String? // 车辆证照填车辆
+  driverId   String? // 司机证照填人员
+  kind       String // registration 行驶证 / insurance 保险 / roadworthiness 车检 / permit 营运证 / driver_license 驾驶证 / other
+  number     String?
+  issueDate  DateTime? @db.Date
+  expiryDate DateTime  @db.Date
+  remark     String?
+  isActive   Boolean   @default(true)
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@index([expiryDate])
+}
+
+/// 用车申请:申请 → 部门负责人审批 → 派车(车辆管理员)→ 还车登记(申请人);费用只登记不出凭证
+model VehicleRequest {
+  id           String    @id @default(cuid())
+  docNo        String    @unique
+  custom       Json? // 自定义字段的值 { cf_1: … }(定义见 CustomField,core/custom-fields.ts)
+  docDate      DateTime  @db.Date
+  status       String    @default("draft")
+  deptId       String
+  ownerId      String
+  createdById  String
+  wfInstanceId String?
+  category     String // passenger 乘用车 / transport 运输车 / special 特种车
+  startAt      DateTime // 用车开始(精确到分钟)
+  endAt        DateTime // 预计还车
+  origin       String // 出发地
+  destination  String // 目的地
+  needDriver   Boolean   @default(true) // 是否需要司机
+  passengers   Int? // 乘车人数(乘用车必填)
+  cargo        String? // 货物(运输车必填)
+  cargoWeight  Decimal?  @db.Decimal(18, 3) // 货物重量(吨)
+  projectId    String? // 关联项目
+  purpose      String // 事由
+  // 派车(经办节点回写)
+  vehicleId     String?
+  driverId      String?
+  dispatchNote  String?
+  startOdometer Decimal? @db.Decimal(18, 1)
+  // 还车登记(经办节点回写)
+  endOdometer  Decimal?  @db.Decimal(18, 1)
+  mileage      Decimal?  @db.Decimal(18, 1)
+  fuelCost     Decimal   @default(0) @db.Decimal(18, 2)
+  tollCost     Decimal   @default(0) @db.Decimal(18, 2)
+  otherCost    Decimal   @default(0) @db.Decimal(18, 2)
+  returnedAt   DateTime?
+  returnNote   String?
+  currency     String
+  rate         Decimal   @db.Decimal(18, 10)
+  totalAmount  Decimal   @default(0) @db.Decimal(18, 2) // = 油费 + 过路费 + 其他费用(还车后回写)
+  baseAmount   Decimal   @default(0) @db.Decimal(18, 2)
+  remark       String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([deptId, docDate])
+  @@index([vehicleId, startAt])
+}
