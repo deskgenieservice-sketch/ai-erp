@@ -10,6 +10,9 @@ Built for groups whose headquarters and subsidiaries sit in different countries 
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6)
 ![UI](https://img.shields.io/badge/UI-English%20%7C%20中文-green)
 
+![AI approval assistant: the system flags a 14.6% price deviation, then the AI summarises risks and recommends asking for justification](docs/images/ai-review.png)
+<sub>Approving a purchase order: system checks are computed in code, the AI review explains them and suggests what to do. Demo data is fictional.</sub>
+
 > **Project status:** actively developed by a single maintainer. The feature set is broad and covered by end-to-end test scripts, but it has not yet been battle-tested in large production deployments. Try it, break it, and open issues.
 
 ---
@@ -23,6 +26,8 @@ Built for groups whose headquarters and subsidiaries sit in different countries 
 - **"Books that reconcile."** Failed voucher generation is recorded instead of silently skipped; month-end close checks for missing vouchers, orphan vouchers and sub-ledger vs. general-ledger differences (inventory, fixed assets).
 - Cashier, bank-statement import and matching, AR/AP aging and settlement, fixed assets and depreciation, cash-flow statement, fund plans, budgets and financial alerts.
 
+![A Nigerian parent company with a Ghanaian subsidiary, each with its own departments](docs/images/orgs.png)
+
 ### Nigeria country pack
 - Tax codes with **effective date ranges** (including the 2024 withholding-tax regulations), VAT returns, WHT, PAYE, CIT + development levy.
 - **Company tax profile** that auto-classifies small company / VAT registration / e-invoicing tier from last year's turnover and assets.
@@ -30,6 +35,8 @@ Built for groups whose headquarters and subsidiaries sit in different countries 
 - **Capital allowance schedule** and **annual tax computation** (NTA 2025 rates), plus a one-click **annual filing pack** in Excel (trial balance, GL detail, asset register, VAT/WHT/PAYE summaries).
 - **E-invoicing data layer**: UBL / BIS Billing 3.0 style payloads, statutory-field checks, pluggable access-point adapter (manual or webhook), IRN and QR storage.
 - Country packs are a plug-in framework: adding another country means adding one file of parameters and deadline rules.
+
+![Nigeria tax profile and filing calendar with overdue and upcoming deadlines](docs/images/tax-calendar.png)
 
 > Tax parameters ship with their sources and a *pending / confirmed* status — have a local accountant confirm them before relying on the numbers. **This software is not tax advice.**
 
@@ -70,7 +77,7 @@ Industry packs live in their own directories and plug into the core through regi
 ### Getting started and operations
 - **Quick setup:** company name, country and industry in one form → recommended modules, departments, positions and roles are created; paste a staff list to create accounts in bulk.
 - **Daily backups**, restore from the web UI (super-admin only, with an automatic pre-restore backup and rollback on failure), factory reset, and a **go-live health check**.
-- Full **English and Chinese UI**, including server-side messages and the user manual.
+- **English and Chinese UI**, including server-side messages and the user manual (a few newer AI pages still show some Chinese labels; fixes welcome).
 
 ---
 
