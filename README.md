@@ -184,3 +184,9 @@ docs/manual/           系统使用说明(中英文),启动时自动导入知识
 5. **文案**:`i18n/zh-CN.ts` 与 `en-US.ts` 各加一组词条
 
 审批流、待办、抄送待阅、消息、附件、沟通、关联单据、全局检索、角色权限树、工作台、AI 审批助手、Webhook 事件会自动接上。
+
+## 开源协议 / License
+
+本项目以 [GNU AGPL-3.0](LICENSE) 协议开源。
+
+Licensed under the [GNU Affero General Public License v3.0](LICENSE).

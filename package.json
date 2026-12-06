@@ -2,6 +2,7 @@
   "name": "ai-erp",
   "private": true,
   "version": "0.1.0",
+  "license": "AGPL-3.0-only",
   "description": "AI-ERP:面向工程与贸易行业的内部 ERP(分期开发)",
   "scripts": {
     "db:up": "bash scripts/db-up.sh",
