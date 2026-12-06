@@ -3,7 +3,7 @@ export default {
   'zh-CN': {
     rf: { title: '系统核对', hint: '按系统数据自动计算', risk: '风险:', warn: '需关注:', ok: '正常:' },
     aiu: {
-      fbTitle: '备用模型', fbDesc: '主模型连不上或报错时自动改用备用模型(流式回答只在还没输出内容时切换)。建议主模型用本机 GB10,备用选一个云端厂商。',
+      fbTitle: '备用模型', fbDesc: '主模型连不上或报错时自动改用备用模型(流式回答只在还没输出内容时切换)。建议主模型用本机 Ollama,备用选一个云端厂商。',
       fbEnabled: '启用备用模型', fbStatus: '当前备用', fbNone: '未启用',
       usageTitle: 'AI 使用统计(近 30 天)', usageDesc: '每次调用都会记录用途、耗时与成败(不保存对话内容);「采纳」= 用户把审核建议填入意见,或确认把识别结果填进表单。',
       kind: '用途', calls: '调用次数', okRate: '成功率', avgMs: '平均耗时', fallbackN: '走备用', adopted: '采纳',
@@ -14,7 +14,7 @@ export default {
   'en-US': {
     rf: { title: 'System checks', hint: 'calculated from system data', risk: 'Risk: ', warn: 'Attention: ', ok: 'OK: ' },
     aiu: {
-      fbTitle: 'Fallback model', fbDesc: 'Used automatically when the primary model is unreachable or fails (streamed answers switch only before any text is shown). Suggested: GB10 as primary, a cloud provider as fallback.',
+      fbTitle: 'Fallback model', fbDesc: 'Used automatically when the primary model is unreachable or fails (streamed answers switch only before any text is shown). Suggested: local Ollama as primary, a cloud provider as fallback.',
       fbEnabled: 'Enable fallback', fbStatus: 'Current fallback', fbNone: 'Disabled',
       usageTitle: 'AI usage (last 30 days)', usageDesc: 'Every call logs purpose, duration and outcome (no conversation content). "Adopted" = a reviewer used the AI suggestion as the comment, or a user confirmed AI-filled values.',
       kind: 'Purpose', calls: 'Calls', okRate: 'Success', avgMs: 'Avg time', fallbackN: 'Fallback', adopted: 'Adopted',

@@ -49,7 +49,7 @@ docker compose -f docker-compose.prod.yml exec -e INIT_COMPANY_NAME="XX 国际�
 | 6 | 科目期初余额(启用月前一个月末的余额) | 财务 → 核算 → 期初余额 | 财务 |
 | 7 | 期初库存(仓库编码、物料编码、数量、单价;金额与库存商品科目期初一致) | 供应链 → 库存查询 → 导入期初库存 | 库管 + 财务 |
 | 8 | 审批流程逐个按本公司实际调整;签字版附件方式;打印模板 | 设置 → 审批流程配置 / 打印模板 | 系统管理员 + 各部门负责人 |
-| 9 | AI 模型(默认本地 GB10,可换云端) | 设置 → AI 配置 | 系统管理员 |
+| 9 | AI 模型(默认本机 Ollama,可换云端) | 设置 → AI 配置 | 系统管理员 |
 | 10 | 上线体检全部通过 | 设置 → 数据维护 | 系统管理员 |
 
 ## 五、试运行与切换
@@ -64,5 +64,5 @@ docker compose -f docker-compose.prod.yml exec -e INIT_COMPANY_NAME="XX 国际�
 - **备份**:每天自动备份数据库与附件(`BACKUP_DAILY_AT`,保留 `BACKUP_KEEP_DAYS` 天),备份在容器卷 `/data/backups`;务必每天同步到另一台机器。每季度做一次恢复演练(数据维护台「还原」或 `scripts/restore.sh`,见 ARCHITECTURE §3)。
 - **升级**:`git pull && docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build`,启动时自动迁移数据库;升级前先手动备份一次。
 - **账号**:员工离职走「离职审批」,到期自动停用账号并移交待办;忘记密码由系统管理员在「用户管理」重置。
-- **AI 不可用时**(如 GB10 关机):AI 助手、AI 填表提示不可用,其余业务功能不受影响;可临时在「AI 配置」切到云端模型。
+- **AI 不可用时**(如本机模型服务关机):AI 助手、AI 填表提示不可用,其余业务功能不受影响;可临时在「AI 配置」切到云端模型。
 - **出问题时**:先看「数据维护 → 上线体检」与服务日志 `docker compose -f docker-compose.prod.yml logs -f app`。

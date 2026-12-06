@@ -72,11 +72,11 @@ A live preview appears as you adjust settings. After you click Save, the changes
 
 In "AI Configuration", set up the AI large language model interface:
 
-1. Choose a provider (local GB10 or a common cloud vendor); the endpoint and a recommended model are filled in, or click "Fetch models".
+1. Choose a provider (local Ollama or a common cloud vendor); the endpoint and a recommended model are filled in, or click "Fetch models".
 2. For cloud models enter the API key (stored encrypted, only partially shown; re-enter it when switching vendors).
 3. Click "Test Connection" to confirm it works.
 
-**Fallback model**: optionally set a fallback (suggested: GB10 as primary, a cloud vendor as fallback). When the primary is unreachable or fails, the fallback is used automatically; streamed answers switch only before any text is shown.
+**Fallback model**: optionally set a fallback (suggested: local Ollama as primary, a cloud vendor as fallback). When the primary is unreachable or fails, the fallback is used automatically; streamed answers switch only before any text is shown.
 
 **AI usage**: the right side shows, for the last 30 days, calls, success rate, average time, fallback count and adoptions per purpose (assistant, AI review, AI fill, invoice OCR, contract review…), plus reviews and fills per document type. "Adopted" means an approver used the AI suggestion as the comment, or a user confirmed AI-filled values. Only purpose, timing and outcome are logged — no conversation content.
 

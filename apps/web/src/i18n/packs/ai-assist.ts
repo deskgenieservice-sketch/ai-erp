@@ -2,7 +2,7 @@
 export default {
   'zh-CN': {
     aiset: {
-      noThink: '关闭思考', noThinkHint: '本地推理模型(Qwen3 等)建议开启:回复快很多;云端模型一般关闭', preset: '填入本机 GB10 推荐配置',
+      noThink: '关闭思考', noThinkHint: '本地推理模型(Qwen3 等)建议开启:回复快很多;云端模型一般关闭', preset: '填入本机 Ollama 推荐配置',
       provider: '模型来源', cloud: '云端', fetchModels: '获取模型列表', needBaseUrl: '请先填接口地址', modelsFound: '获取到 {{n}} 个模型,可在下拉里选择',
       keyFromUi: '界面保存,已加密', noKey: '未设置(本地模型不需要)', keyHint: '云端模型必填;保存后加密存储,界面只显示前后几位', keyKeep: '已保存 {{mask}};不改请留空,填写新 Key 则替换', keyLocal: '本地模型无需填写', clearKey: '清除已保存的 Key',
     },
@@ -24,7 +24,7 @@ export default {
   },
   'en-US': {
     aiset: {
-      noThink: 'Disable thinking', noThinkHint: 'Recommended for local reasoning models (Qwen3…); usually off for cloud models', preset: 'Use local GB10 preset',
+      noThink: 'Disable thinking', noThinkHint: 'Recommended for local reasoning models (Qwen3…); usually off for cloud models', preset: 'Use local Ollama preset',
       provider: 'Provider', cloud: 'cloud', fetchModels: 'Fetch models', needBaseUrl: 'Enter the base URL first', modelsFound: '{{n}} models found — pick one from the list',
       keyFromUi: 'saved in settings, encrypted', noKey: 'Not set (not needed for local models)', keyHint: 'Required for cloud models; stored encrypted, only partially shown', keyKeep: 'Saved {{mask}}; leave blank to keep, enter a new key to replace', keyLocal: 'Not needed for local models', clearKey: 'Clear the saved key',
     },

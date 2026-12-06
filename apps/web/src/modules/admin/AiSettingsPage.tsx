@@ -23,9 +23,10 @@ interface Usage {
  * 都是 OpenAI 兼容接口;识图(照片 / 扫描件填表)需要多模态模型,预设里已标注。
  */
 interface Provider { key: string; nameZh: string; nameEn: string; baseUrl: string; models: string[]; cloud?: boolean; noThink?: boolean; noteZh?: string; noteEn?: string }
+// key 'gb10' 沿用旧名:已保存的配置按 key 识别预设,改名会让存量配置认不出来
 const PROVIDERS: Provider[] = [
-  { key: 'gb10', nameZh: '本机 GB10(Ollama,默认)', nameEn: 'Local GB10 (Ollama, default)', baseUrl: 'http://100.95.142.117:11434/v1', models: ['qwen3.8:27b', 'gemma4:26b'], noThink: true,
-    noteZh: '不需要 API Key;qwen3.8:27b 可识图。GB10 关机或断网时 AI 不可用。', noteEn: 'No API key needed; qwen3.8:27b reads images. Unavailable when GB10 is offline.' },
+  { key: 'gb10', nameZh: '本机 Ollama(默认)', nameEn: 'Local Ollama (default)', baseUrl: 'http://127.0.0.1:11434/v1', models: ['qwen3.8:27b', 'gemma4:26b'], noThink: true,
+    noteZh: '不需要 API Key;qwen3.8:27b 可识图。本机模型服务关闭时 AI 不可用。', noteEn: 'No API key needed; qwen3.8:27b reads images. Unavailable when the Ollama host is offline.' },
   { key: 'deepseek', nameZh: 'DeepSeek', nameEn: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1', models: ['deepseek-chat', 'deepseek-reasoner'], cloud: true,
     noteZh: '性价比高;不支持识图,照片 / 扫描件填表请用文字版 PDF 或换其他厂商。', noteEn: 'Good value; no image input — use text PDFs or another provider for photos.' },
   { key: 'qwen', nameZh: '通义千问(阿里云百炼)', nameEn: 'Qwen (Alibaba Cloud)', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', models: ['qwen-plus', 'qwen-max', 'qwen-turbo', 'qwen-vl-max', 'qwen-vl-plus'], cloud: true,
@@ -144,7 +145,7 @@ export default function AiSettingsPage() {
             </Descriptions.Item>
           </Descriptions>
           <Form form={form} layout="vertical">
-            {/* 模型来源:本机 GB10(默认)或常用云端厂商,选中后自动填好接口地址与推荐模型 */}
+            {/* 模型来源:本机 Ollama(默认)或常用云端厂商,选中后自动填好接口地址与推荐模型 */}
             <Form.Item name="provider" label={t('aiset.provider')}>
               <Select options={PROVIDERS.map((p) => ({ value: p.key, label: `${pickName(p)}${p.cloud ? `(${t('aiset.cloud')})` : ''}` }))} onChange={onProvider} />
             </Form.Item>

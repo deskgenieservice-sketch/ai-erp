@@ -140,7 +140,7 @@ export class KbService {
   }
 
   /**
-   * 提问的向量(带 10 分钟缓存,最多 200 条);提问时等嵌入最多 5 秒,GB10 关机时尽快退回关键词,不拖慢 AI 助手。
+   * 提问的向量(带 10 分钟缓存,最多 200 条);提问时等嵌入最多 5 秒,嵌入服务不可用时尽快退回关键词,不拖慢 AI 助手。
    * 换嵌入模型后重启服务即清空缓存
    */
   private async queryVector(question: string): Promise<number[] | undefined> {
